@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|flug|schwimmen|frei|all]    Ergebnisse: build/test/
+# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|schwimmen|frei|wechsel|all]    Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
 # PACK=Pfad/zur/Datei.pck                prüft die Daten eines Exports (z. B. Windows).
 set -u
@@ -49,7 +49,7 @@ show() { grep -hE "^(CHECK|RESULT)|SCRIPT ERROR|^ERROR" "$@"; grep -hE "^\*|^[+-
 status=0
 # Zuerst: rechnet der Client die Bewegung wie der Server?
 if [ -z "${APP:-}${PACK:-}" ]; then
-	for map in coast flusstal flugplatz silo; do
+	for map in coast flusstal flugplatz silo stadt; do
 		"$SERVER" --map "$map" --movement-vectors >"$OUT/vectors-$map.txt"
 		"$GODOT" --headless --path client --script res://tests/movement_test.gd -- "$OUT/vectors-$map.txt" "$map" >"$OUT/movement-$map.log" 2>&1 || status=1
 		grep -E "^(ok|FAIL)" "$OUT/movement-$map.log" || status=1
@@ -82,6 +82,10 @@ run() {
 		start_server flug --map coast --bots 8 --difficulty 0
 		client flug-a flug rifle Anna || status=1
 		stop_server; show "$OUT/flug-a.log" ;;
+	stadt)
+		start_server stadt --map stadt --bots 12 --difficulty 0 --capture-secs 3
+		client stadt-a stadt rifle Anna || status=1
+		stop_server; show "$OUT/stadt-a.log" ;;
 	silo)
 		start_server silo --map silo --bots 12 --difficulty 0 --capture-secs 3
 		client silo-a silo rifle Anna || status=1
@@ -90,6 +94,18 @@ run() {
 		start_server frei --map flusstal --mode free --bots 15 --difficulty 0 --capture-secs 3
 		client frei-a frei rifle Anna || status=1
 		stop_server; show "$OUT/frei-a.log" ;;
+	stadtback)
+		start_server stadtback --map stadt:back:once --bots 12 --difficulty 0 --capture-secs 3
+		client stadtback-a stadtback rifle Anna || status=1
+		stop_server; show "$OUT/stadtback-a.log" ;;
+	siloback)
+		start_server siloback --map silo:back:once --bots 12 --difficulty 0 --capture-secs 3
+		client siloback-a siloback rifle Anna || status=1
+		stop_server; show "$OUT/siloback-a.log" ;;
+	wechsel)
+		start_server wechsel --map coast:back:once,flusstal:back:once --bots 8 --difficulty 0 --capture-secs 3
+		client wechsel-a wechsel rifle Anna || status=1
+		stop_server; show "$OUT/wechsel-a.log" ;;
 	heal)
 		start_server heal --bots 1 --difficulty 1
 		pair heal heal_medic medic heal_rifle rifle || status=1
@@ -129,7 +145,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run flug; run schwimmen; run frei ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; run flug; run schwimmen; run frei; run wechsel ;;
 *) run "$1" ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

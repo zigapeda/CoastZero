@@ -292,6 +292,10 @@ BASE = (116, 611)
 PADS = [(278, 663), (500, 152)]       # blauer und roter Heliport
 BOTSPAWNS = [[(600, 440), (610, 600)], [(548, 340), (440, 315)], [(205, 408), (285, 215)], [(270, 170), (75, 320)]]
 # Art, Ort, Blickrichtung und das Ziel, das vorher erobert sein muss (None = sofort nutzbar)
+# Gegenrichtung: Start am roten Hauptquartier, Nachschub der Verteidiger je Ziel von der anderen Seite
+REV_BASE = (540, 185)
+REV_BOTSPAWNS = [[(420, 618), (470, 650)], [(600, 440), (520, 560)], [(400, 330), (395, 490)], [(75, 320), (125, 275)]]
+REV_VEHICLES = [(1, 480, 184, 90), (1, 460, 186, 90)]
 VEHICLES = [(1, 168, 627, -90, None), (1, 205, 625, -90, None), (2, *PADS[0], 0, None), (3, 341, 590, 0, 2), (3, 359, 590, 0, 2), (2, *PADS[1], 90, None)]
 reserved = [(*W(v[1], v[2]), 5.5) for v in VEHICLES] + [(*W(f[0], f[1]), 4.5) for f in FLAKS] + [(*W(o[1], o[2]), 1.5) for o in OBJ]
 
@@ -314,6 +318,7 @@ def spots(px, py, count, r0, r1, gap):
 
 
 SPAWNS = [spots(*BASE, 8, 2, 13, 2.6)] + [spots(o[1], o[2], 8, 4, 11, 2.6) for o in OBJ[:-1]]
+REV_SPAWNS = spots(*REV_BASE, 8, 2, 13, 2.6)
 GUARDS = [spots(o[1], o[2], 12, 3, 27, 5.0) for o in OBJ]
 
 
@@ -449,8 +454,13 @@ for i in range(len(OBJ)):
     out += [f"spawn {i} {num(x)} {num(z)} {yaw((x, z), objs[i])}" for x, z in SPAWNS[i]]
     out += [f"botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in BOTSPAWNS[i])]
     out += [f"guard {i} {num(x)} {num(z)} {yaw((x, z), middle)}" for x, z in GUARDS[i]]
+    out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in REV_BOTSPAWNS[i])]
+out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), objs[-1])}" for x, z in REV_SPAWNS]
 out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
-out += [f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for k, px, py, a, goal in VEHICLES]
+# Die Panzer und der Hubschrauber der Südwestbasis fehlen in der Gegenrichtung.
+own = VEHICLES[:3]
+out += [("fwd " if v in own else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]
+out += [f"rev vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in REV_VEHICLES]
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "flugplatz.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")

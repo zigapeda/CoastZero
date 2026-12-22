@@ -146,8 +146,9 @@ func paint(c: Control) -> void:
 		var won: bool = s.phase == 1
 		_text(c, Vector2(mid.x, size.y * 0.38), "SIEG" if won else "NIEDERLAGE", 72, Color(0.6, 0.9, 1.0) if won else Color(1.0, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
 		_text(c, Vector2(mid.x, size.y * 0.38 + 44), "Alle Ziele sind genommen." if won else "Der Angriff ist gescheitert.", 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-		_text(c, Vector2(mid.x, size.y * 0.38 + 84), "Enter – neue Runde (automatisch in %d s)" % s.restart_in, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-		_scoreboard(c, Vector2(mid.x - 200, size.y * 0.38 + 130))
+		_text(c, Vector2(mid.x, size.y * 0.38 + 84), "Als Nächstes: %s" % game.next_round_text(), 22, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.38 + 114), "Enter – weiter (automatisch in %d s)" % s.restart_in, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		_scoreboard(c, Vector2(mid.x - 200, size.y * 0.38 + 160))
 	elif Input.is_physical_key_pressed(KEY_TAB):
 		_scoreboard(c, Vector2(mid.x - 200, size.y * 0.25))
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.autopilot == null and not menu_open and s.phase == 0:

@@ -1,4 +1,4 @@
-# Protokoll (Version 6)
+# Protokoll (Version 7)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
@@ -8,7 +8,7 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | Typ | Richtung | Inhalt |
 |---|---|---|
 | 1 HELLO | C→S | nonce u32, Klasse u8, Name (u8 Länge + UTF-8) |
-| 10 WELCOME | S→C | nonce, Sitzung u32, Spieler-ID u8, Level-Hash u32, Tickrate u8 |
+| 10 WELCOME | S→C | nonce, Sitzung u32, Spieler-ID u8, Level-Hash u32, Tickrate u8, Gegenrichtung u8 |
 | 11 REJECT | S→C | nonce, Grund u8 (1 Version, 2 voll) |
 | 2 INPUT | C→S | Sitzung, Anzahl u8, bis zu 4 Kommandos (älteste zuerst) |
 | 3 BYE | C→S | Sitzung |
@@ -26,11 +26,12 @@ Snapshots sind vollständig. Ereignisse (Leuchtspur, Treffer, Ausfall, Explosion
 Meldung, Wiederbelebung, Reparatur) tragen eine laufende ID, werden in drei Snapshots wiederholt und im Client dedupliziert;
 sie füllen nur den Restplatz bis 1400 Byte.
 
-**Map:** Der Server legt sie beim Start fest. Der Client sucht in `client/level/` die Datei, deren
-Hash zum WELCOME passt; fehlt sie, meldet er sich wieder ab.
+**Map:** Der Server wechselt sie nach seiner Mapreihenfolge. Der Client sucht in `client/level/` die Datei, deren
+Hash zum WELCOME passt; fehlt sie, meldet er sich wieder ab. Weichen Hash oder Richtung in einem Snapshot
+von der geladenen Map ab, lädt er die neue; ein eigenes Paket für den Wechsel gibt es nicht.
 
 **Snapshot:** Rundenkopf (immer 5 Fortschrittswerte, auch bei weniger Zielen; dann Bitmaske der umkämpften
-Ziele und Bitmaske der eroberten Ziele, deren Bit 7 die freie Reihenfolge anzeigt; ist ein erobertes Ziel zugleich umkämpft, läuft ein Gegenangriff) → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
+Ziele und Bitmaske der eroberten Ziele, deren Bit 6 die Gegenrichtung und Bit 7 die freie Reihenfolge anzeigt; Level-Hash u32; nächste Runde u8 mit Bit 0 Gegenrichtung und darüber dem Index in `MAPS`; ist ein erobertes Ziel zugleich umkämpft, läuft ein Gegenangriff) → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
 Ladezeiten, Fahrzeug/Sitz, vertikale Geschwindigkeit f32, Ducken in Flag-Bit 2, Slot, dann je Ausrüstung Vorrat und Sekunden bis zum nächsten Stück, restliche Liegezeit) → Figuren (13 Byte, Position in 2-cm-Schritten, abschließendes u8: Bit 0 Ducken, Bit 1–2 Slot, Bit 3 vom Sensor erfasst, Bit 4 kann wiederbelebt werden) → Fahrzeuge (18 Byte) → Geräte
 (8 Byte: ID, Typ, Position; höchstens 20, Typen in `server/src/sim/gear.rs`) → Ereignisse (18 Byte, bei Treffern mit dem Schaden, Bit 7 für Kopftreffer; bei Fahrzeugtreffern, Typ 10, der volle Bytewert, 0 = prallt ab).
 Bei gehaltenen Zielen steht der Fortschrittswert für die verbleibende Kontrolle. Im Zielereignis

@@ -9,7 +9,8 @@ const COLORS := {
 	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
-	"stone": Color("8b8a84"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
+	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
+	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
 	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 
@@ -47,6 +48,20 @@ static func cylinder(parent: Node3D, radius: float, length: float, at: Vector3, 
 	return _instance(parent, mesh, at, color, false)
 
 
+## Pyramidenstumpf mit kantiger Schattierung: Panzersperren und Schutt.
+static func frustum(parent: Node3D, size: Vector3, taper: float, at: Vector3, color: String) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = sqrt(0.5)
+	mesh.top_radius = sqrt(0.5) * taper
+	mesh.height = 1.0
+	mesh.radial_segments = 4
+	mesh.rings = 0
+	var mi := _instance(parent, mesh, at, color, false)
+	mi.basis = Basis.from_scale(size) * Basis(Vector3.UP, PI / 4.0)
+	mi.set_meta("flat", true)
+	return mi
+
+
 static func _instance(parent: Node3D, mesh: PrimitiveMesh, at: Vector3, color: String, unshaded: bool) -> MeshInstance3D:
 	mesh.material = material(color, unshaded)
 	var mi := MeshInstance3D.new()
@@ -57,6 +72,112 @@ static func _instance(parent: Node3D, mesh: PrimitiveMesh, at: Vector3, color: S
 
 
 static var _baked_material: StandardMaterial3D
+
+
+static func _vertex_color_material() -> StandardMaterial3D:
+	if _baked_material == null:
+		_baked_material = StandardMaterial3D.new()
+		_baked_material.vertex_color_use_as_albedo = true
+		_baked_material.vertex_color_is_srgb = true
+		_baked_material.roughness = 1.0
+	return _baked_material
+
+
+static var _bricks: StandardMaterial3D
+
+
+## Ziegelmauerwerk, in Weltkoordinaten aufgetragen: 4 Steine und 12 Lagen je 1,8 m.
+static func brick_material() -> StandardMaterial3D:
+	if _bricks != null:
+		return _bricks
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1944
+	var image := Image.create(240, 240, false, Image.FORMAT_RGB8)
+	image.fill(Color("a39a8c"))
+	for row in 12:
+		for i in 4:
+			var tint := Color("8f4f3c").lerp(Color("6f3a2e"), rng.randf()).lerp(Color("a9674c"), rng.randf() * 0.5)
+			for px in range(2, 60):
+				for py in range(2, 20):
+					var grain := rng.randf_range(0.94, 1.05)
+					image.set_pixel((i * 60 + px + (row % 2) * 30) % 240, row * 20 + py, Color(tint.r * grain, tint.g * grain, tint.b * grain))
+	image.generate_mipmaps()
+	_bricks = StandardMaterial3D.new()
+	_bricks.albedo_texture = ImageTexture.create_from_image(image)
+	_bricks.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_bricks.uv1_triplanar = true
+	_bricks.uv1_world_triplanar = true
+	_bricks.uv1_triplanar_sharpness = 20.0
+	_bricks.uv1_scale = Vector3.ONE / 1.8
+	_bricks.roughness = 1.0
+	return _bricks
+
+
+## Sammelt achsparallele Quader direkt in einem Mesh. Viel schneller als `bake`, weil je
+## Quader kein Knoten entsteht; für Maps mit Tausenden Bauteilen.
+class Batch:
+	const FACES := [
+		[Vector3.RIGHT, Vector3.UP, Vector3.BACK], [Vector3.LEFT, Vector3.UP, Vector3.FORWARD],
+		[Vector3.UP, Vector3.BACK, Vector3.RIGHT], [Vector3.DOWN, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3.BACK, Vector3.UP, Vector3.LEFT], [Vector3.FORWARD, Vector3.UP, Vector3.RIGHT]]
+	var _vertices := PackedVector3Array()
+	var _normals := PackedVector3Array()
+	var _colors := PackedColorArray()
+	var _indices := PackedInt32Array()
+
+	func box(size: Vector3, at: Vector3, color: String) -> void:
+		var half := size / 2.0
+		var tint: Color = COLORS[color]
+		var tints := PackedColorArray([tint, tint, tint, tint])
+		for f: Array in FACES:
+			var n: Vector3 = f[0]
+			var u: Vector3 = f[1] * half
+			var v: Vector3 = f[2] * half
+			var c := at + n * half
+			var base := _vertices.size()
+			_vertices.append_array(PackedVector3Array([c - u - v, c + u - v, c + u + v, c - u + v]))
+			_normals.append_array(PackedVector3Array([n, n, n, n]))
+			_colors.append_array(tints)
+			# Godot zeichnet Dreiecke im Uhrzeigersinn; die Achsen der Seiten sind gemischt orientiert.
+			if (f[1] as Vector3).cross(f[2]).dot(n) > 0.0:
+				_indices.append_array(PackedInt32Array([base, base + 2, base + 1, base, base + 3, base + 2]))
+			else:
+				_indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+	## Unregelmäßiges Vieleck auf einer Wand; `u` und `v` spannen die Wandfläche auf.
+	func splat(at: Vector3, n: Vector3, u: Vector3, v: Vector3, radius: float, color: String, rng: RandomNumberGenerator, sides := 7) -> void:
+		var base := _vertices.size()
+		var tint: Color = COLORS[color]
+		var turn := rng.randf() * TAU
+		_vertices.append(at)
+		for i in sides:
+			var a := turn + i * TAU / sides
+			var r := radius * rng.randf_range(0.65, 1.15)
+			_vertices.append(at + u * cos(a) * r + v * sin(a) * r)
+		for i in sides + 1:
+			_normals.append(n)
+			_colors.append(tint)
+		var flip := u.cross(v).dot(n) > 0.0
+		for i in sides:
+			var p := base + 1 + i
+			var q := base + 1 + (i + 1) % sides
+			_indices.append_array(PackedInt32Array([base, q, p] if flip else [base, p, q]))
+
+	func commit(parent: Node3D, material: Material = null) -> void:
+		if _vertices.is_empty():
+			return
+		var data := []
+		data.resize(Mesh.ARRAY_MAX)
+		data[Mesh.ARRAY_VERTEX] = _vertices
+		data[Mesh.ARRAY_NORMAL] = _normals
+		data[Mesh.ARRAY_COLOR] = _colors
+		data[Mesh.ARRAY_INDEX] = _indices
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+		mesh.surface_set_material(0, material if material != null else Models._vertex_color_material())
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		parent.add_child(mi)
 
 
 ## Fasst alle undurchsichtigen, beleuchteten Teile unter `root` zu einem Mesh mit
@@ -76,6 +197,25 @@ static func bake(root: Node3D, keep: Array = []) -> void:
 		var mat: StandardMaterial3D = mi.material_override if mi.material_override != null else mesh.material
 		var arrays := mesh.get_mesh_arrays()
 		var base := vertices.size()
+		if mi.has_meta("flat"):
+			# Eigene Ecken je Dreieck, sonst wirken die Kanten rund.
+			var source: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			for i in range(0, order.size(), 3):
+				var a := xf * source[order[i]]
+				var b := xf * source[order[i + 1]]
+				var c := xf * source[order[i + 2]]
+				var normal := (c - a).cross(b - a).normalized()
+				if normal == Vector3.ZERO:
+					continue
+				for v: Vector3 in [a, b, c]:
+					indices.append(vertices.size())
+					vertices.append(v)
+					normals.append(normal)
+					colors.append(mat.albedo_color)
+			mi.get_parent().remove_child(mi)
+			mi.free()
+			continue
 		for v: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
 			vertices.append(xf * v)
 		for n: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
@@ -87,11 +227,6 @@ static func bake(root: Node3D, keep: Array = []) -> void:
 		mi.free()
 	if vertices.is_empty():
 		return
-	if _baked_material == null:
-		_baked_material = StandardMaterial3D.new()
-		_baked_material.vertex_color_use_as_albedo = true
-		_baked_material.vertex_color_is_srgb = true
-		_baked_material.roughness = 1.0
 	var data := []
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX] = vertices
@@ -100,7 +235,7 @@ static func bake(root: Node3D, keep: Array = []) -> void:
 	data[Mesh.ARRAY_INDEX] = indices
 	var baked := ArrayMesh.new()
 	baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-	baked.surface_set_material(0, _baked_material)
+	baked.surface_set_material(0, _vertex_color_material())
 	var out := MeshInstance3D.new()
 	out.mesh = baked
 	root.add_child(out)

@@ -823,6 +823,8 @@ guard 0 152.81 136.88 90
 guard 0 108.99 135.83 90
 guard 0 133.64 116.3 94
 guard 0 135.47 151.02 87
+rev botspawn 0 53.58 140.71
+rev botspawn 0 85.48 161.23
 spawn 1 132.21 127.89 20
 spawn 1 121.21 134.31 15
 spawn 1 128.86 120.54 20
@@ -845,6 +847,8 @@ guard 1 92.81 -6.14 -165
 guard 1 94.64 28.58 -161
 guard 1 71.66 -3.67 -157
 guard 1 99.55 26.68 -164
+rev botspawn 1 168.4 26.6
+rev botspawn 1 117.37 103.53
 spawn 2 91.39 5.45 90
 spawn 2 80.39 11.86 87
 spawn 2 88.03 -1.9 94
@@ -868,6 +872,8 @@ guard 2 -0.92 14.43 -85
 guard 2 -44.74 13.39 -87
 guard 2 -20.09 -6.14 -97
 guard 2 -18.26 28.58 -78
+rev botspawn 2 40.82 -43.91
+rev botspawn 2 37.63 58.66
 spawn 3 -21.51 5.45 33
 spawn 3 -32.52 11.86 28
 spawn 3 -24.87 -1.9 33
@@ -891,10 +897,20 @@ guard 3 -90.86 -133.01 -155
 guard 3 -134.68 -134.06 -142
 guard 3 -110.03 -153.59 -152
 guard 3 -108.2 -118.87 -147
+rev botspawn 3 -166.49 -50.32
+rev botspawn 3 -134.59 -79.17
+rev spawn 3 132.13 -136.87 89
+rev spawn 3 122.28 -129.68 87
+rev spawn 3 130.77 -144.15 91
+rev spawn 3 137.51 -127.23 87
+rev spawn 3 120.76 -138.53 89
+rev spawn 3 134.49 -139.65 89
+rev spawn 3 127.22 -126.05 86
+rev spawn 3 126.35 -144.14 91
 # vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]
-vehicle 1 -107.16 146.48 -90
-vehicle 1 -83.56 145.2 -90
-vehicle 2 -37 169.56 0
+fwd vehicle 1 -107.16 146.48 -90
+fwd vehicle 1 -83.56 145.2 -90
+fwd vehicle 2 -37 169.56 0
 vehicle 3 3.19 122.76 0 2
 vehicle 3 14.67 122.76 0 2
 vehicle 2 104.61 -158.02 90
@@ -903,3 +919,5 @@ vehicle 4 117.37 154.82 0
 vehicle 4 170.31 45.84 0
 vehicle 4 -8.93 12.5 0
 vehicle 4 -128.85 -152.89 0
+rev vehicle 1 91.85 -137.51 90
+rev vehicle 1 79.1 -136.23 90

@@ -147,6 +147,17 @@ impl Vehicle {
     }
 }
 
+/// Alle Fahrzeuge der Map an ihren Startplätzen, dahinter die wartenden Ersatzfahrzeuge.
+pub fn park(level: &Level) -> Vec<Vehicle> {
+    let mut all: Vec<_> = level.vehicles.iter().map(|s| Vehicle::new(*s, level)).collect();
+    all.extend(level.vehicles.iter().filter(|s| s.restock_secs > 0.0).map(|s| {
+        let mut spare = Vehicle::new(*s, level);
+        spare.wait_for_berth();
+        spare
+    }));
+    all
+}
+
 impl World {
     pub fn protected_occupant(&self, s: &Soldier) -> bool {
         s.vehicle.is_some_and(|(k, _)| !fixed_gun(self.vehicles[k].kind))
@@ -453,7 +464,7 @@ impl World {
         let yaw = wrap_angle(v.yaw + steer * 1.0 * DT);
         let (dx, dz) = (-yaw.sin() * speed * DT, -yaw.cos() * speed * DT);
         let l = &self.level;
-        let (mut x, mut z) = l.slide(v.pos.x, v.pos.z, dx, dz, 2.0);
+        let (mut x, mut z) = l.slide(v.pos.x, v.pos.z, v.pos.y, dx, dz, 2.0);
         x = x.clamp(l.xmin + 2.5, l.xmax - 2.5);
         z = z.clamp(l.zmin + 2.5, l.tankmax);
         // Neigung aus der Geländehöhe vorn/hinten und rechts/links.

@@ -92,11 +92,11 @@ var _aiming := false
 var _jump_requested := false
 var _feet := 0.0
 var _prev_feet := 0.0
+## Gleicht Treppenstufen in der Kamera aus.
+var _step_offset := 0.0
 var _vy := 0.0
 var _eye := EYE
 const JUMP := 1
-## Von höheren Kanten, etwa Brücken, fällt man (wie im Server).
-const MAX_STEP_DOWN := 0.7
 const CROUCH := 2
 var _fire_held := false
 var _aim_held := false
@@ -152,15 +152,39 @@ func _ready() -> void:
 		_leave.call_deferred("Adresse %s ist nicht erreichbar" % host)
 
 
-## Der Server bestimmt die Map; der Client erkennt sie am Hash.
-func _load_level(wanted: int) -> bool:
-	level = LevelData.load_by_hash(wanted)
-	if level == null:
+## Der Server bestimmt Map und Richtung; der Client erkennt die Map am Hash.
+func _load_level(wanted: int, from_back: bool) -> bool:
+	var loaded := LevelData.load_by_hash(wanted, from_back)
+	if loaded == null:
 		return false
+	level = loaded
+	if view != null:
+		remove_child(view)
+		view.queue_free()
 	view = LevelView.new()
 	add_child(view)
 	view.build(level)
 	view.set_goals(0, 0)
+	return true
+
+
+## Nächste Map der Reihenfolge: alles verwerfen, was sich auf die alte bezieht.
+func _change_level(s: Dictionary) -> bool:
+	if not _load_level(s.level_hash, s.reversed):
+		return false
+	for node: Node3D in _vehicles.values():
+		node.queue_free()
+	_vehicles.clear()
+	_vehicle_smoke.clear()
+	for fx in _effects:
+		fx.node.queue_free()
+	_effects.clear()
+	damage_numbers.clear()
+	snapshots.clear()
+	_pending.clear()
+	_was_vehicle = 255
+	_plane_look = Vector2.INF
+	spawn_choice = 0
 	return true
 
 
@@ -189,6 +213,12 @@ func _notification(what: int) -> void:
 
 func playing() -> bool:
 	return not latest.is_empty() and latest.phase == 0
+
+
+## Map und Startseite der nächsten Runde.
+func next_round_text() -> String:
+	var id: String = LevelData.TITLES.keys()[clampi(latest.next_map, 0, LevelData.TITLES.size() - 1)]
+	return "%s · Start: %s" % [LevelData.TITLES[id], LevelData.SIDES[id][int(latest.next_reversed)]]
 
 
 func goal_done(i: int) -> bool:
@@ -290,7 +320,11 @@ func _receive(delta: float) -> void:
 		match msg.kind:
 			Net.WELCOME:
 				if msg.nonce == _nonce and not connected:
-					if not _load_level(msg.level_hash):
+					if LevelData.code_changed():
+						net.send_bye(msg.session)
+						_leave("Das Spiel wurde aktualisiert – bitte ganz schließen und neu starten.")
+						return
+					if not _load_level(msg.level_hash, msg.reversed):
 						# Abmelden, damit der Platz auf dem Server sofort frei wird.
 						net.send_bye(msg.session)
 						_leave("Die Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
@@ -308,6 +342,9 @@ func _receive(delta: float) -> void:
 			Net.SNAPSHOT:
 				if connected:
 					_on_snapshot(msg)
+					# Beim Mapwechsel kann die Verbindung enden.
+					if not connected:
+						return
 	if connected and _silence > 5.0:
 		_leave("Verbindung zum Server verloren.")
 
@@ -319,6 +356,9 @@ func _on_snapshot(s: Dictionary) -> void:
 	var first := latest.is_empty()
 	_silence = 0.0
 	stats.snapshots += 1
+	if (s.level_hash != level.hash_value or s.reversed != level.reversed) and not _change_level(s):
+		_leave("Die nächste Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
+		return
 	latest = s
 	me = s.me
 	snapshots.append(s)
@@ -338,7 +378,7 @@ func _on_snapshot(s: Dictionary) -> void:
 			pitch = 0.0
 		if new_round:
 			feed.clear()
-			show_banner("Neue Runde")
+			show_banner("%s · Start: %s" % [level.title(), level.start_side()] + ("" if s.free else " – zum Ziel %s vorrücken" % level.objectives[0].name))
 		elif s.free:
 			show_banner("Alle Ziele einnehmen – Reihenfolge frei")
 		else:
@@ -408,25 +448,12 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var swims := _feet < LevelData.DEEP
 	var locked: bool = aiming and me.cls == 1 and cmd.slot == 0 and not swims
 	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims
-	var grounded := _vy == 0.0 and _feet <= level.footing(pos.x, pos.y, _feet) + 0.001
-	if not locked:
-		if crouching:
-			buttons &= ~LevelData.BTN_SPRINT
-		var speed := 0.5 if crouching else 1.0
-		pos = level.move_infantry(pos, _feet, cmd.yaw, buttons, DT * speed)
-		if grounded and not swims and (cmd.stance & JUMP) != 0:
-			_vy = 5.5
-			grounded = false
-	var ground := level.footing(pos.x, pos.y, _feet)
-	if grounded and _feet - ground > MAX_STEP_DOWN:
-		grounded = false
-	if not grounded:
-		_vy -= 15.0 * DT
-		_feet += _vy * DT
-	if grounded or _feet <= ground:
-		_feet = ground
-		_vy = 0.0
-	return pos
+	if crouching:
+		buttons &= ~LevelData.BTN_SPRINT
+	var moved := level.step_foot(pos, _feet, _vy, cmd.yaw, buttons, DT, 0.5 if crouching else 1.0, (cmd.stance & JUMP) != 0, locked)
+	_feet = moved[1]
+	_vy = moved[2]
+	return moved[0]
 
 
 func predicted_position() -> Vector3:
@@ -579,7 +606,11 @@ func _physics_process(_delta: float) -> void:
 	_prev_pred = _pred
 	if _was_predicting:
 		_prev_feet = _feet
+		var walking := _vy == 0.0
 		_pred = _predict_step(_pred, cmd)
+		if level.has_floors() and walking and _vy == 0.0:
+			_step_offset = clampf(_step_offset + _prev_feet - _feet, -0.6, 0.6)
+			_prev_feet = _feet
 
 
 # ---------------------------------------------------------------- Darstellung
@@ -896,7 +927,8 @@ func _update_camera(delta: float) -> void:
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth
 		var feet := lerpf(_prev_feet, _feet, Engine.get_physics_interpolation_fraction())
 		_eye = move_toward(_eye, 1.05 if me.crouching else EYE, delta * 5.0)
-		camera.position = Vector3(p.x, feet + _eye, p.y)
+		_step_offset *= exp(-delta * 14.0)
+		camera.position = Vector3(p.x, feet + _eye + _step_offset, p.y)
 		camera.rotation = Vector3(pitch + _recoil * 0.3, yaw, 0)
 		fov = 16.0 if scoped else lerpf(78.0, 62.0, ads_blend)
 		_show_gun(me.cls, slot)

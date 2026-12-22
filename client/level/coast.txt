@@ -375,17 +375,23 @@ box -22 181 5 15 5.2 8
 box -22 181 2 3 10.5 7
 box 43 170 8 15 4.5 8
 box 43 177 2 2 8.5 7
-reservevehicle 0 -52 151 0 18
-vehicle 0 -12 151 0
-vehicle 1 21 54 0
-reservevehicle 2 -24 201 0 22
-reservevehicle 3 -34 210 0 25
+fwd reservevehicle 0 -52 151 0 18
+fwd vehicle 0 -12 151 0
+fwd vehicle 1 21 54 0
+fwd reservevehicle 2 -24 201 0 22
+fwd reservevehicle 3 -34 210 0 25
+rev vehicle 1 -7 -130 180
+rev vehicle 1 7 -130 180
+rev reservevehicle 2 17 -160 180 22
+rev reservevehicle 3 0 -118 180 25
 vehicle 5 -23 134 0
 vehicle 6 -42 212 180
 vehicle 5 43 145 0
 vehicle 6 43 191 0
-botvehicle 1 -35 18 180
-botvehicle 2 31 -8 180
+fwd botvehicle 1 -35 18 180
+fwd botvehicle 2 31 -8 180
+rev botvehicle 1 64 -36 0
+rev botvehicle 2 40 -32 0
 # Strand. Sperren bleiben zwischen den beiden Auffahrten befahrbar.
 box -139 60 2.1 2.1 1.4 16
 box -130 63 2.1 2.1 1.4 16
@@ -584,3 +590,21 @@ guard 2 62 -82 180
 botspawn 2 -12 -158
 botspawn 2 0 -158
 botspawn 2 12 -158
+# Gegenrichtung: Angriff aus der roten Basis, Nachschub der Verteidiger von der Seeseite.
+rev spawn 2 -10 -150 180
+rev spawn 2 0 -150 180
+rev spawn 2 10 -150 180
+rev spawn 2 -5 -156 180
+rev spawn 2 5 -156 180
+rev spawn 2 0 -144 180
+rev spawn 2 -10 -144 180
+rev spawn 2 10 -144 180
+rev botspawn 0 -17 66
+rev botspawn 0 0.5 70
+rev botspawn 0 23 66
+rev botspawn 1 -25 -5
+rev botspawn 1 -46 5
+rev botspawn 1 -10 -5
+rev botspawn 2 25 -5
+rev botspawn 2 46 5
+rev botspawn 2 10 -5

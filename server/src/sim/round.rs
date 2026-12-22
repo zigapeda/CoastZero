@@ -73,6 +73,7 @@ impl Round {
 }
 
 impl World {
+    /// Beginnt die laufende Map und Richtung von vorn.
     pub fn restart_round(&mut self) {
         let id = self.round.id.wrapping_add(1);
         self.round = round::Round::new(&self.cfg, id, self.level.objectives.len());

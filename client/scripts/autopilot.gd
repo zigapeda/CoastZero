@@ -112,9 +112,33 @@ func _ready() -> void:
 		"silo":
 			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_talposten"], ["assault", 1], ["shot", "42_nordkehre"],
 				["assault", 2], ["shot", "43_antennenfeld"], ["assault", 3], ["shot", "44_bunkertor"], ["assault", 4], ["shot", "45_leitstand"], ["phase", 1], ["restart"]]
+		"siloback":
+			_steps = [["join", 1], ["level", "silo", true], ["shot", "80_silokammer"], ["assault", 0], ["shot", "81_leitstand"], ["assault", 1], ["assault", 2],
+				["assault", 3], ["assault", 4], ["shot", "82_talposten"], ["phase", 1], ["restart"]]
 		"frei":
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
+		"stadt":
+			# Markthalle und Platz, dann die Blickpunkte aus docs/konzepte/map-stadt, zuletzt die Kirche
+			_steps = [["join", 1], ["assault", 0], ["shot", "39_markthalle"], ["assault", 1], ["walk", 1.0, 52.0], ["look", 0.0, 6.6, 14.0], ["shot", "40_strasse"],
+				["walk", -3.0, 36.0], ["look", 5.0, 6.2, 22.0], ["shot", "41_platz"],
+				["walk", 1.0, 53.0], ["go", 1.0, 65.0, 0], ["look", 0.0, 5.5, 20.0], ["shot", "42_haus"], ["go", 1.0, 53.0, 0],
+				["walk", -8.0, 24.25], ["go", -14.0, 24.25, 0], ["go", -21.0, 24.25, 0], ["go", -21.0, 37.5, 0],
+				["go", -14.0, 37.5, 0], ["go", -14.0, 28.4, 1], ["go", -20.5, 28.4, 1], ["go", -20.5, 37.5, 1],
+				["go", -16.0, 37.5, 1], ["go", -16.0, 28.4, 2], ["go", -13.4, 28.4, 2], ["look", 8.0, 5.0, 25.0], ["shot", "43_oben"],
+				["go", -8.0, 28.4, 0],
+				["assault", 2], ["shot", "44_kirche"], ["phase", 1], ["restart"]]
+		"stadtback":
+			_steps = [["join", 1], ["level", "stadt", true], ["shot", "83_stuetzpunkt_nord"], ["assault", 0], ["shot", "84_kirche"], ["assault", 1], ["assault", 2],
+				["shot", "85_markthalle"], ["phase", 1], ["restart"]]
+		"wechsel":
+			# Küste vom Festland aus gewinnen, danach geht es auf der nächsten Map weiter.
+			_steps = [["join", 1], ["level", "coast", true], ["shot", "70_festland"], ["board", 1],
+				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"],
+				["assault", 0], ["shot", "71_ostbunker"], ["assault", 1], ["assault", 2], ["phase", 1], ["shot", "72_sieg"], ["restart"],
+				["level", "flusstal", true], ["shot", "73_nordostbasis"], ["board", 2],
+				["drive", {"buttons": UP, "secs": 3.0, "yaw": 1.57, "min_alt": 8.0, "name": "Hubschrauber steigt"}], ["leave"],
+				["assault", 0], ["shot", "74_depot"]]
 		"idle":
 			_steps = [["join", 1], ["idle", 600.0]]
 		"perf":
@@ -155,14 +179,17 @@ func _build_grid() -> void:
 			if level.too_deep(p.x, p.y):
 				_astar.set_point_solid(Vector2i(x, z), true)
 				continue
-			for b in level.blocks:
-				if b.overhead:
-					continue
-				var lo: Vector3 = b.min
-				var hi: Vector3 = b.max
-				if p.x + 0.8 > lo.x and p.x - 0.8 < hi.x and p.y + 0.8 > lo.z and p.y - 0.8 < hi.z:
-					_astar.set_point_solid(Vector2i(x, z), true)
-					break
+			if level.has_floors() and level.blocked(p.x, p.y, level.height(p.x, p.y), 0.75):
+				_astar.set_point_solid(Vector2i(x, z), true)
+	# Je Quader nur die Zellen darunter; alle Paare zu prüfen dauert auf großen Maps Sekunden.
+	for b in level.blocks:
+		if b.overhead:
+			continue
+		var lo: Vector2 = (Vector2(b.min.x, b.min.z) - Vector2(0.8, 0.8) - _astar.offset) / 2.0
+		var hi: Vector2 = (Vector2(b.max.x, b.max.z) + Vector2(0.8, 0.8) - _astar.offset) / 2.0
+		for x in range(maxi(0, floori(lo.x) + 1), mini(w, ceili(hi.x))):
+			for z in range(maxi(0, floori(lo.y) + 1), mini(h, ceili(hi.y))):
+				_astar.set_point_solid(Vector2i(x, z), true)
 
 
 func _cell(p: Vector2) -> Vector2i:
@@ -282,6 +309,18 @@ func _run_step(step: Array) -> bool:
 		"walk":
 			# Ist die Runde schon entschieden, gibt es nichts mehr zu laufen.
 			return _game.latest.phase != 0 or _walk_to(Vector2(step[1], step[2]))
+		"go":
+			# Gerade zum Punkt, auch über Treppen; prüft die Etage bei der Ankunft.
+			var way := Vector2(step[1], step[2]) - _game._pred
+			if way.length() < 0.4 and _game._vy == 0.0:
+				var storey := (_game._feet - _game.level.height(step[1], step[2])) / 3.25
+				_check(absf(storey - float(step[3])) < 0.05, "Etage %d bei %.1f/%.1f erreicht (%.2f)" % [step[3], step[1], step[2], storey])
+				return true
+			if way.length() >= 0.4:
+				_game.yaw = atan2(-way.x, -way.y)
+				_game.pitch = 0.0
+				_data.buttons = FWD
+			return false
 		"idle":
 			return _t >= float(step[1])
 		"sample":
@@ -407,6 +446,15 @@ func _run_step(step: Array) -> bool:
 				_game.press("restart")
 				_cool = 1.0
 			return false
+		"level":
+			if _t < 1.0:
+				return false
+			var base := _game.level.base_center()
+			var at := Vector2(me.pos.x, me.pos.z)
+			_check(_game.level.id == step[1] and _game.level.reversed == step[2] and at.distance_to(base) < 20.0, "Start auf %s, %s" % [_game.level.title(), _game.level.start_side()])
+			_path = PackedVector2Array()
+			_build_grid()
+			return true
 		"get_hurt":
 			if me.hp < 75:
 				_hurt_hp = me.hp

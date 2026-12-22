@@ -15,6 +15,7 @@ use std::collections::VecDeque;
 use crate::level::*;
 use crate::math::*;
 use crate::nav::Nav;
+use crate::rotation::{self, Leg, Stop};
 
 pub const TICK_RATE: u32 = 30;
 pub const DT: f32 = 1.0 / TICK_RATE as f32;
@@ -53,8 +54,8 @@ pub struct Config {
     /// Sekunden, die eine einzelne Person zum Einnehmen braucht.
     pub capture_secs: f32,
     pub seed: u64,
-    /// Kennung aus `level::MAPS`.
-    pub map: &'static str,
+    /// Mapreihenfolge; nach dem letzten Eintrag beginnt sie von vorn.
+    pub rotation: Vec<Stop>,
     /// Alle Ziele gleichzeitig offen statt eines nach dem anderen.
     pub free_order: bool,
 }
@@ -70,7 +71,7 @@ impl Default for Config {
             time_limit_s: 20 * 60,
             capture_secs: 12.0,
             seed: 1944,
-            map: MAPS[0].id,
+            rotation: vec![Stop { map: 0, back: false, both: true }],
             free_order: false,
         }
     }
@@ -173,38 +174,13 @@ pub struct Soldier {
     pub bot: Option<bots::Bot>,
 }
 
-/// Von höheren Kanten, etwa Brücken, fällt man, statt hinabzugleiten.
-const MAX_STEP_DOWN: f32 = 0.7;
-
 impl Soldier {
     fn move_on_foot(&mut self, level: &Level, stance: u8) {
-        let grounded = self.vy == 0.0 && self.pos.y <= level.footing(self.pos.x, self.pos.z, self.pos.y) + 0.001;
         let swimming = self.swimming();
         let scoped = !swimming && self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
         self.crouching = !swimming && stance & STANCE_CROUCH != 0;
-        if !scoped {
-            let (buttons, dt) = if self.crouching {
-                (self.buttons & !BTN_SPRINT, DT * 0.5)
-            } else {
-                (self.buttons, DT)
-            };
-            (self.pos.x, self.pos.z) = level.move_infantry(self.pos.x, self.pos.z, self.pos.y, self.yaw, buttons, dt);
-        }
-        let floor = level.footing(self.pos.x, self.pos.z, self.pos.y);
-        if grounded {
-            if !scoped && !swimming && stance & STANCE_JUMP != 0 {
-                self.vy = 5.5;
-            } else if self.pos.y - floor <= MAX_STEP_DOWN {
-                self.pos.y = floor;
-                return;
-            }
-        }
-        self.vy -= 15.0 * DT;
-        self.pos.y += self.vy * DT;
-        if self.pos.y <= floor {
-            self.pos.y = floor;
-            self.vy = 0.0;
-        }
+        let (buttons, pace) = if self.crouching { (self.buttons & !BTN_SPRINT, 0.5) } else { (self.buttons, 1.0) };
+        (self.pos, self.vy) = level.step_foot(self.pos, self.vy, self.yaw, buttons, DT, pace, stance & STANCE_JUMP != 0, scoped);
     }
 
     /// Im tiefen Wasser: langsamer, ohne Waffen, Ducken und Springen.
@@ -285,6 +261,9 @@ pub const HEAL_COOLDOWN: f32 = 8.0;
 
 pub struct World {
     pub cfg: Config,
+    /// Alle Runden der Mapreihenfolge und die laufende.
+    legs: Vec<Leg>,
+    leg: usize,
     pub level: Level,
     pub nav: Nav,
     pub rng: Rng,
@@ -306,18 +285,16 @@ impl World {
     pub fn new(mut cfg: Config) -> World {
         cfg.bots = cfg.bots.min(MAX_BOTS);
         cfg.max_players = cfg.max_players.clamp(1, MAX_HUMANS);
-        let level = Level::named(cfg.map).expect("unbekannte Map");
+        let legs = rotation::legs(&cfg.rotation);
+        let level = Level::load(legs[0].map, legs[0].reversed);
         let nav = Nav::build(&level);
         let rng = Rng::new(cfg.seed);
-        let mut vehicles: Vec<_> = level.vehicles.iter().map(|s| vehicles::Vehicle::new(*s, &level)).collect();
-        vehicles.extend(level.vehicles.iter().filter(|s| s.restock_secs > 0.0).map(|s| {
-            let mut spare = vehicles::Vehicle::new(*s, &level);
-            spare.wait_for_berth();
-            spare
-        }));
+        let vehicles = vehicles::park(&level);
         let round = round::Round::new(&cfg, 0, level.objectives.len());
         let mut w = World {
             cfg,
+            legs,
+            leg: 0,
             level,
             nav,
             rng,
@@ -334,6 +311,35 @@ impl World {
         };
         w.spawn_all_bots();
         w
+    }
+
+    /// Die laufende Runde der Mapreihenfolge.
+    pub fn leg(&self) -> Leg {
+        self.legs[self.leg]
+    }
+
+    fn next_index(&self) -> usize {
+        (self.leg + 1) % self.legs.len()
+    }
+
+    pub fn next_leg(&self) -> Leg {
+        self.legs[self.next_index()]
+    }
+
+    /// Nächste Runde der Reihenfolge, bei Bedarf auf einer anderen Map oder von der anderen Seite.
+    fn next_round(&mut self) {
+        let before = self.leg();
+        self.leg = self.next_index();
+        let now = self.leg();
+        if now != before {
+            self.level = Level::load(now.map, now.reversed);
+            self.nav = Nav::build(&self.level);
+            self.vehicles = vehicles::park(&self.level);
+            for s in &mut self.soldiers {
+                s.vehicle = None;
+            }
+        }
+        self.restart_round();
     }
 
     pub fn humans(&self) -> usize {
@@ -471,7 +477,7 @@ impl World {
         self.step_devices();
         self.step_round();
         if std::mem::take(&mut self.restart_pending) {
-            self.restart_round();
+            self.next_round();
         }
 
         let slot = self.tick as usize % HISTORY;
@@ -573,11 +579,10 @@ impl World {
 
     pub fn spawn_at(&mut self, i: usize, spots: Vec<Spot>) {
         let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];
-        let y = self.level.height(spot.x, spot.z);
         let s = &mut self.soldiers[i];
         let want = s.human.as_ref().map(|h| Class::from_u8(h.wanted_class)).unwrap_or(s.class);
         s.class = want;
-        s.pos = v3(spot.x, y, spot.z);
+        s.pos = v3(spot.x, spot.y, spot.z);
         s.vy = 0.0;
         s.crouching = false;
         s.yaw = spot.yaw;
