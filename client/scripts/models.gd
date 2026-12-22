@@ -395,8 +395,12 @@ static func _sensor(p: Node3D) -> void:
 
 
 ## Was in der Welt liegt oder fliegt; Typen wie in server/src/sim/gear.rs.
-static func device(kind: int) -> Node3D:
+## Gelegte Geräte der Bots tragen eine rote Marke, damit man sie von eigenen unterscheidet.
+static func device(kind: int, enemy := false) -> Node3D:
 	var root := Node3D.new()
+	if enemy and kind >= 4:
+		box(root, Vector3(0.14, 0.14, 0.14), Vector3(0, 0.75, 0), "enemy", true)
+		box(root, Vector3(0.03, 0.7, 0.03), Vector3(0, 0.35, 0), "dark")
 	match kind:
 		0:
 			_grenade(root, "hull")
@@ -431,27 +435,26 @@ const ENGINEER_PACK := preload("res://models/rucksack_mechaniker.glb")
 const WEAPON_AT := Vector3(0.12, 1.2, -0.4)
 
 
-## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man an Helmabdeckung und Rückenlast.
+## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten an Helmabdeckung und Rückenlast.
 static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true) -> Node3D:
 	var root := Node3D.new()
 	var body := SoldierRig.new()
 	root.add_child(body)
 	body.build(COLORS["enemy"] if bot else null)
 	var gear := pivot(body.upper, Vector3.ZERO, "Gear")
-	if bot:
-		if rocket:
-			var tube := cylinder(gear, 0.09, 1.1, Vector3(0.18, 1.35, 0.46), "hull")
-			tube.rotation.z = 0.5
-	else:
-		box(body.helmet, Vector3(0.4, 0.05, 0.4), Vector3(0, 1.82, 0.04), ["ally", "hull", "medic", "tracer"][clampi(cls, 0, 3)])
-		match cls:
-			1:  # Umhang
-				box(gear, Vector3(0.62, 0.85, 0.06), Vector3(0, 1.02, 0.41), "hull")
-			2, 3:
-				var pack: Node3D = (MEDIC_PACK if cls == 2 else ENGINEER_PACK).instantiate()
-				pack.scale = Vector3.ONE * 0.72
-				pack.position = Vector3(0, 0.76, 0.38)
-				body.upper.add_child(pack)
+	if rocket:
+		var tube := cylinder(gear, 0.09, 1.1, Vector3(0.18, 1.35, 0.56), "hull")
+		tube.rotation.z = 0.5
+	# Bots schwimmen nicht; ihre Abdeckung darf mit der Ausrüstung verschmelzen.
+	box(gear if bot else body.helmet, Vector3(0.4, 0.05, 0.4), Vector3(0, 1.82, 0.04), ["enemy" if bot else "ally", "hull", "medic", "tracer"][clampi(cls, 0, 3)])
+	match cls:
+		1:  # Umhang
+			box(gear, Vector3(0.62, 0.85, 0.06), Vector3(0, 1.02, 0.41), "hull")
+		2, 3:
+			var pack: Node3D = (MEDIC_PACK if cls == 2 else ENGINEER_PACK).instantiate()
+			pack.scale = Vector3.ONE * 0.72
+			pack.position = Vector3(0, 0.76, 0.38)
+			body.upper.add_child(pack)
 	if armed:
 		weapon(gear, cls, WEAPON_AT, false, slot)
 	bake(gear)

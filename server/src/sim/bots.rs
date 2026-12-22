@@ -1,10 +1,12 @@
-//! Verteidiger-Bots: Wache → Alarm/Gefecht → Suche → Rückkehr.
+//! Verteidiger-Bots: Wache → Alarm/Gefecht → Suche → Rückkehr. Klassenrollen stehen in `tactics`.
 
 use super::combat::Shot;
+use super::tactics::{burst, skill, Job, Use};
 use super::vehicles::{fixed_gun, muzzle_height, KIND_HELI, KIND_TANK};
 use super::*;
 
 const VIEW_RANGE: f32 = 65.0;
+const SNIPER_VIEW_RANGE: f32 = 85.0;
 const VEHICLE_VIEW_RANGE: f32 = 90.0;
 const LEASH: f32 = 28.0;
 const BOT_SPEED: f32 = 3.6;
@@ -44,9 +46,27 @@ pub struct Bot {
     pub mode_t: f32,
     pub stuck_t: f32,
     pub stuck_pos: V3,
-    pub rocket: bool,
     pub rocket_cd: f32,
+    pub job: Option<Job>,
+    pub job_t: f32,
+    pub job_cd: f32,
+    /// Gezogene Ausrüstung: Slot und Einsatz.
+    pub using: Option<(u8, Use)>,
+    pub gadget_cd: f32,
     vehicle_retry: f32,
+}
+
+impl Bot {
+    /// Nach Wiedereinstieg oder Wiederbelebung: alles Angefangene vergessen und zum Posten.
+    pub fn stand_up(&mut self, pos: V3) {
+        self.mode = Mode::Return;
+        self.foe = None;
+        self.job = None;
+        self.using = None;
+        self.stuck_t = 0.0;
+        self.stuck_pos = pos;
+        self.vehicle_retry = 0.0;
+    }
 }
 
 impl World {
@@ -61,6 +81,10 @@ impl World {
         let cur = self.round.stage.min(last);
         if self.level.defend_all_stages {
             let remaining = last - cur + 1;
+            // Wenige Bots halten geschlossen das umkämpfte Ziel, statt sich einzeln zu verlieren.
+            if self.target_bots() < remaining * 2 - 1 {
+                return (cur, self.guard_for(cur, k));
+            }
             // Je ein Bot an jeder hinteren Stellung, danach liegt der Schwerpunkt vorne.
             let lane = k % (remaining * 2 - 1);
             let stage = cur + if lane < remaining { lane } else { 0 };
@@ -120,28 +144,21 @@ impl World {
 
     /// So viele Verteidiger soll die Runde gerade haben.
     pub fn target_bots(&self) -> usize {
-        if self.cfg.auto_bots {
-            let base = 8 + 3 * self.humans().saturating_sub(1);
-            // Bei freier Reihenfolge verteilen sie sich, also braucht jedes offene Ziel genug.
-            let spread = if self.round.free_order {
-                (0..self.round.stages).filter(|k| self.round.is_open(*k)).count() * (3 + self.humans().max(1))
-            } else {
-                0
-            };
-            base.max(spread).min(self.cfg.bots)
-        } else {
-            self.cfg.bots
+        match self.cfg.bots_per_player {
+            Some(ratio) => (ratio * self.humans().max(1)).min(self.cfg.bots),
+            None => self.cfg.bots,
         }
     }
 
     fn new_bot(&self, k: usize) -> Soldier {
         let (stage, guard, post) = self.placement(k);
         let id = FIRST_BOT_ID + k as u8;
-        let mut s = World::blank_soldier(id, TEAM_BOTS, Class::Rifle, format!("Garde {}", k + 1));
+        let mut s = World::blank_soldier(id, TEAM_BOTS, World::role(k), format!("Garde {}", k + 1));
         s.pos = v3(post.0, self.level.floor_at(post.0, post.1, self.level.guards[guard].y), post.1);
         s.history = [s.pos; HISTORY];
         s.yaw = self.level.guards[guard].yaw;
         s.alive = true;
+        s.equip();
         s.bot = Some(Bot {
             stage,
             guard,
@@ -156,8 +173,13 @@ impl World {
             mode_t: 0.0,
             stuck_t: 0.0,
             stuck_pos: s.pos,
-            rocket: k % 5 == 4,
             rocket_cd: 4.0,
+            job: None,
+            job_t: 0.0,
+            job_cd: 0.0,
+            using: None,
+            // Versetzt, damit nicht alle zugleich werfen und legen.
+            gadget_cd: 2.0 + (k % 5) as f32,
             vehicle_retry: 0.0,
         });
         s
@@ -228,8 +250,8 @@ impl World {
             return;
         }
         let spot = spots[self.rng.next_u64() as usize % spots.len()];
-        // Mit mehr Menschen kommt der Nachschub schneller.
-        self.reinforce_cd[stage] = 3.0 / (1.0 + self.humans().saturating_sub(1) as f32 / 3.0);
+        // Das Tempo wächst wie die Botzahl mit den Menschen.
+        self.reinforce_cd[stage] = 3.0 / self.humans().max(1) as f32;
         let mut x = spot.x + self.rng.range(-1.5, 1.5);
         if self.level.overlaps_block(x, spot.z, BODY_HALF) || self.level.too_deep(x, spot.z) {
             x = spot.x;
@@ -241,12 +263,9 @@ impl World {
         s.alive = true;
         s.chute = false;
         s.hp = 100.0;
-        let b = s.bot.as_mut().unwrap();
-        b.mode = Mode::Return;
-        b.foe = None;
-        b.stuck_t = 0.0;
-        b.stuck_pos = s.pos;
-        b.vehicle_retry = 0.0;
+        s.down_t = 0.0;
+        s.equip();
+        s.bot.as_mut().unwrap().stand_up(s.pos);
     }
 
     /// Treffer: zum Schützen drehen, ihn suchen und Nachbarn warnen.
@@ -267,7 +286,7 @@ impl World {
         }
     }
 
-    fn foe_point(&self, foe: Foe) -> Option<V3> {
+    pub fn foe_point(&self, foe: Foe) -> Option<V3> {
         match foe {
             Foe::Soldier(id) => {
                 let s = &self.soldiers[self.index_of(id)?];
@@ -280,27 +299,43 @@ impl World {
         }
     }
 
+    /// Am Sammelpunkt unbehelligt, solange der Mensch nicht schießt.
+    fn sheltered(&self, o: &Soldier) -> bool {
+        o.fired_t > 3.0 && self.level.spawns.iter().any(|p| {
+            p.stage == 0 && (p.x - o.pos.x).hypot(p.z - o.pos.z) < SPAWN_SHELTER
+        })
+    }
+
+    /// Von einem Bot-Sensor gemeldeter Mensch in der Nähe des Bots.
+    fn sensed(&self, i: usize) -> Option<V3> {
+        let pos = self.soldiers[i].pos;
+        self.soldiers.iter()
+            .filter(|o| o.exposed && o.alive && o.team == TEAM_PLAYERS && !self.protected_occupant(o) && !self.sheltered(o))
+            .map(|o| (o.pos.sub(pos).len(), o.chest()))
+            .filter(|(d, _)| *d < LEASH)
+            .min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1)
+    }
+
     /// Nächstes sichtbares Ziel; außerhalb des Gefechts nur im Sichtfeld oder ganz nah.
     fn sense(&self, i: usize) -> Option<Foe> {
         let s = &self.soldiers[i];
         let eye = s.pos.add(v3(0.0, EYE, 0.0));
         let b = s.bot.as_ref().unwrap();
         let alert = b.mode != Mode::Guard;
+        let rocket = s.class == Class::Engineer && s.charges[1] > 0;
+        let view = if s.class == Class::Sniper { SNIPER_VIEW_RANGE } else { VIEW_RANGE };
         let mut found: Vec<(f32, Foe, V3)> = vec![];
-        let sheltered = |o: &Soldier| o.fired_t > 3.0 && self.level.spawns.iter().any(|p| {
-            p.stage == 0 && (p.x - o.pos.x).hypot(p.z - o.pos.z) < SPAWN_SHELTER
-        });
         for o in &self.soldiers {
-            if o.team != TEAM_PLAYERS || !o.alive || self.protected_occupant(o) || sheltered(o) {
+            if o.team != TEAM_PLAYERS || !o.alive || self.protected_occupant(o) || self.sheltered(o) {
                 continue;
             }
             let p = o.chest();
             let d = p.sub(eye).len();
-            if d > VIEW_RANGE {
+            if d > view {
                 continue;
             }
             let off = wrap_angle(yaw_pitch_to(eye, p).0 - s.yaw).abs();
-            if !alert && d > 12.0 && off > 1.75 {
+            if !alert && !o.exposed && d > 12.0 && off > 1.75 {
                 continue;
             }
             found.push((d, Foe::Soldier(o.id), p));
@@ -314,7 +349,7 @@ impl World {
             if d <= VEHICLE_VIEW_RANGE {
                 // Raketenschützen bevorzugen Fahrzeuge; ohne geladene Granate
                 // lohnt ein Panzer für die anderen kaum.
-                let weight = if b.rocket {
+                let weight = if rocket {
                     0.3
                 } else if v.kind == vehicles::KIND_TANK && b.rocket_cd > 0.0 {
                     3.0
@@ -334,6 +369,7 @@ impl World {
         }
         if !self.soldiers[i].alive {
             self.soldiers[i].respawn_t -= DT;
+            self.soldiers[i].down_t = (self.soldiers[i].down_t - DT).max(0.0);
             if self.soldiers[i].respawn_t <= 0.0 {
                 self.try_respawn_bot(i);
             }
@@ -343,10 +379,15 @@ impl World {
         let b = self.soldiers[i].bot.as_mut().unwrap();
         b.rocket_cd -= DT;
         b.vehicle_retry -= DT;
+        b.job_cd -= DT;
+        b.gadget_cd -= DT;
         if (self.tick + id as u32) % SENSE_EVERY == 0 {
             let seen = self.sense(i);
-            let diff = self.cfg.difficulty;
-            let reaction = if diff >= 2 { 0.4 } else { 0.8 } + self.rng.range(0.0, 0.3);
+            // Ein Scharfschütze zielt länger.
+            let steady = if self.soldiers[i].class == Class::Sniper { 0.5 } else { 0.0 };
+            let reaction = skill(self.cfg.difficulty).reaction + steady + self.rng.range(0.0, 0.3);
+            // Die Hälfte geht Sensormeldungen nach, die anderen halten den Posten.
+            let hint = if seen.is_none() && id % 2 == 0 && self.cfg.difficulty > 0 { self.sensed(i) } else { None };
             let point = seen.and_then(|f| self.foe_point(f));
             let b = self.soldiers[i].bot.as_mut().unwrap();
             if let (Some(f), Some(p)) = (seen, point) {
@@ -361,6 +402,13 @@ impl World {
                 b.unseen_t = 0.0;
             } else if b.mode == Mode::Combat {
                 b.unseen_t += SENSE_EVERY as f32 * DT;
+            } else if let Some(p) = hint.filter(|_| b.mode == Mode::Guard && b.job.is_none()) {
+                b.mode = Mode::Search;
+                b.mode_t = 0.0;
+                b.last_known = p;
+            }
+            if self.soldiers[i].vehicle.is_none() {
+                self.bot_think(i);
             }
         }
         if let Some((vehicle, 0)) = self.soldiers[i].vehicle {
@@ -369,7 +417,13 @@ impl World {
             }
             return;
         }
+        if self.bot_use(i) || self.bot_work(i) {
+            return;
+        }
         let mode = self.soldiers[i].bot.as_ref().unwrap().mode;
+        if mode != Mode::Combat {
+            self.bot_tidy(i);
+        }
         if matches!(mode, Mode::Guard | Mode::Return) && self.bot_seek_vehicle(i) {
             return;
         }
@@ -497,7 +551,10 @@ impl World {
             let approach = target.map_or(distance > 15.0, |p| p.sub(pos).len_xz() > 25.0);
             lift | if approach && height > 7.0 && wrap_angle(aim - yaw).abs() < 0.36 { BTN_FWD } else { 0 }
         } else {
-            route.map_or(0, |(x, z)| {
+            // Turm-MG in kurzen Stößen gegen Fußtruppen, auch während die Kanone lädt.
+            let infantry = matches!(b.foe, Some(Foe::Soldier(_)));
+            let mg = kind == KIND_TANK && infantry && target.is_some() && aligned && in_arc && b.reaction <= 0.0 && self.tick % 45 < 10;
+            (if mg { BTN_UP } else { 0 }) | route.map_or(0, |(x, z)| {
                 let turn = wrap_angle(yaw_pitch_to(pos, v3(x, pos.y, z)).0 - yaw);
                 let steer = if turn > 0.09 { BTN_LEFT } else if turn < -0.09 { BTN_RIGHT } else { 0 };
                 steer | if turn.abs() < 0.72 { BTN_FWD } else { 0 }
@@ -560,51 +617,48 @@ impl World {
             let floor = if self.level.solids.boxes.is_empty() {
                 (!self.level.too_deep(x, z)).then(|| self.level.height(x, z))
             } else {
-                self.level.walk_clear(pos, x, z)
+                self.level.walk_clear(pos, x, z).filter(|y| !self.leaves_net(pos, v3(x, *y, z)))
             };
             if let Some(y) = floor {
                 self.soldiers[i].pos = v3(x, y, z);
             }
         }
+        self.bot_pick_gun(i, point.sub(eye).len());
         let s = &mut self.soldiers[i];
         s.yaw = yaw;
         s.pitch = tp;
         let b = s.bot.as_mut().unwrap();
         b.reaction -= DT;
         b.pause -= DT;
-        if b.reaction > 0.0 || b.pause > 0.0 || unseen > 0.0 || wrap_angle(ty - yaw).abs() > 0.2 {
+        if b.reaction > 0.0 || b.pause > 0.0 || unseen > 0.0 || s.cooldown > 0.0 || s.reload_t > 0.0 || wrap_angle(ty - yaw).abs() > 0.2 {
             return;
         }
-        let diff = self.cfg.difficulty;
-        // Raketenschützen feuern auf jedes Fahrzeug; alle anderen haben gegen den Panzer
+        // Mechaniker haben die Panzerfaust (siehe `tactics`); alle anderen haben gegen den Panzer
         // eine schwächere Granate mit langer Ladezeit, damit er nie unverwundbar ist.
         let tank = matches!(foe, Foe::Vehicle(v) if self.vehicles[v].kind == vehicles::KIND_TANK);
-        if matches!(foe, Foe::Vehicle(_)) && (b.rocket || tank) && b.rocket_cd <= 0.0 {
-            let (cooldown, damage) = if b.rocket { (6.0, 90.0) } else { (14.0, 45.0) };
-            b.rocket_cd = cooldown;
+        if tank && s.class != Class::Engineer && b.rocket_cd <= 0.0 {
+            b.rocket_cd = 14.0;
             b.pause = 1.0;
-            self.bot_rocket(i, eye, point, damage);
+            self.bot_rocket(i, eye, point, 45.0);
             return;
         }
+        let how = burst(s.class, s.slot);
         if b.burst == 0 {
-            b.burst = 3 + (self.rng.next_u64() % 3) as u8;
+            b.burst = how.shots + (self.rng.next_u64() % (how.extra as u64 + 1)) as u8;
         }
         b.burst -= 1;
-        b.pause = if b.burst == 0 { self.rng.range(0.7, 1.4) } else { 0.18 };
+        b.pause = if b.burst == 0 { self.rng.range(how.pause.0, how.pause.1) } else { how.interval };
         s.fired_t = 0.0;
-        let spread = if diff >= 2 { 0.025 } else { 0.04 };
-        let damage = match diff {
-            0 => 0.0,
-            1 => 7.0,
-            _ => 11.0,
-        };
+        s.ammo[s.slot as usize] -= 1;
+        let set = skill(self.cfg.difficulty);
+        let (spread, damage) = (set.spread * how.spread, set.bullet * how.damage);
         let vehicle_damage = match foe {
-            Foe::Vehicle(_) if diff > 0 => 4.0,
+            Foe::Vehicle(_) if damage > 0.0 => 4.0,
             Foe::Vehicle(_) => 0.001,
             _ => 0.0,
         };
         let dir = dir_from(ty + self.rng.range(-spread, spread), tp + self.rng.range(-spread, spread));
-        self.fire(Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 90.0, damage, rewind: 0.0, vehicle_damage, kind: combat::Damage::Bullet });
+        self.fire(Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 100.0, damage, rewind: 0.0, vehicle_damage, kind: combat::Damage::Bullet });
     }
 
     fn bot_rocket(&mut self, i: usize, eye: V3, point: V3, damage: f32) {
@@ -627,8 +681,13 @@ impl World {
         self.explode(end, 3.0, 45.0, TEAM_BOTS, id, direct);
     }
 
+    /// Von dort käme der Bot zu Fuß nicht mehr zurück.
+    fn leaves_net(&self, from: V3, to: V3) -> bool {
+        self.nav.on_net(from) && !self.nav.on_net(to)
+    }
+
     /// Schritt in Richtung eines Punktes mit Kollision; liefert true bei Ankunft (näher als `reach`).
-    fn bot_walk(&mut self, i: usize, x: f32, z: f32, reach: f32) -> bool {
+    pub fn bot_walk(&mut self, i: usize, x: f32, z: f32, reach: f32) -> bool {
         let s = &self.soldiers[i];
         let (dx, dz) = (x - s.pos.x, z - s.pos.z);
         let d = dx.hypot(dz);
@@ -640,7 +699,7 @@ impl World {
         let (mut nx, mut nz) = self.level.slide(s.pos.x, s.pos.z, feet, dx / d * step, dz / d * step, BODY_HALF);
         let mut y = if self.level.solids.boxes.is_empty() { self.level.height(nx, nz) } else { self.level.floor_at(nx, nz, feet) };
         // Bots springen nicht von Kanten und stoßen sich nicht den Kopf.
-        if !self.level.solids.boxes.is_empty() && (feet - y > STEP_UP || self.level.blocked(nx, nz, y, BODY_HALF)) {
+        if !self.level.solids.boxes.is_empty() && (feet - y > STEP_UP || self.level.blocked(nx, nz, y, BODY_HALF) || self.leaves_net(s.pos, v3(nx, y, nz))) {
             (nx, nz, y) = (s.pos.x, s.pos.z, feet);
         }
         let want = (-dx).atan2(-dz);

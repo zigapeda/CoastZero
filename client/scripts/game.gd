@@ -869,7 +869,7 @@ func _update_devices(_delta: float) -> void:
 		if rec.is_empty() or rec.type != b.type:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.device(b.type)
+			var node := Models.device(b.type, b.bot)
 			add_child(node)
 			node.position = b.pos
 			rec = {"node": node, "type": b.type}

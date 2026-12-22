@@ -34,20 +34,20 @@ func _run() -> void:
 	if not (rows.get_child(0).get_child(5) as Button).disabled:
 		_expect("letzte Map entfernbar", "gesperrt")
 	# Gespeicherte Listen kommen unverändert zurück, unbekannte Maps fallen weg.
-	var saved: Node = script.new("flugplatz:back:both,mond:front:both,coast:front:once", "free")
+	var saved: Node = script.new("flugplatz:back:both,mond:front:both,coast:front:once", "free", 5, 2)
 	root.add_child(saved)
 	_expect(saved.rotation_text(), "flugplatz:back:both,coast:front:once")
 	var sent := []
-	saved.host_requested.connect(func(rotation: String, mode: String) -> void: sent.append_array([rotation, mode]))
+	saved.host_requested.connect(func(rotation: String, mode: String, bots: int, difficulty: int) -> void: sent.append_array([rotation, mode, bots, difficulty]))
 	saved._host.pressed.emit()
-	_expect(str(sent), str(["flugplatz:back:both,coast:front:once", "free"]))
+	_expect(str(sent), str(["flugplatz:back:both,coast:front:once", "free", 5, 2]))
 	# Erlaubt eine Map "frei" nicht, gilt für alle die feste Reihenfolge.
 	var fixed: Node = script.new("coast:front:both,silo:back:once", "free")
 	root.add_child(fixed)
 	sent.clear()
-	fixed.host_requested.connect(func(rotation: String, mode: String) -> void: sent.append_array([rotation, mode]))
+	fixed.host_requested.connect(func(rotation: String, mode: String, bots: int, difficulty: int) -> void: sent.append_array([rotation, mode, bots, difficulty]))
 	fixed._host.pressed.emit()
-	_expect(str(sent), str(["coast:front:both,silo:back:once", "ordered"]))
+	_expect(str(sent), str(["coast:front:both,silo:back:once", "ordered", 3, 1]))
 	if not _failed:
 		print("ok   Mapreihenfolge im Hostmenü")
 	quit(1 if _failed else 0)

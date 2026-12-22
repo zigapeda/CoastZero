@@ -1,18 +1,25 @@
 extends VBoxContainer
-## Eigenes Spiel: Mapreihenfolge mit Startseite je Map, Modus und Startknopf.
+## Eigenes Spiel: Mapreihenfolge mit Startseite je Map, Modus, Bots, Schwierigkeit und Startknopf.
 
 ## rotation ist die Liste für `--map` des Servers, etwa "coast:back:both,flusstal:front:once".
-signal host_requested(rotation: String, mode: String)
+signal host_requested(rotation: String, mode: String, bots_per_player: int, difficulty: int)
 
 const MODES := ["ordered", "free"]
 const LIST_HEIGHT := 112.0
+## Wie BOTS_PER_PLAYER im Server.
+const DEFAULT_BOTS := 3
+const MAX_BOTS_PER_PLAYER := 12
+## Reihenfolge wie `--difficulty` des Servers.
+const DIFFICULTIES := ["Übung (kein Schaden)", "Normal", "Schwer", "Extrem"]
 
 var _rows := VBoxContainer.new()
 var _mode := OptionButton.new()
+var _bots := OptionButton.new()
+var _difficulty := OptionButton.new()
 var _host := Button.new()
 
 
-func _init(rotation := "", mode := "ordered") -> void:
+func _init(rotation := "", mode := "ordered", bots_per_player := DEFAULT_BOTS, difficulty := 1) -> void:
 	var head := HBoxContainer.new()
 	add_child(head)
 	var title := Label.new()
@@ -32,6 +39,21 @@ func _init(rotation := "", mode := "ordered") -> void:
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_rows)
 
+	var defence := HBoxContainer.new()
+	add_child(defence)
+	for n in range(1, MAX_BOTS_PER_PLAYER + 1):
+		_bots.add_item("%d %s je Spieler" % [n, "Bot" if n == 1 else "Bots"])
+	_bots.select(clampi(bots_per_player, 1, MAX_BOTS_PER_PLAYER) - 1)
+	_bots.tooltip_text = "Mit jedem Spieler kommen so viele Bots dazu (höchstens 48 insgesamt)"
+	_bots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	defence.add_child(_bots)
+	for level: String in DIFFICULTIES:
+		_difficulty.add_item(level)
+	_difficulty.select(clampi(difficulty, 0, DIFFICULTIES.size() - 1))
+	_difficulty.tooltip_text = "Schwierigkeit: Reaktion, Treffsicherheit und Schaden der Bots"
+	_difficulty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	defence.add_child(_difficulty)
+
 	var bottom := HBoxContainer.new()
 	add_child(bottom)
 	for id: String in MODES:
@@ -40,7 +62,7 @@ func _init(rotation := "", mode := "ordered") -> void:
 	bottom.add_child(_mode)
 	_host.text = "Server starten & beitreten"
 	_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_host.pressed.connect(func() -> void: host_requested.emit(rotation_text(), MODES[_mode.selected]))
+	_host.pressed.connect(func() -> void: host_requested.emit(rotation_text(), MODES[_mode.selected], _bots.selected + 1, _difficulty.selected))
 	bottom.add_child(_host)
 
 	for entry in rotation.split(",", false):

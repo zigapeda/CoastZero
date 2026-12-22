@@ -707,11 +707,7 @@ impl World {
             return;
         }
         v.cooldown = FLAK_BOT_INTERVAL + v.cooldown.max(-DT);
-        let damage = match self.cfg.difficulty {
-            0 => 0.001,
-            1 => 22.0,
-            _ => 35.0,
-        } * if kind == KIND_HELI { 0.5 } else { 1.0 };
+        let damage = tactics::skill(self.cfg.difficulty).flak * if kind == KIND_HELI { 0.5 } else { 1.0 };
         let dir = dir_from(yaw + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD), pitch + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD));
         // Die Granate zerlegt sich auf Höhe des Ziels, auch wenn sie danebengeht.
         self.fire_as(Shot { shooter: gunner_id, team: TEAM_BOTS, origin: muzzle, dir, range: dist + 3.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: Damage::Flak }, SHOT_FLAK);
@@ -788,11 +784,7 @@ impl World {
     }
 
     fn bot_vehicle_power(&self) -> f32 {
-        match self.cfg.difficulty {
-            0 => 0.0,
-            1 => 0.28,
-            _ => 0.45,
-        }
+        tactics::skill(self.cfg.difficulty).vehicle
     }
 }
 

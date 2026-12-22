@@ -10,7 +10,7 @@ use std::time::Duration;
 use coastzero_server::level::{Level, MAPS, MODES};
 use coastzero_server::rotation::{self, Stop};
 use coastzero_server::server::{NetSim, Server};
-use coastzero_server::sim::{Config, MAX_BOTS, MAX_HUMANS};
+use coastzero_server::sim::{Config, BOTS_PER_PLAYER, MAX_BOTS, MAX_DIFFICULTY, MAX_HUMANS};
 
 const HELP: &str = "Coast Zero – LAN-Server
 
@@ -24,10 +24,12 @@ const HELP: &str = "Coast Zero – LAN-Server
                      frei, alle Ziele gleichzeitig offen (fragt ebenfalls nach)
   --port N           UDP-Port (Standard 47800)
   --bind IP          Lausch-Adresse (Standard 0.0.0.0)
-  --bots N|auto      Verteidiger-Bots: feste Zahl 0..48 oder auto (Standard):
-                     8 für eine Person, +3 je weiterer
+  --bots-per-player N  Verteidiger-Bots je Mensch, 1..48 (Standard 3). Die Zahl wächst
+                     und sinkt mit den Spielern, höchstens 48 insgesamt
+  --bots N           stattdessen eine feste Zahl 0..48, egal wie viele mitspielen
   --max-players N    1..16 (Standard 8)
-  --difficulty N     0 = Bots ohne Schaden, 1 = normal, 2 = hart (Standard 1)
+  --difficulty N     0 = Bots ohne Schaden, 1 = normal, 2 = schwer, 3 = extrem
+                     (Standard 1)
   --tickets N        gemeinsamer Nachschub; +10 je weiterer Person (Standard 30)
   --time-limit S     Rundenzeit in Sekunden (Standard 1200)
   --capture-secs S   Einnahmedauer für eine Person (Standard 12)
@@ -97,7 +99,7 @@ fn main() {
         }
         return;
     }
-    let mut cfg = Config { auto_bots: true, bots: MAX_BOTS, ..Config::default() };
+    let mut cfg = Config { bots_per_player: Some(BOTS_PER_PLAYER), bots: MAX_BOTS, ..Config::default() };
     let mut netsim = NetSim::default();
     let (mut bind, mut port, mut stats) = ("0.0.0.0".to_string(), 47800u16, 10u64);
     let (mut map, mut mode, mut vectors) = (None, None, false);
@@ -136,10 +138,11 @@ fn main() {
             "--hosted-ready" => hosted_ready = Some(value),
             "--port" => port = num(&a, &value),
             "--bind" => bind = value,
-            "--bots" if value == "auto" => (cfg.auto_bots, cfg.bots) = (true, MAX_BOTS),
-            "--bots" => (cfg.auto_bots, cfg.bots) = (false, num::<usize>(&a, &value).min(MAX_BOTS)),
+            "--bots" if value == "auto" => (cfg.bots_per_player, cfg.bots) = (Some(BOTS_PER_PLAYER), MAX_BOTS),
+            "--bots" => (cfg.bots_per_player, cfg.bots) = (None, num::<usize>(&a, &value).min(MAX_BOTS)),
+            "--bots-per-player" => (cfg.bots_per_player, cfg.bots) = (Some(num::<usize>(&a, &value).clamp(1, MAX_BOTS)), MAX_BOTS),
             "--max-players" => cfg.max_players = num::<usize>(&a, &value).clamp(1, MAX_HUMANS),
-            "--difficulty" => cfg.difficulty = num::<u8>(&a, &value).min(2),
+            "--difficulty" => cfg.difficulty = num::<u8>(&a, &value).min(MAX_DIFFICULTY),
             "--tickets" => cfg.tickets = num(&a, &value),
             "--time-limit" => cfg.time_limit_s = num(&a, &value),
             "--capture-secs" => cfg.capture_secs = num::<f32>(&a, &value).max(0.5),
@@ -183,7 +186,7 @@ fn main() {
     } else {
         format!("{bind}:{port}")
     };
-    let bots = if cfg.auto_bots { "auto".to_string() } else { cfg.bots.to_string() };
+    let bots = cfg.bots_per_player.map_or(cfg.bots.to_string(), |n| format!("{n} je Spieler"));
     let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}", l.id(), l.side())).collect();
     let summary = format!("Maps {} · Modus {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Tickets {}", rounds.join(" → "), if cfg.free_order { "frei" } else { "Reihenfolge" }, cfg.max_players, cfg.difficulty, cfg.tickets);
     let mut server = match Server::bind(&addr, cfg, netsim) {

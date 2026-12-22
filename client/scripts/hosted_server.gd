@@ -4,14 +4,15 @@ var _process := {}
 var _ready_file := ""
 
 
-func start(rotation: String, mode: String, port: int) -> String:
+func start(rotation: String, mode: String, bots_per_player: int, difficulty: int, port: int) -> String:
 	var instance := "user://host-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	var executable := executable_path(instance + ".tmp")
 	if executable.is_empty():
 		return "Serverdatei fehlt oder konnte nicht vorbereitet werden."
 	_ready_file = instance + ".ready"
 
-	_process = OS.execute_with_pipe(executable, ["--map", rotation, "--mode", mode, "--port", str(port),
+	_process = OS.execute_with_pipe(executable, ["--map", rotation, "--mode", mode,
+		"--bots-per-player", str(bots_per_player), "--difficulty", str(difficulty), "--port", str(port),
 		"--hosted-ready", ProjectSettings.globalize_path(_ready_file)], false)
 	if _process.is_empty():
 		stop()

@@ -207,6 +207,10 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 ### Regeln
 
 - Ein Ziel wird eingenommen, solange mehr Menschen als Bots im Kreis stehen. Eine Person braucht 12 s.
+- Auf jeden Menschen kommen 3 Bots (höchstens 48). Kommt jemand dazu oder geht, ändert sich die Zahl mit. Hostmenü und `--bots-per-player` ändern das Verhältnis.
+- Bots haben dieselben Klassen und dieselbe Ausrüstung wie ihr: Schützen werfen Granaten und stellen Munitionskisten auf, Scharfschützen legen Claymores und Sensoren, Sanitäter heilen, beleben Gefallene wieder und werfen Rauch, Mechaniker reparieren Fahrzeuge und schießen mit der Panzerfaust. Abgelegte Geräte der Bots tragen eine rote Marke.
+- Gefallene Bots kommen frühestens nach 12 s zurück; bis dahin kann ein Bot-Sanitäter sie wiederbeleben.
+- Schwierigkeit: Übung (kein Schaden), Normal, Schwer, Extrem. Sie bestimmt Reaktion, Treffsicherheit, Schaden und wie oft Bots Ausrüstung einsetzen.
 - Ein Teil der Bots patrouilliert, greift gehaltene Ziele an oder besetzt Panzer, Hubschrauber und verfügbare Bunkergeschütze. Im Übungsmodus (`--difficulty 0`) bleiben Gegenangriffe und Bot-Fahrzeuge aus.
 - Bei einem Gegenangriff sinkt der Haltebalken, solange die Bots im Zielkreis in der Überzahl sind. Geht ein Ziel verloren, fällt auch sein Einstiegspunkt weg.
 - In der Leiste oben ist Blau euer Anteil und Rot der des Gegners; bei einem Gegenangriff pulsiert das Ziel rot.
@@ -234,8 +238,9 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 
 ```sh
 tools/start-server.sh --difficulty 0          # Bots richten keinen Schaden an (zum Ausprobieren)
-tools/start-server.sh --difficulty 2          # hart
-tools/start-server.sh --bots 30               # feste Botzahl (Standard: auto = 8, +3 je weiterer Person)
+tools/start-server.sh --difficulty 2          # schwer; 3 = extrem
+tools/start-server.sh --bots-per-player 5     # Bots je Mensch (Standard 3)
+tools/start-server.sh --bots 30               # feste Botzahl, egal wie viele mitspielen
 tools/start-server.sh --max-players 16 --tickets 60 --time-limit 1800
 build/server/coastzero-server --help
 ```
