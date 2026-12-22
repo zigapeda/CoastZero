@@ -1,0 +1,698 @@
+class_name Game
+extends Node3D
+## Verbindung, Eingabe, Vorhersage der eigenen Figur und Darstellung des Serverzustands.
+
+signal left(reason: String)
+
+const DT := 1.0 / 30.0
+const EYE := 1.6
+## Darstellungsverzug in Server-Ticks (ca. 100 ms).
+const INTERP_TICKS := 3.0
+const CLASS_NAMES := ["Schütze", "Scharfschütze", "Sanitäter"]
+const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug"]
+const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4]
+const VEHICLE_CAM := [11.0, 10.0, 12.0, 14.0]
+const MUZZLE_HEIGHT := [2.0, 2.2, 0.4, 1.0]
+
+const EV_SHOT := 1
+const EV_HIT := 2
+const EV_DEATH := 3
+const EV_EXPLOSION := 4
+const EV_HEAL := 5
+const EV_CAPTURE := 6
+const EV_MESSAGE := 7
+
+var host := "127.0.0.1"
+var port := 47800
+var player_name := "Rekrut"
+var wanted_class := 0
+var sensitivity := 0.0022
+var autopilot: Autopilot = null
+## Nur für den Eingabetest: ohne Fenster lässt sich die Maus nicht fangen.
+var force_captured := false
+
+var net := Net.new()
+var level: LevelData
+var view: LevelView
+var camera: Camera3D
+var hud: Hud
+var gun: Node3D
+
+var connected := false
+var session := 0
+var my_id := 0
+var _nonce := 0
+var _hello_t := 0.0
+var _silence := 0.0
+
+var snapshots: Array[Dictionary] = []
+var latest: Dictionary = {}
+var me: Dictionary = {}
+var roster: Dictionary = {}
+var render_tick := 0.0
+
+var yaw := 0.0
+var pitch := 0.0
+var scoped := false
+var _fire_held := false
+var _aim_held := false
+var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0}
+var _seq := 0
+var _history: Array = []
+var _pending: Array = []
+var _pred := Vector2.ZERO
+var _prev_pred := Vector2.ZERO
+var _smooth := Vector2.ZERO
+var _was_predicting := false
+var _was_vehicle := 255
+
+var _soldiers := {}
+var _vehicles := {}
+var _effects: Array[Dictionary] = []
+var _seen_events := {}
+var _recoil := 0.0
+var _tracer_mesh: BoxMesh
+
+# Anzeigezustand für das HUD
+var feed: Array[Dictionary] = []
+var banner := ""
+var banner_t := 0.0
+var hit_t := 0.0
+var damage_t := 0.0
+var damage_from := Vector3.ZERO
+var stats := {"corrections": 0, "max_error": 0.0, "snapshots": 0, "shots_seen": 0, "hits": 0, "kills": 0, "heals": 0, "deaths": 0, "captures": 0}
+
+
+func _ready() -> void:
+	level = LevelData.load_default()
+	view = LevelView.new()
+	add_child(view)
+	view.build(level)
+	view.set_stage(0)
+	camera = Camera3D.new()
+	camera.fov = 78.0
+	camera.near = 0.08
+	camera.far = 600.0
+	camera.position = Vector3(0, 30, 130)
+	camera.rotation.x = -0.25
+	add_child(camera)
+	camera.current = true
+	gun = Models.pivot(camera, Vector3(0.2, -0.17, -0.42))
+	gun.scale = Vector3.ONE * 0.55
+	gun.visible = false
+	hud = Hud.new()
+	hud.game = self
+	add_child(hud)
+	_nonce = randi()
+	if not net.open(host, port):
+		_leave.call_deferred("Adresse %s ist nicht erreichbar" % host)
+
+
+func _leave(reason: String) -> void:
+	if connected:
+		net.send_bye(session)
+		connected = false
+	net.close()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	left.emit(reason)
+
+
+func disconnect_now() -> void:
+	_leave("")
+
+
+func _exit_tree() -> void:
+	if connected:
+		net.send_bye(session)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and connected:
+		net.send_bye(session)
+
+
+func playing() -> bool:
+	return not latest.is_empty() and latest.phase == 0
+
+
+func alive() -> bool:
+	return not me.is_empty() and me.alive
+
+
+func my_vehicle() -> Dictionary:
+	if me.is_empty() or not me.in_vehicle or latest.is_empty():
+		return {}
+	return latest.vehicles.get(me.vehicle, {})
+
+
+# ---------------------------------------------------------------- Netzwerk
+
+func _process(delta: float) -> void:
+	_receive(delta)
+	if not connected or latest.is_empty():
+		return
+	_advance_clock(delta)
+	_update_soldiers(delta)
+	_update_vehicles(delta)
+	_update_camera(delta)
+	_update_effects(delta)
+	banner_t -= delta
+	hit_t -= delta
+	damage_t -= delta
+	while not feed.is_empty() and Time.get_ticks_msec() - int(feed[0].at) > 6000:
+		feed.pop_front()
+
+
+func _receive(delta: float) -> void:
+	_silence += delta
+	if not connected:
+		_hello_t -= delta
+		if _hello_t <= 0.0:
+			_hello_t = 0.5
+			net.send_hello(_nonce, wanted_class, player_name)
+		if _silence > 6.0:
+			_leave("Keine Antwort von %s:%d – läuft der Server, stimmt die IP, blockt die Firewall?" % [host, port])
+			return
+	for msg: Dictionary in net.receive():
+		match msg.kind:
+			Net.WELCOME:
+				if msg.nonce == _nonce and not connected:
+					if msg.level_hash != level.hash_value:
+						_leave("Level passt nicht zum Server – Client und Server aus demselben Stand bauen.")
+						return
+					connected = true
+					session = msg.session
+					my_id = msg.player
+					_silence = 0.0
+			Net.REJECT:
+				if msg.nonce == _nonce:
+					_leave("Server ist voll." if msg.reason == 2 else "Protokollversion passt nicht zum Server.")
+					return
+			Net.ROSTER:
+				roster = msg.players
+			Net.SNAPSHOT:
+				if connected:
+					_on_snapshot(msg)
+	if connected and _silence > 5.0:
+		_leave("Verbindung zum Server verloren.")
+
+
+func _on_snapshot(s: Dictionary) -> void:
+	if not latest.is_empty() and s.tick <= latest.tick:
+		return
+	var new_round: bool = not latest.is_empty() and latest.round != s.round
+	var first := latest.is_empty()
+	_silence = 0.0
+	stats.snapshots += 1
+	latest = s
+	me = s.me
+	snapshots.append(s)
+	while snapshots.size() > 30:
+		snapshots.pop_front()
+	view.set_stage(s.stage)
+	if first or new_round:
+		render_tick = s.tick - INTERP_TICKS
+		_smooth = Vector2.ZERO
+		_was_predicting = false
+		var mine: Dictionary = s.entities.get(my_id, {})
+		if not mine.is_empty():
+			yaw = mine.yaw
+			pitch = 0.0
+		if new_round:
+			feed.clear()
+			show_banner("Neue Runde")
+		else:
+			show_banner("Zum Ziel %s vorrücken" % level.objectives[0].name)
+	_reconcile()
+	for e: Dictionary in s.events:
+		if not _seen_events.has(e.id):
+			_seen_events[e.id] = s.tick
+			_on_event(e)
+	if _seen_events.size() > 600:
+		for id: int in _seen_events.keys():
+			if s.tick - int(_seen_events[id]) > 90:
+				_seen_events.erase(id)
+
+
+## Serverstand übernehmen und unbestätigte Kommandos neu abspielen.
+func _reconcile() -> void:
+	while not _pending.is_empty() and _pending[0].seq <= me.ack:
+		_pending.pop_front()
+	var server_pos: Vector3 = me.pos
+	var predicting: bool = me.alive and not me.in_vehicle and playing()
+	# Beim Ein- und Aussteigen die Blickrichtung ans Fahrzeug anpassen.
+	var vehicle_id: int = me.vehicle
+	if vehicle_id != _was_vehicle:
+		if me.in_vehicle and latest.vehicles.has(vehicle_id):
+			yaw = latest.vehicles[vehicle_id].yaw
+			pitch = 0.0
+		_was_vehicle = vehicle_id
+	var replay := Vector2(server_pos.x, server_pos.z)
+	if predicting:
+		for c: Dictionary in _pending:
+			replay = level.move_infantry(replay, c.yaw, c.buttons, DT)
+	if not predicting or not _was_predicting:
+		_pred = replay
+		_prev_pred = replay
+		_smooth = Vector2.ZERO
+	else:
+		var error := _pred - replay
+		var size := error.length()
+		if size > 0.02:
+			stats.corrections += 1
+			stats.max_error = maxf(stats.max_error, size if size < 3.0 else 0.0)
+		if size < 3.0:
+			_smooth += error
+			_prev_pred -= error
+		else:
+			_prev_pred = replay
+			_smooth = Vector2.ZERO
+		_pred = replay
+	_was_predicting = predicting
+
+
+func predicted_position() -> Vector3:
+	return Vector3(_pred.x, level.height(_pred.y), _pred.y)
+
+
+# ---------------------------------------------------------------- Eingabe
+
+func _unhandled_input(event: InputEvent) -> void:
+	if autopilot != null or not connected:
+		return
+	var captured := _captured()
+	if event is InputEventMouseMotion and captured:
+		var motion := event as InputEventMouseMotion
+		var factor := sensitivity * (0.25 if scoped else 1.0)
+		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
+		pitch = clampf(pitch - motion.screen_relative.y * factor, -1.35, 1.35)
+	elif event is InputEventMouseButton:
+		var button := event as InputEventMouseButton
+		if not captured:
+			if button.pressed and button.button_index == MOUSE_BUTTON_LEFT and not hud.menu_open:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		if button.button_index == MOUSE_BUTTON_LEFT:
+			_fire_held = button.pressed
+			if button.pressed:
+				_counters.shot += 1
+		elif button.button_index == MOUSE_BUTTON_RIGHT:
+			_aim_held = button.pressed
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).physical_keycode
+		match key:
+			KEY_ESCAPE:
+				hud.toggle_menu()
+			KEY_E:
+				_counters.use += 1
+			KEY_F, KEY_Q:
+				_counters.ability += 1
+			KEY_R:
+				_counters.reload += 1
+			KEY_ENTER, KEY_KP_ENTER:
+				_counters.restart += 1
+			KEY_1:
+				_choose_class(0)
+			KEY_2:
+				_choose_class(1)
+			KEY_3:
+				_choose_class(2)
+
+
+func _choose_class(cls: int) -> void:
+	wanted_class = cls
+	show_banner("Klasse %s – gilt am Sammelpunkt oder beim Wiedereinstieg" % CLASS_NAMES[cls])
+
+
+func press(action: String) -> void:
+	_counters[action] += 1
+
+
+func _captured() -> bool:
+	if force_captured:
+		return not hud.menu_open
+	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+
+func _keys() -> int:
+	if not _captured():
+		# Das Loslassen kommt bei freier Maus nicht an (Esc, Fensterwechsel).
+		_fire_held = false
+		_aim_held = false
+		return 0
+	var b := 0
+	if Input.is_physical_key_pressed(KEY_W):
+		b |= LevelData.BTN_FWD
+	if Input.is_physical_key_pressed(KEY_S):
+		b |= LevelData.BTN_BACK
+	if Input.is_physical_key_pressed(KEY_A):
+		b |= LevelData.BTN_LEFT
+	if Input.is_physical_key_pressed(KEY_D):
+		b |= LevelData.BTN_RIGHT
+	if Input.is_physical_key_pressed(KEY_SHIFT):
+		b |= LevelData.BTN_SPRINT
+	if _fire_held:
+		b |= LevelData.BTN_FIRE
+	if not me.is_empty() and me.in_vehicle:
+		if Input.is_physical_key_pressed(KEY_SPACE):
+			b |= LevelData.BTN_UP
+		if Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C):
+			b |= LevelData.BTN_DOWN
+	elif _aim_held:
+		b |= LevelData.BTN_UP
+	return b
+
+
+## Ein Kommando je 30-Hz-Schritt; dieselben Werte speisen die Vorhersage.
+func _physics_process(_delta: float) -> void:
+	if not connected or latest.is_empty():
+		return
+	var buttons := 0
+	if autopilot != null:
+		buttons = autopilot.control(self)
+	else:
+		buttons = _keys()
+	scoped = alive() and not me.in_vehicle and me.cls == 1 and (buttons & LevelData.BTN_UP) != 0
+	_seq += 1
+	var f32 := PackedFloat32Array([yaw, pitch])
+	var cmd := {"seq": _seq, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class}
+	cmd.merge(_counters)
+	_history.append(cmd)
+	while _history.size() > 4:
+		_history.pop_front()
+	net.send_input(session, _history)
+	_pending.append(cmd)
+	while _pending.size() > 60:
+		_pending.pop_front()
+	_prev_pred = _pred
+	if _was_predicting:
+		_pred = level.move_infantry(_pred, cmd.yaw, buttons, DT)
+
+
+# ---------------------------------------------------------------- Darstellung
+
+func _advance_clock(delta: float) -> void:
+	var target: float = latest.tick - INTERP_TICKS
+	render_tick += delta * 30.0
+	if absf(target - render_tick) > 8.0:
+		render_tick = target
+	else:
+		render_tick += (target - render_tick) * minf(1.0, delta * 3.0)
+
+
+## Die zwei Snapshots rund um die Darstellungszeit und das Mischverhältnis.
+func _bracket() -> Array:
+	var older: Dictionary = snapshots[0]
+	var newer: Dictionary = snapshots[-1]
+	for i in range(snapshots.size() - 1, -1, -1):
+		if snapshots[i].tick <= render_tick:
+			older = snapshots[i]
+			newer = snapshots[mini(i + 1, snapshots.size() - 1)]
+			break
+		newer = snapshots[i]
+	var span: float = newer.tick - older.tick
+	var t := 0.0 if span <= 0.0 else clampf((render_tick - older.tick) / span, 0.0, 1.0)
+	return [older, newer, t]
+
+
+func _lerp_pos(a: Vector3, b: Vector3, t: float) -> Vector3:
+	# Große Sprünge (Wiedereinstieg) nicht überblenden.
+	return b if a.distance_to(b) > 8.0 else a.lerp(b, t)
+
+
+func _update_soldiers(delta: float) -> void:
+	var br := _bracket()
+	var older: Dictionary = br[0]
+	var newer: Dictionary = br[1]
+	var t: float = br[2]
+	for id: int in newer.entities:
+		var b: Dictionary = newer.entities[id]
+		var a: Dictionary = older.entities.get(id, b)
+		var rec: Dictionary = _soldiers.get(id, {})
+		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket:
+			if not rec.is_empty():
+				rec.node.queue_free()
+			var node := Models.soldier(b.bot, b.cls, b.rocket)
+			add_child(node)
+			var mark := Label3D.new()
+			mark.text = "!"
+			mark.font_size = 96
+			mark.pixel_size = 0.008
+			mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			mark.modulate = Color(1.0, 0.75, 0.1)
+			mark.outline_size = 16
+			mark.position = Vector3(0, 2.35, 0)
+			node.add_child(mark)
+			rec = {"node": node, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "phase": 0.0, "last": b.pos}
+			_soldiers[id] = rec
+		var node: Node3D = rec.node
+		var pos := _lerp_pos(a.pos, b.pos, t)
+		node.visible = id != my_id and not b.seated
+		node.position = pos
+		node.rotation.y = lerp_angle(a.yaw, b.yaw, t)
+		var body: Node3D = node.get_node("Body")
+		body.rotation.x = 0.0 if b.alive else PI / 2.0
+		body.position.y = 0.0 if b.alive else 0.2
+		rec.mark.visible = b.alive and b.alert
+		var speed: float = Vector2(pos.x - rec.last.x, pos.z - rec.last.z).length() / maxf(delta, 0.001)
+		rec.last = pos
+		rec.phase += delta * minf(speed, 8.0) * 2.2
+		var swing: float = sin(rec.phase) * 0.6 if speed > 0.4 and b.alive else 0.0
+		(body.get_node("LegL") as Node3D).rotation.x = swing
+		(body.get_node("LegR") as Node3D).rotation.x = -swing
+	for id: int in _soldiers.keys():
+		if not newer.entities.has(id):
+			_soldiers[id].node.queue_free()
+			_soldiers.erase(id)
+
+
+func soldier_position(id: int) -> Vector3:
+	var rec: Dictionary = _soldiers.get(id, {})
+	return Vector3.INF if rec.is_empty() else (rec.node as Node3D).position
+
+
+func _update_vehicles(delta: float) -> void:
+	var br := _bracket()
+	var older: Dictionary = br[0]
+	var newer: Dictionary = br[1]
+	var t: float = br[2]
+	for id: int in newer.vehicles:
+		var b: Dictionary = newer.vehicles[id]
+		var a: Dictionary = older.vehicles.get(id, b)
+		if not _vehicles.has(id):
+			var node := Models.vehicle(b.type)
+			add_child(node)
+			_vehicles[id] = node
+		var node: Node3D = _vehicles[id]
+		node.visible = b.alive
+		node.position = _lerp_pos(a.pos, b.pos, t)
+		node.rotation = Vector3(lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
+		var body: Node3D = node.get_node("Body")
+		match b.type:
+			1:
+				var turret: Node3D = body.get_node("Turret")
+				turret.rotation.y = lerp_angle(a.turret, b.turret, t) - node.rotation.y
+				if me.in_vehicle and me.vehicle == id and me.seat == 0:
+					(turret.get_node("Gun") as Node3D).rotation.x = clampf(pitch, -0.2, 0.45)
+			2:
+				if b.driver != 0:
+					(body.get_node("Rotor") as Node3D).rotate_y(delta * 22.0)
+					(body.get_node("TailRotor") as Node3D).rotate_x(delta * 30.0)
+			3:
+				if b.driver != 0:
+					(body.get_node("Prop") as Node3D).rotate_z(delta * 35.0)
+
+
+func vehicle_position(id: int) -> Vector3:
+	return Vector3.INF if not _vehicles.has(id) else (_vehicles[id] as Node3D).position
+
+
+## Ursprung und Richtung, mit denen der Server aus dem Fahrzeug bzw. Sitz schießt.
+func aim_ray() -> Array:
+	var v := my_vehicle()
+	if v.is_empty():
+		return [camera.position, dir_from(yaw, pitch)]
+	var origin := vehicle_position(me.vehicle)
+	if origin == Vector3.INF:
+		origin = v.pos
+	if me.seat != 0:
+		return [me.pos + Vector3(0, 2.0, 0), dir_from(yaw, pitch)]
+	var dir := dir_from(yaw, pitch)
+	if v.type == 1:
+		dir = dir_from(v.turret, clampf(pitch, -0.2, 0.45))
+	elif v.type == 3:
+		dir = dir_from(v.yaw, v.pitch)
+	return [origin + Vector3(0, MUZZLE_HEIGHT[v.type], 0), dir]
+
+
+static func dir_from(y: float, p: float) -> Vector3:
+	return Vector3(-sin(y) * cos(p), sin(p), -cos(y) * cos(p))
+
+
+func _update_camera(delta: float) -> void:
+	_smooth *= exp(-delta * 12.0)
+	_recoil = move_toward(_recoil, 0.0, delta * 0.6)
+	var mine: Dictionary = latest.entities.get(my_id, {})
+	var v := my_vehicle()
+	var fov := 78.0
+	gun.visible = false
+	if not v.is_empty():
+		var center := vehicle_position(me.vehicle)
+		var dir := dir_from(yaw, pitch)
+		var at: Vector3 = center + Vector3(0, 3.6, 0) - dir * float(VEHICLE_CAM[v.type])
+		at.y = maxf(at.y, maxf(level.height(at.z), 0.0) + 1.0)
+		camera.position = at
+		camera.rotation = Vector3(pitch, yaw, 0)
+	elif me.alive:
+		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth
+		camera.position = Vector3(p.x, level.height(p.y) + EYE, p.y)
+		camera.rotation = Vector3(pitch + _recoil * 0.3, yaw, 0)
+		if scoped:
+			fov = 16.0
+		_show_gun(me.cls)
+		gun.visible = not scoped
+		gun.position = Vector3(0.2, -0.17, -0.42 + _recoil * 0.4)
+	else:
+		# Gefallen: Blick von schräg oben auf die eigene Position
+		var pos: Vector3 = mine.get("pos", me.pos)
+		camera.position = camera.position.lerp(pos + Vector3(0, 9, 7), minf(1.0, delta * 3.0))
+		camera.rotation = Vector3(-0.9, 0, 0)
+	camera.fov = fov
+
+
+func _show_gun(cls: int) -> void:
+	if gun.get_child_count() > 0 and gun.get_meta("cls", -1) == cls:
+		return
+	for c in gun.get_children():
+		gun.remove_child(c)
+		c.queue_free()
+	Models.weapon(gun, cls, Vector3.ZERO)
+	gun.set_meta("cls", cls)
+
+
+func _on_event(e: Dictionary) -> void:
+	match e.type:
+		EV_SHOT:
+			stats.shots_seen += 1
+			var from: Vector3 = e.from
+			var heavy: bool = e.b == 1
+			if e.a == my_id and not me.in_vehicle:
+				from = camera.global_transform * Vector3(0.2, -0.16, -0.9)
+				_recoil = 0.12 if me.cls == 1 else 0.035
+			_tracer(from, e.to, heavy)
+		EV_HIT:
+			if e.b == my_id:
+				hit_t = 0.18
+				stats.hits += 1
+			if e.a == my_id:
+				damage_t = 1.2
+				damage_from = e.from
+		EV_DEATH:
+			if e.a == my_id:
+				stats.deaths += 1
+			if e.b == my_id:
+				stats.kills += 1
+			var text := "%s ▸ %s" % [display_name(e.b), display_name(e.a)] if e.b != 0 else "%s ausgefallen" % display_name(e.a)
+			feed.append({"text": text, "at": Time.get_ticks_msec()})
+			while feed.size() > 5:
+				feed.pop_front()
+		EV_EXPLOSION:
+			_burst(e.to, 3.2, "fire", 0.45)
+			_burst(e.to + Vector3(0, 1.0, 0), 2.0, "smoke", 0.8)
+		EV_HEAL:
+			stats.heals += 1
+			_burst(e.from + Vector3(0, 0.5, 0), 9.0, "heal", 0.6)
+		EV_CAPTURE:
+			stats.captures += 1
+			var idx: int = e.a
+			if idx + 1 < level.objectives.size():
+				show_banner("%s eingenommen – weiter zu %s" % [level.objectives[idx].name, level.objectives[idx + 1].name])
+			else:
+				show_banner("%s eingenommen" % level.objectives[idx].name)
+		EV_MESSAGE:
+			if e.a == my_id:
+				show_banner(["", "Zu tief zum Aussteigen – näher ans Ufer", "Kein Nachschub mehr", "Alle Plätze belegt"][clampi(e.b, 0, 3)])
+
+
+func display_name(id: int) -> String:
+	if roster.has(id):
+		return roster[id].name
+	if id >= 32:
+		return "Garde %d" % (id - 31)
+	return "Spieler %d" % id
+
+
+func show_banner(text: String) -> void:
+	banner = text
+	banner_t = 3.5
+
+
+func _tracer(from: Vector3, to: Vector3, heavy: bool) -> void:
+	var span := to - from
+	var length := span.length()
+	if length < 0.3:
+		return
+	# Alle Leuchtspuren teilen sich einen Einheitsquader, der gestreckt wird.
+	if _tracer_mesh == null:
+		_tracer_mesh = BoxMesh.new()
+		_tracer_mesh.size = Vector3.ONE
+		_tracer_mesh.material = Models.material("tracer", true)
+	var width := 0.16 if heavy else 0.025
+	var mi := MeshInstance3D.new()
+	mi.mesh = _tracer_mesh
+	var dir := span / length
+	var up := Vector3.RIGHT if absf(dir.y) > 0.99 else Vector3.UP
+	var basis := Basis.looking_at(dir, up) * Basis.from_scale(Vector3(width, width, length))
+	mi.transform = Transform3D(basis, from + span / 2.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_effects.append({"node": mi, "t": 0.0, "life": 0.18 if heavy else 0.07, "size": 0.0})
+
+
+func _burst(at: Vector3, radius: float, color: String, life: float) -> void:
+	var mesh := SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 2.0
+	mesh.radial_segments = 12
+	mesh.rings = 6
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Models.COLORS[color]
+	mesh.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = at
+	mi.scale = Vector3.ONE * 0.1
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	_effects.append({"node": mi, "t": 0.0, "life": life, "size": radius, "alpha": mat.albedo_color.a})
+
+
+func _update_effects(delta: float) -> void:
+	for i in range(_effects.size() - 1, -1, -1):
+		var fx: Dictionary = _effects[i]
+		fx.t += delta
+		var node: MeshInstance3D = fx.node
+		if fx.t >= fx.life:
+			node.queue_free()
+			_effects.remove_at(i)
+		elif fx.size > 0.0:
+			var k: float = fx.t / fx.life
+			node.scale = Vector3.ONE * maxf(0.1, fx.size * sqrt(k))
+			var mat: StandardMaterial3D = (node.mesh as PrimitiveMesh).material
+			mat.albedo_color.a = fx.alpha * (1.0 - k)
+
+
+## Fahrzeug in Einstiegsreichweite (für den Hinweis), sonst -1.
+func vehicle_in_reach() -> int:
+	if not alive() or me.in_vehicle:
+		return -1
+	for id: int in latest.vehicles:
+		var v: Dictionary = latest.vehicles[id]
+		if not v.alive:
+			continue
+		var d := Vector2(v.pos.x - _pred.x, v.pos.z - _pred.y).length() - float(VEHICLE_RADIUS[v.type])
+		if d <= 2.2 and absf(v.pos.y - me.pos.y) < 3.5:
+			return id
+	return -1

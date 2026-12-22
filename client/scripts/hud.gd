@@ -1,0 +1,268 @@
+class_name Hud
+extends CanvasLayer
+## Anzeige: Ziele, Nachschub, Leben, Munition, Verbündete, Meldungen, Zielfernrohr.
+
+class Canvas:
+	extends Control
+	var hud: Hud
+
+	func _draw() -> void:
+		hud.paint(self)
+
+
+var game: Game
+var menu_open := false
+var _canvas: Canvas
+var _menu: PanelContainer
+
+
+func _ready() -> void:
+	_canvas = Canvas.new()
+	_canvas.hud = self
+	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_canvas)
+	_menu = PanelContainer.new()
+	_menu.set_anchors_preset(Control.PRESET_CENTER)
+	_menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_menu.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_menu.visible = false
+	var column := VBoxContainer.new()
+	column.custom_minimum_size = Vector2(280, 0)
+	_menu.add_child(column)
+	var resume := Button.new()
+	resume.text = "Weiterspielen"
+	resume.pressed.connect(toggle_menu)
+	column.add_child(resume)
+	var leave := Button.new()
+	leave.text = "Verbindung trennen"
+	leave.pressed.connect(func() -> void: game.disconnect_now())
+	column.add_child(leave)
+	var quit := Button.new()
+	quit.text = "Spiel beenden"
+	quit.pressed.connect(func() -> void:
+		game.disconnect_now()
+		get_tree().quit())
+	column.add_child(quit)
+	add_child(_menu)
+
+
+func toggle_menu() -> void:
+	menu_open = not menu_open
+	_menu.visible = menu_open
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open else Input.MOUSE_MODE_CAPTURED
+
+
+func _process(_delta: float) -> void:
+	_canvas.queue_redraw()
+
+
+func _text(c: Control, at: Vector2, text: String, size := 18, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	var font := ThemeDB.fallback_font
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var x := at.x
+	if align == HORIZONTAL_ALIGNMENT_CENTER:
+		x -= width / 2.0
+	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
+		x -= width
+	c.draw_string_outline(font, Vector2(x, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0, 0, 0, 0.75))
+	c.draw_string(font, Vector2(x, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+func _bar(c: Control, rect: Rect2, value: float, color: Color) -> void:
+	c.draw_rect(rect, Color(0, 0, 0, 0.55))
+	c.draw_rect(Rect2(rect.position, Vector2(rect.size.x * clampf(value, 0.0, 1.0), rect.size.y)), color)
+
+
+## Bildschirmposition eines Weltpunkts; Vector2.INF, wenn er hinter der Kamera liegt.
+func _screen(c: Control, world: Vector3) -> Vector2:
+	var camera := game.camera
+	if camera.is_position_behind(world):
+		return Vector2.INF
+	return camera.unproject_position(world) * c.get_global_transform_with_canvas().affine_inverse().get_scale()
+
+
+func paint(c: Control) -> void:
+	var size := c.size
+	var mid := size / 2.0
+	if not game.connected or game.latest.is_empty():
+		_text(c, mid, "Verbinde mit %s:%d …" % [game.host, game.port], 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		return
+	var s := game.latest
+	var me := game.me
+	if game.scoped:
+		_scope(c, size)
+	_markers(c, size)
+	_objectives(c, size, s)
+	_team(c)
+	for i in game.feed.size():
+		_text(c, Vector2(size.x - 16, 90 + i * 22), game.feed[i].text, 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	_status(c, size, me)
+	_crosshair(c, mid, me)
+	_reload_ring(c, mid, me)
+
+	if game.hit_t > 0.0:
+		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			c.draw_line(mid + d * 6, mid + d * 13, Color.WHITE, 2.0)
+	if game.damage_t > 0.0 and me.alive:
+		var to := game.damage_from - game.camera.position
+		var angle := wrapf(atan2(-to.x, -to.z) - game.yaw, -PI, PI)
+		var screen_angle := -PI / 2.0 - angle
+		c.draw_arc(mid, 90.0, screen_angle - 0.35, screen_angle + 0.35, 12, Color(1.0, 0.15, 0.1, minf(1.0, game.damage_t)), 9.0)
+
+	if game.banner_t > 0.0:
+		_text(c, Vector2(mid.x, size.y * 0.24), game.banner, 26, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	var reach := game.vehicle_in_reach()
+	if reach >= 0:
+		_text(c, Vector2(mid.x, size.y * 0.72), "E – %s besteigen" % Game.VEHICLE_NAMES[s.vehicles[reach].type], 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	if not me.alive and s.phase == 0:
+		var line := "Wiedereinstieg in %.0f s" % ceilf(me.respawn) if s.tickets > 0 else "Kein Nachschub – das Team muss ohne dich durchhalten"
+		_text(c, Vector2(mid.x, size.y * 0.42), "Ausgefallen", 40, Color(1.0, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.42 + 36), line, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	if s.phase != 0:
+		c.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45))
+		var won: bool = s.phase == 1
+		_text(c, Vector2(mid.x, size.y * 0.38), "SIEG" if won else "NIEDERLAGE", 72, Color(0.6, 0.9, 1.0) if won else Color(1.0, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.38 + 44), "Die Küste ist genommen." if won else "Der Angriff ist gescheitert.", 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.38 + 84), "Enter – neue Runde (automatisch in %d s)" % s.restart_in, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		_scoreboard(c, Vector2(mid.x - 200, size.y * 0.38 + 130))
+	elif Input.is_physical_key_pressed(KEY_TAB):
+		_scoreboard(c, Vector2(mid.x - 200, size.y * 0.25))
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.autopilot == null and not menu_open and s.phase == 0:
+		_text(c, Vector2(mid.x, size.y * 0.6), "Klicken, um zu steuern · Esc öffnet das Menü", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
+	if not me.alive or game.scoped:
+		return
+	var at := mid
+	if me.in_vehicle:
+		var ray := game.aim_ray()
+		var origin: Vector3 = ray[0]
+		var dir: Vector3 = ray[1]
+		var p := _screen(c, origin + dir * 60.0)
+		if p == Vector2.INF:
+			return
+		at = p
+		c.draw_arc(at, 10.0, 0, TAU, 24, Color(1, 1, 1, 0.8), 1.5)
+	for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+		c.draw_line(at + d * 4, at + d * 10, Color(1, 1, 1, 0.9), 2.0)
+
+
+## Kurzer Balken, solange Scharfschützengewehr oder Kanone noch nicht schussbereit sind.
+func _reload_ring(c: Control, mid: Vector2, me: Dictionary) -> void:
+	var v := game.my_vehicle()
+	var full := 0.0
+	if not v.is_empty():
+		full = 2.5 if v.type == 1 and me.seat == 0 else 0.0
+	elif me.cls == 1:
+		full = 1.2
+	if not me.alive or full == 0.0 or me.cooldown <= 0.05:
+		return
+	_bar(c, Rect2(mid.x - 40, mid.y + 36, 80, 5), 1.0 - me.cooldown / full, Color(1.0, 0.85, 0.3))
+
+
+func _scope(c: Control, size: Vector2) -> void:
+	var mid := size / 2.0
+	var radius := size.y * 0.42
+	var width := size.length()
+	c.draw_arc(mid, radius + width / 2.0, 0, TAU, 96, Color.BLACK, width)
+	c.draw_line(mid - Vector2(radius, 0), mid + Vector2(radius, 0), Color(0, 0, 0, 0.9), 1.0)
+	c.draw_line(mid - Vector2(0, radius), mid + Vector2(0, radius), Color(0, 0, 0, 0.9), 1.0)
+	c.draw_circle(mid, 2.0, Color(0.9, 0.1, 0.1))
+
+
+func _objectives(c: Control, size: Vector2, s: Dictionary) -> void:
+	var w := 190.0
+	var x := size.x / 2.0 - w * 1.5 - 10
+	for i in game.level.objectives.size():
+		var done: bool = i < s.stage
+		var active: bool = i == s.stage and s.phase == 0
+		var color := Color(0.55, 0.8, 1.0) if done else (Color.WHITE if active else Color(0.65, 0.65, 0.65))
+		_text(c, Vector2(x + w / 2.0, 22), "%s  %s" % [["A", "B", "C"][i], game.level.objectives[i].name], 16, color, HORIZONTAL_ALIGNMENT_CENTER)
+		_bar(c, Rect2(x, 30, w, 8), 1.0 if done else s.progress[i], Color(0.25, 0.55, 0.85))
+		if active and s.contested:
+			_text(c, Vector2(x + w / 2.0, 54), "umkämpft", 14, Color(1.0, 0.6, 0.3), HORIZONTAL_ALIGNMENT_CENTER)
+		x += w + 10
+	_text(c, Vector2(16, 26), "Nachschub %d" % s.tickets, 20)
+	_text(c, Vector2(size.x - 16, 26), "%d:%02d" % [s.time_left / 60, s.time_left % 60], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(c, Vector2(size.x - 16, 50), "%d FPS" % Engine.get_frames_per_second(), 12, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+func _team(c: Control) -> void:
+	var y := 56.0
+	for id: int in game.roster:
+		var p: Dictionary = game.roster[id]
+		var e: Dictionary = game.latest.entities.get(id, {})
+		var color := Color(1.0, 0.92, 0.6) if id == game.my_id else Color.WHITE
+		_text(c, Vector2(16, y), "%s · %s" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 2)]], 15, color)
+		if not e.is_empty():
+			_bar(c, Rect2(16, y + 4, 120, 4), e.hp / 100.0 if e.alive else 0.0, Color(0.35, 0.8, 0.4))
+		y += 28
+
+
+func _status(c: Control, size: Vector2, me: Dictionary) -> void:
+	var y := size.y - 24
+	_text(c, Vector2(16, y - 26), "%s · LP %d" % [Game.CLASS_NAMES[clampi(me.cls, 0, 2)], me.hp], 22)
+	_bar(c, Rect2(16, y - 16, 240, 12), me.hp / 100.0, Color(0.35, 0.8, 0.4) if me.hp > 35 else Color(0.9, 0.3, 0.25))
+	if me.cls == 2:
+		var ready: bool = me.ability <= 0.0
+		_text(c, Vector2(16, y + 14), "F – Teamheilung bereit" if ready else "Teamheilung in %.0f s" % ceilf(me.ability), 16, Color(0.5, 1.0, 0.6) if ready else Color(0.7, 0.7, 0.7))
+	var v := game.my_vehicle()
+	if v.is_empty():
+		var text := "lädt nach …" if me.reload > 0.0 else "Munition %d" % me.ammo
+		_text(c, Vector2(size.x - 16, y), text, 24, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		return
+	var seat := "Fahrer" if me.seat == 0 else "Mitfahrer"
+	_text(c, Vector2(size.x - 16, y - 50), "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(c, Vector2(size.x - 16, y - 26), "Zustand %d %%  ·  Höhe %.0f m" % [v.hp, maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.z)))], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	var help: String = ["W/S Fahrt · A/D Ruder · Maus zielen · E aussteigen", "W/S Fahrt · A/D drehen · Maus richtet Turm · E aussteigen",
+		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus lenkt · S langsamer · E abspringen"][v.type]
+	if me.seat != 0:
+		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Maus zielen · Klick schießen · E aussteigen"
+	_text(c, Vector2(size.x - 16, y), help, 15, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## Namen der Verbündeten und Richtung zum aktiven Ziel.
+func _markers(c: Control, size: Vector2) -> void:
+	var s := game.latest
+	for id: int in game.roster:
+		var e: Dictionary = s.entities.get(id, {})
+		if id == game.my_id or e.is_empty():
+			continue
+		var pos := game.soldier_position(id)
+		var p := _screen(c, pos + Vector3(0, 2.2, 0))
+		if p == Vector2.INF:
+			continue
+		var letter: String = ["S", "SS", "✚"][clampi(e.cls, 0, 2)]
+		var color := Color(0.6, 0.85, 1.0) if e.hp > 45 else Color(1.0, 0.55, 0.45)
+		_text(c, p, "%s %s" % [letter, game.roster[id].name], 14, color, HORIZONTAL_ALIGNMENT_CENTER)
+		if not e.alive:
+			_text(c, p + Vector2(0, 16), "ausgefallen", 12, Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+	if s.phase != 0 or s.stage >= game.level.objectives.size():
+		return
+	var o: Dictionary = game.level.objectives[s.stage]
+	var world := Vector3(o.x, game.level.height(o.z) + 7.0, o.z)
+	var p := _screen(c, world)
+	if p == Vector2.INF:
+		# Hinter der Kamera: am unteren Rand auf der richtigen Seite anzeigen.
+		var local := game.camera.global_transform.affine_inverse() * world
+		p = Vector2(size.x * (0.8 if local.x > 0.0 else 0.2), size.y - 90)
+	p = p.clamp(Vector2(40, 80), size - Vector2(40, 90))
+	var meters := Vector2(o.x - game.camera.position.x, o.z - game.camera.position.z).length()
+	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 0), p + Vector2(0, 9), p + Vector2(-8, 0)]), Color(1.0, 0.85, 0.3, 0.9))
+	_text(c, p + Vector2(0, 26), "%s · %d m" % [["A", "B", "C"][s.stage], meters], 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _scoreboard(c: Control, at: Vector2) -> void:
+	c.draw_rect(Rect2(at - Vector2(16, 24), Vector2(432, 40 + game.roster.size() * 24)), Color(0, 0, 0, 0.6))
+	_text(c, at, "Team", 16, Color(0.8, 0.8, 0.8))
+	_text(c, at + Vector2(280, 0), "Gegner", 16, Color(0.8, 0.8, 0.8))
+	_text(c, at + Vector2(360, 0), "Ausfälle", 16, Color(0.8, 0.8, 0.8))
+	var y := 26.0
+	for id: int in game.roster:
+		var p: Dictionary = game.roster[id]
+		_text(c, at + Vector2(0, y), "%s (%s)" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 2)]], 17)
+		_text(c, at + Vector2(280, y), str(p.kills), 17)
+		_text(c, at + Vector2(360, y), str(p.deaths), 17)
+		y += 24

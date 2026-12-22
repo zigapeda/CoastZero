@@ -1,0 +1,9 @@
+#!/bin/sh
+# Startet den Server und hält den Mac währenddessen wach. Optionen werden durchgereicht:
+#   tools/start-server.sh --difficulty 2 --max-players 12
+set -eu
+cd "$(dirname "$0")/.."
+BIN=build/server/kz-server
+[ -x "$BIN" ] || BIN=server/target/release/kz-server
+[ -x "$BIN" ] || { echo "Server fehlt – zuerst tools/build.sh ausführen."; exit 1; }
+exec caffeinate -i "$BIN" "$@"

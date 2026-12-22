@@ -1,0 +1,86 @@
+#!/bin/sh
+# Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
+# Aufruf: tools/e2e.sh [coop|heal|defeat|input|all]    Ergebnisse: build/test/
+# APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
+# PACK=Pfad/zur/Datei.pck                prüft die Daten eines Exports (z. B. Windows).
+set -u
+cd "$(dirname "$0")/.." || exit 2
+GODOT="${GODOT:-$PWD/.tools/godot/Godot.app/Contents/MacOS/Godot}"
+SERVER="$PWD/server/target/release/kz-server"
+OUT="${OUT:-$PWD/build/test}"
+PORT="${PORT:-47911}"
+mkdir -p "$OUT"
+[ -x "$SERVER" ] || { echo "Server fehlt: cargo build --release --manifest-path server/Cargo.toml"; exit 2; }
+[ -x "$GODOT" ] || { echo "Godot fehlt: GODOT=/Pfad/zu/Godot setzen"; exit 2; }
+server_pid=""
+trap '[ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null' EXIT INT TERM
+
+start_server() { # name, weitere Optionen
+	name="$1"; shift
+	"$SERVER" --bind 127.0.0.1 --port "$PORT" --stats 5 "$@" ${SERVER_EXTRA:-} >"$OUT/$name-server.log" 2>&1 &
+	server_pid=$!
+	sleep 0.5
+}
+stop_server() { kill "$server_pid" 2>/dev/null; wait "$server_pid" 2>/dev/null; server_pid=""; }
+
+godot() {
+	if [ -n "${APP:-}" ]; then "$APP" --headless --max-fps 60 "$@"
+	elif [ -n "${PACK:-}" ]; then "$GODOT" --headless --max-fps 60 --main-pack "$PACK" "$@"
+	else "$GODOT" --headless --max-fps 60 --path client "$@"
+	fi
+}
+
+client() { # logname, szenario, klasse, name
+	godot -- --connect="127.0.0.1:$PORT" \
+		--autopilot="$2" --class="$3" --name="$4" --report="$OUT/$1.txt" >"$OUT/$1.log" 2>&1
+}
+
+pair() { # prefix, szenario_a, klasse_a, szenario_b, klasse_b
+	client "$1-a" "$2" "$3" Anna & a=$!
+	sleep 0.7
+	client "$1-b" "$4" "$5" Ben & b=$!
+	wait $a; ra=$?
+	wait $b; rb=$?
+	[ $ra -eq 0 ] && [ $rb -eq 0 ]
+}
+
+show() { grep -hE "^(CHECK|RESULT)|SCRIPT ERROR|^ERROR" "$@"; grep -hE "^\*|^[+-] " "$OUT/$current-server.log"; }
+
+status=0
+# Zuerst: rechnet der Client die Bewegung wie der Server?
+"$SERVER" --movement-vectors >"$OUT/vectors.txt"
+if [ -z "${APP:-}${PACK:-}" ]; then
+	"$GODOT" --headless --path client --script res://tests/movement_test.gd -- "$OUT/vectors.txt" 2>&1 | grep -E "^(ok|FAIL)" || status=1
+	grep -q . "$OUT/vectors.txt" || status=1
+fi
+run() {
+	current="$1"
+	echo "== $current =="
+	case "$current" in
+	coop)
+		start_server coop --bots 8 --difficulty 0 --capture-secs 3
+		pair coop coop_a medic coop_b sniper || status=1
+		stop_server; show "$OUT/coop-a.log" "$OUT/coop-b.log" ;;
+	heal)
+		start_server heal --bots 3 --difficulty 1
+		pair heal heal_medic medic heal_rifle rifle || status=1
+		stop_server; show "$OUT/heal-a.log" "$OUT/heal-b.log" ;;
+	defeat)
+		start_server defeat --bots 14 --difficulty 2 --tickets 0
+		client defeat-a defeat rifle Anna || status=1
+		stop_server; show "$OUT/defeat-a.log" ;;
+	input)
+		# Tastatur- und Mausereignisse statt Autopilot: der Weg eines Menschen.
+		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
+		start_server input --bots 8 --difficulty 0
+		godot -- --connect="127.0.0.1:$PORT" --class=sniper --name=Mensch --input-test=1 >"$OUT/input.log" 2>&1 || status=1
+		stop_server; show "$OUT/input.log" ;;
+	esac
+}
+
+case "${1:-all}" in
+all) run coop; run heal; run defeat; run input ;;
+*) run "$1" ;;
+esac
+[ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"
+exit $status

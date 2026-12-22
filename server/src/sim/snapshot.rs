@@ -1,0 +1,118 @@
+//! Zustand als Pakete: Snapshot je Client, Teilnehmerliste.
+
+use super::*;
+use crate::proto::{Writer, MAX_PACKET, ROSTER, SNAPSHOT};
+
+const EVENT_BYTES: usize = 17;
+
+impl World {
+    pub fn snapshot_for(&self, id: u8) -> Option<Vec<u8>> {
+        let me = &self.soldiers[self.index_of(id)?];
+        let h = me.human.as_ref()?;
+        let mut w = Writer::packet(SNAPSHOT);
+        let r = &self.round;
+        w.u32(self.tick);
+        w.u16(r.id);
+        w.u8(r.phase as u8);
+        w.u8(r.stage as u8);
+        w.u8(if r.playing() { 0 } else { (30.0 - r.ended_t).max(0.0) as u8 });
+        w.u16(r.time_left as u16);
+        w.u16(r.tickets_left().min(u16::MAX as u32) as u16);
+        for p in r.progress {
+            w.u8((p * 255.0) as u8);
+        }
+        w.u8(r.contested as u8);
+
+        // Eigenzustand unquantisiert, damit der Client sauber nachrechnen kann.
+        w.u32(h.ack_seq);
+        w.f32(me.pos.x);
+        w.f32(me.pos.y);
+        w.f32(me.pos.z);
+        w.u8(me.hp.ceil().clamp(0.0, 255.0) as u8);
+        w.u8(me.ammo.min(255) as u8);
+        w.u8((me.reload_t.max(0.0) * 10.0).ceil() as u8);
+        w.u8((me.ability_cd * 10.0).ceil() as u8);
+        w.u8((me.respawn_t.max(0.0) * 10.0).ceil().min(255.0) as u8);
+        w.u8(me.alive as u8 | (me.vehicle.is_some() as u8) << 1);
+        w.u8(me.vehicle.map(|v| v.0 as u8).unwrap_or(255));
+        w.u8(me.vehicle.map(|v| v.1 as u8).unwrap_or(255));
+        w.u8(me.class as u8);
+        // Restzeit bis zum nächsten Schuss, für die Anzeige.
+        let wait = match me.vehicle {
+            Some((v, 0)) => self.vehicles[v].cooldown,
+            _ => me.cooldown,
+        };
+        w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
+
+        w.u8(self.soldiers.len() as u8);
+        for s in &self.soldiers {
+            let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);
+            let rocket = s.bot.as_ref().is_some_and(|b| b.rocket);
+            w.u8(s.id);
+            w.u8(s.alive as u8
+                | (s.bot.is_some() as u8) << 1
+                | (s.class as u8) << 2
+                | ((s.fired_t < 0.15) as u8) << 4
+                | (alert as u8) << 5
+                | (s.vehicle.is_some() as u8) << 6
+                | (rocket as u8) << 7);
+            w.u8(s.hp.ceil().clamp(0.0, 255.0) as u8);
+            w.pos(s.pos);
+            w.angle(s.yaw);
+            w.tilt(s.pitch);
+        }
+
+        w.u8(self.vehicles.len() as u8);
+        for (k, v) in self.vehicles.iter().enumerate() {
+            w.u8(k as u8);
+            w.u8(v.kind);
+            w.u8(v.alive as u8);
+            w.u8((v.hp / vehicles::spec(v.kind).hp * 100.0).ceil().clamp(0.0, 100.0) as u8);
+            w.pos(v.pos);
+            w.angle(v.yaw);
+            w.tilt(v.pitch);
+            w.tilt(v.roll);
+            w.angle(v.turret_yaw);
+            w.u8(v.seats[0].unwrap_or(0));
+            w.u8(v.seats.iter().flatten().count() as u8);
+        }
+
+        // Ereignisse füllen nur den Restplatz; eigene zuerst, dann die neuesten.
+        let room = MAX_PACKET.saturating_sub(w.0.len() + 1) / EVENT_BYTES;
+        let mine = |e: &&Event| e.a == id || (e.kind == EV_HIT && e.b == id) || e.kind == EV_CAPTURE || e.kind == EV_EXPLOSION;
+        let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;
+        let chosen: Vec<&Event> = self
+            .events
+            .iter()
+            .rev()
+            .filter(recent)
+            .filter(mine)
+            .chain(self.events.iter().rev().filter(recent).filter(|e| !mine(e)))
+            .take(room.min(255))
+            .collect();
+        w.u8(chosen.len() as u8);
+        for e in chosen {
+            w.u16(e.id);
+            w.u8(e.kind);
+            w.u8(e.a);
+            w.u8(e.b);
+            w.pos(e.from);
+            w.pos(e.to);
+        }
+        Some(w.0)
+    }
+
+    pub fn roster(&self) -> Vec<u8> {
+        let mut w = Writer::packet(ROSTER);
+        let humans: Vec<&Soldier> = self.soldiers.iter().filter(|s| s.human.is_some()).collect();
+        w.u8(humans.len() as u8);
+        for s in humans {
+            w.u8(s.id);
+            w.u8(s.class as u8);
+            w.u16(s.kills);
+            w.u16(s.deaths);
+            w.str(&s.name);
+        }
+        w.0
+    }
+}

@@ -1,0 +1,63 @@
+# Küste Zero – Architekturentwurf (Stand VOR Review 1; Abweichungen siehe REPORT.md)
+
+## Ziel
+LAN-Koop-FPS-Prototyp: alle Menschen in einem Team gegen Server-Bots. Godot-4.8-Client
+(GDScript, Compatibility-Renderer, macOS + Windows), headless Rust-Server (autoritativ) auf
+einem Mac (M-Serie, 12 Kerne, 16 GB). Eigene Blockmodelle, eigenes Küsten-Level, fiktives Szenario.
+Kein Account, keine Cloud, Beitritt per LAN-IP.
+
+## Transport
+- Reines UDP, eigenes Binärprotokoll, Rust ohne externe Crates, Godot `PacketPeerUDP` + `StreamPeerBuffer`.
+- Alles zustandsbasiert, daher ohne Zuverlässigkeitsschicht: Client sendet 30×/s ein Input-Paket
+  (idempotent), Server sendet Voll-Snapshots. Einmal-Aktionen (Einsteigen, Heilen, Schuss-Klick,
+  Neustart) sind Zählerstände im Input; der Server reagiert auf Änderung des Zählers.
+- Ereignisse (Tracer, Treffer, Explosion) als kleiner Ringpuffer mit laufender ID, der in mehreren
+  Snapshots wiederholt wird; Client dedupliziert.
+- Protokollversion + Level-Hash im Handshake. Quantisierte Positionen; Snapshot für
+  16 Menschen + 32 Bots + 8 Fahrzeuge soll unter 1400 Byte bleiben.
+
+## Simulation
+- Fester Tick 30 Hz, Snapshots 20 Hz. Interpolationspuffer im Client ca. 100 ms.
+- Eigene Figur: Client sagt Bewegung mit derselben einfachen Kollision voraus (Kreis gegen
+  achsparallele Boxen + Höhenfunktion h(z)); Server ist maßgeblich und echot die letzte Input-Nummer,
+  Client korrigiert den Fehler gegen seine Historie. Blickrichtung gehört dem Client.
+- Treffer: Hitscan auf dem Server, mit Lag-Kompensation (Positionshistorie 0,5 s, Client nennt den
+  Snapshot-Tick, den er gerade darstellt).
+- Level: eine Textdatei (`box`/`spawn`/`objective`/`vehicle`-Zeilen), vom Server per `include_str!`
+  und vom Client aus `res://` gelesen.
+
+## Bots
+- Server-seitig, Verteidiger an Zielen. Zustände: Wache/Patrouille → Alarm (Reaktionszeit) →
+  Gefecht (Sichtlinie gegen Boxen, Streuung, Feuerstöße, Seitwärtsschritte) → Suchen → Rückkehr.
+- Navigation: A* auf 2-m-Gitter, Pfade gecacht, höchstens wenige A*-Läufe pro Tick.
+  Wahrnehmung gestaffelt mit ca. 5 Hz.
+- Verständlichkeit: sichtbares „!“ bei Alarm, Tracer, Richtungsanzeige bei Treffern.
+- `--bots 0..48`, `--difficulty 0..3` (0 = schießen ohne Schaden, für Tests).
+
+## Runde
+- Landungszone (Meer/Strand) → Ziel A (Strandstellung) → B (Dorf) → C (Höhenbatterie), nacheinander.
+- Einnehmen: Menschen im Radius, keine Bots darin; gemeinsamer Fortschritt. Spawnpunkt rückt vor.
+- Niederlage: gemeinsamer Nachschub (Tickets) aufgebraucht oder Zeit abgelaufen. Neustart per Taste
+  nach Rundenende.
+
+## Klassen
+- Rifleman (Automatikgewehr), Sniper (Einzelschuss, Zielfernrohr), Medic (MPi + Flächenheilung
+  für Verbündete im Umkreis, mit Abklingzeit). Klassenwechsel beim Respawn.
+
+## Fahrzeuge (nach dem Infanterie-Koop)
+- Landungsboot (nur Wasser + Strandkante, bis 8 Plätze), Panzer (Kanone), Hubschrauber
+  (Steigen/Sinken, Bord-MG), Flugzeug (Arcade: Schub, Mindestgeschwindigkeit, Startstreifen am Strand).
+- Ein-/Aussteigen per E; Fahrer steuert; Zerstörung wirft Insassen aus, Fahrzeug kehrt nach Zeit zurück.
+
+## Prüfung & Messung
+- Rust-Unit-Tests für Regeln; UDP-Integrationstest mit 2 Testclients gegen den echten Server.
+- Zwei echte Godot-Clients (headless, mit Skript-Autopilot) in derselben Runde; Screenshots im Fenster.
+- Lastprobe 16 synthetische Clients + 32/48 Bots: Tick-Zeit (Mittel/p99/max), RSS, CPU, Bandbreite.
+
+## Geplanter MVP-Schnitt
+1. Server: Protokoll, Bewegung, Kampf, Klassen, Ziele, Runde, Bots.
+2. Client: Menü, Level, Figuren, HUD, Vorhersage/Interpolation.
+3. Fahrzeuge: Server-Physik + Client-Modelle/Steuerung.
+4. Tests, Messung, Builds (macOS, Windows), Anleitung.
+Nicht im MVP: Ton (höchstens wenige synthetisierte Effekte), Animationen, Matchmaking,
+LAN-Autodiscovery, Sicherheit gegen böswillige Clients über Plausibilitätsgrenzen hinaus.

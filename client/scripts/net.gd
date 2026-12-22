@@ -1,0 +1,240 @@
+class_name Net
+extends RefCounted
+## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
+
+const MAGIC := 0x5A4B
+const VERSION := 1
+
+const HELLO := 1
+const INPUT := 2
+const BYE := 3
+const WELCOME := 10
+const REJECT := 11
+const SNAPSHOT := 12
+const ROSTER := 13
+
+const ENTITY_BYTES := 12
+const VEHICLE_BYTES := 18
+const EVENT_BYTES := 17
+
+var peer := PacketPeerUDP.new()
+
+
+func open(host: String, port: int) -> bool:
+	var address := host
+	if not address.is_valid_ip_address():
+		address = IP.resolve_hostname(host, IP.TYPE_IPV4)
+	if address.is_empty():
+		return false
+	return peer.connect_to_host(address, port) == OK
+
+
+func close() -> void:
+	peer.close()
+
+
+static func _packet(kind: int) -> StreamPeerBuffer:
+	var b := StreamPeerBuffer.new()
+	b.put_u16(MAGIC)
+	b.put_u8(VERSION)
+	b.put_u8(kind)
+	return b
+
+
+func send_hello(nonce: int, cls: int, player_name: String) -> void:
+	var b := _packet(HELLO)
+	b.put_u32(nonce)
+	b.put_u8(cls)
+	var raw := player_name.substr(0, 16).to_utf8_buffer()
+	raw = raw.slice(0, mini(raw.size(), 64))
+	b.put_u8(raw.size())
+	if not raw.is_empty():
+		b.put_data(raw)
+	peer.put_packet(b.data_array)
+
+
+## cmds: die letzten (höchstens 4) Kommandos, ältestes zuerst.
+func send_input(session: int, cmds: Array) -> void:
+	var b := _packet(INPUT)
+	b.put_u32(session)
+	b.put_u8(cmds.size())
+	for c: Dictionary in cmds:
+		b.put_u32(c.seq)
+		b.put_u8(c.buttons)
+		b.put_float(c.yaw)
+		b.put_float(c.pitch)
+		b.put_float(c.view_tick)
+		for key: String in ["shot", "use", "ability", "reload", "restart", "cls"]:
+			b.put_u8(int(c[key]) & 0xFF)
+	peer.put_packet(b.data_array)
+
+
+func send_bye(session: int) -> void:
+	var b := _packet(BYE)
+	b.put_u32(session)
+	peer.put_packet(b.data_array)
+
+
+## Holt alle wartenden Pakete als Dictionaries ab; ungültige werden verworfen.
+func receive() -> Array:
+	var out: Array = []
+	while peer.get_available_packet_count() > 0:
+		var msg := parse(peer.get_packet())
+		if not msg.is_empty():
+			out.append(msg)
+	return out
+
+
+static func _left(b: StreamPeerBuffer) -> int:
+	return b.get_size() - b.get_position()
+
+
+static func _pos(b: StreamPeerBuffer) -> Vector3:
+	var x := b.get_16()
+	var y := b.get_16()
+	var z := b.get_16()
+	return Vector3(x, y, z) / 50.0
+
+
+static func _angle(b: StreamPeerBuffer) -> float:
+	return float(b.get_u16()) / 65536.0 * TAU
+
+
+static func _tilt(b: StreamPeerBuffer) -> float:
+	return float(b.get_8()) / 127.0 * (PI / 2.0)
+
+
+static func _str(b: StreamPeerBuffer) -> String:
+	var n := b.get_u8()
+	if n == 0 or _left(b) < n:
+		return ""
+	var chunk: Array = b.get_data(n)
+	var bytes: PackedByteArray = chunk[1]
+	return bytes.get_string_from_utf8()
+
+
+static func parse(data: PackedByteArray) -> Dictionary:
+	if data.size() < 4:
+		return {}
+	var b := StreamPeerBuffer.new()
+	b.data_array = data
+	if b.get_u16() != MAGIC or b.get_u8() != VERSION:
+		return {}
+	var kind := b.get_u8()
+	match kind:
+		WELCOME:
+			if _left(b) < 14:
+				return {}
+			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "player": b.get_u8(), "level_hash": b.get_u32(), "tick_rate": b.get_u8()}
+		REJECT:
+			if _left(b) < 5:
+				return {}
+			return {"kind": kind, "nonce": b.get_u32(), "reason": b.get_u8()}
+		ROSTER:
+			return _parse_roster(b)
+		SNAPSHOT:
+			return _parse_snapshot(b)
+	return {}
+
+
+static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
+	var players := {}
+	if _left(b) < 1:
+		return {}
+	for i in b.get_u8():
+		if _left(b) < 7:
+			return {}
+		var id := b.get_u8()
+		var cls := b.get_u8()
+		var kills := b.get_u16()
+		var deaths := b.get_u16()
+		players[id] = {"cls": cls, "kills": kills, "deaths": deaths, "name": _str(b)}
+	return {"kind": ROSTER, "players": players}
+
+
+static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
+	# Kopf (18) + Eigenzustand (25) + Zähler
+	if _left(b) < 45:
+		return {}
+	var s := {"kind": SNAPSHOT}
+	s.tick = b.get_u32()
+	s.round = b.get_u16()
+	s.phase = b.get_u8()
+	s.stage = b.get_u8()
+	s.restart_in = b.get_u8()
+	s.time_left = b.get_u16()
+	s.tickets = b.get_u16()
+	s.progress = [b.get_u8() / 255.0, b.get_u8() / 255.0, b.get_u8() / 255.0]
+	s.contested = b.get_u8() != 0
+
+	var me := {}
+	me.ack = b.get_u32()
+	var x := b.get_float()
+	var y := b.get_float()
+	var z := b.get_float()
+	me.pos = Vector3(x, y, z)
+	me.hp = b.get_u8()
+	me.ammo = b.get_u8()
+	me.reload = b.get_u8() / 10.0
+	me.ability = b.get_u8() / 10.0
+	me.respawn = b.get_u8() / 10.0
+	var flags := b.get_u8()
+	me.alive = (flags & 1) != 0
+	me.in_vehicle = (flags & 2) != 0
+	me.vehicle = b.get_u8()
+	me.seat = b.get_u8()
+	me.cls = b.get_u8()
+	me.cooldown = b.get_u8() / 10.0
+	s.me = me
+
+	var entities := {}
+	var n := b.get_u8()
+	if _left(b) < n * ENTITY_BYTES + 1:
+		return {}
+	for i in n:
+		var id := b.get_u8()
+		var f := b.get_u8()
+		var hp := b.get_u8()
+		var pos := _pos(b)
+		var yaw := _angle(b)
+		var pitch := _tilt(b)
+		entities[id] = {
+			"alive": (f & 1) != 0, "bot": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
+			"alert": (f & 32) != 0, "seated": (f & 64) != 0, "rocket": (f & 128) != 0,
+			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch,
+		}
+	s.entities = entities
+
+	var vehicles := {}
+	n = b.get_u8()
+	if _left(b) < n * VEHICLE_BYTES + 1:
+		return {}
+	for i in n:
+		var id := b.get_u8()
+		var vkind := b.get_u8()
+		var alive := b.get_u8() != 0
+		var hp := b.get_u8()
+		var pos := _pos(b)
+		var yaw := _angle(b)
+		var pitch := _tilt(b)
+		var roll := _tilt(b)
+		var turret := _angle(b)
+		var driver := b.get_u8()
+		var crew := b.get_u8()
+		vehicles[id] = {"type": vkind, "alive": alive, "hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "roll": roll, "turret": turret, "driver": driver, "crew": crew}
+	s.vehicles = vehicles
+
+	var events: Array = []
+	n = b.get_u8()
+	if _left(b) < n * EVENT_BYTES:
+		return {}
+	for i in n:
+		var eid := b.get_u16()
+		var ekind := b.get_u8()
+		var a := b.get_u8()
+		var bb := b.get_u8()
+		var from := _pos(b)
+		var to := _pos(b)
+		events.append({"id": eid, "type": ekind, "a": a, "b": bb, "from": from, "to": to})
+	s.events = events
+	return s

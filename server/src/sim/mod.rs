@@ -1,0 +1,477 @@
+//! Autoritative Spielsimulation mit festem Takt. Kennt kein Netzwerk.
+
+pub mod bots;
+pub mod combat;
+pub mod round;
+pub mod snapshot;
+pub mod vehicles;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::VecDeque;
+
+use crate::level::*;
+use crate::math::*;
+use crate::nav::Nav;
+
+pub const TICK_RATE: u32 = 30;
+pub const DT: f32 = 1.0 / TICK_RATE as f32;
+pub const TEAM_PLAYERS: u8 = 0;
+pub const TEAM_BOTS: u8 = 1;
+pub const MAX_HUMANS: usize = 16;
+pub const MAX_BOTS: usize = 48;
+pub const FIRST_BOT_ID: u8 = 32;
+/// Positionshistorie für die Lag-Kompensation.
+pub const HISTORY: usize = 16;
+pub const MAX_REWIND_TICKS: f32 = 8.0;
+pub const EYE: f32 = 1.6;
+/// So lange bleibt ein zu früher Klick vorgemerkt.
+pub const CLICK_BUFFER: f32 = 0.3;
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// Feste Anzahl bzw. bei `auto_bots` die Obergrenze.
+    pub bots: usize,
+    /// Verteidigung nach Spielerzahl skalieren: 8 Bots solo, +3 je weiterer Person.
+    pub auto_bots: bool,
+    pub max_players: usize,
+    /// 0 = Bots richten keinen Schaden an, 1 = normal, 2 = hart.
+    pub difficulty: u8,
+    pub tickets: u32,
+    pub time_limit_s: u32,
+    /// Sekunden, die eine einzelne Person zum Einnehmen braucht.
+    pub capture_secs: f32,
+    pub seed: u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            bots: 18,
+            auto_bots: false,
+            max_players: 8,
+            difficulty: 1,
+            tickets: 30,
+            time_limit_s: 20 * 60,
+            capture_secs: 12.0,
+            seed: 1944,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Class {
+    Rifle = 0,
+    Sniper = 1,
+    Medic = 2,
+}
+
+impl Class {
+    pub fn from_u8(v: u8) -> Class {
+        match v {
+            1 => Class::Sniper,
+            2 => Class::Medic,
+            _ => Class::Rifle,
+        }
+    }
+}
+
+/// Ein Eingabekommando entspricht genau einem 30-Hz-Schritt des Clients.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Cmd {
+    pub seq: u32,
+    pub buttons: u8,
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Server-Tick, den der Client beim Zielen darstellt.
+    pub view_tick: f32,
+    pub shot: u8,
+    pub use_: u8,
+    pub ability: u8,
+    pub reload: u8,
+    pub restart: u8,
+    pub class: u8,
+}
+
+#[derive(Default)]
+pub struct Human {
+    pub queue: VecDeque<Cmd>,
+    pub newest_seq: u32,
+    pub ack_seq: u32,
+    pub credit: f32,
+    /// Zählerstände (shot, use, ability, reload, restart); None bis zum ersten Kommando.
+    pub counters: Option<[u8; 5]>,
+    pub wanted_class: u8,
+    /// Ticks in Folge mit mehr als einem wartenden Kommando.
+    pub backlog: u32,
+}
+
+pub struct Soldier {
+    pub id: u8,
+    pub team: u8,
+    pub class: Class,
+    pub name: String,
+    pub pos: V3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub buttons: u8,
+    pub hp: f32,
+    pub alive: bool,
+    pub respawn_t: f32,
+    pub ammo: u16,
+    pub reload_t: f32,
+    pub cooldown: f32,
+    pub ability_cd: f32,
+    pub fired_t: f32,
+    pub queued_shot: f32,
+    /// (Fahrzeugindex, Sitz)
+    pub vehicle: Option<(usize, usize)>,
+    pub kills: u16,
+    pub deaths: u16,
+    pub history: [V3; HISTORY],
+    pub human: Option<Human>,
+    pub bot: Option<bots::Bot>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Event {
+    pub id: u16,
+    pub tick: u32,
+    pub kind: u8,
+    pub a: u8,
+    pub b: u8,
+    pub from: V3,
+    pub to: V3,
+}
+
+pub const EV_SHOT: u8 = 1;
+pub const EV_HIT: u8 = 2;
+pub const EV_DEATH: u8 = 3;
+pub const EV_EXPLOSION: u8 = 4;
+pub const EV_HEAL: u8 = 5;
+pub const EV_CAPTURE: u8 = 6;
+pub const EV_MESSAGE: u8 = 7;
+
+pub const MSG_TOO_DEEP: u8 = 1;
+pub const MSG_NO_TICKETS: u8 = 2;
+pub const MSG_SEAT_FULL: u8 = 3;
+
+pub struct Weapon {
+    pub interval: f32,
+    pub damage: f32,
+    pub magazine: u16,
+    pub reload: f32,
+    pub spread_hip: f32,
+    pub spread_aim: f32,
+    pub range: f32,
+    pub auto: bool,
+}
+
+pub fn weapon(class: Class) -> Weapon {
+    match class {
+        Class::Rifle => Weapon { interval: 0.13, damage: 26.0, magazine: 30, reload: 2.0, spread_hip: 0.014, spread_aim: 0.005, range: 150.0, auto: true },
+        Class::Sniper => Weapon { interval: 1.2, damage: 100.0, magazine: 5, reload: 2.6, spread_hip: 0.05, spread_aim: 0.0005, range: 300.0, auto: false },
+        Class::Medic => Weapon { interval: 0.1, damage: 16.0, magazine: 32, reload: 1.8, spread_hip: 0.025, spread_aim: 0.014, range: 80.0, auto: true },
+    }
+}
+
+pub const HEAL_RADIUS: f32 = 9.0;
+pub const HEAL_AMOUNT: f32 = 55.0;
+pub const HEAL_COOLDOWN: f32 = 8.0;
+
+pub struct World {
+    pub cfg: Config,
+    pub level: Level,
+    pub nav: Nav,
+    pub rng: Rng,
+    pub tick: u32,
+    pub soldiers: Vec<Soldier>,
+    pub vehicles: Vec<vehicles::Vehicle>,
+    pub round: round::Round,
+    pub events: VecDeque<Event>,
+    next_event: u16,
+    /// Neustart erst am Ende des Schritts: er baut die Soldatenliste um.
+    restart_pending: bool,
+    /// Wartezeit bis zum nächsten Bot-Nachschub je Ziel.
+    pub reinforce_cd: [f32; 3],
+}
+
+impl World {
+    pub fn new(mut cfg: Config) -> World {
+        cfg.bots = cfg.bots.min(MAX_BOTS);
+        cfg.max_players = cfg.max_players.clamp(1, MAX_HUMANS);
+        let level = Level::builtin();
+        let nav = Nav::build(&level);
+        let rng = Rng::new(cfg.seed);
+        let vehicles = level.vehicles.iter().map(|s| vehicles::Vehicle::new(*s, &level)).collect();
+        let round = round::Round::new(&cfg, 0);
+        let mut w = World {
+            cfg,
+            level,
+            nav,
+            rng,
+            tick: 0,
+            soldiers: vec![],
+            vehicles,
+            round,
+            events: VecDeque::new(),
+            next_event: 1,
+            restart_pending: false,
+            reinforce_cd: [0.0; 3],
+        };
+        w.spawn_all_bots();
+        w
+    }
+
+    pub fn humans(&self) -> usize {
+        self.soldiers.iter().filter(|s| s.human.is_some()).count()
+    }
+
+    pub fn index_of(&self, id: u8) -> Option<usize> {
+        self.soldiers.iter().position(|s| s.id == id)
+    }
+
+    pub fn event(&mut self, kind: u8, a: u8, b: u8, from: V3, to: V3) {
+        let e = Event { id: self.next_event, tick: self.tick, kind, a, b, from, to };
+        self.next_event = self.next_event.wrapping_add(1);
+        self.events.push_back(e);
+    }
+
+    fn blank_soldier(id: u8, team: u8, class: Class, name: String) -> Soldier {
+        Soldier {
+            id,
+            team,
+            class,
+            name,
+            pos: V3::default(),
+            yaw: 0.0,
+            pitch: 0.0,
+            buttons: 0,
+            hp: 100.0,
+            alive: false,
+            respawn_t: 0.0,
+            ammo: weapon(class).magazine,
+            reload_t: 0.0,
+            cooldown: 0.0,
+            ability_cd: 0.0,
+            fired_t: 10.0,
+            queued_shot: 0.0,
+            vehicle: None,
+            kills: 0,
+            deaths: 0,
+            history: [V3::default(); HISTORY],
+            human: None,
+            bot: None,
+        }
+    }
+
+    pub fn add_human(&mut self, name: &str, class: Class) -> Option<u8> {
+        if self.humans() >= self.cfg.max_players {
+            return None;
+        }
+        if self.humans() == 0 {
+            self.restart_round();
+        }
+        let id = (1..=MAX_HUMANS as u8).find(|i| self.index_of(*i).is_none())?;
+        let mut s = Self::blank_soldier(id, TEAM_PLAYERS, class, name.chars().filter(|c| !c.is_control()).take(16).collect());
+        s.human = Some(Human { wanted_class: class as u8, ..Human::default() });
+        self.soldiers.push(s);
+        let idx = self.soldiers.len() - 1;
+        self.spawn_human(idx);
+        let n = self.humans() as u32;
+        self.round.peak_humans = self.round.peak_humans.max(n);
+        Some(id)
+    }
+
+    pub fn remove_human(&mut self, id: u8) {
+        if let Some(i) = self.index_of(id) {
+            if self.soldiers[i].human.is_none() {
+                return;
+            }
+            self.vacate_seat(i);
+            self.soldiers.remove(i);
+        }
+    }
+
+    /// Nimmt Kommandos an; doppelte und alte werden verworfen.
+    pub fn push_cmd(&mut self, id: u8, cmd: Cmd) {
+        let Some(i) = self.index_of(id) else { return };
+        let Some(h) = self.soldiers[i].human.as_mut() else { return };
+        if cmd.seq <= h.newest_seq || !cmd.yaw.is_finite() || !cmd.pitch.is_finite() || !cmd.view_tick.is_finite() {
+            return;
+        }
+        h.newest_seq = cmd.seq;
+        h.queue.push_back(cmd);
+        while h.queue.len() > 8 {
+            h.queue.pop_front();
+        }
+    }
+
+    pub fn step(&mut self) {
+        self.tick = self.tick.wrapping_add(1);
+        while self.events.front().is_some_and(|e| self.tick.wrapping_sub(e.tick) > 3) {
+            self.events.pop_front();
+        }
+        for s in &mut self.soldiers {
+            s.cooldown -= DT;
+            s.ability_cd = (s.ability_cd - DT).max(0.0);
+            s.fired_t += DT;
+            s.queued_shot = (s.queued_shot - DT).max(0.0);
+            if s.reload_t > 0.0 {
+                s.reload_t -= DT;
+                if s.reload_t <= 0.0 {
+                    s.ammo = weapon(s.class).magazine;
+                }
+            }
+        }
+
+        for cd in &mut self.reinforce_cd {
+            *cd -= DT;
+        }
+        if self.tick % TICK_RATE == 0 && self.round.playing() {
+            self.sync_bots();
+        }
+        for i in 0..self.soldiers.len() {
+            if self.soldiers[i].human.is_some() {
+                self.run_human(i);
+            }
+        }
+        for i in 0..self.soldiers.len() {
+            if self.soldiers[i].bot.is_some() {
+                self.run_bot(i);
+            }
+        }
+        self.step_vehicles();
+        self.step_round();
+        if std::mem::take(&mut self.restart_pending) {
+            self.restart_round();
+        }
+
+        let slot = self.tick as usize % HISTORY;
+        for s in &mut self.soldiers {
+            s.history[slot] = s.pos;
+        }
+    }
+
+    fn run_human(&mut self, i: usize) {
+        let h = self.soldiers[i].human.as_mut().unwrap();
+        // Guthaben begrenzt dauerhaft auf 30 Kommandos pro Sekunde, erlaubt aber Aufholen.
+        h.credit = (h.credit + 1.0).min(6.0);
+        // Ein dauerhafter Rückstand (nach einem Netzaussetzer) würde die Eingabe verzögern.
+        h.backlog = if h.queue.len() > 1 { h.backlog + 1 } else { 0 };
+        let catch_up = h.queue.len() > 3 || h.backlog >= TICK_RATE;
+        if catch_up {
+            h.backlog = 0;
+        }
+        let n = if catch_up { 2 } else { 1 };
+        for _ in 0..n {
+            let h = self.soldiers[i].human.as_mut().unwrap();
+            if h.credit < 1.0 {
+                break;
+            }
+            let Some(cmd) = h.queue.pop_front() else { break };
+            h.credit -= 1.0;
+            self.apply_cmd(i, cmd);
+        }
+    }
+
+    fn apply_cmd(&mut self, i: usize, cmd: Cmd) {
+        let now = [cmd.shot, cmd.use_, cmd.ability, cmd.reload, cmd.restart];
+        let h = self.soldiers[i].human.as_mut().unwrap();
+        h.ack_seq = cmd.seq;
+        h.wanted_class = cmd.class;
+        let before = h.counters.unwrap_or(now);
+        h.counters = Some(now);
+        let edge = |k: usize| before[k] != now[k];
+        let (shot, use_, ability, reload, restart) = (edge(0), edge(1), edge(2), edge(3), edge(4));
+
+        if restart {
+            self.request_restart();
+        }
+        let s = &mut self.soldiers[i];
+        s.yaw = wrap_angle(cmd.yaw);
+        s.pitch = cmd.pitch.clamp(-1.5, 1.5);
+        s.buttons = cmd.buttons;
+        if !s.alive || !self.round.playing() {
+            return;
+        }
+        self.try_switch_class(i);
+        if use_ {
+            self.toggle_vehicle(i);
+        }
+        if self.soldiers[i].vehicle.is_none() {
+            let s = &self.soldiers[i];
+            let (x, z) = self.level.move_infantry(s.pos.x, s.pos.z, s.yaw, s.buttons, DT);
+            let y = self.level.height(z);
+            self.soldiers[i].pos = v3(x, y, z);
+        }
+        if ability {
+            self.heal_pulse(i);
+        }
+        let s = &mut self.soldiers[i];
+        if reload && s.reload_t <= 0.0 && s.ammo < weapon(s.class).magazine {
+            s.reload_t = weapon(s.class).reload;
+        }
+        match s.vehicle {
+            Some((v, 0)) => self.drive_input(v, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot),
+            Some((v, _)) if self.vehicles[v].kind == vehicles::KIND_TANK => {}
+            _ => self.fire_personal(i, shot, cmd.view_tick),
+        }
+    }
+
+    fn try_switch_class(&mut self, i: usize) {
+        let s = &self.soldiers[i];
+        let want = Class::from_u8(s.human.as_ref().unwrap().wanted_class);
+        if want == s.class || s.vehicle.is_some() {
+            return;
+        }
+        let near_spawn = self
+            .level
+            .spawns
+            .iter()
+            .filter(|p| p.stage == self.round.spawn_stage())
+            .any(|p| (p.x - s.pos.x).hypot(p.z - s.pos.z) < 8.0);
+        if near_spawn {
+            let s = &mut self.soldiers[i];
+            s.class = want;
+            s.ammo = weapon(want).magazine;
+            s.reload_t = 0.0;
+        }
+    }
+
+    pub fn spawn_human(&mut self, i: usize) {
+        let stage = self.round.spawn_stage();
+        let spots: Vec<Spot> = self.level.spawns.iter().copied().filter(|p| p.stage == stage).collect();
+        let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];
+        let y = self.level.height(spot.z);
+        let s = &mut self.soldiers[i];
+        let want = s.human.as_ref().map(|h| Class::from_u8(h.wanted_class)).unwrap_or(s.class);
+        s.class = want;
+        s.pos = v3(spot.x, y, spot.z);
+        s.yaw = spot.yaw;
+        s.pitch = 0.0;
+        s.hp = 100.0;
+        s.alive = true;
+        s.vehicle = None;
+        s.ammo = weapon(want).magazine;
+        s.reload_t = 0.0;
+        s.ability_cd = 0.0;
+        s.history = [s.pos; HISTORY];
+    }
+
+    pub fn heal_pulse(&mut self, i: usize) {
+        let s = &self.soldiers[i];
+        if s.class != Class::Medic || s.ability_cd > 0.0 || !s.alive {
+            return;
+        }
+        let (pos, id, team) = (s.pos, s.id, s.team);
+        self.soldiers[i].ability_cd = HEAL_COOLDOWN;
+        for o in &mut self.soldiers {
+            if o.alive && o.team == team && o.pos.sub(pos).len_xz() <= HEAL_RADIUS && (o.pos.y - pos.y).abs() < 4.0 {
+                o.hp = (o.hp + HEAL_AMOUNT).min(100.0);
+            }
+        }
+        self.event(EV_HEAL, id, 0, pos, pos);
+    }
+}

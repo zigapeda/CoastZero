@@ -1,0 +1,516 @@
+//! Arcade-Fahrzeuge: Landungsboot, Panzer, Hubschrauber, Flugzeug. Rein serverseitig simuliert.
+
+use super::combat::Shot;
+use super::*;
+
+pub const KIND_BOAT: u8 = 0;
+pub const KIND_TANK: u8 = 1;
+pub const KIND_HELI: u8 = 2;
+pub const KIND_PLANE: u8 = 3;
+
+pub const PLANE_TAKEOFF: f32 = 22.0;
+const PLANE_MAX: f32 = 38.0;
+const CEILING: f32 = 60.0;
+const ENTER_REACH: f32 = 2.2;
+
+pub struct Spec {
+    pub hp: f32,
+    pub seats: usize,
+    pub radius: f32,
+    pub height: f32,
+    pub interval: f32,
+    pub damage: f32,
+}
+
+pub fn spec(kind: u8) -> Spec {
+    match kind {
+        KIND_BOAT => Spec { hp: 400.0, seats: 6, radius: 2.4, height: 1.8, interval: 0.16, damage: 14.0 },
+        KIND_TANK => Spec { hp: 600.0, seats: 3, radius: 2.3, height: 2.6, interval: 2.5, damage: 140.0 },
+        KIND_HELI => Spec { hp: 300.0, seats: 4, radius: 2.2, height: 2.6, interval: 0.1, damage: 16.0 },
+        _ => Spec { hp: 250.0, seats: 1, radius: 2.4, height: 2.0, interval: 0.09, damage: 16.0 },
+    }
+}
+
+pub struct Vehicle {
+    pub kind: u8,
+    pub home: VehicleSpot,
+    pub pos: V3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub roll: f32,
+    pub speed: f32,
+    pub vel: V3,
+    pub hp: f32,
+    pub alive: bool,
+    pub respawn_t: f32,
+    /// Soldaten-IDs; Sitz 0 fährt.
+    pub seats: Vec<Option<u8>>,
+    pub turret_yaw: f32,
+    pub gun_pitch: f32,
+    pub cooldown: f32,
+    pub idle_t: f32,
+    pub buttons: u8,
+    pub aim_yaw: f32,
+    pub aim_pitch: f32,
+    /// Vorgemerkter Klick in Sekunden Restgültigkeit.
+    pub fire_request: f32,
+}
+
+impl Vehicle {
+    pub fn new(home: VehicleSpot, level: &Level) -> Vehicle {
+        let y = if home.kind == KIND_BOAT { level.height(home.z).max(0.0) } else { level.height(home.z) };
+        Vehicle {
+            kind: home.kind,
+            home,
+            pos: v3(home.x, y, home.z),
+            yaw: home.yaw,
+            pitch: 0.0,
+            roll: 0.0,
+            speed: 0.0,
+            vel: V3::default(),
+            hp: spec(home.kind).hp,
+            alive: true,
+            respawn_t: 0.0,
+            seats: vec![None; spec(home.kind).seats],
+            turret_yaw: home.yaw,
+            gun_pitch: 0.0,
+            cooldown: 0.0,
+            idle_t: 0.0,
+            buttons: 0,
+            aim_yaw: home.yaw,
+            aim_pitch: 0.0,
+            fire_request: 0.0,
+        }
+    }
+
+    pub fn occupied(&self) -> bool {
+        self.seats.iter().any(|s| s.is_some())
+    }
+
+    pub fn hit_box(&self) -> (V3, V3) {
+        let s = spec(self.kind);
+        let r = s.radius * 0.85;
+        (v3(self.pos.x - r, self.pos.y, self.pos.z - r), v3(self.pos.x + r, self.pos.y + s.height, self.pos.z + r))
+    }
+
+    pub fn aim_point(&self) -> V3 {
+        self.pos.add(v3(0.0, spec(self.kind).height * 0.6, 0.0))
+    }
+
+    fn seat_offset(&self, seat: usize) -> V3 {
+        // (rechts, hoch, vorn) in Fahrzeugkoordinaten
+        let (r, u, f) = match self.kind {
+            KIND_BOAT => [(0.0, 0.6, -2.0), (-0.8, 0.5, 1.2), (0.8, 0.5, 1.2), (-0.8, 0.5, 0.0), (0.8, 0.5, 0.0), (0.0, 0.5, 1.8)][seat],
+            KIND_TANK => [(0.0, 1.2, 0.0), (-0.8, 1.2, -1.2), (0.8, 1.2, -1.2)][seat],
+            KIND_HELI => [(0.0, 0.6, 1.2), (-0.9, 0.5, -0.2), (0.9, 0.5, -0.2), (0.0, 0.5, -0.8)][seat],
+            _ => (0.0, 0.6, 0.0),
+        };
+        let (s, c) = (self.yaw.sin(), self.yaw.cos());
+        v3(c * r - s * f, u, -s * r - c * f)
+    }
+}
+
+impl World {
+    pub fn vacate_seat(&mut self, i: usize) {
+        if let Some((v, seat)) = self.soldiers[i].vehicle.take() {
+            self.vehicles[v].seats[seat] = None;
+            if seat == 0 {
+                self.vehicles[v].buttons = 0;
+                self.vehicles[v].fire_request = 0.0;
+            }
+        }
+    }
+
+    pub fn drive_input(&mut self, v: usize, buttons: u8, yaw: f32, pitch: f32, shot: bool) {
+        let v = &mut self.vehicles[v];
+        v.buttons = buttons;
+        v.aim_yaw = yaw;
+        v.aim_pitch = pitch;
+        if shot {
+            v.fire_request = CLICK_BUFFER;
+        }
+    }
+
+    pub fn toggle_vehicle(&mut self, i: usize) {
+        if self.soldiers[i].vehicle.is_some() {
+            self.exit_vehicle(i);
+        } else {
+            self.enter_vehicle(i);
+        }
+    }
+
+    fn enter_vehicle(&mut self, i: usize) {
+        let pos = self.soldiers[i].pos;
+        let id = self.soldiers[i].id;
+        let best = self
+            .vehicles
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.alive && (v.pos.y - pos.y).abs() < 3.5)
+            .map(|(k, v)| ((v.pos.x - pos.x).hypot(v.pos.z - pos.z) - spec(v.kind).radius, k))
+            .filter(|(d, _)| *d <= ENTER_REACH)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, k)) = best else { return };
+        let Some(seat) = self.vehicles[k].seats.iter().position(|s| s.is_none()) else {
+            self.event(EV_MESSAGE, id, MSG_SEAT_FULL, pos, pos);
+            return;
+        };
+        self.vehicles[k].seats[seat] = Some(id);
+        self.vehicles[k].idle_t = 0.0;
+        if seat == 0 {
+            self.vehicles[k].buttons = 0;
+            self.vehicles[k].fire_request = 0.0;
+        }
+        self.soldiers[i].vehicle = Some((k, seat));
+    }
+
+    fn standable(&self, x: f32, z: f32) -> bool {
+        let l = &self.level;
+        x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && z <= l.wade && !l.overlaps_block(x, z, BODY_HALF)
+    }
+
+    /// Freier Platz neben dem Fahrzeug bzw. am Boden darunter (abstrahierter Fallschirm).
+    pub fn exit_spot(&self, k: usize) -> Option<(f32, f32)> {
+        let v = &self.vehicles[k];
+        let r = spec(v.kind).radius + 0.8;
+        let airborne = v.pos.y - self.level.height(v.pos.z).max(0.0) > 2.5;
+        let (s, c) = (v.yaw.sin(), v.yaw.cos());
+        let mut candidates = vec![];
+        if airborne {
+            candidates.push((v.pos.x, v.pos.z));
+        }
+        for dist in [r, r + 2.0, r + 5.0, r + 9.0] {
+            // links, rechts, vorn, hinten
+            for (rx, f) in [(-1.0, 0.0), (1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                candidates.push((v.pos.x + (c * rx - s * f) * dist, v.pos.z + (-s * rx - c * f) * dist));
+            }
+        }
+        // Über Wasser darf es etwas weiter landeinwärts sein.
+        for back in [2.0, 6.0] {
+            candidates.push((v.pos.x, self.level.wade - back));
+        }
+        candidates
+            .into_iter()
+            .find(|(x, z)| self.standable(*x, *z) && (airborne || (v.pos.x - x).hypot(v.pos.z - z) <= 16.0))
+    }
+
+    pub fn exit_vehicle(&mut self, i: usize) -> bool {
+        let Some((k, _)) = self.soldiers[i].vehicle else { return false };
+        let Some((x, z)) = self.exit_spot(k) else {
+            let (id, pos) = (self.soldiers[i].id, self.soldiers[i].pos);
+            self.event(EV_MESSAGE, id, MSG_TOO_DEEP, pos, pos);
+            return false;
+        };
+        self.vacate_seat(i);
+        let y = self.level.height(z);
+        let s = &mut self.soldiers[i];
+        s.pos = v3(x, y, z);
+        s.history = [s.pos; HISTORY];
+        true
+    }
+
+    pub fn damage_vehicle(&mut self, k: usize, dmg: f32) {
+        let v = &mut self.vehicles[k];
+        if !v.alive || dmg <= 0.0 {
+            return;
+        }
+        v.hp -= dmg;
+        if v.hp <= 0.0 {
+            self.destroy_vehicle(k);
+        }
+    }
+
+    pub fn destroy_vehicle(&mut self, k: usize) {
+        let center = self.vehicles[k].aim_point();
+        let crew: Vec<u8> = self.vehicles[k].seats.iter().flatten().copied().collect();
+        let spot = self.exit_spot(k);
+        for id in crew {
+            let Some(i) = self.index_of(id) else { continue };
+            self.vacate_seat(i);
+            let (x, z) = spot.unwrap_or((self.vehicles[k].pos.x, self.level.wade - 1.0));
+            let y = self.level.height(z);
+            self.soldiers[i].pos = v3(x, y, z);
+            self.soldiers[i].history = [self.soldiers[i].pos; HISTORY];
+            self.damage_soldier(i, 40.0, 0, center, center);
+        }
+        self.event(EV_EXPLOSION, 0, 0, center, center);
+        let v = &mut self.vehicles[k];
+        v.alive = false;
+        v.hp = 0.0;
+        v.respawn_t = if v.kind == KIND_PLANE { 10.0 } else { 20.0 };
+    }
+
+    pub fn reset_vehicle(&mut self, k: usize) {
+        let home = self.vehicles[k].home;
+        for s in &mut self.soldiers {
+            if s.vehicle.is_some_and(|(v, _)| v == k) {
+                s.vehicle = None;
+            }
+        }
+        self.vehicles[k] = Vehicle::new(home, &self.level);
+    }
+
+    pub fn step_vehicles(&mut self) {
+        if !self.round.playing() {
+            return;
+        }
+        for k in 0..self.vehicles.len() {
+            if !self.vehicles[k].alive {
+                self.vehicles[k].respawn_t -= DT;
+                if self.vehicles[k].respawn_t <= 0.0 {
+                    self.reset_vehicle(k);
+                }
+                continue;
+            }
+            self.vehicles[k].cooldown -= DT;
+            match self.vehicles[k].kind {
+                KIND_BOAT => self.step_boat(k),
+                KIND_TANK => self.step_tank(k),
+                KIND_HELI => self.step_heli(k),
+                _ => self.step_plane(k),
+            }
+            if !self.vehicles[k].alive {
+                continue;
+            }
+            self.vehicle_weapon(k);
+            self.carry_crew(k);
+            self.return_abandoned(k);
+        }
+    }
+
+    fn carry_crew(&mut self, k: usize) {
+        for seat in 0..self.vehicles[k].seats.len() {
+            let Some(id) = self.vehicles[k].seats[seat] else { continue };
+            let Some(i) = self.index_of(id) else {
+                self.vehicles[k].seats[seat] = None;
+                continue;
+            };
+            let p = self.vehicles[k].pos.add(self.vehicles[k].seat_offset(seat));
+            self.soldiers[i].pos = p;
+        }
+    }
+
+    fn return_abandoned(&mut self, k: usize) {
+        let v = &mut self.vehicles[k];
+        let away = (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) > 6.0;
+        if v.occupied() || !away {
+            v.idle_t = 0.0;
+            return;
+        }
+        v.idle_t += DT;
+        let limit = if v.kind == KIND_PLANE { 8.0 } else { 90.0 };
+        if v.idle_t > limit {
+            self.reset_vehicle(k);
+        }
+    }
+
+    fn throttle(buttons: u8) -> (f32, f32) {
+        let bit = |m: u8| if buttons & m != 0 { 1.0f32 } else { 0.0 };
+        (bit(BTN_FWD) - bit(BTN_BACK), bit(BTN_LEFT) - bit(BTN_RIGHT))
+    }
+
+    fn step_boat(&mut self, k: usize) {
+        let v = &self.vehicles[k];
+        let (gas, steer) = Self::throttle(v.buttons);
+        let target = if gas > 0.0 { 13.0 } else if gas < 0.0 { -5.0 } else { 0.0 };
+        let speed = approach(v.speed, target, 7.0 * DT);
+        let yaw = wrap_angle(v.yaw + steer * 1.1 * (speed.abs() / 5.0).clamp(0.3, 1.0) * DT);
+        let (dx, dz) = (-yaw.sin() * speed * DT, -yaw.cos() * speed * DT);
+        let l = &self.level;
+        let x = (v.pos.x + dx).clamp(l.xmin + 3.0, l.xmax - 3.0);
+        let z = (v.pos.z + dz).clamp(l.boatmin, l.zmax - 3.0);
+        let blocked = (dz < 0.0 && v.pos.z + dz < l.boatmin) || l.overlaps_block(x, z, 2.0);
+        let (x, z) = if blocked { (x, v.pos.z) } else { (x, z) };
+        let y = l.height(z).max(0.0);
+        let v = &mut self.vehicles[k];
+        v.speed = if blocked { speed * 0.6 } else { speed };
+        v.yaw = yaw;
+        v.pos = v3(x, y, z);
+    }
+
+    fn step_tank(&mut self, k: usize) {
+        let v = &self.vehicles[k];
+        let (gas, steer) = Self::throttle(v.buttons);
+        let target = if gas > 0.0 { 8.0 } else if gas < 0.0 { -4.0 } else { 0.0 };
+        let speed = approach(v.speed, target, 9.0 * DT);
+        let yaw = wrap_angle(v.yaw + steer * 1.0 * DT);
+        let (dx, dz) = (-yaw.sin() * speed * DT, -yaw.cos() * speed * DT);
+        let l = &self.level;
+        let (mut x, mut z) = l.slide(v.pos.x, v.pos.z, dx, dz, 2.0);
+        x = x.clamp(l.xmin + 2.5, l.xmax - 2.5);
+        z = z.clamp(l.zmin + 2.5, l.tankmax);
+        let slope = (l.height(z - 2.0) - l.height(z + 2.0)) / 4.0;
+        let pitch = (slope * yaw.cos()).atan();
+        let y = l.height(z);
+        let has_driver = v.seats[0].is_some();
+        let (aim_yaw, aim_pitch) = (v.aim_yaw, v.aim_pitch);
+        // Panzer überrollt Bots.
+        let pos = v3(x, y, z);
+        let driver = v.seats[0];
+        if speed.abs() > 3.0 {
+            for i in 0..self.soldiers.len() {
+                let s = &self.soldiers[i];
+                if s.alive && s.team == TEAM_BOTS && s.pos.sub(pos).len_xz() < 2.2 {
+                    self.damage_soldier(i, 200.0, driver.unwrap_or(0), pos, pos);
+                }
+            }
+        }
+        let v = &mut self.vehicles[k];
+        v.speed = speed;
+        v.yaw = yaw;
+        v.pos = pos;
+        v.pitch = pitch;
+        if has_driver {
+            v.turret_yaw = turn_towards(v.turret_yaw, aim_yaw, 2.2 * DT);
+            v.gun_pitch = aim_pitch.clamp(-0.2, 0.45);
+        }
+    }
+
+    fn step_heli(&mut self, k: usize) {
+        let v = &self.vehicles[k];
+        let piloted = v.seats[0].is_some();
+        let bit = |m: u8| if v.buttons & m != 0 { 1.0f32 } else { 0.0 };
+        let fwd = bit(BTN_FWD) - bit(BTN_BACK);
+        let side = bit(BTN_RIGHT) - bit(BTN_LEFT);
+        let yaw = if piloted { turn_towards(v.yaw, v.aim_yaw, 2.2 * DT) } else { v.yaw };
+        let l = &self.level;
+        let ground = l.height(v.pos.z).max(0.0);
+        let grounded = v.pos.y <= ground + 0.3;
+        let (s, c) = (yaw.sin(), yaw.cos());
+        let mut want = v3((-s * fwd + c * side) * 18.0, 0.0, (-c * fwd - s * side) * 18.0);
+        if !piloted || (grounded && bit(BTN_UP) == 0.0) {
+            want = V3::default();
+        }
+        let vx = approach(v.vel.x, want.x, 10.0 * DT);
+        let vz = approach(v.vel.z, want.z, 10.0 * DT);
+        let lift = if piloted { (bit(BTN_UP) - bit(BTN_DOWN)) * 8.0 } else { -5.0 };
+        let vy = approach(v.vel.y, lift, 16.0 * DT);
+        let mut x = (v.pos.x + vx * DT).clamp(l.xmin + 3.0, l.xmax - 3.0);
+        let mut z = (v.pos.z + vz * DT).clamp(l.zmin + 3.0, l.zmax - 3.0);
+        // Hindernisse, die höher als die Flughöhe sind, blockieren.
+        if l.blocks.iter().any(|b| v.pos.y < b.max.y && x + 1.8 > b.min.x && x - 1.8 < b.max.x && z + 1.8 > b.min.z && z - 1.8 < b.max.z) {
+            x = v.pos.x;
+            z = v.pos.z;
+        }
+        let floor = l.height(z).max(0.0);
+        let y = (v.pos.y + vy * DT).clamp(floor, CEILING);
+        let v = &mut self.vehicles[k];
+        v.vel = v3(vx, if y <= floor || y >= CEILING { 0.0 } else { vy }, vz);
+        v.pos = v3(x, y, z);
+        v.yaw = yaw;
+        v.pitch = -(vx * -yaw.sin() + vz * -yaw.cos()) / 18.0 * 0.25;
+        v.roll = -(vx * yaw.cos() + vz * -yaw.sin()) / 18.0 * 0.25;
+    }
+
+    fn step_plane(&mut self, k: usize) {
+        let v = &self.vehicles[k];
+        let piloted = v.seats[0].is_some();
+        let (gas, _) = Self::throttle(v.buttons);
+        let l = &self.level;
+        let ground = l.height(v.pos.z).max(0.0);
+        let airborne = v.pos.y > ground + 0.4;
+        let speed = if !piloted {
+            approach(v.speed, 0.0, 12.0 * DT)
+        } else if airborne {
+            let target = if gas > 0.0 { PLANE_MAX } else { PLANE_TAKEOFF + if gas < 0.0 { 0.0 } else { 6.0 } };
+            approach(v.speed, target, 9.0 * DT)
+        } else {
+            let target = if gas > 0.0 { PLANE_MAX } else if gas < 0.0 { 0.0 } else { v.speed.min(PLANE_TAKEOFF - 1.0) };
+            approach(v.speed, target, 13.0 * DT)
+        };
+        let mut yaw = v.yaw;
+        let mut pitch = 0.0;
+        if piloted && airborne {
+            let mut want = v.aim_yaw;
+            // Am Kartenrand automatisch zur Mitte drehen.
+            let margin = 22.0;
+            if v.pos.x < l.xmin + margin || v.pos.x > l.xmax - margin || v.pos.z < l.zmin + margin || v.pos.z > l.zmax - margin {
+                want = yaw_pitch_to(v.pos, v3((l.xmin + l.xmax) / 2.0, v.pos.y, (l.zmin + l.zmax) / 2.0)).0;
+            }
+            yaw = turn_towards(yaw, want, 1.3 * DT);
+            pitch = v.aim_pitch.clamp(-0.55, 0.55);
+        }
+        let takeoff = piloted && !airborne && speed >= PLANE_TAKEOFF;
+        let climb = if takeoff { 7.0 } else if airborne { if piloted { pitch.sin() * speed } else { -12.0 } } else { 0.0 };
+        let mut x = v.pos.x - yaw.sin() * pitch.cos() * speed * DT;
+        let mut z = v.pos.z - yaw.cos() * pitch.cos() * speed * DT;
+        let mut y = v.pos.y + climb * DT;
+        let floor = l.height(z).max(0.0);
+        let hard_edge = x < l.xmin + 2.0 || x > l.xmax - 2.0 || z < l.zmin + 2.0 || z > l.zmax - 2.0;
+        x = x.clamp(l.xmin + 2.0, l.xmax - 2.0);
+        z = z.clamp(l.zmin + 2.0, l.zmax - 2.0);
+        let mut crash = hard_edge && !airborne && speed > 10.0;
+        crash |= l.blocks.iter().any(|b| y < b.max.y && x > b.min.x - 1.0 && x < b.max.x + 1.0 && z > b.min.z - 1.0 && z < b.max.z + 1.0) && speed > 5.0;
+        if airborne && y <= floor + 0.4 {
+            if pitch < -0.3 || !piloted {
+                crash = true;
+            }
+            // Flaches Streifen: knapp über dem Boden halten.
+            y = floor + 0.5;
+        }
+        y = y.clamp(floor, CEILING);
+        let roll = if airborne { wrap_angle(v.aim_yaw - yaw).clamp(-0.7, 0.7) } else { 0.0 };
+        let v = &mut self.vehicles[k];
+        v.speed = speed;
+        v.yaw = yaw;
+        v.pitch = if takeoff { 0.2 } else { pitch };
+        v.roll = if piloted { roll } else { 0.0 };
+        v.pos = v3(x, y, z);
+        if crash {
+            self.destroy_vehicle(k);
+        }
+    }
+
+    fn vehicle_weapon(&mut self, k: usize) {
+        let v = &mut self.vehicles[k];
+        let request = v.fire_request > 0.0;
+        v.fire_request = (v.fire_request - DT).max(0.0);
+        let Some(driver) = v.seats[0] else { return };
+        let s = spec(v.kind);
+        let held = v.buttons & BTN_FIRE != 0;
+        let auto = v.kind != KIND_TANK;
+        if v.cooldown > 0.0 || !(request || (auto && held)) {
+            return;
+        }
+        v.cooldown = s.interval + v.cooldown.max(-DT);
+        v.fire_request = 0.0;
+        let (yaw, pitch) = match v.kind {
+            KIND_TANK => (v.turret_yaw, v.gun_pitch),
+            KIND_PLANE => (v.yaw, v.pitch),
+            _ => (v.aim_yaw, v.aim_pitch),
+        };
+        let origin = v.pos.add(v3(0.0, muzzle_height(v.kind), 0.0));
+        let kind = v.kind;
+        let dir = dir_from(yaw, pitch);
+        let shot = Shot { shooter: driver, team: TEAM_PLAYERS, origin, dir, range: 200.0, damage: s.damage, rewind: 0.0, vehicle_damage: 0.0 };
+        if kind == KIND_TANK {
+            let (_, dist) = self.trace(&shot);
+            let end = origin.add(dir.scale(dist));
+            self.event(EV_SHOT, driver, 1, origin, end);
+            // Etwas vor die Wand setzen, damit die Explosion nicht im Quader liegt.
+            let center = origin.add(dir.scale((dist - 0.3).max(0.0)));
+            self.explode(center, 5.0, s.damage, TEAM_PLAYERS, driver);
+        } else {
+            let spread = 0.012;
+            let dir = dir_from(yaw + self.rng.range(-spread, spread), pitch + self.rng.range(-spread, spread));
+            self.fire(Shot { dir, ..shot });
+        }
+        if let Some(i) = self.index_of(driver) {
+            self.soldiers[i].fired_t = 0.0;
+        }
+    }
+}
+
+/// Höhe der Mündung über dem Fahrzeugursprung; der Client zielt mit denselben Werten.
+pub fn muzzle_height(kind: u8) -> f32 {
+    match kind {
+        KIND_TANK => 2.2,
+        KIND_HELI => 0.4,
+        KIND_PLANE => 1.0,
+        _ => 2.0,
+    }
+}
+
+fn approach(current: f32, target: f32, step: f32) -> f32 {
+    current + (target - current).clamp(-step, step)
+}

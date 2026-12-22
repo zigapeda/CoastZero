@@ -1,0 +1,129 @@
+extends Node
+## Prüft den Weg eines Menschen: echte Tasten- und Mausereignisse statt Autopilot.
+## Aufruf: ... -- --connect=IP:PORT --class=sniper --input-test=1
+
+var game: Game
+var failed := 0
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, text: String) -> void:
+	print("CHECK %s [eingabe] %s" % ["ok  " if ok else "FAIL", text])
+	if not ok:
+		failed += 1
+
+
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
+
+
+func _key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func _tap(code: Key) -> void:
+	_key(code, true)
+	await _wait(0.1)
+	_key(code, false)
+	await _wait(0.4)
+
+
+func _button(index: MouseButton, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = index
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func _run() -> void:
+	await _wait(2.0)
+	_check(game.connected and game.alive(), "verbunden und am Leben")
+
+	var yaw := game.yaw
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2(150, 0)
+	motion.screen_relative = Vector2(150, 0)
+	Input.parse_input_event(motion)
+	await _wait(0.2)
+	_check(game.yaw < yaw - 0.1, "Maus nach rechts dreht nach rechts (%.2f → %.2f)" % [yaw, game.yaw])
+	game.yaw = 0.0
+
+	var z: float = game.me.pos.z
+	_key(KEY_W, true)
+	await _wait(1.0)
+	_key(KEY_W, false)
+	await _wait(0.3)
+	_check(z - float(game.me.pos.z) > 1.5, "W läuft landeinwärts (%.1f m)" % (z - float(game.me.pos.z)))
+
+	var ammo: int = game.me.ammo
+	_button(MOUSE_BUTTON_LEFT, true)
+	await _wait(0.1)
+	_button(MOUSE_BUTTON_LEFT, false)
+	await _wait(0.4)
+	_check(int(game.me.ammo) == ammo - 1, "ein Klick, ein Schuss (%d → %d)" % [ammo, game.me.ammo])
+
+	_button(MOUSE_BUTTON_RIGHT, true)
+	await _wait(0.3)
+	_check(game.scoped and game.camera.fov < 30.0, "rechte Taste öffnet das Zielfernrohr")
+	_button(MOUSE_BUTTON_RIGHT, false)
+	await _wait(0.3)
+	_check(not game.scoped, "Loslassen schließt es")
+
+	await _tap(KEY_R)
+	_check(float(game.me.reload) > 0.0, "R lädt nach")
+
+	# Befund aus dem Review: Feuer halten, Menü öffnen, loslassen, weiterspielen.
+	await _wait(3.0)
+	_button(MOUSE_BUTTON_LEFT, true)
+	await _wait(0.3)
+	await _tap(KEY_ESCAPE)
+	_check(game.hud.menu_open, "Esc öffnet das Menü")
+	_button(MOUSE_BUTTON_LEFT, false)
+	game.hud.toggle_menu()
+	game.force_captured = true
+	await _wait(2.0)
+	ammo = game.me.ammo
+	await _wait(1.5)
+	_check(not game.hud.menu_open and int(game.me.ammo) == ammo, "kein hängendes Dauerfeuer nach dem Menü")
+
+	# Zum Boot links neben dem Startpunkt und mit E hinein.
+	game.yaw = 0.0
+	_key(KEY_S, true)
+	var waited := 0.0
+	while float(game.me.pos.z) < 86.0 and waited < 8.0:
+		await _wait(0.1)
+		waited += 0.1
+	_key(KEY_S, false)
+	_key(KEY_A, true)
+	waited = 0.0
+	while game.vehicle_in_reach() < 0 and waited < 8.0:
+		await _wait(0.1)
+		waited += 0.1
+	_key(KEY_A, false)
+	await _wait(0.3)
+	await _tap(KEY_E)
+	_check(bool(game.me.in_vehicle), "E steigt ein")
+	if game.me.in_vehicle:
+		var from: Vector3 = game.my_vehicle().pos
+		_key(KEY_S, true)
+		await _wait(2.0)
+		_key(KEY_S, false)
+		var to: Vector3 = game.my_vehicle().pos
+		_check(from.distance_to(to) > 3.0, "Tasten steuern das Boot (%.1f m)" % from.distance_to(to))
+		_key(KEY_W, true)
+		await _wait(3.0)
+		_key(KEY_W, false)
+		await _wait(1.0)
+		await _tap(KEY_E)
+		_check(not game.me.in_vehicle, "E steigt am Ufer aus")
+
+	print("RESULT %s [eingabe] fehler=%d" % ["pass" if failed == 0 else "FAIL", failed])
+	game.disconnect_now()
+	get_tree().quit(0 if failed == 0 else 1)

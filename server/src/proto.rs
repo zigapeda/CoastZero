@@ -1,0 +1,197 @@
+//! Binärprotokoll über UDP, little-endian. Gegenstück: `client/scripts/net.gd`.
+//! Beschreibung in `docs/PROTOCOL.md`.
+
+use crate::math::V3;
+use crate::sim::Cmd;
+
+pub const MAGIC: u16 = 0x5A4B; // "KZ"
+pub const VERSION: u8 = 1;
+/// Obergrenze je Datagramm, damit nichts fragmentiert.
+pub const MAX_PACKET: usize = 1400;
+
+pub const HELLO: u8 = 1;
+pub const INPUT: u8 = 2;
+pub const BYE: u8 = 3;
+pub const WELCOME: u8 = 10;
+pub const REJECT: u8 = 11;
+pub const SNAPSHOT: u8 = 12;
+pub const ROSTER: u8 = 13;
+
+pub const REJECT_VERSION: u8 = 1;
+pub const REJECT_FULL: u8 = 2;
+
+pub const CMD_BYTES: usize = 23;
+pub const MAX_CMDS: usize = 4;
+
+pub struct Writer(pub Vec<u8>);
+
+impl Writer {
+    pub fn packet(kind: u8) -> Writer {
+        let mut w = Writer(Vec::with_capacity(MAX_PACKET));
+        w.u16(MAGIC);
+        w.u8(VERSION);
+        w.u8(kind);
+        w
+    }
+    pub fn u8(&mut self, v: u8) {
+        self.0.push(v);
+    }
+    pub fn i8(&mut self, v: i8) {
+        self.0.push(v as u8);
+    }
+    pub fn u16(&mut self, v: u16) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    pub fn i16(&mut self, v: i16) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    pub fn u32(&mut self, v: u32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    pub fn f32(&mut self, v: f32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    pub fn str(&mut self, s: &str) {
+        let b = &s.as_bytes()[..s.len().min(64)];
+        self.u8(b.len() as u8);
+        self.0.extend_from_slice(b);
+    }
+    /// Position in 2-cm-Schritten.
+    pub fn pos(&mut self, p: V3) {
+        for v in [p.x, p.y, p.z] {
+            self.i16((v * 50.0).round().clamp(-32767.0, 32767.0) as i16);
+        }
+    }
+    pub fn angle(&mut self, a: f32) {
+        let t = a.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
+        self.u16((t * 65536.0) as u32 as u16);
+    }
+    pub fn tilt(&mut self, a: f32) {
+        self.i8((a / std::f32::consts::FRAC_PI_2 * 127.0).clamp(-127.0, 127.0) as i8);
+    }
+}
+
+pub struct Reader<'a> {
+    buf: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(buf: &'a [u8]) -> Self {
+        Reader { buf, at: 0 }
+    }
+    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let out: [u8; N] = self.buf.get(self.at..self.at + N)?.try_into().ok()?;
+        self.at += N;
+        Some(out)
+    }
+    pub fn u8(&mut self) -> Option<u8> {
+        self.take::<1>().map(|b| b[0])
+    }
+    pub fn i8(&mut self) -> Option<i8> {
+        self.u8().map(|v| v as i8)
+    }
+    pub fn u16(&mut self) -> Option<u16> {
+        self.take().map(u16::from_le_bytes)
+    }
+    pub fn i16(&mut self) -> Option<i16> {
+        self.take().map(i16::from_le_bytes)
+    }
+    pub fn u32(&mut self) -> Option<u32> {
+        self.take().map(u32::from_le_bytes)
+    }
+    pub fn f32(&mut self) -> Option<f32> {
+        self.take().map(f32::from_le_bytes)
+    }
+    pub fn str(&mut self) -> Option<String> {
+        let n = self.u8()? as usize;
+        let s = self.buf.get(self.at..self.at + n)?;
+        self.at += n;
+        Some(String::from_utf8_lossy(s).into_owned())
+    }
+    pub fn pos(&mut self) -> Option<V3> {
+        let x = self.i16()? as f32 / 50.0;
+        let y = self.i16()? as f32 / 50.0;
+        let z = self.i16()? as f32 / 50.0;
+        Some(V3 { x, y, z })
+    }
+    /// (Typ, Version) nach geprüfter Kennung.
+    pub fn header(&mut self) -> Option<(u8, u8)> {
+        if self.u16()? != MAGIC {
+            return None;
+        }
+        let version = self.u8()?;
+        let kind = self.u8()?;
+        Some((kind, version))
+    }
+}
+
+pub fn hello(nonce: u32, class: u8, name: &str) -> Vec<u8> {
+    let mut w = Writer::packet(HELLO);
+    w.u32(nonce);
+    w.u8(class);
+    w.str(name);
+    w.0
+}
+
+pub fn input(session: u32, cmds: &[Cmd]) -> Vec<u8> {
+    let mut w = Writer::packet(INPUT);
+    w.u32(session);
+    let cmds = &cmds[cmds.len().saturating_sub(MAX_CMDS)..];
+    w.u8(cmds.len() as u8);
+    for c in cmds {
+        w.u32(c.seq);
+        w.u8(c.buttons);
+        w.f32(c.yaw);
+        w.f32(c.pitch);
+        w.f32(c.view_tick);
+        for v in [c.shot, c.use_, c.ability, c.reload, c.restart, c.class] {
+            w.u8(v);
+        }
+    }
+    w.0
+}
+
+pub fn read_cmd(r: &mut Reader) -> Option<Cmd> {
+    Some(Cmd {
+        seq: r.u32()?,
+        buttons: r.u8()?,
+        yaw: r.f32()?,
+        pitch: r.f32()?,
+        view_tick: r.f32()?,
+        shot: r.u8()?,
+        use_: r.u8()?,
+        ability: r.u8()?,
+        reload: r.u8()?,
+        restart: r.u8()?,
+        class: r.u8()?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_roundtrip_keeps_newest_commands() {
+        let cmds: Vec<Cmd> = (1..=6).map(|i| Cmd { seq: i, buttons: 3, yaw: 1.25, pitch: -0.5, view_tick: 99.5, shot: 7, use_: 1, ..Cmd::default() }).collect();
+        let p = input(42, &cmds);
+        assert_eq!(p.len(), 4 + 4 + 1 + MAX_CMDS * CMD_BYTES);
+        let mut r = Reader::new(&p);
+        assert_eq!(r.header(), Some((INPUT, VERSION)));
+        assert_eq!(r.u32(), Some(42));
+        assert_eq!(r.u8(), Some(4));
+        let first = read_cmd(&mut r).unwrap();
+        assert_eq!((first.seq, first.yaw, first.pitch, first.shot, first.use_), (3, 1.25, -0.5, 7, 1));
+    }
+
+    #[test]
+    fn truncated_packets_are_rejected() {
+        let p = hello(1, 0, "Test");
+        for n in 0..4 {
+            assert!(Reader::new(&p[..n]).header().is_none());
+        }
+        let mut r = Reader::new(&[1, 2, 3]);
+        assert!(r.u32().is_none());
+    }
+}

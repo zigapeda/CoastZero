@@ -1,0 +1,478 @@
+class_name Autopilot
+extends Node
+## Skriptgesteuerter Spieler für die Abnahme. Nutzt denselben Eingabeweg wie ein Mensch:
+## Tastenbits, Blickrichtung und Aktionszähler. Aktiv nur mit --autopilot=NAME.
+
+const FWD := LevelData.BTN_FWD
+const BACK := LevelData.BTN_BACK
+const SPRINT := LevelData.BTN_SPRINT
+const FIRE := LevelData.BTN_FIRE
+const UP := LevelData.BTN_UP
+
+var scenario := "coop_a"
+var shots_dir := ""
+var report_path := ""
+
+var _game: Game
+var _steps: Array = []
+var _index := 0
+var _t := 0.0
+var _data := {}
+var _cool := 0.0
+var _failed := 0
+var _lines: PackedStringArray = []
+var _astar := AStarGrid2D.new()
+var _path: PackedVector2Array = []
+var _path_goal := Vector2.INF
+var _stuck_t := 0.0
+var _stuck_from := Vector2.ZERO
+var _total := 0.0
+var _done := false
+var _sampling := false
+var _frames: PackedFloat32Array = []
+var _draws := 0
+var _hurt_hp := 100
+var _fps: Array[float] = []
+
+
+func configure(options: Dictionary) -> void:
+	scenario = options.get("autopilot", "coop_a")
+	shots_dir = options.get("shots", "")
+	report_path = options.get("report", "")
+
+
+func _ready() -> void:
+	match scenario:
+		"coop_a":
+			_steps = [
+				["join", 2], ["shot", "01_landung"],
+				["walk", 0.0, 78.0], ["walk", 38.0, 66.0], ["board", 1],
+				["drive", {"buttons": FWD, "secs": 2.5, "yaw": 0.0, "min_move": 4.0, "name": "Panzer fährt"}],
+				["cannon"], ["shot", "02_panzer"], ["leave"],
+				["walk", 60.0, 60.0], ["board", 2],
+				["drive", {"buttons": UP, "secs": 2.5, "yaw": 0.0, "min_alt": 8.0, "name": "Hubschrauber steigt"}],
+				["drive", {"buttons": FWD, "secs": 2.0, "yaw": 0.0, "min_move": 10.0, "name": "Hubschrauber fliegt"}],
+				["shot", "03_hubschrauber"], ["leave"],
+				["assault", 0], ["shot", "07_ziel_a"], ["assault", 1], ["assault", 2],
+				["phase", 1], ["shot", "08_sieg"], ["restart"],
+			]
+		"coop_b":
+			_steps = [
+				["join", 2],
+				["walk", -24.0, 86.0], ["board", 0],
+				["drive", {"buttons": BACK, "secs": 3.0, "min_move": 6.0, "name": "Boot fährt aufs Meer"}],
+				["drive", {"buttons": FWD, "secs": 2.5, "min_move": 5.0, "name": "Boot fährt zum Strand"}],
+				["shot", "04_boot"], ["drive", {"buttons": FWD, "secs": 2.0, "name": "Boot anlanden"}], ["leave"],
+				["walk", -104.0, 64.0], ["board", 3],
+				["drive", {"buttons": FWD, "secs": 4.0, "yaw": -PI / 2.0, "pitch": 0.3, "min_alt": 8.0, "min_move": 40.0, "name": "Flugzeug startet"}],
+				["drive", {"buttons": FWD, "secs": 1.6, "yaw": 0.0, "pitch": 0.05, "name": "Flugzeug lenkt"}],
+				["shot", "05_flugzeug"], ["leave"],
+				["assault", 0], ["assault", 1], ["assault", 2],
+				["phase", 1], ["restart"],
+			]
+		"heal_medic":
+			_steps = [["join", 2], ["walk", 20.0, 45.0], ["heal"], ["idle", 3.0]]
+		"heal_rifle":
+			_steps = [["join", 2], ["walk", 6.0, 44.0], ["get_hurt", 4.0, 31.0], ["walk", 20.0, 45.0], ["be_healed"]]
+		"defeat":
+			_steps = [["join", 1], ["walk", 10.0, 24.0], ["phase", 2], ["shot", "09_niederlage"], ["restart"]]
+		"idle":
+			_steps = [["join", 1], ["idle", 600.0]]
+		"perf":
+			# Blick vom Strand über Stellung und Dorf, während viele Figuren kämpfen.
+			_steps = [["join", 1], ["walk", 4.0, 56.0], ["look", 4.0, 3.0, -20.0], ["sample", 20.0], ["shot", "14_volllast"]]
+		"tour":
+			_steps = [["join", 1], ["idle", 1.0], ["shot", "10_start"], ["walk", -2.0, 48.0], ["look", 8.0, 3.0, 12.0], ["idle", 0.5], ["shot", "11_strand"],
+				["scope"], ["shot", "12_zielfernrohr"], ["walk", -20.0, -2.0], ["look", -16.0, 6.0, -40.0], ["idle", 0.8], ["shot", "13_dorf"]]
+		_:
+			_fail("unbekanntes Szenario " + scenario)
+			_finish()
+
+
+func _check(ok: bool, text: String) -> void:
+	var line := "CHECK %s [%s] %s" % ["ok  " if ok else "FAIL", scenario, text]
+	print(line)
+	_lines.append(line)
+	if not ok:
+		_failed += 1
+
+
+func _fail(text: String) -> void:
+	_check(false, text)
+
+
+func _build_grid() -> void:
+	var level := _game.level
+	var w := int((level.xmax - level.xmin) / 2.0)
+	var h := int((level.wade - level.zmin) / 2.0)
+	_astar.region = Rect2i(0, 0, w, h)
+	_astar.cell_size = Vector2(2, 2)
+	_astar.offset = Vector2(level.xmin + 1.0, level.zmin + 1.0)
+	_astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_astar.update()
+	for x in w:
+		for z in h:
+			var p := _astar.get_point_position(Vector2i(x, z))
+			for b in level.blocks:
+				var lo: Vector3 = b.min
+				var hi: Vector3 = b.max
+				if p.x + 0.8 > lo.x and p.x - 0.8 < hi.x and p.y + 0.8 > lo.z and p.y - 0.8 < hi.z:
+					_astar.set_point_solid(Vector2i(x, z), true)
+					break
+
+
+func _cell(p: Vector2) -> Vector2i:
+	var level := _game.level
+	var c := Vector2i(int((p.x - level.xmin) / 2.0), int((p.y - level.zmin) / 2.0))
+	c = c.clamp(Vector2i.ZERO, _astar.region.size - Vector2i.ONE)
+	if _astar.is_point_solid(c):
+		for r in range(1, 6):
+			for dx in range(-r, r + 1):
+				for dz in range(-r, r + 1):
+					var n := c + Vector2i(dx, dz)
+					if _astar.region.has_point(n) and not _astar.is_point_solid(n):
+						return n
+	return c
+
+
+## Läuft zum Ziel; true bei Ankunft. Liefert die Tastenbits über _data.buttons.
+func _walk_to(goal: Vector2, tolerance := 1.5) -> bool:
+	var here := Vector2(_game._pred.x, _game._pred.y)
+	if here.distance_to(goal) <= tolerance:
+		return true
+	if goal.distance_to(_path_goal) > 2.0 or _path.is_empty():
+		_path_goal = goal
+		_path = _astar.get_point_path(_cell(here), _cell(goal))
+	while not _path.is_empty() and here.distance_to(_path[0]) < 1.4:
+		_path.remove_at(0)
+	var next := goal if _path.is_empty() else _path[0]
+	_game.yaw = atan2(-(next.x - here.x), -(next.y - here.y))
+	_game.pitch = 0.0
+	_data.buttons = FWD | SPRINT
+	_stuck_t += 1.0 / 30.0
+	if _stuck_t > 1.5:
+		if here.distance_to(_stuck_from) < 0.8:
+			_data.buttons = FWD | LevelData.BTN_LEFT
+			_path = PackedVector2Array()
+		_stuck_from = here
+		_stuck_t = 0.0
+	return false
+
+
+func _nearest_bot(range_m: float) -> int:
+	var eye := _game.predicted_position() + Vector3(0, Game.EYE, 0)
+	var best := -1
+	var best_d := range_m
+	for id: int in _game.latest.entities:
+		var e: Dictionary = _game.latest.entities[id]
+		if not e.bot or not e.alive:
+			continue
+		var p := _game.soldier_position(id) + Vector3(0, 1.1, 0)
+		var d := eye.distance_to(p)
+		if d < best_d and _game.level.line_of_sight(eye, p):
+			best = id
+			best_d = d
+	return best
+
+
+## Zielt auf den Bot und schießt wie ein Mensch (Sniper: ein Klick je Schuss).
+func _engage(id: int) -> int:
+	var eye := _game.predicted_position() + Vector3(0, Game.EYE, 0)
+	var d := _game.soldier_position(id) + Vector3(0, 1.1, 0) - eye
+	_game.yaw = atan2(-d.x, -d.z)
+	_game.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	if _game.me.cls == 1:
+		if _cool <= 0.0 and _data.get("aimed", 0.0) > 0.25:
+			_game.press("shot")
+			_cool = 1.3
+		_data.aimed = _data.get("aimed", 0.0) + 1.0 / 30.0
+		return UP
+	return FIRE | UP
+
+
+func _move_vehicle_done(step: Dictionary) -> bool:
+	var v := _game.my_vehicle()
+	if v.is_empty():
+		_fail(step.name + ": nicht mehr im Fahrzeug")
+		return true
+	if not _data.has("from"):
+		_data.from = v.pos
+	if step.has("yaw"):
+		_game.yaw = step.yaw
+	if step.has("pitch"):
+		_game.pitch = step.pitch
+	_data.buttons = step.buttons
+	if _t < step.secs:
+		return false
+	var from: Vector3 = _data.from
+	var moved := Vector2(v.pos.x - from.x, v.pos.z - from.z).length()
+	var alt: float = v.pos.y - maxf(0.0, _game.level.height(v.pos.z))
+	var ok := moved >= float(step.get("min_move", 0.0)) and alt >= float(step.get("min_alt", -100.0))
+	_check(ok, "%s: %.1f m gefahren, Höhe %.1f m" % [step.name, moved, alt])
+	return true
+
+
+func _partner() -> Dictionary:
+	for id: int in _game.roster:
+		if id != _game.my_id and _game.latest.entities.has(id):
+			var e: Dictionary = _game.latest.entities[id].duplicate()
+			e.id = id
+			return e
+	return {}
+
+
+## Führt den aktuellen Schritt aus; true, wenn er erledigt ist.
+func _run_step(step: Array) -> bool:
+	var me := _game.me
+	var kind: String = step[0]
+	match kind:
+		"join":
+			if _game.roster.size() < int(step[1]) or _t < 1.0:
+				return false
+			if int(step[1]) > 1:
+				var p := _partner()
+				_check(not p.is_empty() and p.alive, "Mitspieler sichtbar: %d Spieler, %d Figuren in derselben Runde" % [_game.roster.size(), _game.latest.entities.size()])
+			return true
+		"walk":
+			# Ist die Runde schon entschieden, gibt es nichts mehr zu laufen.
+			return _game.latest.phase != 0 or _walk_to(Vector2(step[1], step[2]))
+		"idle":
+			return _t >= float(step[1])
+		"sample":
+			_sampling = true
+			if _t < float(step[1]):
+				return false
+			_sampling = false
+			_report_frames()
+			return true
+		"look":
+			var d := Vector3(step[1], step[2], step[3]) - _game.camera.position
+			_game.yaw = atan2(-d.x, -d.z)
+			_game.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+			return true
+		"scope":
+			_data.buttons = UP
+			return _t > 0.6
+		"shot":
+			if shots_dir.is_empty() or DisplayServer.get_name() == "headless":
+				return true
+			if step[1] == "12_zielfernrohr":
+				_data.buttons = UP
+			if _t > 0.3 and not _data.has("taken"):
+				_data.taken = true
+				_screenshot(step[1])
+			return _t > 0.6
+		"board":
+			if me.in_vehicle:
+				_check(me.seat == 0, "Einsteigen %s (Sitz %d)" % [Game.VEHICLE_NAMES[int(step[1])], me.seat])
+				return true
+			var target := -1
+			for id: int in _game.latest.vehicles:
+				if _game.latest.vehicles[id].type == int(step[1]):
+					var v: Dictionary = _game.latest.vehicles[id]
+					var d := Vector2(v.pos.x - _game._pred.x, v.pos.z - _game._pred.y).length()
+					if target < 0 or d < _data.get("best", 1e9):
+						_data.best = d
+						target = id
+			if _game.vehicle_in_reach() == target:
+				if _cool <= 0.0:
+					_game.press("use")
+					_cool = 0.8
+			else:
+				var at: Vector3 = _game.latest.vehicles[target].pos
+				_walk_to(Vector2(at.x, at.z), 1.0)
+			return false
+		"leave":
+			if not me.in_vehicle:
+				if _t < 0.4:
+					return false
+				_check(me.alive, "Ausgestiegen, Position %.0f/%.0f" % [me.pos.x, me.pos.z])
+				return true
+			if _cool <= 0.0:
+				_game.press("use")
+				_cool = 0.8
+			return false
+		"drive":
+			return _move_vehicle_done(step[1])
+		"cannon":
+			if not _data.has("shots"):
+				_data.shots = _game.stats.shots_seen
+				_game.press("shot")
+			if _t < 0.8:
+				return false
+			_check(_game.stats.shots_seen > _data.shots, "Panzerkanone feuert")
+			return true
+		"assault":
+			return _assault(int(step[1]))
+		"phase":
+			if _game.latest.phase == int(step[1]):
+				_check(true, "Runde beendet: %s" % ("gemeinsamer Sieg" if int(step[1]) == 1 else "gemeinsame Niederlage"))
+				return true
+			if _game.latest.phase != 0:
+				_fail("falsches Rundenergebnis %d" % _game.latest.phase)
+				return true
+			return false
+		"restart":
+			if not _data.has("round"):
+				_data.round = _game.latest.round
+			if _game.latest.round != _data.round and _game.latest.phase == 0:
+				_check(me.alive and _game.latest.stage == 0 and _game.latest.progress[0] == 0.0, "Neustart: Runde %d, alle am Strand, Ziele zurückgesetzt" % _game.latest.round)
+				return true
+			# Der Server sperrt den Neustart kurz; der erste Client, der drückt, startet für alle.
+			if _t > 4.0 and _cool <= 0.0 and _game.latest.phase != 0:
+				_game.press("restart")
+				_cool = 1.0
+			return false
+		"get_hurt":
+			if me.hp < 75:
+				_hurt_hp = me.hp
+				_check(true, "von Bots getroffen: LP %d" % me.hp)
+				return true
+			_walk_to(Vector2(step[1], step[2]), 1.0)
+			return false
+		"heal":
+			# Warten, bis der verwundete Mitspieler nah genug ist, dann heilen.
+			var p := _partner()
+			if p.is_empty():
+				return false
+			if not _data.has("before"):
+				var near: bool = Vector2(p.pos.x - me.pos.x, p.pos.z - me.pos.z).length() < 6.0
+				if near and p.alive and p.hp < 100 and me.ability <= 0.0:
+					_data.before = p.hp
+					_data.at = _t
+					_game.press("ability")
+				return false
+			if p.hp > _data.before:
+				_check(true, "Teamheilung: Mitspieler von %d auf %d LP" % [_data.before, p.hp])
+				return true
+			if _t - _data.at > 2.0:
+				_fail("Teamheilung ohne Wirkung")
+				return true
+			return false
+		"be_healed":
+			# Die Heilung kann schon auf dem Rückweg angekommen sein.
+			_hurt_hp = mini(_hurt_hp, me.hp)
+			if me.hp > _hurt_hp:
+				_check(true, "Teamheilung empfangen: %d → %d LP" % [_hurt_hp, me.hp])
+				return true
+			return false
+	_fail("unbekannter Schritt " + kind)
+	return true
+
+
+## Zum Ziel vorrücken, sichtbare Bots bekämpfen, bis das Ziel eingenommen ist.
+func _assault(objective: int) -> bool:
+	if _game.latest.stage > objective or _game.latest.phase == 1:
+		_check(true, "Ziel %s eingenommen (gemeinsamer Stand: Stufe %d)" % [_game.level.objectives[objective].name, _game.latest.stage])
+		return true
+	var me := _game.me
+	if not me.alive:
+		return false
+	var o: Dictionary = _game.level.objectives[objective]
+	var offset := Vector2(2.0 if _game.my_id % 2 == 0 else -2.0, 3.0)
+	var goal := Vector2(o.x, o.z) + offset
+	if me.cls == 2 and me.ability <= 0.0 and me.hp < 100:
+		_game.press("ability")
+	var bot := _nearest_bot(55.0)
+	if bot >= 0:
+		if not _data.has("scoped") and me.cls == 1 and _data.get("aimed", 0.0) > 0.5:
+			_data.scoped = true
+			_screenshot("06_zielfernrohr")
+		_data.buttons = _engage(bot)
+		return false
+	_data.aimed = 0.0
+	if _walk_to(goal, 1.0):
+		# Ohne sichtbare Gegner im Ziel: verbliebene Bots aufsuchen, sonst halten.
+		if _game.latest.contested:
+			for id: int in _game.latest.entities:
+				var e: Dictionary = _game.latest.entities[id]
+				if e.bot and e.alive and Vector2(e.pos.x - o.x, e.pos.z - o.z).length() <= float(o.radius):
+					_walk_to(Vector2(e.pos.x, e.pos.z), 2.0)
+					break
+	return false
+
+
+func _process(delta: float) -> void:
+	if _sampling:
+		_frames.append(delta * 1000.0)
+		_draws = maxi(_draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+
+
+func _report_frames() -> void:
+	if _frames.size() < 2:
+		return
+	var sorted := _frames.duplicate()
+	sorted.sort()
+	var total := 0.0
+	for f in sorted:
+		total += f
+	var line := "PERF frames=%d mittel=%.2fms p99=%.2fms max=%.2fms fps=%.0f draw_calls_max=%d figuren=%d" % [sorted.size(), total / sorted.size(), sorted[int((sorted.size() - 1) * 0.99)], sorted[sorted.size() - 1], 1000.0 * sorted.size() / total, _draws, _game.latest.entities.size()]
+	print(line)
+	_lines.append(line)
+
+
+func _screenshot(file_name: String) -> void:
+	if shots_dir.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	var path := shots_dir.path_join(file_name + ".png")
+	var error := get_viewport().get_texture().get_image().save_png(path)
+	print("SHOT ", path, " ", error_string(error), " fps=", Engine.get_frames_per_second())
+
+
+## Von Game vor jedem Eingabekommando aufgerufen; liefert die Tastenbits.
+func control(game: Game) -> int:
+	if _game == null:
+		_game = game
+		_build_grid()
+	var dt := 1.0 / 30.0
+	_total += dt
+	_cool -= dt
+	if _done:
+		return 0
+	if Engine.get_physics_frames() % 30 == 0 and _total > 3.0:
+		_fps.append(Engine.get_frames_per_second())
+	if _total > 280.0:
+		_fail("Zeitlimit im Schritt %s" % str(_steps[_index]))
+		_finish()
+		return 0
+	_data.buttons = 0
+	var step: Array = _steps[_index]
+	var kind: String = step[0]
+	if not game.me.alive and kind in ["walk", "board", "drive", "leave", "cannon"] and scenario.begins_with("coop"):
+		return 0
+	_t += dt
+	var buttons_done := _run_step(step)
+	var buttons: int = _data.get("buttons", 0)
+	if buttons_done:
+		print("STEP [%s] %s fertig nach %.1f s" % [scenario, str(step[0]), _t])
+		_index += 1
+		_t = 0.0
+		_data = {}
+		_path = PackedVector2Array()
+		_path_goal = Vector2.INF
+		if _index >= _steps.size():
+			_finish()
+	elif _t > 120.0 and kind != "idle":
+		_fail("Schritt %s hängt bei %.0f/%.0f" % [str(step), game.me.pos.x, game.me.pos.z])
+		_finish()
+	return buttons
+
+
+func _finish() -> void:
+	_done = true
+	var s := _game.stats if _game != null else {}
+	var fps := 0.0
+	for f in _fps:
+		fps += f
+	var summary := "RESULT %s [%s] fehler=%d dauer=%.1fs fps_mittel=%.0f stats=%s" % ["pass" if _failed == 0 else "FAIL", scenario, _failed, _total, fps / maxi(1, _fps.size()), JSON.stringify(s)]
+	print(summary)
+	_lines.append(summary)
+	if not report_path.is_empty():
+		var file := FileAccess.open(report_path, FileAccess.WRITE)
+		if file != null:
+			file.store_string("\n".join(_lines) + "\n")
+	# Kurz weiterlaufen, damit der Partner den Endstand noch sieht.
+	await get_tree().create_timer(2.0).timeout
+	_game.disconnect_now()
+	get_tree().quit(0 if _failed == 0 else 1)

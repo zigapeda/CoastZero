@@ -1,0 +1,262 @@
+class_name Models
+extends RefCounted
+## Selbst gebaute Blockmodelle. Alles blickt nach -z, Ursprung am Boden.
+
+const COLORS := {
+	"sand": Color("b59c66"), "grass": Color("5f7040"), "rock": Color("77736b"), "water": Color(0.16, 0.36, 0.48, 0.82),
+	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "plaster": Color("cfc3a8"), "sandbag": Color("a89263"),
+	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
+	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"),
+	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
+	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
+	"smoke": Color("b9b6ae"), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
+}
+
+static var _materials := {}
+
+
+## Ein Material je Farbe, von allen Modellen geteilt.
+static func material(key: String, unshaded := false) -> StandardMaterial3D:
+	var cache := key + ("!" if unshaded else "")
+	if not _materials.has(cache):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = COLORS[key]
+		m.roughness = 1.0
+		if COLORS[key].a < 1.0:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		if unshaded:
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_materials[cache] = m
+	return _materials[cache]
+
+
+static func box(parent: Node3D, size: Vector3, at: Vector3, color: String, unshaded := false) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	return _instance(parent, mesh, at, color, unshaded)
+
+
+static func cylinder(parent: Node3D, radius: float, length: float, at: Vector3, color: String, sides := 10) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = length
+	mesh.radial_segments = sides
+	mesh.rings = 0
+	return _instance(parent, mesh, at, color, false)
+
+
+static func _instance(parent: Node3D, mesh: PrimitiveMesh, at: Vector3, color: String, unshaded: bool) -> MeshInstance3D:
+	mesh.material = material(color, unshaded)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = at
+	parent.add_child(mi)
+	return mi
+
+
+static var _baked_material: StandardMaterial3D
+
+
+## Fasst alle undurchsichtigen, beleuchteten Teile unter `root` zu einem Mesh mit
+## Vertexfarben zusammen (ein Draw Call statt eines je Quader). Teilbäume in
+## `keep` bleiben eigenständig, weil sie sich bewegen.
+static func bake(root: Node3D, keep: Array = []) -> void:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var parts: Array = []
+	_collect(root, Transform3D.IDENTITY, keep, parts)
+	for part: Array in parts:
+		var mi: MeshInstance3D = part[0]
+		var xf: Transform3D = part[1]
+		var mesh := mi.mesh as PrimitiveMesh
+		var mat: StandardMaterial3D = mi.material_override if mi.material_override != null else mesh.material
+		var arrays := mesh.get_mesh_arrays()
+		var base := vertices.size()
+		for v: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+			vertices.append(xf * v)
+		for n: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
+			normals.append((xf.basis * n).normalized())
+			colors.append(mat.albedo_color)
+		for i: int in arrays[Mesh.ARRAY_INDEX]:
+			indices.append(base + i)
+		mi.get_parent().remove_child(mi)
+		mi.free()
+	if vertices.is_empty():
+		return
+	if _baked_material == null:
+		_baked_material = StandardMaterial3D.new()
+		_baked_material.vertex_color_use_as_albedo = true
+		_baked_material.vertex_color_is_srgb = true
+		_baked_material.roughness = 1.0
+	var data := []
+	data.resize(Mesh.ARRAY_MAX)
+	data[Mesh.ARRAY_VERTEX] = vertices
+	data[Mesh.ARRAY_NORMAL] = normals
+	data[Mesh.ARRAY_COLOR] = colors
+	data[Mesh.ARRAY_INDEX] = indices
+	var baked := ArrayMesh.new()
+	baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+	baked.surface_set_material(0, _baked_material)
+	var out := MeshInstance3D.new()
+	out.mesh = baked
+	root.add_child(out)
+
+
+static func _collect(node: Node3D, xf: Transform3D, keep: Array, parts: Array) -> void:
+	for child in node.get_children():
+		if not child is Node3D or keep.has(String(child.name)):
+			continue
+		var at: Transform3D = xf * (child as Node3D).transform
+		if child is MeshInstance3D and (child as MeshInstance3D).mesh is PrimitiveMesh:
+			var mi := child as MeshInstance3D
+			var mat: StandardMaterial3D = mi.material_override if mi.material_override != null else (mi.mesh as PrimitiveMesh).material
+			if mat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and mat.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
+				parts.append([mi, at])
+		_collect(child as Node3D, at, keep, parts)
+
+
+static func pivot(parent: Node3D, at: Vector3, node_name := "") -> Node3D:
+	var n := Node3D.new()
+	n.position = at
+	if not node_name.is_empty():
+		n.name = node_name
+	parent.add_child(n)
+	return n
+
+
+## Waffenmodell; Ursprung am Abzug.
+static func weapon(parent: Node3D, cls: int, at: Vector3) -> Node3D:
+	var g := pivot(parent, at, "Weapon")
+	match cls:
+		1:  # Scharfschützengewehr: lang, mit Zielfernrohr
+			box(g, Vector3(0.07, 0.1, 0.7), Vector3(0, 0, -0.1), "wood")
+			box(g, Vector3(0.035, 0.035, 0.6), Vector3(0, 0.02, -0.72), "dark")
+			box(g, Vector3(0.06, 0.06, 0.28), Vector3(0, 0.11, -0.15), "dark")
+		2:  # Sanitäter-MPi: kurz mit Stangenmagazin
+			box(g, Vector3(0.08, 0.11, 0.36), Vector3(0, 0, -0.05), "steel")
+			box(g, Vector3(0.04, 0.04, 0.16), Vector3(0, 0.01, -0.3), "dark")
+			box(g, Vector3(0.05, 0.22, 0.07), Vector3(0, -0.14, -0.08), "dark")
+		_:
+			box(g, Vector3(0.08, 0.12, 0.55), Vector3(0, 0, -0.1), "dark")
+			box(g, Vector3(0.04, 0.04, 0.3), Vector3(0, 0.02, -0.52), "steel")
+			box(g, Vector3(0.05, 0.16, 0.1), Vector3(0, -0.11, -0.12), "steel")
+			box(g, Vector3(0.07, 0.1, 0.18), Vector3(0, -0.02, 0.26), "wood")
+	return g
+
+
+## Figur mit klar unterscheidbarer Silhouette je Team und Klasse.
+static func soldier(bot: bool, cls: int, rocket: bool) -> Node3D:
+	var root := Node3D.new()
+	var body := pivot(root, Vector3.ZERO, "Body")
+	var cloth := "enemy" if bot else "ally"
+	var trim := "enemy_dark" if bot else "ally_light"
+	for side in [-1.0, 1.0]:
+		var hip := pivot(body, Vector3(0.14 * side, 0.82, 0), "LegL" if side < 0 else "LegR")
+		box(hip, Vector3(0.2, 0.82, 0.24), Vector3(0, -0.41, 0), "dark" if bot else "hull")
+	box(body, Vector3(0.56, 0.66, 0.32), Vector3(0, 1.15, 0), cloth)
+	box(body, Vector3(0.14, 0.56, 0.18), Vector3(-0.36, 1.18, -0.05), trim)
+	box(body, Vector3(0.14, 0.56, 0.18), Vector3(0.36, 1.18, -0.05), trim)
+	box(body, Vector3(0.3, 0.3, 0.3), Vector3(0, 1.64, 0), "skin")
+	if bot:
+		# Gegner: breite, flache Schirmmütze
+		box(body, Vector3(0.5, 0.1, 0.5), Vector3(0, 1.82, 0), "enemy_dark")
+		box(body, Vector3(0.34, 0.12, 0.34), Vector3(0, 1.9, 0), "enemy_dark")
+		if rocket:
+			var tube := cylinder(body, 0.09, 1.1, Vector3(0.18, 1.45, 0.24), "hull")
+			tube.rotation.z = 0.5
+	else:
+		match cls:
+			1:  # Kapuze und Umhang
+				box(body, Vector3(0.4, 0.26, 0.42), Vector3(0, 1.82, 0.04), "hull")
+				box(body, Vector3(0.66, 0.8, 0.08), Vector3(0, 1.1, 0.24), "hull")
+			2:  # großer Sanitätsrucksack mit weißem Plus auf Grün
+				box(body, Vector3(0.4, 0.14, 0.4), Vector3(0, 1.84, 0), "medic")
+				box(body, Vector3(0.46, 0.5, 0.26), Vector3(0, 1.18, 0.29), "medic")
+				box(body, Vector3(0.28, 0.09, 0.02), Vector3(0, 1.18, 0.43), "white")
+				box(body, Vector3(0.09, 0.28, 0.02), Vector3(0, 1.18, 0.43), "white")
+			_:
+				box(body, Vector3(0.38, 0.18, 0.4), Vector3(0, 1.84, 0), "ally")
+				box(body, Vector3(0.36, 0.36, 0.16), Vector3(0, 1.2, 0.24), "wood")
+	weapon(body, cls, Vector3(0.18, 1.2, -0.28))
+	bake(body, ["LegL", "LegR"])
+	return root
+
+
+static func vehicle(kind: int) -> Node3D:
+	var root := Node3D.new()
+	var body := pivot(root, Vector3.ZERO, "Body")
+	match kind:
+		0:  # Landungsboot: flacher Rumpf, Bugklappe, Bordwände
+			box(body, Vector3(3.2, 0.5, 7.0), Vector3(0, 0.15, 0), "steel")
+			box(body, Vector3(0.2, 1.0, 6.4), Vector3(-1.55, 0.9, 0.2), "hull")
+			box(body, Vector3(0.2, 1.0, 6.4), Vector3(1.55, 0.9, 0.2), "hull")
+			var ramp := box(body, Vector3(2.9, 1.4, 0.18), Vector3(0, 0.9, -3.5), "hull")
+			ramp.rotation.x = -0.25
+			box(body, Vector3(1.6, 1.2, 1.1), Vector3(0, 1.0, 2.9), "hull")
+			box(body, Vector3(0.12, 0.12, 0.9), Vector3(0, 2.0, 2.3), "dark")
+		1:  # Panzer
+			for side in [-1.0, 1.0]:
+				box(body, Vector3(0.8, 0.8, 5.0), Vector3(1.4 * side, 0.4, 0), "dark")
+				for i in 5:
+					var wheel := cylinder(body, 0.36, 0.84, Vector3(1.4 * side, 0.36, -1.9 + i * 0.95), "steel", 8)
+					wheel.rotation.z = PI / 2.0
+			box(body, Vector3(2.4, 0.7, 4.6), Vector3(0, 0.95, 0), "hull")
+			var turret := pivot(body, Vector3(0, 1.3, 0.2), "Turret")
+			box(turret, Vector3(2.0, 0.7, 2.2), Vector3(0, 0.45, 0), "hull")
+			box(turret, Vector3(0.6, 0.25, 0.6), Vector3(0.4, 0.95, 0.3), "dark")
+			var gun := pivot(turret, Vector3(0, 0.5, -1.0), "Gun")
+			box(gun, Vector3(0.24, 0.24, 2.8), Vector3(0, 0, -1.4), "steel")
+			box(gun, Vector3(0.34, 0.34, 0.4), Vector3(0, 0, -2.7), "dark")
+		2:  # Hubschrauber
+			box(body, Vector3(1.9, 0.2, 3.0), Vector3(0, 0.45, 0), "hull")
+			box(body, Vector3(1.8, 1.0, 1.2), Vector3(0, 1.0, -1.7), "glass")
+			box(body, Vector3(1.9, 1.5, 0.9), Vector3(0, 1.3, 0.9), "hull")
+			box(body, Vector3(1.9, 0.25, 3.2), Vector3(0, 2.1, -0.3), "hull")
+			box(body, Vector3(0.4, 0.4, 3.6), Vector3(0, 1.5, 3.0), "hull")
+			box(body, Vector3(0.1, 1.3, 0.6), Vector3(0, 2.0, 4.6), "enemy")
+			for side in [-1.0, 1.0]:
+				box(body, Vector3(0.12, 0.12, 3.4), Vector3(0.9 * side, 0.06, -0.2), "dark")
+				box(body, Vector3(0.1, 0.45, 0.1), Vector3(0.9 * side, 0.25, -0.9), "dark")
+				box(body, Vector3(0.1, 0.45, 0.1), Vector3(0.9 * side, 0.25, 0.8), "dark")
+			var rotor := pivot(body, Vector3(0, 2.45, -0.2), "Rotor")
+			box(rotor, Vector3(8.0, 0.06, 0.3), Vector3.ZERO, "dark")
+			box(rotor, Vector3(0.3, 0.06, 8.0), Vector3.ZERO, "dark")
+			var tail := pivot(body, Vector3(0.3, 1.6, 4.6), "TailRotor")
+			box(tail, Vector3(0.05, 1.5, 0.14), Vector3.ZERO, "dark")
+			box(body, Vector3(0.12, 0.12, 0.9), Vector3(0, 0.4, -2.6), "dark")
+		_:  # Flugzeug: Doppeldecker-Silhouette
+			box(body, Vector3(0.9, 0.9, 4.6), Vector3(0, 1.1, 0.2), "hull")
+			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 0.95, -0.4), "sandbag")
+			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 2.0, -0.5), "sandbag")
+			for side in [-1.0, 1.0]:
+				box(body, Vector3(0.1, 1.05, 0.1), Vector3(2.6 * side, 1.48, -0.4), "wood")
+				cylinder(body, 0.3, 0.14, Vector3(0.9 * side, 0.3, -0.9), "dark", 8).rotation.z = PI / 2.0
+				box(body, Vector3(0.08, 0.7, 0.08), Vector3(0.6 * side, 0.6, -0.9), "dark")
+			box(body, Vector3(2.8, 0.1, 0.8), Vector3(0, 1.2, 2.4), "sandbag")
+			box(body, Vector3(0.1, 1.1, 0.9), Vector3(0, 1.8, 2.4), "enemy")
+			var prop := pivot(body, Vector3(0, 1.1, -2.2), "Prop")
+			box(prop, Vector3(2.1, 0.16, 0.06), Vector3.ZERO, "dark")
+			box(prop, Vector3(0.3, 0.3, 0.2), Vector3.ZERO, "steel")
+	bake(body, ["Turret", "Rotor", "TailRotor", "Prop"])
+	return root
+
+
+static func flag(parent: Node3D, at: Vector3, radius: float) -> Dictionary:
+	var root := pivot(parent, at)
+	cylinder(root, 0.08, 6.0, Vector3(0, 3.0, 0), "steel", 6)
+	var cloth := box(root, Vector3(1.8, 1.1, 0.06), Vector3(0.95, 5.4, 0), "flag_theirs")
+	var ring := TorusMesh.new()
+	ring.inner_radius = radius - 0.25
+	ring.outer_radius = radius
+	ring.rings = 48
+	ring.ring_segments = 6
+	ring.material = material("flag_theirs", true)
+	var mi := MeshInstance3D.new()
+	mi.mesh = ring
+	mi.position = Vector3(0, 0.05, 0)
+	mi.scale = Vector3(1, 0.3, 1)
+	root.add_child(mi)
+	return {"cloth": cloth, "ring": mi}

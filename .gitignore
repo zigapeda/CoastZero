@@ -1,0 +1,5 @@
+.tools/
+server/target/
+client/.godot/
+build/
+*.log

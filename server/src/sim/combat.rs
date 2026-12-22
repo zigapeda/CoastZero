@@ -1,0 +1,173 @@
+//! Hitscan, Explosionen und Schaden.
+
+use super::*;
+
+pub struct Shot {
+    pub shooter: u8,
+    pub team: u8,
+    pub origin: V3,
+    pub dir: V3,
+    pub range: f32,
+    pub damage: f32,
+    /// Lag-Kompensation in Ticks (0 = aktuelle Positionen).
+    pub rewind: f32,
+    pub vehicle_damage: f32,
+}
+
+pub enum Target {
+    None,
+    Soldier(usize),
+    Vehicle(usize),
+}
+
+impl World {
+    /// Position eines Ziels vor `rewind` Ticks, zwischen zwei Historieneinträgen interpoliert.
+    pub fn rewound(&self, i: usize, rewind: f32) -> V3 {
+        let s = &self.soldiers[i];
+        if rewind <= 0.0 {
+            return s.pos;
+        }
+        // history[tick % N] wird am Ende eines Schritts geschrieben; während des Schritts ist tick-1 der neueste.
+        let newest = self.tick.wrapping_sub(1) as usize;
+        let back = (rewind - 1.0).max(0.0);
+        let k = back.floor() as usize;
+        let a = s.history[(newest + HISTORY - k % HISTORY) % HISTORY];
+        let b = s.history[(newest + HISTORY - (k + 1) % HISTORY) % HISTORY];
+        a.lerp(b, back.fract())
+    }
+
+    pub fn trace(&self, shot: &Shot) -> (Target, f32) {
+        let mut best = self.level.raycast(shot.origin, shot.dir, shot.range);
+        let mut target = Target::None;
+        for (i, s) in self.soldiers.iter().enumerate() {
+            if !s.alive || s.team == shot.team || s.vehicle.is_some() {
+                continue;
+            }
+            let p = self.rewound(i, shot.rewind);
+            let min = v3(p.x - BODY_HALF, p.y, p.z - BODY_HALF);
+            let max = v3(p.x + BODY_HALF, p.y + 1.85, p.z + BODY_HALF);
+            if let Some(t) = ray_aabb(shot.origin, shot.dir, min, max) {
+                if t < best {
+                    best = t;
+                    target = Target::Soldier(i);
+                }
+            }
+        }
+        if shot.vehicle_damage > 0.0 && shot.team == TEAM_BOTS {
+            for (i, v) in self.vehicles.iter().enumerate() {
+                if !v.alive || !v.occupied() {
+                    continue;
+                }
+                let (min, max) = v.hit_box();
+                if let Some(t) = ray_aabb(shot.origin, shot.dir, min, max) {
+                    if t < best {
+                        best = t;
+                        target = Target::Vehicle(i);
+                    }
+                }
+            }
+        }
+        (target, best)
+    }
+
+    pub fn fire(&mut self, shot: Shot) {
+        let (target, dist) = self.trace(&shot);
+        let end = shot.origin.add(shot.dir.scale(dist));
+        self.event(EV_SHOT, shot.shooter, 0, shot.origin, end);
+        match target {
+            Target::Soldier(i) => {
+                let head = end.y > self.rewound(i, shot.rewind).y + 1.5;
+                let dmg = shot.damage * if head { 1.6 } else { 1.0 };
+                self.damage_soldier(i, dmg, shot.shooter, shot.origin, end);
+            }
+            Target::Vehicle(v) => self.damage_vehicle(v, shot.vehicle_damage),
+            Target::None => {}
+        }
+    }
+
+    pub fn damage_soldier(&mut self, i: usize, dmg: f32, attacker: u8, from: V3, at: V3) {
+        let s = &mut self.soldiers[i];
+        if !s.alive || dmg <= 0.0 {
+            return;
+        }
+        s.hp -= dmg;
+        let id = s.id;
+        let dead = s.hp <= 0.0;
+        self.event(EV_HIT, id, attacker, from, at);
+        // Auch ein tödlicher Treffer alarmiert die Nachbarn.
+        if self.soldiers[i].bot.is_some() {
+            self.alert_bot(i, from);
+        }
+        if dead {
+            self.kill(i, attacker);
+        }
+    }
+
+    pub fn kill(&mut self, i: usize, attacker: u8) {
+        self.vacate_seat(i);
+        let s = &mut self.soldiers[i];
+        s.hp = 0.0;
+        s.alive = false;
+        s.deaths = s.deaths.saturating_add(1);
+        s.respawn_t = if s.bot.is_some() { 12.0 } else { 6.0 };
+        let (id, pos) = (s.id, s.pos);
+        if let Some(a) = self.index_of(attacker) {
+            if self.soldiers[a].team != self.soldiers[i].team {
+                self.soldiers[a].kills = self.soldiers[a].kills.saturating_add(1);
+            }
+        }
+        self.event(EV_DEATH, id, attacker, pos, pos);
+    }
+
+    /// Explosion mit Flächenschaden; Wände schirmen ab.
+    pub fn explode(&mut self, center: V3, radius: f32, damage: f32, team: u8, attacker: u8) {
+        self.event(EV_EXPLOSION, attacker, 0, center, center);
+        let probe = center.add(v3(0.0, 0.3, 0.0));
+        for i in 0..self.soldiers.len() {
+            let s = &self.soldiers[i];
+            if !s.alive || s.team == team || s.vehicle.is_some() {
+                continue;
+            }
+            let chest = s.pos.add(v3(0.0, 1.0, 0.0));
+            let d = chest.sub(center).len();
+            if d > radius || !self.level.line_of_sight(probe, chest) {
+                continue;
+            }
+            let dmg = damage * (1.0 - 0.6 * d / radius);
+            self.damage_soldier(i, dmg, attacker, center, chest);
+        }
+    }
+
+    pub fn fire_personal(&mut self, i: usize, shot_edge: bool, view_tick: f32) {
+        if shot_edge {
+            self.soldiers[i].queued_shot = CLICK_BUFFER;
+        }
+        let s = &self.soldiers[i];
+        let w = weapon(s.class);
+        let held = s.buttons & BTN_FIRE != 0;
+        if !(s.queued_shot > 0.0 || (w.auto && held)) || s.cooldown > 0.0 || s.reload_t > 0.0 {
+            return;
+        }
+        if s.ammo == 0 {
+            self.soldiers[i].reload_t = w.reload;
+            return;
+        }
+        let aiming = s.buttons & BTN_UP != 0;
+        let spread = if aiming { w.spread_aim } else { w.spread_hip };
+        let (yaw, pitch, pos, id, team) = (s.yaw, s.pitch, s.pos, s.id, s.team);
+        let origin = pos.add(v3(0.0, if s.vehicle.is_some() { 2.0 } else { EYE }, 0.0));
+        let yaw = yaw + self.rng.range(-spread, spread);
+        let pitch = pitch + self.rng.range(-spread, spread);
+        let rewind = (self.tick as f32 - view_tick).clamp(0.0, MAX_REWIND_TICKS);
+        let s = &mut self.soldiers[i];
+        s.ammo -= 1;
+        // Restzeit mitführen, damit die Kadenz nicht auf ganze Ticks aufgerundet wird.
+        s.cooldown = w.interval + s.cooldown.max(-DT);
+        s.fired_t = 0.0;
+        s.queued_shot = 0.0;
+        if s.ammo == 0 {
+            s.reload_t = w.reload;
+        }
+        self.fire(Shot { shooter: id, team, origin, dir: dir_from(yaw, pitch), range: w.range, damage: w.damage, rewind, vehicle_damage: 0.0 });
+    }
+}
