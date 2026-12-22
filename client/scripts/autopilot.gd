@@ -74,6 +74,10 @@ func _ready() -> void:
 			_steps = [["join", 2], ["walk", 20.0, 45.0], ["heal"], ["idle", 3.0]]
 		"heal_rifle":
 			_steps = [["join", 2], ["walk", 6.0, 44.0], ["get_hurt", 4.0, 31.0], ["walk", 20.0, 45.0], ["be_healed"]]
+		"revive_medic":
+			_steps = [["join", 2], ["walk", 20.0, 45.0], ["revive"], ["idle", 2.0]]
+		"revive_down":
+			_steps = [["join", 2], ["walk", 6.0, 44.0], ["fall", 4.0, 31.0], ["be_revived"], ["idle", 1.0]]
 		"defeat":
 			_steps = [["join", 1], ["walk", 10.0, 24.0], ["phase", 2], ["shot", "09_niederlage"], ["restart"]]
 		"flusstal":
@@ -388,6 +392,40 @@ func _run_step(step: Array) -> bool:
 				_fail("Teamheilung ohne Wirkung")
 				return true
 			return false
+		"fall":
+			if not me.alive:
+				_check(me.down > 0.0 and not _game.deploying(), "liegt am Boden, noch %.0f s Zeit" % me.down)
+				return true
+			_walk_to(Vector2(step[1], step[2]), 1.0)
+			return false
+		"be_revived":
+			if me.alive:
+				_check(me.hp > 0 and Vector2(me.pos.x, me.pos.z).distance_to(Vector2(4.0, 31.0)) < 16.0, "am Ort des Ausfalls wiederbelebt, LP %d" % me.hp)
+				return true
+			if _t > 19.0:
+				_fail("nicht rechtzeitig wiederbelebt")
+				return true
+			return false
+		"revive":
+			var p := _partner()
+			if p.is_empty():
+				return false
+			if _data.has("went") and p.alive:
+				_check(true, "Mitspieler wiederbelebt")
+				return true
+			if p.alive or not me.alive:
+				return false
+			_data.went = true
+			var bot := _nearest_bot(40.0)
+			if bot >= 0:
+				_game.select_slot(0)
+				_data.buttons = _engage(bot)
+				return false
+			_game.select_slot(2)
+			if _walk_to(Vector2(p.pos.x, p.pos.z), 1.5) and _cool <= 0.0:
+				_game.press("shot")
+				_cool = 0.6
+			return false
 		"be_healed":
 			# Die Heilung kann schon auf dem Rückweg angekommen sein.
 			_hurt_hp = mini(_hurt_hp, me.hp)
@@ -476,6 +514,12 @@ func control(game: Game) -> int:
 		_finish()
 		return 0
 	_data.buttons = 0
+	if not game.me.alive and game.playing() and game.latest.tickets > 0 and scenario != "revive_down":
+		# Aufgeben und am vordersten Punkt einsteigen.
+		if game.me.down > 0.0 and _cool <= 0.0:
+			game.press("confirm")
+			_cool = 0.5
+		game.choose_spawn(game.spawn_points()[-1].id)
 	var step: Array = _steps[_index]
 	var kind: String = step[0]
 	if not game.me.alive and kind in ["walk", "board", "drive", "leave", "cannon"] and scenario.begins_with("coop"):

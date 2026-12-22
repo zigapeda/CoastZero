@@ -43,8 +43,10 @@ func build(data: LevelData) -> void:
 		flags.append(Models.flag(self, Vector3(x, level.height(x, z), z), radius))
 
 
+var env := Environment.new()
+
+
 func _environment() -> void:
-	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("a9c3d4")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR

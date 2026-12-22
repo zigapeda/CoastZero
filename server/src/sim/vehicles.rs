@@ -12,6 +12,9 @@ pub const PLANE_TAKEOFF: f32 = 22.0;
 const PLANE_MAX: f32 = 38.0;
 const CEILING: f32 = 60.0;
 const ENTER_REACH: f32 = 2.2;
+/// Turm-MG des Panzers gegen Fußtruppen, unabhängig von der Kanone.
+const MG_INTERVAL: f32 = 0.1;
+const MG_DAMAGE: f32 = 18.0;
 
 pub struct Spec {
     pub hp: f32,
@@ -48,6 +51,7 @@ pub struct Vehicle {
     pub turret_yaw: f32,
     pub gun_pitch: f32,
     pub cooldown: f32,
+    pub mg_cooldown: f32,
     pub idle_t: f32,
     pub buttons: u8,
     pub aim_yaw: f32,
@@ -75,6 +79,7 @@ impl Vehicle {
             turret_yaw: home.yaw,
             gun_pitch: 0.0,
             cooldown: 0.0,
+            mg_cooldown: 0.0,
             idle_t: 0.0,
             buttons: 0,
             aim_yaw: home.yaw,
@@ -277,6 +282,7 @@ impl World {
                 continue;
             }
             self.vehicles[k].cooldown -= DT;
+            self.vehicles[k].mg_cooldown -= DT;
             match self.vehicles[k].kind {
                 KIND_BOAT => self.step_boat(k),
                 KIND_TANK => self.step_tank(k),
@@ -287,6 +293,7 @@ impl World {
                 continue;
             }
             self.vehicle_weapon(k);
+            self.tank_mg(k);
             self.carry_crew(k);
             self.return_abandoned(k);
         }
@@ -475,6 +482,23 @@ impl World {
         v.pos = v3(x, y, z);
         if crash {
             self.destroy_vehicle(k);
+        }
+    }
+
+    fn tank_mg(&mut self, k: usize) {
+        let v = &mut self.vehicles[k];
+        let Some(driver) = v.seats[0] else { return };
+        if v.kind != KIND_TANK || v.buttons & BTN_UP == 0 || v.mg_cooldown > 0.0 {
+            return;
+        }
+        v.mg_cooldown = MG_INTERVAL + v.mg_cooldown.max(-DT);
+        let (yaw, pitch) = (v.turret_yaw, v.gun_pitch);
+        let origin = v.pos.add(v3(0.0, muzzle_height(KIND_TANK), 0.0));
+        let spread = 0.008;
+        let dir = dir_from(yaw + self.rng.range(-spread, spread), pitch + self.rng.range(-spread, spread));
+        self.fire(Shot { shooter: driver, team: TEAM_PLAYERS, origin, dir, range: 200.0, damage: MG_DAMAGE, rewind: 0.0, vehicle_damage: 0.0 });
+        if let Some(i) = self.index_of(driver) {
+            self.soldiers[i].fired_t = 0.0;
         }
     }
 

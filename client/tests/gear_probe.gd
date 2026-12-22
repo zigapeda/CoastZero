@@ -120,3 +120,17 @@ func _vehicle_smoke_and_bar() -> void:
 	game._effects_seen = 0
 	await _wait(1.5)
 	_check(game._effects_seen == 0, "unbeschädigt raucht nichts")
+	await _tap(KEY_E)
+	_check(game.my_vehicle().get("type", -1) == 1, "E steigt in den Panzer")
+	_check(game.sound._loops.has("engine%d" % game.me.vehicle), "Panzermotor läuft")
+	var shots: int = game.stats.shots_seen
+	_button(MOUSE_BUTTON_RIGHT, true)
+	await _wait(1.0)
+	await _shot("panzer_mg")
+	_button(MOUSE_BUTTON_RIGHT, false)
+	await _wait(0.3)
+	var fired: int = game.stats.shots_seen - shots
+	_check(fired >= 7 and game.me.cooldown == 0.0, "Rechtsklick feuert das Turm-MG, Kanone bleibt bereit (%d Schuss)" % fired)
+	shots = game.stats.shots_seen
+	await _wait(0.5)
+	_check(game.stats.shots_seen == shots, "Loslassen beendet das Feuer")

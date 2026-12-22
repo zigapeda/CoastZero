@@ -1,9 +1,21 @@
 extends Node
-## Kurze Mono-Samples einmal synthetisieren, im Spiel nur noch abspielen.
+## Aufnahmen aus res://sounds (tools/make_sounds.py) abspielen; kurze Signaltöne entstehen im Code.
 ## Eigene Aktionen bleiben mittig, fremde Schüsse und Explosionen liegen im Raum.
 
 const RATE := 22050
+const SOUNDS := [
+	"step1", "step2", "step3", "step4", "splash1", "splash2", "land", "reload",
+	"rifle", "sniper", "smg", "carbine", "pistol", "mg", "cannon",
+	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap",
+]
+const LOOPS := ["weld", "tank", "boat", "heli", "plane"]
+const GUNS := ["rifle", "sniper", "smg", "carbine"]
+## Je Fahrzeugtyp: Schleife, Tempo für die volle Drehzahl, Tonhöhe im Stand und bei vollem Tempo.
+const ENGINES := [["boat", 9.0, 0.75, 1.1], ["tank", 9.0, 0.7, 1.15], ["heli", 25.0, 0.92, 1.08], ["plane", 50.0, 0.85, 1.1]]
+const VOICES := 32
 var _clips := {}
+var _loops := {}
+var _next := 0
 var _rng := RandomNumberGenerator.new()
 var _last := Vector3.INF
 var _stride := 0.0
@@ -14,23 +26,14 @@ var _voices: Array[AudioStreamPlayer3D] = []
 
 func _ready() -> void:
 	_rng.seed = 4267
+	for key: String in SOUNDS + LOOPS:
+		var clip: AudioStreamWAV = load("res://sounds/%s.wav" % key)
+		if key in LOOPS:
+			clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			clip.loop_end = roundi(clip.get_length() * clip.mix_rate)
+		_clips[key] = clip
 	# Hüllkurven aus einzelnen Impulsen: Beginn, Abklingzeit, Pegel,
 	# Endfrequenz, Frequenzabfall, Rauschanteil und Tiefpassfaktor.
-	_make("shot", [
-		[0.0, 0.014, 0.7, 900, 600, 0.9, 0.95],
-		[0.0, 0.055, 0.65, 87, 190, 0.4, 0.25],
-		[0.064, 0.095, 0.34, 120, 0, 1.0, 0.18],
-		[0.12, 0.022, 0.14, 1340, 150, 0.83, 0.8],
-	])
-	_make("blast", [
-		[0.0, 0.036, 0.88, 125, 270, 0.8, 0.72],
-		[0.008, 0.17, 0.68, 46, 70, 0.45, 0.13],
-		[0.045, 0.32, 1.5, 0, 0, 1.0, 0.047],
-	])
-	_make("step", [
-		[0.0, 0.034, 0.68, 76, 80, 0.45, 0.2],
-		[0.02, 0.04, 0.54, 0, 0, 1.0, 0.6],
-	])
 	_make("bolt", [
 		[0.0, 0.026, 0.7, 1260, 200, 0.71, 0.9],
 		[0.035, 0.025, 0.8, 463, 83, 0.7, 0.68],
@@ -79,55 +82,119 @@ func _local(key: String, db: float, pitch := 1.0) -> void:
 	voice.play()
 
 
-func _world(key: String, at: Vector3, pitch: float) -> void:
-	# Begrenzte Anzahl gleichzeitiger Quellen auch bei vielen Bots.
+func _speaker() -> AudioStreamPlayer3D:
+	var voice := AudioStreamPlayer3D.new()
+	voice.unit_size = 12.0
+	voice.max_distance = 200.0
+	voice.max_db = -6.0
+	add_child(voice)
+	return voice
+
+
+func _world(key: String, at: Vector3, db := -12.0, pitch := 1.0) -> void:
+	# Begrenzte Anzahl gleichzeitiger Quellen auch bei vielen Bots; sind alle belegt, weicht die älteste.
 	var voice: AudioStreamPlayer3D
 	for source in _voices:
 		if not source.playing:
 			voice = source
 			break
-	if voice == null:
-		if _voices.size() >= 24:
-			return
-		voice = AudioStreamPlayer3D.new()
-		voice.unit_size = 12.0
-		voice.max_distance = 200.0
-		voice.max_db = -10.0
-		add_child(voice)
+	if voice == null and _voices.size() < VOICES:
+		voice = _speaker()
 		_voices.append(voice)
+	elif voice == null:
+		voice = _voices[_next]
+		_next = (_next + 1) % VOICES
 	voice.global_position = at
 	voice.stream = _clips[key]
 	voice.pitch_scale = pitch
-	voice.volume_db = -9.0 if key == "blast" else -14.0
+	voice.volume_db = db
 	voice.play()
+
+
+## Dauerton starten oder nachführen. Ohne weiteren Aufruf blendet er nach `hold` Sekunden aus.
+func _loop(id: String, key: String, at: Vector3, db: float, pitch: float, hold: float) -> void:
+	if not _loops.has(id):
+		var voice := _speaker()
+		voice.stream = _clips[key]
+		voice.volume_db = -40.0
+		voice.global_position = at
+		voice.play(_rng.randf() * _clips[key].get_length())
+		_loops[id] = {"voice": voice}
+	var rec: Dictionary = _loops[id]
+	rec.voice.global_position = at
+	rec.pitch = pitch
+	rec.db = db
+	rec.hold = hold
+
+
+func update_loops(delta: float) -> void:
+	for id: String in _loops.keys():
+		var rec: Dictionary = _loops[id]
+		var voice: AudioStreamPlayer3D = rec.voice
+		rec.hold -= delta
+		var ended: bool = rec.hold <= 0.0
+		voice.volume_db = move_toward(voice.volume_db, -40.0 if ended else rec.db, delta * 80.0)
+		voice.pitch_scale = lerpf(voice.pitch_scale, rec.pitch, minf(1.0, delta * 3.0))
+		if ended and voice.volume_db <= -40.0:
+			voice.queue_free()
+			_loops.erase(id)
+
+
+## Motor eines besetzten Fahrzeugs; `speed` in Metern je Sekunde.
+func engine(id: int, type: int, at: Vector3, speed: float, mine: bool) -> void:
+	var e: Array = ENGINES[type]
+	var load_level := clampf(speed / e[1], 0.0, 1.0)
+	var db := lerpf(-15.0, -9.0, load_level) - (5.0 if mine else 0.0)
+	_loop("engine%d" % id, e[0], at, db, lerpf(e[2], e[3], load_level), 0.25)
+
+
+## Ein Gerät ist neu in der Welt: geworfen, abgefeuert, aufgestellt oder als Rauchwolke.
+func on_device(type: int, at: Vector3) -> void:
+	match type:
+		0, 1:
+			_world("throw", at, -14.0)
+		Game.DEV_CLOUD:
+			_world("smoke", at, -10.0)
+		Game.DEV_ROCKET:
+			_world("launch", at, -7.0)
+		_:
+			_world("place", at, -12.0)
 
 
 func on_event(e: Dictionary, game: Game) -> void:
 	match e.type:
 		Game.EV_SHOT:
 			var shooter: Dictionary = game.latest.entities.get(e.a, {})
-			var pitch := _rng.randf_range(0.95, 1.05)
+			var mine: bool = e.a == game.my_id
+			var key: String = GUNS[clampi(shooter.get("cls", 0), 0, 3)]
 			if e.b == 1:
-				pitch *= 0.52
+				key = "cannon"
+			elif shooter.get("seated", false) or (mine and game.me.in_vehicle):
+				key = "mg"
 			elif shooter.get("slot", 0) == 1:
-				pitch *= 1.3
-			elif shooter.get("cls", 0) == 1:
-				pitch *= 0.72
-			if e.a == game.my_id:
-				_local("shot", -8, pitch)
+				key = "pistol"
+			var pitch := _rng.randf_range(0.96, 1.04)
+			if mine:
+				_local(key, -6 if key == "cannon" else -10, pitch)
 			else:
-				_world("shot", e.from, pitch)
+				_world(key, e.from, -6.0 if key == "cannon" else -11.0, pitch)
 		Game.EV_EXPLOSION:
-			_world("blast", e.to, _rng.randf_range(0.88, 1.1))
+			# Ohne Verursacher ist es ein zerstörtes Fahrzeug (destroy_vehicle im Server).
+			if e.a == 0:
+				_world("wreck", e.to, -1.0, _rng.randf_range(0.94, 1.04))
+			else:
+				_world("blast%d" % _rng.randi_range(1, 2), e.to, -5.0, _rng.randf_range(0.9, 1.08))
 		Game.EV_HIT:
 			if e.a == game.my_id:
-				_local("step", -7, 0.68)
+				_local("land", -9, 0.8)
 			elif e.b == game.my_id:
-				_local("hit", -15)
+				_local("hit", -11 if e.head else -15, 1.45 if e.head else 1.0)
 		Game.EV_REPAIR:
-			_world("hit", e.from, _rng.randf_range(0.5, 0.7))
-		Game.EV_HEAL, Game.EV_REVIVE:
-			_world("heal", e.from, 1.0)
+			_loop("weld%d" % e.a, "weld", e.from, -12.0, 1.0, 0.4)
+		Game.EV_HEAL:
+			_world("heal", e.from, -14.0)
+		Game.EV_REVIVE:
+			_world("zap", e.from, -9.0)
 		Game.EV_CAPTURE:
 			_local("heal", -12, 1.33)
 
@@ -140,18 +207,32 @@ func update_player(game: Game) -> void:
 		return
 	if _reloading != (me.reload > 0):
 		_reloading = me.reload > 0
-		_local("bolt", -13, 0.77 if _reloading else 1.05)
+		if _reloading:
+			# Die Aufnahme an die Nachladezeit der Waffe anpassen.
+			_local("reload", -10, clampf(_clips["reload"].get_length() / me.reload, 0.6, 1.5))
+		else:
+			_local("bolt", -15, 1.05)
 	var pos: Vector3 = me.pos
 	var air := pos.y > game.level.floor_at(pos.x, pos.z, pos.y) + 0.04
 	if _last.distance_to(pos) > 3.0:
 		_stride = 0.0
 	elif air != _airborne:
 		_stride = 0.0
-		_local("step", -16 if air else -10, 1.1 if air else 0.77)
+		if air:
+			_step(game, pos, -18)
+		else:
+			_local("land", -12, _rng.randf_range(0.95, 1.05))
 	elif not air:
 		_stride += Vector2(pos.x - _last.x, pos.z - _last.z).length()
 		if _stride >= 1.65:
 			_stride -= 1.65
-			_local("step", -18, _rng.randf_range(0.92, 1.12))
+			_step(game, pos, -17)
 	_last = pos
 	_airborne = air
+
+
+func _step(game: Game, pos: Vector3, db: float) -> void:
+	var level := game.level
+	var wet: bool = level.height(pos.x, pos.z) < 0.0 if level.has_grid() else pos.z > level.waterline
+	var key := "splash%d" % _rng.randi_range(1, 2) if wet else "step%d" % _rng.randi_range(1, 4)
+	_local(key, db, _rng.randf_range(0.93, 1.08))

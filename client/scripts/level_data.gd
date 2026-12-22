@@ -70,6 +70,8 @@ var objectives: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
 var strips: Array[Dictionary] = []
 var hash_value := 0
+## Plätze in der Basis, nur für die Einstiegskarte.
+var base_spots: Array[Vector2] = []
 var _buckets := {}
 var _solid_buckets := {}
 var _no_solids := PackedInt32Array()
@@ -159,6 +161,9 @@ func parse(text: String) -> void:
 				sky = p.slice(1)
 			"obj":
 				objectives.append({"x": p[2].to_float(), "z": p[3].to_float(), "radius": p[4].to_float(), "name": " ".join(p.slice(5))})
+			"spawn":
+				if p[1].to_int() == 0:
+					base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
 			"vehicle":
 				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float()})
 			"strip":
@@ -271,6 +276,13 @@ func _fill_buckets() -> void:
 				if not _buckets.has(key):
 					_buckets[key] = []
 				_buckets[key].append(b)
+
+
+func base_center() -> Vector2:
+	var sum := Vector2.ZERO
+	for at in base_spots:
+		sum += at
+	return sum / maxi(1, base_spots.size())
 
 
 ## Begehbare Höhe: Gelände oder Brücke darüber.
