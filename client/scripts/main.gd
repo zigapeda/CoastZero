@@ -121,7 +121,7 @@ func _build_menu() -> void:
 	quit.text = "Beenden"
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	column.add_child(quit)
-	column.add_child(preload("res://scripts/updates.gd").new())
+	column.add_child(preload("res://scripts/update_menu.gd").new())
 
 	_build_multiplayer(columns, config)
 	_message = Label.new()

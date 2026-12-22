@@ -5,13 +5,14 @@ const API := "https://api.github.com/repos/" + REPO + "/releases/latest"
 const RELEASES := "https://github.com/" + REPO + "/releases"
 const PACK_DESKTOP := "CoastZero-4.8-Windows-Linux.pck"
 const PACK_MACOS := "CoastZero-4.8-macOS.pck"
-const INDEX := "user://update-4.8.cfg"
-const VERSION := "application/config/version"
+const Store = preload("res://scripts/update_store.gd")
+const FullUpdate = preload("res://scripts/full_update.gd")
 
 var status := Label.new()
 var button := Button.new()
-var current := str(ProjectSettings.get_setting(VERSION))
+var current := str(ProjectSettings.get_setting(Store.VERSION))
 var pending := ""
+var _full: FullUpdate
 
 
 static func pack_name() -> String:
@@ -22,41 +23,6 @@ static func enabled() -> bool:
 	return not OS.has_feature("editor") and DisplayServer.get_name() != "headless"
 
 
-static func valid(version: String) -> bool:
-	var parts := version.split(".")
-	if parts.size() != 3:
-		return false
-	for part in parts:
-		if part.length() > 9 or not part.is_valid_int() or str(int(part)) != part or int(part) < 0:
-			return false
-	return true
-
-
-static func newer(candidate: String, installed: String) -> bool:
-	if not valid(candidate) or not valid(installed):
-		return false
-	var a := candidate.split(".")
-	var b := installed.split(".")
-	for i in 3:
-		if a[i] != b[i]:
-			return int(a[i]) > int(b[i])
-	return false
-
-
-static func mount(index := INDEX) -> bool:
-	var cfg := ConfigFile.new()
-	if cfg.load(index) != OK:
-		return false
-	var version := str(cfg.get_value("update", "version", ""))
-	if not newer(version, str(ProjectSettings.get_setting(VERSION))):
-		return false
-	var path := index + "." + version + ".pck"
-	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != cfg.get_value("update", "sha256", ""):
-		return false
-	if not ProjectSettings.load_resource_pack(path):
-		return false
-	ProjectSettings.set_setting(VERSION, version)
-	return true
 
 
 func _ready() -> void:
@@ -68,7 +34,9 @@ func _ready() -> void:
 	button.text = "Update suchen"
 	button.pressed.connect(_check)
 	if enabled() and not OS.get_cmdline_user_args().has("--no-update"):
-		if current != "0.0.0":
+		if OS.get_cmdline_user_args().has("--update-reverted"):
+			status.text = "Update zurückgesetzt · v" + current
+		elif current != "0.0.0":
 			_check()
 	else:
 		button.disabled = true
@@ -80,10 +48,19 @@ func _check() -> void:
 		OS.set_restart_on_exit(true)
 		get_tree().quit()
 		return
-	if pending == "full":
+	if pending == "install":
+		if _full.request_install():
+			get_tree().quit()
+		else:
+			status.text = "Update-Hilfsprogramm ist nicht mehr verfügbar."
+			pending = ""
+			button.text = "Update suchen"
+		return
+	if pending == "manual":
 		OS.shell_open(RELEASES + "/latest")
 		return
 	button.disabled = true
+	status.tooltip_text = ""
 	status.text = "v" + current + " · Suche nach Updates …"
 	await _fetch()
 	button.disabled = false
@@ -115,22 +92,19 @@ func _fetch() -> void:
 		return
 	var tag := str(release.get("tag_name", ""))
 	var version := tag.trim_prefix("v")
-	if not tag.begins_with("v") or not valid(version):
+	if not tag.begins_with("v") or not Store.valid(version):
 		return
-	if not newer(version, current):
+	if not Store.newer(version, current):
 		status.text = "v" + current + " · Aktuell"
 		return
+	var assets: Array = release.get("assets", [])
 	var pack := pack_name()
-	for asset in release.get("assets", []):
-		if asset.get("name") != pack:
-			continue
-		var digest := str(asset.get("digest", ""))
-		if not digest.begins_with("sha256:") or digest.length() != 71:
-			break
+	var digest := _asset_sha(assets, pack)
+	if not digest.is_empty():
 		status.text = "Lade v" + version + " …"
-		var temp := INDEX + "." + str(OS.get_process_id()) + ".part"
-		var result := await _request(RELEASES + "/download/" + tag + "/" + pack, 268435456, temp)
-		if result.is_empty() or not stage(temp, version, digest.substr(7)):
+		var temp := Store.INDEX + "." + str(OS.get_process_id()) + ".part"
+		var result := await _request(_asset_url(tag, pack), 268435456, temp)
+		if result.is_empty() or not Store.stage(temp, version, digest):
 			DirAccess.remove_absolute(temp)
 			status.text = "Update fehlgeschlagen · v" + current
 			return
@@ -138,21 +112,48 @@ func _fetch() -> void:
 		button.text = "Neu starten"
 		pending = "restart"
 		return
-	if OS.get_name() == "macOS" and release.get("assets", []).any(
-			func(asset: Dictionary) -> bool: return asset.get("name") == PACK_DESKTOP):
+
+	var archive := FullUpdate.archive_name()
+	digest = _asset_sha(assets, archive)
+	if not digest.is_empty():
+		_full = FullUpdate.new()
+		status.text = "Lade Client v" + version + " …"
+		var result := await _request(_asset_url(tag, archive), 536870912, _full.archive)
+		if result.is_empty():
+			DirAccess.remove_absolute(_full.archive)
+			status.text = "Client-Download fehlgeschlagen · v" + current
+			return
+		status.text = "Bereite Client v" + version + " vor …"
+		var error := await _full.prepare(version, digest, get_tree())
+		if error.is_empty():
+			status.text = "Client v" + version + " bereit"
+			button.text = "Aktualisieren und neu starten"
+			pending = "install"
+		else:
+			status.text = "Update konnte nicht vorbereitet werden"
+			status.tooltip_text = error
+			button.text = "Vollversion laden"
+			pending = "manual"
+		return
+
+	if OS.get_name() == "macOS" and not assets.any(
+			func(asset: Dictionary) -> bool: return asset.get("name") == archive):
 		status.text = "v" + version + " · macOS-Paket ausstehend"
 	else:
 		status.text = "v" + version + " verfügbar"
 		button.text = "Vollversion laden"
-		pending = "full"
+		pending = "manual"
 
 
-static func stage(temp: String, version: String, sha: String, index := INDEX) -> bool:
-	if not valid(version) or sha.length() != 64 or FileAccess.get_sha256(temp) != sha:
-		return false
-	var cfg := ConfigFile.new()
-	cfg.set_value("update", "version", version)
-	cfg.set_value("update", "sha256", sha)
-	if DirAccess.rename_absolute(temp, index + "." + version + ".pck") != OK:
-		return false
-	return cfg.save(temp) == OK and DirAccess.rename_absolute(temp, index) == OK
+static func _asset_url(tag: String, name: String) -> String:
+	return RELEASES + "/download/" + tag + "/" + name
+
+
+static func _asset_sha(assets: Array, name: String) -> String:
+	for asset: Dictionary in assets:
+		if asset.get("name") == name:
+			var digest := str(asset.get("digest", ""))
+			if digest.begins_with("sha256:") and digest.length() == 71:
+				return digest.substr(7)
+			break
+	return ""

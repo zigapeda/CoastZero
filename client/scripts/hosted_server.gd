@@ -5,16 +5,11 @@ var _ready_file := ""
 
 
 func start(map: String, mode: String, port: int) -> String:
-	var executable := _executable()
-	if executable.is_empty():
-		return "Serverdatei fehlt. Im Quellprojekt zuerst den Rust-Server bauen."
 	var instance := "user://host-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var executable := executable_path(instance + ".tmp")
+	if executable.is_empty():
+		return "Serverdatei fehlt oder konnte nicht vorbereitet werden."
 	_ready_file = instance + ".ready"
-	if executable.begins_with("res://"):
-		executable = _unpack(executable, instance + ".tmp")
-		if executable.is_empty():
-			stop()
-			return "Serverdatei kann nicht vorbereitet werden."
 
 	_process = OS.execute_with_pipe(executable, ["--map", map, "--mode", mode, "--port", str(port),
 		"--hosted-ready", ProjectSettings.globalize_path(_ready_file)], false)
@@ -41,7 +36,12 @@ func stop() -> void:
 		_ready_file = ""
 
 
-func _unpack(packed: String, temp: String) -> String:
+static func executable_path(temp: String) -> String:
+	var path := _executable()
+	return _unpack(path, temp) if path.begins_with("res://") else path
+
+
+static func _unpack(packed: String, temp: String) -> String:
 	# Fester Pfad pro Server-Version, damit Firewall-Freigaben wiederverwendbar sind.
 	var digest := FileAccess.get_sha256(packed)
 	if digest.is_empty():
@@ -65,7 +65,7 @@ func _unpack(packed: String, temp: String) -> String:
 	return ProjectSettings.globalize_path(path)
 
 
-func _executable() -> String:
+static func _executable() -> String:
 	var platform := OS.get_name().to_lower()
 	var packed := "res://host_bins/%s.bin" % platform
 	if FileAccess.file_exists(packed):

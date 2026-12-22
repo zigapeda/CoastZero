@@ -1,3 +1,5 @@
+mod client_update;
+
 use std::io::{stdin, stdout, IsTerminal, Read, Write};
 use std::net::UdpSocket;
 use std::process::exit;
@@ -97,6 +99,18 @@ fn lan_ip() -> Option<String> {
 }
 
 fn main() {
+    let invocation: Vec<_> = std::env::args_os().skip(1).collect();
+    if invocation.first().is_some_and(|argument| argument == "--client-update") {
+        if let Err(error) = client_update::run(&invocation[1..]) {
+            if let Some(path) = invocation.get(3) {
+                if !std::fs::read_to_string(path).is_ok_and(|s| s.starts_with("reverted:")) {
+                    let _ = std::fs::write(path, format!("error: {error}"));
+                }
+            }
+            exit(1);
+        }
+        return;
+    }
     let mut cfg = Config { auto_bots: true, bots: MAX_BOTS, ..Config::default() };
     let mut netsim = NetSim::default();
     let (mut bind, mut port, mut stats) = ("0.0.0.0".to_string(), 47800u16, 10u64);
