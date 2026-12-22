@@ -34,8 +34,8 @@ func _init(rotation := "", mode := "ordered") -> void:
 
 	var bottom := HBoxContainer.new()
 	add_child(bottom)
-	for text: String in ["Reihenfolge der Ziele", "Ziele frei"]:
-		_mode.add_item(text)
+	for id: String in MODES:
+		_mode.add_item(LevelData.MODE_TITLES[id])
 	_mode.select(maxi(0, MODES.find(mode)))
 	bottom.add_child(_mode)
 	_host.text = "Server starten & beitreten"
@@ -89,7 +89,9 @@ func _add(id: String, back: bool, both: bool) -> void:
 	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(start)
 	_fill_sides(start, id, int(back))
-	map.item_selected.connect(func(index: int) -> void: _fill_sides(start, LevelData.TITLES.keys()[index], start.selected))
+	map.item_selected.connect(func(index: int) -> void:
+		_fill_sides(start, LevelData.TITLES.keys()[index], start.selected)
+		_refresh_modes())
 	var twice := CheckBox.new()
 	twice.name = "Both"
 	twice.text = "Beide Seiten"
@@ -137,3 +139,15 @@ func _refresh() -> void:
 		(row.get_child(3) as Button).disabled = row.get_index() == 0
 		(row.get_child(4) as Button).disabled = row.get_index() == count - 1
 		(row.get_child(5) as Button).disabled = count == 1
+	_refresh_modes()
+
+
+## Der Modus gilt für die ganze Reihenfolge; wählbar ist nur, was jede Map erlaubt.
+func _refresh_modes() -> void:
+	for i in MODES.size():
+		var allowed := _rows.get_children().all(func(row: Node) -> bool:
+			var map: OptionButton = row.get_node("Map")
+			return LevelData.supported_modes(LevelData.TITLES.keys()[map.selected]).has(MODES[i]))
+		_mode.set_item_disabled(i, not allowed)
+	if _mode.is_item_disabled(_mode.selected):
+		_mode.select(_mode.get_selectable_item())

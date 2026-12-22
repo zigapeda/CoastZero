@@ -41,6 +41,13 @@ func _run() -> void:
 	saved.host_requested.connect(func(rotation: String, mode: String) -> void: sent.append_array([rotation, mode]))
 	saved._host.pressed.emit()
 	_expect(str(sent), str(["flugplatz:back:both,coast:front:once", "free"]))
+	# Erlaubt eine Map "frei" nicht, gilt für alle die feste Reihenfolge.
+	var fixed: Node = script.new("coast:front:both,silo:back:once", "free")
+	root.add_child(fixed)
+	sent.clear()
+	fixed.host_requested.connect(func(rotation: String, mode: String) -> void: sent.append_array([rotation, mode]))
+	fixed._host.pressed.emit()
+	_expect(str(sent), str(["coast:front:both,silo:back:once", "ordered"]))
 	if not _failed:
 		print("ok   Mapreihenfolge im Hostmenü")
 	quit(1 if _failed else 0)

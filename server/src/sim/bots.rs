@@ -55,10 +55,22 @@ impl World {
         list[nth % list.len()]
     }
 
-    /// Verteilt die Bots: 70 % auf das aktuelle Ziel, 30 % auf das folgende.
+    /// Verteilt die Bots bei fester Reihenfolge auf die verbleibenden Stellungen.
     pub fn bot_assignment(&self, k: usize) -> (usize, usize) {
         let last = self.level.objectives.len() - 1;
         let cur = self.round.stage.min(last);
+        if self.level.defend_all_stages {
+            let remaining = last - cur + 1;
+            // Je ein Bot an jeder hinteren Stellung, danach liegt der Schwerpunkt vorne.
+            let lane = k % (remaining * 2 - 1);
+            let stage = cur + if lane < remaining { lane } else { 0 };
+            let nth = if stage == cur {
+                (k / (remaining * 2 - 1)) * remaining + lane.saturating_sub(remaining - 1)
+            } else {
+                k / (remaining * 2 - 1)
+            };
+            return (stage, self.guard_for(stage, nth));
+        }
         let ahead = k % 10 >= 7 && cur < last;
         let stage = if ahead { cur + 1 } else { cur };
         let nth = if ahead { (k / 10) * 3 + (k % 10 - 7) } else if cur < last { (k / 10) * 7 + k % 10 } else { k };

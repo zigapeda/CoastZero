@@ -6,9 +6,11 @@ extends RefCounted
 const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
-const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz"}
+const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal"}
 ## Startseiten der Menschen, vorwärts und in Gegenrichtung; wie `sides` im Server.
-const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"]}
+const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
+	"silo": ["Tal", "Silokammer"]}
+const MODE_TITLES := {"ordered": "Reihenfolge der Ziele", "free": "Ziele frei"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
 ## Kantenlänge der Suchfelder für Quader und ihr Rand.
@@ -37,6 +39,8 @@ var zmax := 100.0
 var waterline := 80.0
 var wade := 96.0
 var heights: Array[Vector2] = []
+## Steilere Hänge sind zu Fuß gesperrt (Höhenmeter je Meter).
+var climb := INF
 ## Höhenraster; leer bei Maps mit reinem z-Profil.
 var grid := PackedFloat32Array()
 var grid_origin := Vector2.ZERO
@@ -64,6 +68,17 @@ var reversed := false
 ## Plätze in der Basis, nur für die Einstiegskarte.
 var base_spots: Array[Vector2] = []
 var _buckets := {}
+
+
+static func supported_modes(map: String) -> PackedStringArray:
+	var file := FileAccess.open(DIR.path_join(map + ".txt"), FileAccess.READ)
+	if file == null:
+		return PackedStringArray()
+	while not file.eof_reached():
+		var line := file.get_line().strip_edges()
+		if line.begins_with("modes "):
+			return line.split(" ", false).slice(1)
+	return PackedStringArray(MODE_TITLES.keys())
 
 
 static func load_map(map: String, from_back := false) -> LevelData:
@@ -118,6 +133,8 @@ func parse(text: String) -> void:
 				zmax = p[4].to_float()
 			"waterline":
 				waterline = p[1].to_float()
+			"climb":
+				climb = p[1].to_float()
 			"wade":
 				wade = p[1].to_float()
 			"h":
@@ -237,7 +254,23 @@ func height(x: float, z: float) -> float:
 
 
 func too_deep(x: float, z: float) -> bool:
-	return z > wade or (has_grid() and height(x, z) < DEEP)
+	return z > wade or (has_grid() and (height(x, z) < DEEP or too_steep(x, z)))
+
+
+## Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map.
+func too_steep(x: float, z: float) -> bool:
+	if climb == INF:
+		return false
+	var fx := clampf((x - grid_origin.x) / grid_cell, 0.0, grid_nx - 1)
+	var fz := clampf((z - grid_origin.y) / grid_cell, 0.0, grid_nz - 1)
+	var ix := mini(int(fx), grid_nx - 2)
+	var iz := mini(int(fz), grid_nz - 2)
+	var at := iz * grid_nx + ix
+	var b := grid[at + 1]
+	var c := grid[at + grid_nx]
+	var lower := fx - ix + fz - iz <= 1.0
+	var corner := grid[at] if lower else grid[at + grid_nx + 1]
+	return Vector2(b - corner, c - corner).length() > climb * grid_cell
 
 
 func ground(x: float, z: float) -> float:

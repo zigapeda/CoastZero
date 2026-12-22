@@ -17,6 +17,13 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "coast", title: "Küste – Trägerverband und Festung Möwenkopf", sides: ["Flugzeugträger", "Festland"], text: include_str!("../../client/level/coast.txt") },
     MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flusstal.txt") },
     MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flugplatz.txt") },
+    MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", sides: ["Tal", "Silokammer"], text: include_str!("../../client/level/silo.txt") },
+];
+
+/// Verfügbare Spielmodi. Karten wählen daraus ihre erlaubten Modi.
+pub const MODES: [(&str, &str); 2] = [
+    ("ordered", "Reihenfolge – Ziele nacheinander einnehmen"),
+    ("free", "Frei – alle Ziele offen, Reihenfolge egal"),
 ];
 
 /// So viele Ziele passen in Rundenstatus und Snapshot.
@@ -119,6 +126,8 @@ pub struct Level {
     pub boatmin: f32,
     pub heights: Vec<(f32, f32)>,
     pub grid: Option<Grid>,
+    /// Steilere Hänge sind zu Fuß und für Fahrzeuge gesperrt (Höhenmeter je Meter).
+    pub climb: f32,
     pub decks: Vec<Deck>,
     pub blocks: Vec<Block>,
     pub objectives: Vec<Objective>,
@@ -126,6 +135,9 @@ pub struct Level {
     pub bot_spawns: Vec<Spot>,
     pub guards: Vec<Spot>,
     pub vehicles: Vec<VehicleSpot>,
+    pub modes: Vec<&'static str>,
+    pub defend_all_stages: bool,
+    pub counterattacks: bool,
     pub hash: u32,
 }
 
@@ -167,6 +179,7 @@ impl Level {
             boatmin: 77.0,
             heights: vec![],
             grid: None,
+            climb: f32::INFINITY,
             decks: vec![],
             blocks: vec![],
             objectives: vec![],
@@ -174,6 +187,9 @@ impl Level {
             bot_spawns: vec![],
             guards: vec![],
             vehicles: vec![],
+            modes: MODES.iter().map(|(id, _)| *id).collect(),
+            defend_all_stages: false,
+            counterattacks: true,
             hash: text_hash(text),
         };
         let mut boxes = vec![];
@@ -198,6 +214,22 @@ impl Level {
                     .ok_or_else(|| format!("Zeile {}: Zahl {} fehlt", n + 1, i))
             };
             match p[0] {
+                "modes" => {
+                    if p.len() < 2 {
+                        return Err(format!("Zeile {}: mindestens ein Modus nötig", n + 1));
+                    }
+                    l.modes.clear();
+                    for mode in &p[1..] {
+                        let (id, _) = MODES.iter().find(|(id, _)| id == mode)
+                            .ok_or_else(|| format!("Zeile {}: unbekannter Modus '{mode}'", n + 1))?;
+                        if l.modes.contains(id) {
+                            return Err(format!("Zeile {}: doppelter Modus '{mode}'", n + 1));
+                        }
+                        l.modes.push(*id);
+                    }
+                }
+                "defenders" if p.as_slice() == ["defenders", "all"] => l.defend_all_stages = true,
+                "counterattacks" if p.as_slice() == ["counterattacks", "off"] => l.counterattacks = false,
                 "bounds" => {
                     l.xmin = num(1)?;
                     l.xmax = num(2)?;
@@ -205,6 +237,7 @@ impl Level {
                     l.zmax = num(4)?;
                 }
                 "waterline" => l.waterline = num(1)?,
+                "climb" => l.climb = num(1)?,
                 "wade" => l.wade = num(1)?,
                 "tankmax" => l.tankmax = num(1)?,
                 "boatmin" => l.boatmin = num(1)?,
@@ -362,8 +395,22 @@ impl Level {
         h[h.len() - 1].1
     }
 
+    /// Gesperrtes Gelände: tiefes Wasser oder zu steiler Fels.
     pub fn too_deep(&self, x: f32, z: f32) -> bool {
-        z > self.wade || (self.grid.is_some() && self.height(x, z) < DEEP)
+        z > self.wade || (self.grid.is_some() && (self.height(x, z) < DEEP || self.too_steep(x, z)))
+    }
+
+    /// Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map.
+    fn too_steep(&self, x: f32, z: f32) -> bool {
+        let Some(g) = self.grid.as_ref().filter(|_| self.climb.is_finite()) else { return false };
+        let fx = ((x - g.x0) / g.cell).clamp(0.0, (g.nx - 1) as f32);
+        let fz = ((z - g.z0) / g.cell).clamp(0.0, (g.nz - 1) as f32);
+        let (ix, iz) = ((fx as usize).min(g.nx - 2), (fz as usize).min(g.nz - 2));
+        let at = iz * g.nx + ix;
+        let (b, c) = (g.values[at + 1], g.values[at + g.nx]);
+        let lower = fx - ix as f32 + fz - iz as f32 <= 1.0;
+        let corner = if lower { g.values[at] } else { g.values[at + g.nx + 1] };
+        (b - corner).hypot(c - corner) > self.climb * g.cell
     }
 
     /// Personen zählen als Punkt (wie im Client), Fahrzeuge mit ihren vier Ecken.
@@ -501,17 +548,20 @@ mod tests {
             order.reverse();
             assert_eq!(names(&there), order);
             assert_eq!(there.hash, back.hash);
+            // Das Silo ist eine kompakte Infanteriemap ohne Fahrzeuge.
+            let compact = there.vehicles.is_empty();
+            let (start_gap, reserve_gap) = if compact { (28.0, 12.0) } else { (70.0, 40.0) };
             for l in [&there, &back] {
                 let gap = |x: f32, z: f32| l.spawns.iter().filter(|s| s.stage == 0).map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
-                assert!(l.objectives.iter().all(|o| gap(o.x, o.z) > 70.0), "{}: Start zu nah an einem Ziel", m.id);
-                assert!(l.vehicles.iter().any(|v| v.kind == 1 && !v.defender && gap(v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
+                assert!(l.objectives.iter().all(|o| gap(o.x, o.z) > start_gap), "{}: Start zu nah an einem Ziel", m.id);
+                assert!(compact || l.vehicles.iter().any(|v| v.kind == 1 && !v.defender && gap(v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
                 for g in &l.guards {
                     let o = &l.objectives[g.stage];
                     assert!((g.x - o.x).hypot(g.z - o.z) < 95.0, "{}: Posten am falschen Ziel", m.id);
                 }
                 for s in &l.bot_spawns {
                     let o = &l.objectives[s.stage];
-                    assert!((s.x - o.x).hypot(s.z - o.z) > 40.0, "{}: Nachschub auf dem Ziel: {} {}", m.id, s.x, s.z);
+                    assert!((s.x - o.x).hypot(s.z - o.z) > reserve_gap, "{}: Nachschub auf dem Ziel: {} {}", m.id, s.x, s.z);
                 }
             }
         }
@@ -544,6 +594,33 @@ mod tests {
         };
         assert!(run(bridge.x - 40.0, bridge.z) > bridge.x + 40.0, "über die Brücke");
         assert!(run(bridge.x - 40.0, bridge.z + 25.0) < bridge.x, "neben der Brücke hält der Fluss auf");
+    }
+
+    #[test]
+    fn the_silo_is_only_reached_along_the_spiral() {
+        let l = Level::named("silo").unwrap();
+        // Flutfüllung im 1-m-Raster vom Start aus; `open` sperrt Teile der Karte.
+        let flood = |open: &dyn Fn(f32, f32) -> bool| {
+            let mut seen = std::collections::HashSet::new();
+            let mut todo = vec![(l.spawns[0].x as i32, l.spawns[0].z as i32)];
+            while let Some((x, z)) = todo.pop() {
+                let (fx, fz) = (x as f32, z as f32);
+                if fx < l.xmin || fx > l.xmax || fz < l.zmin || !open(fx, fz) || l.too_deep(fx, fz) || l.overlaps_block(fx, fz, BODY_HALF) || !seen.insert((x, z)) {
+                    continue;
+                }
+                todo.extend([(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)]);
+            }
+            l.objectives.iter().map(|o| seen.contains(&(o.x as i32, o.z as i32))).collect::<Vec<_>>()
+        };
+        assert_eq!(flood(&|_, _| true), [true; 5]);
+        assert_eq!(flood(&|_, z| z > -30.0), [true, false, false, false, false], "Abkürzung durch das Massiv");
+        assert_eq!(flood(&|x, z| x < 0.0 || z > -30.0), [true, true, false, false, false], "Abkürzung hinter der Nordkehre");
+        // Wer vom Start gerade auf das Silo zuläuft, bleibt am Fels hängen.
+        let (mut x, mut z) = (l.spawns[0].x, l.spawns[0].z);
+        for _ in 0..900 {
+            (x, z) = l.move_infantry(x, z, -std::f32::consts::FRAC_PI_2, BTN_FWD | BTN_SPRINT, 1.0 / 30.0);
+        }
+        assert!(x < -25.0 && l.height(x, z) < 6.0, "{x} {z}");
     }
 
     #[test]

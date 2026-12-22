@@ -997,11 +997,11 @@ fn aiming_and_crouching_override_sprint() {
 
 #[test]
 fn grid_maps_can_be_won_and_every_objective_adds_a_spawn() {
-    for (map, back) in [("coast", true), ("flusstal", false), ("flusstal", true), ("flugplatz", false), ("flugplatz", true)] {
+    for (map, back) in [("coast", true), ("flusstal", false), ("flusstal", true), ("flugplatz", false), ("flugplatz", true), ("silo", false), ("silo", true)] {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, back), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let n = w.level.objectives.len();
-        assert_eq!(n, match map { "coast" => 3, "flusstal" => 5, _ => 4 });
+        assert_eq!(n, match map { "coast" => 3, "flusstal" | "silo" => 5, _ => 4 });
         for k in 0..n {
             assert_eq!((w.round.stage, w.rally_groups().len()), (k, k + 1), "{map}");
             stand_on_objective(&mut w, &mut p, k);
@@ -1186,6 +1186,12 @@ fn flusstal_bots_reach_their_posts_and_stay_out_of_the_river() {
 fn airfield_bots_reach_their_posts() {
     bots_reach_their_posts("flugplatz", false);
     bots_reach_their_posts("flugplatz", true);
+}
+
+#[test]
+fn silo_bots_reach_their_posts() {
+    bots_reach_their_posts("silo", false);
+    bots_reach_their_posts("silo", true);
 }
 
 /// Voll besetzt an allen Zielen zugleich: niemand bleibt an Zäunen oder Hallen hängen.

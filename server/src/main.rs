@@ -7,15 +7,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use coastzero_server::level::{Level, MAPS};
+use coastzero_server::level::{Level, MAPS, MODES};
 use coastzero_server::rotation::{self, Stop};
 use coastzero_server::server::{NetSim, Server};
 use coastzero_server::sim::{Config, DT, MAX_BOTS, MAX_HUMANS};
 
 const HELP: &str = "Coast Zero – LAN-Server
 
-  --map LISTE        Mapreihenfolge, durch Komma getrennt: coast, flusstal, flugplatz
-                     (ohne Angabe fragt der Server im Terminal nach, sonst coast).
+  --map LISTE        Mapreihenfolge, durch Komma getrennt: coast, flusstal, flugplatz,
+                     silo (ohne Angabe fragt der Server im Terminal nach, sonst coast).
                      Zusätze je Map, mit Doppelpunkt angehängt:
                        front | back  Startseite der Menschen (Standard front)
                        both | once   danach auch die andere Richtung (Standard) oder nicht
@@ -67,11 +67,6 @@ fn movement_vectors(map: &str) {
         }
     }
 }
-
-const MODES: [(&str, &str); 2] = [
-    ("ordered", "Reihenfolge – Ziele nacheinander einnehmen"),
-    ("free", "Frei – alle Ziele offen, Reihenfolge egal"),
-];
 
 /// Fragt den Host im Terminal; Enter nimmt den ersten Eintrag.
 fn ask(question: &str, options: &[(&'static str, &'static str)]) -> &'static str {
@@ -198,9 +193,21 @@ fn main() {
         None if terminal => cfg.rotation = ask_rotation(),
         None => {}
     }
-    cfg.free_order = match mode {
-        Some(m) => m == "free",
-        None => terminal && ask("Welcher Modus?", &MODES) == "free",
+    // Der Modus gilt für die ganze Reihenfolge, also muss ihn jede Map erlauben.
+    let levels: Vec<(&str, Level)> = cfg.rotation.iter().map(|s| (MAPS[s.map].id, Level::load(s.map, s.back))).collect();
+    if let Some((id, level)) = mode.and_then(|m| levels.iter().find(|(_, l)| !l.modes.contains(&m))) {
+        eprintln!("--mode: Map '{id}' unterstützt '{}' nicht. Möglich: {}", mode.unwrap_or_default(), level.modes.join(", "));
+        exit(2);
+    }
+    let modes: Vec<_> = MODES.into_iter().filter(|(m, _)| levels.iter().all(|(_, l)| l.modes.contains(m))).collect();
+    cfg.free_order = match (mode, modes.as_slice()) {
+        (Some(m), _) => m == "free",
+        (None, []) => {
+            eprintln!("--map: Diese Maps haben keinen gemeinsamen Modus.");
+            exit(2)
+        }
+        (None, [only]) => only.0 == "free",
+        (None, _) => terminal && ask("Welcher Modus?", &modes) == "free",
     };
     let addr = if bind.parse::<std::net::Ipv6Addr>().is_ok() {
         format!("[{bind}]:{port}")
