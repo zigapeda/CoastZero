@@ -129,7 +129,11 @@ Die Bediener stationärer Geschütze stehen offen an der Lafette und können dir
 
 **Silo ändern:** `tools/make_silo.mjs` bearbeiten, `node tools/make_silo.mjs` ausführen und den Server neu bauen.
 
-**Sounds ändern:** Die Aufnahmen in `client/sounds/` stammen von ElevenLabs. Zum Neuerzeugen
+**Titelmusik:** `client/sounds/title.ogg`, erzeugt mit Suno. Sie läuft im Hauptmenü, die Lautstärke steht dort unter **Musik**.
+
+**Hintergrundbild im Hauptmenü:** `client/images/menu.jpg`, erzeugt mit Nano Banana.
+
+**Sounds ändern:** Die übrigen Aufnahmen in `client/sounds/` stammen von ElevenLabs. Zum Neuerzeugen
 `.env.example` als `.env` kopieren, dort den API-Schlüssel eintragen (die Datei bleibt lokal),
 die Beschreibung in `tools/make_sounds.py` anpassen und zum Beispiel
 `python tools/make_sounds.py --force rifle` ausführen. Das kostet Credits und braucht `numpy`.
@@ -310,5 +314,6 @@ Personen begrenzen. Die Prüfsumme ist keine unabhängige Signatur.
 ## Lizenz
 
 Copyright © 2026 Coast Zero contributors. Code, Maps und Modelle stehen unter der
-[GNU General Public License, Version 3](LICENSE). Ausgenommen sind die mit ElevenLabs
-erzeugten Sounds in `client/sounds/`; für sie gelten die Nutzungsbedingungen von ElevenLabs.
+[GNU General Public License, Version 3](LICENSE). Ausgenommen sind die Dateien in `client/sounds/`:
+Für die mit ElevenLabs erzeugten Sounds gelten die Nutzungsbedingungen von ElevenLabs, für die mit Suno
+erzeugte Titelmusik (`title.ogg`) die von Suno.

@@ -33,8 +33,6 @@ static var _materials := {}
 
 ## Trägt Rumpf, Ausrüstung und Waffe; senkt sich beim Hinknien, die Füße bleiben stehen.
 var upper := Node3D.new()
-## Teile, die sich mit dem Kopf neigen.
-var helmet := Node3D.new()
 var _head := -1
 var _skeleton: Skeleton3D
 var _phase := 0.0
@@ -55,7 +53,6 @@ var _hands: Array = []
 func build(cloth: Variant = null) -> void:
 	name = "Body"
 	add_child(upper)
-	upper.add_child(helmet)
 	var model: Node3D = SCENE.instantiate()
 	model.scale = Vector3.ONE * SIZE
 	model.rotation.y = PI
@@ -200,9 +197,6 @@ func _look_ahead(angle: float) -> void:
 	var rest := _skeleton.get_bone_global_rest(_head)
 	var neck := _skeleton.get_bone_global_rest(_skeleton.get_bone_parent(_head)).basis
 	_set_rotation(_head, neck, Basis(Vector3.RIGHT, -angle) * rest.basis)
-	var hinge := Vector3(-rest.origin.x, rest.origin.y, -rest.origin.z) * SIZE
-	var turn := Basis(Vector3.RIGHT, angle)
-	helmet.transform = Transform3D(turn, hinge - turn * hinge)
 
 
 ## Am Fallschirm baumeln die Beine leicht angewinkelt.

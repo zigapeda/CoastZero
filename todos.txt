@@ -7,3 +7,5 @@
 [x] siegerbildschirm sortiert nach punkten (abschuessen)
 [x] fallen aus dem hubschrauber/flugzeug mit fallschirm
 [x] steuerung im flugzeug ist zu schnell
+[x] seitenwechsel nach einem sieg und danch erst map wechsel
+[x] Titelmusik
