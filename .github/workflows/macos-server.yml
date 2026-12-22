@@ -1,6 +1,6 @@
 name: macOS server
-# Optional: ergänzt ein fertiges Release um die macOS-Server. Wird vom Release-Job gestartet
-# und bricht ab, wenn GitHub nicht innerhalb etwa einer Minute einen macOS-Runner zuteilt.
+# Manueller Nachbau der Dedicated Server, etwa für ältere Tags.
+# Bricht ab, wenn GitHub nicht innerhalb etwa einer Minute einen macOS-Runner zuteilt.
 on:
   workflow_dispatch:
 

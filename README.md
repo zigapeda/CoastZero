@@ -13,11 +13,14 @@ Unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Arch
 macOS (Universal), Windows x64 oder Linux x64 herunterladen und vollständig entpacken.
 Alle Release-Clients können ein Spiel hosten. Für den Dedicated-Betrieb gibt es Server-Archive
 für macOS und Linux (x64 und ARM64) sowie Windows x64. Für einen Raspberry Pi ist ein 64-Bit-Linux erforderlich.
+Windows und Linux erscheinen zuerst. Sobald der macOS-Build fertig ist, werden seine Archive
+und das Update-Paket demselben Release hinzugefügt.
 
 Die Lobby prüft bei jedem Start einer veröffentlichten Version das neueste stabile
-GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt das Paket
-`CoastZero-4.8.pck` automatisch und vergleicht seine SHA-256-Prüfsumme mit den
-GitHub-Metadaten. **Neu starten** aktiviert das Update, sonst gilt es beim nächsten Start.
+GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt das Update-Paket für das eigene
+System automatisch und vergleicht seine SHA-256-Prüfsumme mit den GitHub-Metadaten.
+Ältere Clients, die noch das gemeinsame Paket `CoastZero-4.8.pck` erwarten, benötigen
+einmalig das vollständige Client-Archiv. **Neu starten** aktiviert das Update, sonst gilt es beim nächsten Start.
 Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updates und mit dem
 ursprünglichen Spielpaket `-- --no-update` an die ausführbare Datei anhängen.
 Bei einem Engine-Wechsel das ganze Client-Archiv laden. Dedicated Server separat aktualisieren.
