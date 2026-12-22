@@ -72,6 +72,8 @@ var _aiming := false
 var _jump_requested := false
 var _feet := 0.0
 var _prev_feet := 0.0
+## Gleicht Treppenstufen in der Kamera aus.
+var _step_offset := 0.0
 var _vy := 0.0
 var _eye := EYE
 const JUMP := 1
@@ -335,23 +337,12 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var aiming := (buttons & LevelData.BTN_UP) != 0
 	var locked: bool = aiming and me.cls == 1 and cmd.slot == 0
 	var crouching: bool = (cmd.stance & CROUCH) != 0
-	var grounded := _vy == 0.0 and _feet <= level.height(pos.x, pos.y) + 0.001
-	if not locked:
-		if crouching:
-			buttons &= ~LevelData.BTN_SPRINT
-		var speed := 0.5 if crouching else 1.0
-		pos = level.move_infantry(pos, cmd.yaw, buttons, DT * speed)
-		if grounded and (cmd.stance & JUMP) != 0:
-			_vy = 5.5
-			grounded = false
-	var ground := level.height(pos.x, pos.y)
-	if not grounded:
-		_vy -= 15.0 * DT
-		_feet += _vy * DT
-	if grounded or _feet <= ground:
-		_feet = ground
-		_vy = 0.0
-	return pos
+	if crouching:
+		buttons &= ~LevelData.BTN_SPRINT
+	var moved := level.step_foot(pos, _feet, _vy, cmd.yaw, buttons, DT, 0.5 if crouching else 1.0, (cmd.stance & JUMP) != 0, locked)
+	_feet = moved[1]
+	_vy = moved[2]
+	return moved[0]
 
 
 func predicted_position() -> Vector3:
@@ -489,7 +480,11 @@ func _physics_process(_delta: float) -> void:
 	_prev_pred = _pred
 	if _was_predicting:
 		_prev_feet = _feet
+		var walking := _vy == 0.0
 		_pred = _predict_step(_pred, cmd)
+		if level.has_floors() and walking and _vy == 0.0:
+			_step_offset = clampf(_step_offset + _prev_feet - _feet, -0.6, 0.6)
+			_prev_feet = _feet
 
 
 # ---------------------------------------------------------------- Darstellung
@@ -714,7 +709,8 @@ func _update_camera(delta: float) -> void:
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth
 		var feet := lerpf(_prev_feet, _feet, Engine.get_physics_interpolation_fraction())
 		_eye = move_toward(_eye, 1.05 if me.crouching else EYE, delta * 5.0)
-		camera.position = Vector3(p.x, feet + _eye, p.y)
+		_step_offset *= exp(-delta * 14.0)
+		camera.position = Vector3(p.x, feet + _eye + _step_offset, p.y)
 		camera.rotation = Vector3(pitch + _recoil * 0.3, yaw, 0)
 		fov = 16.0 if scoped else lerpf(78.0, 62.0, ads_blend)
 		_show_gun(me.cls, slot)

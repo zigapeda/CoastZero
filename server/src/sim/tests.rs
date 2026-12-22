@@ -686,7 +686,7 @@ fn aiming_and_crouching_override_sprint() {
         let mut w = world(quiet());
         let mut p = Pilot::join(&mut w, "A", class);
         let start = p.me(&w).pos;
-        let walk = start.z - w.level.move_infantry(start.x, start.z, 0.0, BTN_FWD, DT).1;
+        let walk = start.z - w.level.move_infantry(start.x, start.z, start.y, 0.0, BTN_FWD, DT).1;
         p.cmd.buttons = BTN_FWD | BTN_UP | BTN_SPRINT;
         p.cmd.stance = STANCE_JUMP;
         p.run(&mut w, 1);
@@ -1106,4 +1106,145 @@ fn rockets_explode_on_impact_and_are_not_usable_from_a_seat() {
     p.cmd.shot += 1;
     p.run(&mut w, 5);
     assert_eq!(p.me(&w).charges[1], left);
+}
+
+fn stadt() -> Config {
+    Config { map: "stadt", ..quiet() }
+}
+
+/// Stellt den Spieler auf eine Etage und liefert deren Höhe.
+fn place_on(w: &mut World, p: &Pilot, x: f32, z: f32, floor: f32) -> f32 {
+    let y = w.level.floor_at(x, z, 2.0 + floor * 3.25);
+    let i = p.i(w);
+    w.soldiers[i].pos = v3(x, y, z);
+    w.soldiers[i].vy = 0.0;
+    y
+}
+
+#[test]
+fn stadt_stairs_lead_to_the_top_floor() {
+    let mut w = world(stadt());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    place_on(&mut w, &p, -20.5, 30.0, 0.0);
+    // Je Etage: im linken Flügel die Treppe nach Norden hinauf, außen herum zurück, nächste Bahn.
+    for (floor, lane) in [(1.0, -14.0), (2.0, -16.0), (3.0, -14.0)] {
+        for (x, z) in [(-20.5, 37.5), (lane, 37.5), (lane, 28.4), (-20.5, 28.4)] {
+            for _ in 0..240 {
+                let at = p.me(&w).pos;
+                if (at.x - x).hypot(at.z - z) < 0.3 {
+                    break;
+                }
+                p.aim(&w, v3(x, at.y + EYE, z));
+                p.cmd.buttons = BTN_FWD;
+                p.run(&mut w, 1);
+            }
+            let at = p.me(&w).pos;
+            assert!((at.x - x).hypot(at.z - z) < 0.3, "Etage {floor}: hängt bei {at:?} vor {x}/{z}");
+        }
+        assert!((p.me(&w).pos.y - (2.0 + floor * 3.25)).abs() < 0.01, "Etage {floor}: {:?}", p.me(&w).pos);
+    }
+}
+
+#[test]
+fn stadt_players_fall_off_ledges_and_bump_into_ceilings() {
+    let mut w = world(stadt());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    // Durch die aufgerissene Wand der zweiten Etage in den Hof laufen.
+    let top = place_on(&mut w, &p, -13.4, 28.4, 2.0);
+    assert!((top - 8.5).abs() < 0.01, "Etage: {top}");
+    p.cmd.yaw = -std::f32::consts::FRAC_PI_2;
+    p.cmd.buttons = BTN_FWD;
+    let mut last = top;
+    for _ in 0..60 {
+        p.run(&mut w, 1);
+        let y = p.me(&w).pos.y;
+        assert!(last - y < 0.8, "Fall in Stufen: {last} -> {y}");
+        last = y;
+    }
+    assert!(p.me(&w).pos.x > -11.0 && last < 4.0, "unten: {:?}", p.me(&w).pos);
+    // Unter der Decke springen: Der Kopf bleibt darunter, die Etage bleibt dieselbe.
+    let floor = place_on(&mut w, &p, -21.0, 30.0, 1.0);
+    p.cmd.buttons = 0;
+    for k in 0..90 {
+        p.cmd.stance = if k % 30 == 0 { STANCE_JUMP } else { 0 };
+        p.run(&mut w, 1);
+        let y = p.me(&w).pos.y;
+        assert!(y >= floor && y + BODY_HEIGHT <= floor + 3.0 + 0.01, "Kopf in der Decke: {y}");
+    }
+    assert_eq!(p.me(&w).pos.y, floor);
+}
+
+#[test]
+fn stadt_floors_stop_bullets_and_windows_do_not() {
+    let l = Level::named("stadt").unwrap();
+    let up = |x: f32, z: f32, y: f32| l.raycast(v3(x, y, z), v3(0.0, 1.0, 0.0), 30.0);
+    assert!((up(-21.0, 30.0, 3.0) - 2.0).abs() < 0.01, "Decke über dem Erdgeschoss");
+    assert!(up(0.0, 30.0, 3.0) > 29.0, "freier Himmel über dem Platz");
+    // Durchgang im Hinterhaus: freie Sicht vom Platz zur Mittelstraße, daneben Wand.
+    assert!(l.line_of_sight(v3(0.0, 3.6, 30.0), v3(0.0, 3.6, 7.0)));
+    assert!(!l.line_of_sight(v3(3.0, 3.6, 30.0), v3(3.0, 3.6, 7.0)));
+}
+
+#[test]
+fn stadt_can_be_won() {
+    let mut w = world(Config { capture_secs: 1.0, ..stadt() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    assert_eq!(w.level.objectives.len(), 3);
+    for k in 0..3 {
+        assert_eq!((w.round.stage, w.round.spawn_stage()), (k, k));
+        stand_on_objective(&mut w, &mut p, k);
+        p.run(&mut w, 40);
+    }
+    assert_eq!(w.round.phase, round::Phase::Won);
+}
+
+#[test]
+fn stadt_guard_posts_are_on_the_floor_the_map_names() {
+    let l = Level::named("stadt").unwrap();
+    let upstairs = l.guards.iter().filter(|g| g.y > 5.0).count();
+    assert!(upstairs >= 12, "nur {upstairs} Posten in Obergeschossen");
+    for g in &l.guards {
+        assert!(l.floors_at(g.x, g.z).contains(&g.y), "kein Stand bei {g:?}");
+    }
+}
+
+/// Nachschub läuft vom Bot-Spawn über Treppen auf seine Posten, ohne abzustürzen.
+fn stadt_bots_reach_their_posts(stage: usize) {
+    let mut w = world(Config { bots: 12, difficulty: 0, ..stadt() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    w.round.stage = stage;
+    w.spawn_all_bots();
+    p.place(&mut w, 0.0, 90.0);
+    let bots: Vec<usize> = (0..w.soldiers.len()).filter(|i| w.soldiers[*i].bot.is_some()).collect();
+    for i in &bots {
+        w.kill(*i, 0);
+    }
+    for _ in 0..30 * 110 {
+        p.run(&mut w, 1);
+        for s in w.soldiers.iter().filter(|s| s.bot.is_some() && s.alive) {
+            assert!((s.pos.y - w.level.floor_at(s.pos.x, s.pos.z, s.pos.y)).abs() < 0.01, "Bot in der Luft: {:?}", s.pos);
+        }
+    }
+    for i in bots {
+        let s = &w.soldiers[i];
+        let b = s.bot.as_ref().unwrap();
+        let g = w.level.guards[b.guard];
+        assert!(s.alive && b.mode == bots::Mode::Guard, "{}: {:?} bei {:?}, Posten {g:?}", s.name, b.mode, s.pos);
+        assert!((s.pos.y - g.y).abs() < 0.5 && (s.pos.x - g.x).hypot(s.pos.z - g.z) < 2.5, "{}: {:?} statt {g:?}", s.name, s.pos);
+    }
+}
+
+#[test]
+fn stadt_bots_reach_the_south_street() {
+    stadt_bots_reach_their_posts(0);
+}
+
+#[test]
+fn stadt_bots_reach_the_square() {
+    stadt_bots_reach_their_posts(1);
+}
+
+#[test]
+fn stadt_bots_reach_the_north_yard() {
+    stadt_bots_reach_their_posts(2);
 }

@@ -14,6 +14,7 @@ pub struct MapInfo {
 pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "coast", title: "Küste – Strand, Salzbrück, Batterie Möwenkopf", text: include_str!("../../client/level/coast.txt") },
     MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", text: include_str!("../../client/level/flusstal.txt") },
+    MapInfo { id: "stadt", title: "Stadt – Südstraße, Platz, Nordhof (Häuserkampf auf vier Etagen)", text: include_str!("../../client/level/stadt.txt") },
 ];
 
 /// So viele Ziele passen in Rundenstatus und Snapshot.
@@ -25,6 +26,14 @@ pub const WALK_SPEED: f32 = 5.0;
 pub const SPRINT_SPEED: f32 = 7.5;
 pub const WADE_FACTOR: f32 = 0.6;
 pub const BODY_HALF: f32 = 0.4;
+/// Körpergröße für Decken und Stürze; so hohe Stufen steigt man ohne Sprung.
+pub const BODY_HEIGHT: f32 = 1.8;
+pub const STEP_UP: f32 = 0.45;
+const JUMP_SPEED: f32 = 5.5;
+const GRAVITY: f32 = 15.0;
+/// Suchfelder für `solid`-Quader; der Rand deckt Körper und einen Schritt ab.
+const BUCKET: f32 = 2.0;
+const BUCKET_MARGIN: f32 = 0.8;
 /// Bloßes Berühren zählt nicht; so entscheiden f32 (Server) und f64 (Client) gleich.
 const SKIN: f32 = 0.001;
 
@@ -56,6 +65,8 @@ pub struct Objective {
 pub struct Spot {
     pub stage: usize,
     pub x: f32,
+    /// Standhöhe: Gelände oder die Etage, die in der Map angegeben ist.
+    pub y: f32,
     pub z: f32,
     pub yaw: f32,
 }
@@ -91,6 +102,100 @@ pub struct Deck {
     pub y: f32,
 }
 
+/// Freistehende Quader mit Ober- und Unterseite (Wände, Decken, Stufen) samt Suchfeldern.
+/// Anders als `blocks` kann man auf, unter und über ihnen sein.
+#[derive(Clone, Debug, Default)]
+pub struct Solids {
+    pub boxes: Vec<Block>,
+    x0: i32,
+    z0: i32,
+    w: i32,
+    h: i32,
+    buckets: Vec<Vec<u32>>,
+}
+
+impl Solids {
+    fn new(boxes: Vec<Block>) -> Solids {
+        if boxes.is_empty() {
+            return Solids::default();
+        }
+        let cell = |v: f32| (v / BUCKET).floor() as i32;
+        let span = |b: &Block| (cell(b.min.x - BUCKET_MARGIN), cell(b.max.x + BUCKET_MARGIN), cell(b.min.z - BUCKET_MARGIN), cell(b.max.z + BUCKET_MARGIN));
+        let (mut x0, mut x1, mut z0, mut z1) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+        for b in &boxes {
+            let s = span(b);
+            (x0, x1, z0, z1) = (x0.min(s.0), x1.max(s.1), z0.min(s.2), z1.max(s.3));
+        }
+        let (w, h) = (x1 - x0 + 1, z1 - z0 + 1);
+        let mut buckets = vec![vec![]; (w * h) as usize];
+        for (k, b) in boxes.iter().enumerate() {
+            let s = span(b);
+            for j in s.2..=s.3 {
+                for i in s.0..=s.1 {
+                    buckets[((j - z0) * w + i - x0) as usize].push(k as u32);
+                }
+            }
+        }
+        Solids { boxes, x0, z0, w, h, buckets }
+    }
+
+    fn bucket(&self, i: i32, j: i32) -> &[u32] {
+        let (i, j) = (i - self.x0, j - self.z0);
+        if i < 0 || j < 0 || i >= self.w || j >= self.h {
+            return &[];
+        }
+        &self.buckets[(j * self.w + i) as usize]
+    }
+
+    fn near(&self, x: f32, z: f32) -> impl Iterator<Item = &Block> {
+        self.bucket((x / BUCKET).floor() as i32, (z / BUCKET).floor() as i32).iter().map(|k| &self.boxes[*k as usize])
+    }
+
+    /// Nächster Treffer vor `best`: geht nur die Suchfelder entlang des Strahls durch.
+    fn raycast(&self, o: V3, d: V3, mut best: f32) -> f32 {
+        if self.boxes.is_empty() {
+            return best;
+        }
+        let (mut i, mut j) = ((o.x / BUCKET).floor() as i32, (o.z / BUCKET).floor() as i32);
+        let axis = |o: f32, d: f32, c: i32| {
+            if d.abs() < 1e-9 {
+                return (0, f32::INFINITY, f32::INFINITY);
+            }
+            let edge = (if d > 0.0 { c + 1 } else { c }) as f32 * BUCKET;
+            (if d > 0.0 { 1 } else { -1 }, (edge - o) / d, BUCKET / d.abs())
+        };
+        let (si, mut ti, di) = axis(o.x, d.x, i);
+        let (sj, mut tj, dj) = axis(o.z, d.z, j);
+        loop {
+            for k in self.bucket(i, j) {
+                let b = &self.boxes[*k as usize];
+                if let Some(t) = ray_aabb(o, d, b.min, b.max) {
+                    best = best.min(t);
+                }
+            }
+            if best <= ti.min(tj) {
+                return best;
+            }
+            if ti < tj {
+                i += si;
+                ti += di;
+            } else {
+                j += sj;
+                tj += dj;
+            }
+        }
+    }
+}
+
+fn overlaps(b: &Block, x: f32, z: f32, half: f32) -> bool {
+    x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN
+}
+
+/// Steht der Quader jemandem im Weg, dessen Füße auf Höhe `feet` sind?
+fn obstructs(b: &Block, feet: f32) -> bool {
+    b.max.y > feet + STEP_UP && b.min.y < feet + BODY_HEIGHT - SKIN
+}
+
 #[derive(Clone, Debug)]
 pub struct Level {
     pub xmin: f32,
@@ -105,6 +210,7 @@ pub struct Level {
     pub grid: Option<Grid>,
     pub decks: Vec<Deck>,
     pub blocks: Vec<Block>,
+    pub solids: Solids,
     pub objectives: Vec<Objective>,
     pub spawns: Vec<Spot>,
     pub bot_spawns: Vec<Spot>,
@@ -147,6 +253,7 @@ impl Level {
             grid: None,
             decks: vec![],
             blocks: vec![],
+            solids: Solids::default(),
             objectives: vec![],
             spawns: vec![],
             bot_spawns: vec![],
@@ -155,6 +262,7 @@ impl Level {
             hash: text_hash(text),
         };
         let mut boxes = vec![];
+        let mut solids = vec![];
         for (n, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -193,22 +301,24 @@ impl Level {
                     l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)? });
                 }
                 "box" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?)),
+                "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?) }),
                 "obj" => l.objectives.push(Objective {
                     x: num(2)?,
                     z: num(3)?,
                     radius: num(4)?,
                     name: p[5..].join(" "),
                 }),
-                "spawn" => l.spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians() }),
-                "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, z: num(3)?, yaw: 0.0 }),
+                "spawn" => l.spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: num(4)?.to_radians() }),
+                "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: 0.0 }),
                 "guard" => {
                     // Blickrichtung ist optional; ohne Angabe nach Süden.
                     let yaw = if p.len() > 4 { num(4)?.to_radians() } else { std::f32::consts::PI };
-                    l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, z: num(3)?, yaw })
+                    let y = if p.len() > 5 { num(5)? } else { f32::NAN };
+                    l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, y, z: num(3)?, yaw })
                 }
                 "vehicle" => l.vehicles.push(VehicleSpot { kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians() }),
                 // Nur Optik bzw. Anzeige im Client
-                "strip" | "labels" | "paint" | "p" | "prop" => {}
+                "sky" | "deco" | "strip" | "labels" | "paint" | "p" | "prop" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
             }
         }
@@ -243,6 +353,13 @@ impl Level {
                 max: v3(cx + sx / 2.0, base + h, cz + sz / 2.0),
             });
         }
+        if !solids.is_empty() && !l.vehicles.is_empty() {
+            return Err("Fahrzeuge kennen keine Etagen: vehicle und solid schließen sich aus".into());
+        }
+        l.solids = Solids::new(solids);
+        let on_floor = |s: &Spot| Spot { y: if s.y.is_nan() { l.height(s.x, s.z) } else { l.floor_at(s.x, s.z, s.y) }, ..*s };
+        let [spawns, bot_spawns, guards] = [&l.spawns, &l.bot_spawns, &l.guards].map(|list| list.iter().map(on_floor).collect::<Vec<Spot>>());
+        (l.spawns, l.bot_spawns, l.guards) = (spawns, bot_spawns, guards);
         Ok(l)
     }
 
@@ -256,6 +373,53 @@ impl Level {
             }
         }
         y
+    }
+
+    /// Boden unter jemandem, dessen Füße auf Höhe `feet` sind: Gelände oder die höchste
+    /// Oberseite, die er von dort aus betreten kann.
+    pub fn floor_at(&self, x: f32, z: f32, feet: f32) -> f32 {
+        let mut y = self.height(x, z);
+        for b in self.solids.near(x, z) {
+            if b.max.y > y && b.max.y <= feet + STEP_UP && overlaps(b, x, z, BODY_HALF) {
+                y = b.max.y;
+            }
+        }
+        y
+    }
+
+    /// Kein Platz zum Stehen auf Höhe `feet`.
+    pub fn blocked(&self, x: f32, z: f32, feet: f32, half: f32) -> bool {
+        self.solids.near(x, z).any(|b| obstructs(b, feet) && overlaps(b, x, z, half))
+    }
+
+    /// Alle Böden übereinander, auf denen man an dieser Stelle stehen kann.
+    pub fn floors_at(&self, x: f32, z: f32) -> Vec<f32> {
+        let mut tops = vec![self.height(x, z)];
+        tops.extend(self.solids.near(x, z).filter(|b| overlaps(b, x, z, BODY_HALF)).map(|b| b.max.y));
+        tops.sort_by(f32::total_cmp);
+        tops.dedup();
+        tops.retain(|y| self.floor_at(x, z, *y) == *y && !self.overlaps_at(x, z, *y, BODY_HALF));
+        tops
+    }
+
+    /// Gerader Fußweg ohne Hindernis und ohne Absturz; liefert die Höhe am Ziel.
+    pub fn walk_clear(&self, from: V3, x: f32, z: f32) -> Option<f32> {
+        let (dx, dz) = (x - from.x, z - from.z);
+        let n = (dx.hypot(dz) / 0.12).ceil().max(1.0);
+        let mut y = from.y;
+        for k in 1..=n as usize {
+            let t = k as f32 / n;
+            let (px, pz) = (from.x + dx * t, from.z + dz * t);
+            if self.blocked(px, pz, y, BODY_HALF) {
+                return None;
+            }
+            let floor = self.floor_at(px, pz, y);
+            if y - floor > STEP_UP || self.blocked(px, pz, floor, BODY_HALF) {
+                return None;
+            }
+            y = floor;
+        }
+        Some(y)
     }
 
     /// Geländehöhe: aus dem Raster oder, ohne Raster, als Profil entlang z.
@@ -308,7 +472,8 @@ impl Level {
     }
 
     /// Verschiebt einen quadratischen Grundriss (halbe Kante `half`) achsweise und blockiert an Quadern.
-    pub fn slide(&self, x: f32, z: f32, dx: f32, dz: f32, half: f32) -> (f32, f32) {
+    /// `feet` entscheidet, welche `solid`-Quader im Weg sind; wer schon in einem steckt, kommt heraus.
+    pub fn slide(&self, x: f32, z: f32, feet: f32, dx: f32, dz: f32, half: f32) -> (f32, f32) {
         // Tiefes Wasser sperrt nur Raster-Maps achsweise; wer schon drin ist, kommt heraus.
         let guard = self.grid.is_some() && !self.footprint_deep(x, z, half);
         let x_old = x;
@@ -316,6 +481,11 @@ impl Level {
         if dx != 0.0 {
             for b in &self.blocks {
                 if x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
+                    x = if dx > 0.0 { b.min.x - half } else { b.max.x + half };
+                }
+            }
+            for b in self.solids.near(x_old, z) {
+                if obstructs(b, feet) && overlaps(b, x, z, half) && !overlaps(b, x_old, z, half) {
                     x = if dx > 0.0 { b.min.x - half } else { b.max.x + half };
                 }
             }
@@ -331,6 +501,11 @@ impl Level {
                     z = if dz > 0.0 { b.min.z - half } else { b.max.z + half };
                 }
             }
+            for b in self.solids.near(x_old, z_old) {
+                if obstructs(b, feet) && overlaps(b, x, z, half) && !overlaps(b, x, z_old, half) {
+                    z = if dz > 0.0 { b.min.z - half } else { b.max.z + half };
+                }
+            }
         }
         if guard && self.footprint_deep(x, z, half) {
             z = z_old;
@@ -338,14 +513,56 @@ impl Level {
         (x, z)
     }
 
+    /// Am Boden durch einen Quader versperrt.
     pub fn overlaps_block(&self, x: f32, z: f32, half: f32) -> bool {
+        self.overlaps_at(x, z, self.height(x, z), half)
+    }
+
+    /// Auf Standhöhe `feet` durch einen Quader versperrt.
+    pub fn overlaps_at(&self, x: f32, z: f32, feet: f32, half: f32) -> bool {
         self.blocks
             .iter()
             .any(|b| x + half > b.min.x && x - half < b.max.x && z + half > b.min.z && z - half < b.max.z)
+            || self.blocked(x, z, feet, half)
     }
 
-    /// Ein 30-Hz-Schritt der Fußbewegung.
-    pub fn move_infantry(&self, x: f32, z: f32, yaw: f32, buttons: u8, dt: f32) -> (f32, f32) {
+    /// Ein 30-Hz-Schritt zu Fuß samt Springen, Fallen, Stufen und Decken: (Position, vy).
+    /// `frozen` (Zielfernrohr) sperrt Laufen und Springen, `pace` ist das Tempo (geduckt 0,5).
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_foot(&self, pos: V3, mut vy: f32, yaw: f32, buttons: u8, dt: f32, pace: f32, jump: bool, frozen: bool) -> (V3, f32) {
+        let grounded = vy == 0.0 && pos.y <= self.floor_at(pos.x, pos.z, pos.y) + 0.001;
+        let (mut x, mut z) = if frozen { (pos.x, pos.z) } else { self.move_infantry(pos.x, pos.z, pos.y, yaw, buttons, dt * pace) };
+        let mut floor = self.floor_at(x, z, pos.y);
+        if floor > pos.y && self.blocked(x, z, floor, BODY_HALF) {
+            // Oben auf der Stufe wäre kein Platz für den Kopf.
+            (x, z) = (pos.x, pos.z);
+            floor = self.floor_at(x, z, pos.y);
+        }
+        if grounded {
+            if jump && !frozen {
+                vy = JUMP_SPEED;
+            } else if self.solids.boxes.is_empty() || pos.y - floor <= STEP_UP {
+                return (v3(x, floor, z), 0.0);
+            }
+        }
+        vy -= GRAVITY * dt;
+        let mut y = pos.y + vy * dt;
+        if vy > 0.0 {
+            for b in self.solids.near(x, z) {
+                if b.max.y > pos.y + BODY_HEIGHT && b.min.y > pos.y + 1.0 && y + BODY_HEIGHT > b.min.y && overlaps(b, x, z, BODY_HALF) {
+                    y = (b.min.y - BODY_HEIGHT).max(pos.y);
+                    vy = -SKIN;
+                }
+            }
+        }
+        if y <= floor {
+            return (v3(x, floor, z), 0.0);
+        }
+        (v3(x, y, z), vy)
+    }
+
+    /// Waagerechter Teil eines 30-Hz-Schritts der Fußbewegung.
+    pub fn move_infantry(&self, x: f32, z: f32, feet: f32, yaw: f32, buttons: u8, dt: f32) -> (f32, f32) {
         let bit = |m: u8| if buttons & m != 0 { 1.0f32 } else { 0.0 };
         let mx = bit(BTN_RIGHT) - bit(BTN_LEFT);
         let mz = bit(BTN_FWD) - bit(BTN_BACK);
@@ -361,7 +578,7 @@ impl Level {
         let step = speed * dt / len;
         let dx = (-s * mz + c * mx) * step;
         let dz = (-c * mz - s * mx) * step;
-        let (x, z) = self.slide(x, z, dx, dz, BODY_HALF);
+        let (x, z) = self.slide(x, z, feet, dx, dz, BODY_HALF);
         (
             x.clamp(self.xmin + BODY_HALF, self.xmax - BODY_HALF),
             z.clamp(self.zmin + BODY_HALF, self.wade),
@@ -378,6 +595,7 @@ impl Level {
                 }
             }
         }
+        best = self.solids.raycast(o, d, best);
         // Gelände abtasten; das Profil ist flach genug für 2-m-Schritte mit Nachverfeinerung.
         let step = 2.0f32;
         let mut t = 0.0f32;
@@ -410,11 +628,70 @@ impl Level {
         }
         self.raycast(a, d.scale(1.0 / len), len) >= len - 0.05
     }
+
+    /// Referenzbahnen, gegen die der Godot-Client seine Vorhersage prüft.
+    pub fn movement_vectors(&self) -> String {
+        use std::fmt::Write;
+        let l = self;
+        let dt = 1.0 / 30.0;
+        let mut out = String::new();
+        let mut starts = vec![(30.0, 45.0), (-70.0, 45.0), (0.0, 94.0), (-22.0, -12.0), (10.0, 16.0), (-119.0, -30.0), (50.0, 62.0), (2.0, 34.0)];
+        if l.grid.is_some() {
+            // Sammelpunkte, Posten und Uferstellen, an denen das tiefe Wasser sperrt.
+            starts = l.spawns.iter().chain(&l.guards).step_by(6).map(|s| (s.x, s.z)).collect();
+            for k in 1..12 {
+                let z = l.zmin + (l.zmax - l.zmin) * k as f32 / 12.0;
+                let shore = (0..(l.xmax - l.xmin) as i32).map(|i| l.xmin + i as f32).find(|x| (-1.1..-0.2).contains(&l.height(*x, z)));
+                starts.extend(shore.map(|x| (x, z)));
+            }
+        }
+        let mut starts: Vec<V3> = starts.into_iter().map(|(x, z)| v3(x, l.height(x, z), z)).collect();
+        if !l.solids.boxes.is_empty() {
+            // Alle Posten auf ihrer Etage und jede dritte Stufe oder Decke, auf der Platz ist.
+            starts.extend(l.guards.iter().map(|g| v3(g.x, g.y, g.z)));
+            let tops = l.solids.boxes.iter().step_by(3).map(|b| v3((b.min.x + b.max.x) / 2.0, b.max.y, (b.min.z + b.max.z) / 2.0));
+            starts.extend(tops.filter(|p| p.x.abs() < l.xmax - 1.0 && p.z > l.zmin + 1.0 && p.z < l.zmax - 1.0 && !l.blocked(p.x, p.z, p.y, BODY_HALF)).take(400));
+        }
+        let mut seed = 7u64;
+        for (k, start) in starts.iter().enumerate() {
+            let (mut pos, mut vy) = (*start, 0.0f32);
+            let _ = writeln!(out, "start {} {} {}", pos.x, pos.z, pos.y);
+            let mut buttons = 1u8;
+            let mut yaw = k as f32 * 0.7;
+            for i in 0..150 {
+                if i % 15 == 0 {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    buttons = ((seed >> 33) & 0x5F) as u8;
+                    yaw = ((seed >> 41) % 628) as f32 / 100.0;
+                }
+                let jump = i % 40 == 20;
+                (pos, vy) = l.step_foot(pos, vy, yaw, buttons, dt, 1.0, jump, false);
+                let _ = writeln!(out, "step {yaw} {buttons} {} {} {} {vy} {}", pos.x, pos.z, pos.y, jump as u8);
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mit COASTZERO_VECTORS=ORDNER landen die Bahnen für client/tests/movement_test.gd in Dateien.
+    #[test]
+    fn movement_vectors_stay_inside_the_map() {
+        for m in MAPS {
+            let l = Level::named(m.id).unwrap();
+            let text = l.movement_vectors();
+            for line in text.lines().filter(|t| t.starts_with("step")) {
+                let n: Vec<f32> = line.split(' ').skip(1).map(|v| v.parse().unwrap()).collect();
+                assert!(n[2] >= l.xmin && n[2] <= l.xmax && n[3] >= l.zmin && n[3] <= l.zmax && n[4] >= l.ground(n[2], n[3]) - 0.01, "{}: {line}", m.id);
+            }
+            if let Ok(dir) = std::env::var("COASTZERO_VECTORS") {
+                std::fs::write(format!("{dir}/vectors-{}.txt", m.id), text).unwrap();
+            }
+        }
+    }
 
     #[test]
     fn level_parses_and_is_playable() {
@@ -438,7 +715,7 @@ mod tests {
         let bridge = l.objectives[1].clone();
         let run = |mut x: f32, mut z: f32| {
             for _ in 0..900 {
-                (x, z) = l.move_infantry(x, z, -std::f32::consts::FRAC_PI_2, BTN_FWD, 1.0 / 30.0);
+                (x, z) = l.move_infantry(x, z, 0.0, -std::f32::consts::FRAC_PI_2, BTN_FWD, 1.0 / 30.0);
             }
             x
         };
@@ -465,12 +742,12 @@ mod tests {
         // Gegen die Ufermauer bei x=30 laufen.
         let (mut x, mut z) = (30.0, 45.0);
         for _ in 0..300 {
-            (x, z) = l.move_infantry(x, z, 0.0, BTN_FWD, 1.0 / 30.0);
+            (x, z) = l.move_infantry(x, z, 0.0, 0.0, BTN_FWD, 1.0 / 30.0);
         }
         assert!((z - (37.8 + BODY_HALF)).abs() < 0.01, "z={z}");
         // Ins Meer laufen endet an der Watgrenze.
         for _ in 0..900 {
-            (x, z) = l.move_infantry(x, z, 0.0, BTN_BACK, 1.0 / 30.0);
+            (x, z) = l.move_infantry(x, z, 0.0, 0.0, BTN_BACK, 1.0 / 30.0);
         }
         assert!(z <= l.wade && x > 29.0);
     }

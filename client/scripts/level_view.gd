@@ -3,13 +3,17 @@ extends Node3D
 ## Sichtbares Level: Gelände, Wasser, Quader, Flaggen, Himmel.
 
 const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood", "canvas", "stone", "stone", "hull", "stone"]
+## Bauteile der Maps mit Etagen (`solid` und `deco`), Reihenfolge wie in tools/make_stadt.gd
+enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE}
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
-	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0")}
+	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"),
+	"k": Color("45454b"), "l": Color("7d7c81"), "t": Color("5d5c61")}
 const BORDER := 80.0
 
 var level: LevelData
 var flags: Array[Dictionary] = []
+var _batch: Models.Batch
 
 
 func build(data: LevelData) -> void:
@@ -24,6 +28,12 @@ func build(data: LevelData) -> void:
 	else:
 		_terrain()
 	_blocks(scenery)
+	_batch = Models.Batch.new()
+	for k in level.solid_min.size():
+		_solid(scenery, k, level.solid_min[k], level.solid_max[k], level.solid_look[k])
+	for k in level.decos.size():
+		_solid(scenery, k, level.decos[k].min, level.decos[k].max, level.decos[k])
+	_batch.commit(self)
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	Models.bake(scenery)
 	for o in level.objectives:
@@ -43,6 +53,12 @@ func _environment() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color("a9c3d4")
 	env.fog_density = 0.0028
+	if level.sky.size() == 2:
+		env.background_color = Color(level.sky[0])
+		env.fog_light_color = Color(level.sky[0])
+		env.fog_density = level.sky[1].to_float()
+		env.ambient_light_color = Color("b9bac2")
+		env.ambient_light_energy = 0.5
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -52,7 +68,11 @@ func _environment() -> void:
 	sun.shadow_enabled = true
 	# Eine Schattenkarte genügt und kostet einen Bruchteil der vier Kaskaden.
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 60.0
+	sun.directional_shadow_max_distance = 90.0 if level.has_floors() else 60.0
+	if level.has_floors():
+		# Stadt: Sonne von vorn links, damit die Hoffassaden Licht bekommen
+		sun.rotation = Vector3(-0.8, -0.4, 0)
+		sun.light_energy = 0.55
 	add_child(sun)
 
 
@@ -142,6 +162,79 @@ func _blocks(scenery: Node3D) -> void:
 			Models.box(mount, Vector3(0.45, 0.45, 4.2), Vector3(0, 0.45, 2.2), "dark").rotation.x = -0.12
 
 
+## Bauteil einer Map mit Etagen. Wände und Decken sind zur Raumseite dunkel verkleidet.
+func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Dictionary) -> void:
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	match int(look.material):
+		FACADE:
+			var skin := 0.1
+			var inner_lo := lo
+			var inner_hi := hi
+			match look.side:
+				"n":
+					lo.z += skin
+					inner_hi.z = lo.z
+				"s":
+					hi.z -= skin
+					inner_lo.z = hi.z
+				"w":
+					lo.x += skin
+					inner_hi.x = lo.x
+				"o":
+					hi.x -= skin
+					inner_lo.x = hi.x
+			_batch.box(hi - lo, (lo + hi) / 2.0, "facade")
+			if look.side != "":
+				_batch.box(inner_hi - inner_lo, (inner_lo + inner_hi) / 2.0, "interior")
+		SLAB:
+			if size.y > 1.0:
+				_batch.box(size, c, "slab" if look.side == "" else "interior")
+			else:
+				_batch.box(size - Vector3(0, 0.05, 0), c + Vector3(0, 0.025, 0), "slab")
+				_batch.box(Vector3(size.x, 0.05, size.z), Vector3(c.x, lo.y + 0.025, c.z), "interior")
+		TILE:
+			_batch.box(size, c, "tile")
+		STEP:
+			_batch.box(size, c, "slab")
+		TOOTH:
+			Models.frustum(scenery, Vector3(size.x * 1.15, size.y, size.z * 1.15), 0.55, c, "block")
+		HEDGEHOG:
+			# Drei gekreuzte Träger, etwas größer als der Kollisionsquader
+			var at := Models.pivot(scenery, Vector3(c.x, lo.y + 1.1, c.z))
+			at.rotation.y = index * 0.7
+			for turn: Vector3 in [Vector3(0, 0, PI / 4.0), Vector3(0, 0, -PI / 4.0), Vector3(PI / 4.0, PI / 2.0, 0)]:
+				Models.box(at, Vector3(0.36, 3.1, 0.36), Vector3.ZERO, "iron").rotation = turn
+		RUBBLE:
+			var stone := Models.frustum(scenery, Vector3(size.x * 1.15, size.y, size.z * 1.15), 0.62, c, "rubble")
+			stone.basis = Basis(Vector3.UP, index * 0.37) * stone.basis
+		HOUSE:
+			_house(index, lo, hi)
+
+
+## Nicht betretbares Haus: Fassade mit Fensterreihen, Dachkante und Schornsteinen.
+func _house(index: int, lo: Vector3, hi: Vector3) -> void:
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	_batch.box(size, c, "facade")
+	_batch.box(Vector3(size.x + 0.1, 0.5, size.z + 0.1), Vector3(c.x, lo.y + 0.25, c.z), "slab")
+	_batch.box(Vector3(size.x + 0.8, 0.7, size.z + 0.8), Vector3(c.x, hi.y + 0.35, c.z), "tile")
+	for k in 2:
+		_batch.box(Vector3(1.0, 1.8, 1.0), Vector3(c.x + (k - 0.5) * size.x * 0.45, hi.y + 1.5, c.z + (index % 3 - 1) * size.z * 0.2), "tile")
+	for storey in int(size.y / 3.25):
+		var y := lo.y + storey * 3.25 + 1.75
+		for along_x: bool in [true, false]:
+			var width := size.x if along_x else size.z
+			var count := int(width / 3.5)
+			for i in count:
+				var u := (i + 0.5) * width / count - width / 2.0
+				for side: float in [-1.0, 1.0]:
+					if along_x:
+						_batch.box(Vector3(1.4, 1.5, 0.06), Vector3(c.x + u, y, c.z + side * (size.z / 2.0 + 0.01)), "interior")
+					else:
+						_batch.box(Vector3(0.06, 1.5, 1.4), Vector3(c.x + side * (size.x / 2.0 + 0.01), y, c.z + u), "interior")
+
+
 ## Gelände aus dem Höhenraster als ein Mesh; Bodenfarben als grob gerasterte Textur.
 func _grid_terrain() -> void:
 	var xs := PackedFloat32Array([level.xmin - BORDER])
@@ -190,6 +283,8 @@ func _grid_terrain() -> void:
 	mi.mesh = mesh
 	add_child(mi)
 
+	if Array(level.grid).min() > 0.0:
+		return  # Stadt ohne Wasser; den Rand bilden Häuser
 	var water := PlaneMesh.new()
 	water.size = extent + Vector2.ONE * BORDER * 2.0
 	water.material = Models.material("water")
@@ -218,7 +313,7 @@ func _paint_image() -> Image:
 		palette[key.unicode_at(0)] = PAINT[key]
 	for code in level.paint:
 		var color: Color = palette[code]
-		var shade := rng.randf_range(0.93, 1.07)
+		var shade := rng.randf_range(0.985, 1.015) if level.has_floors() else rng.randf_range(0.93, 1.07)
 		bytes.append(int(minf(color.r * shade, 1.0) * 255.0))
 		bytes.append(int(minf(color.g * shade, 1.0) * 255.0))
 		bytes.append(int(minf(color.b * shade, 1.0) * 255.0))

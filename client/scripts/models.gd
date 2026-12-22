@@ -9,7 +9,8 @@ const COLORS := {
 	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
-	"stone": Color("8b8a84"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
+	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
+	"tile": Color("9c4636"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
 	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 
@@ -47,6 +48,20 @@ static func cylinder(parent: Node3D, radius: float, length: float, at: Vector3, 
 	return _instance(parent, mesh, at, color, false)
 
 
+## Pyramidenstumpf mit kantiger Schattierung: Panzersperren und Schutt.
+static func frustum(parent: Node3D, size: Vector3, taper: float, at: Vector3, color: String) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = sqrt(0.5)
+	mesh.top_radius = sqrt(0.5) * taper
+	mesh.height = 1.0
+	mesh.radial_segments = 4
+	mesh.rings = 0
+	var mi := _instance(parent, mesh, at, color, false)
+	mi.basis = Basis.from_scale(size) * Basis(Vector3.UP, PI / 4.0)
+	mi.set_meta("flat", true)
+	return mi
+
+
 static func _instance(parent: Node3D, mesh: PrimitiveMesh, at: Vector3, color: String, unshaded: bool) -> MeshInstance3D:
 	mesh.material = material(color, unshaded)
 	var mi := MeshInstance3D.new()
@@ -57,6 +72,63 @@ static func _instance(parent: Node3D, mesh: PrimitiveMesh, at: Vector3, color: S
 
 
 static var _baked_material: StandardMaterial3D
+
+
+static func _vertex_color_material() -> StandardMaterial3D:
+	if _baked_material == null:
+		_baked_material = StandardMaterial3D.new()
+		_baked_material.vertex_color_use_as_albedo = true
+		_baked_material.vertex_color_is_srgb = true
+		_baked_material.roughness = 1.0
+	return _baked_material
+
+
+## Sammelt achsparallele Quader direkt in einem Mesh. Viel schneller als `bake`, weil je
+## Quader kein Knoten entsteht; für Maps mit Tausenden Bauteilen.
+class Batch:
+	const FACES := [
+		[Vector3.RIGHT, Vector3.UP, Vector3.BACK], [Vector3.LEFT, Vector3.UP, Vector3.FORWARD],
+		[Vector3.UP, Vector3.BACK, Vector3.RIGHT], [Vector3.DOWN, Vector3.FORWARD, Vector3.RIGHT],
+		[Vector3.BACK, Vector3.UP, Vector3.LEFT], [Vector3.FORWARD, Vector3.UP, Vector3.RIGHT]]
+	var _vertices := PackedVector3Array()
+	var _normals := PackedVector3Array()
+	var _colors := PackedColorArray()
+	var _indices := PackedInt32Array()
+
+	func box(size: Vector3, at: Vector3, color: String) -> void:
+		var half := size / 2.0
+		var tint: Color = COLORS[color]
+		var tints := PackedColorArray([tint, tint, tint, tint])
+		for f: Array in FACES:
+			var n: Vector3 = f[0]
+			var u: Vector3 = f[1] * half
+			var v: Vector3 = f[2] * half
+			var c := at + n * half
+			var base := _vertices.size()
+			_vertices.append_array(PackedVector3Array([c - u - v, c + u - v, c + u + v, c - u + v]))
+			_normals.append_array(PackedVector3Array([n, n, n, n]))
+			_colors.append_array(tints)
+			# Godot zeichnet Dreiecke im Uhrzeigersinn; die Achsen der Seiten sind gemischt orientiert.
+			if (f[1] as Vector3).cross(f[2]).dot(n) > 0.0:
+				_indices.append_array(PackedInt32Array([base, base + 2, base + 1, base, base + 3, base + 2]))
+			else:
+				_indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+	func commit(parent: Node3D) -> void:
+		if _vertices.is_empty():
+			return
+		var data := []
+		data.resize(Mesh.ARRAY_MAX)
+		data[Mesh.ARRAY_VERTEX] = _vertices
+		data[Mesh.ARRAY_NORMAL] = _normals
+		data[Mesh.ARRAY_COLOR] = _colors
+		data[Mesh.ARRAY_INDEX] = _indices
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+		mesh.surface_set_material(0, Models._vertex_color_material())
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		parent.add_child(mi)
 
 
 ## Fasst alle undurchsichtigen, beleuchteten Teile unter `root` zu einem Mesh mit
@@ -76,6 +148,25 @@ static func bake(root: Node3D, keep: Array = []) -> void:
 		var mat: StandardMaterial3D = mi.material_override if mi.material_override != null else mesh.material
 		var arrays := mesh.get_mesh_arrays()
 		var base := vertices.size()
+		if mi.has_meta("flat"):
+			# Eigene Ecken je Dreieck, sonst wirken die Kanten rund.
+			var source: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			for i in range(0, order.size(), 3):
+				var a := xf * source[order[i]]
+				var b := xf * source[order[i + 1]]
+				var c := xf * source[order[i + 2]]
+				var normal := (c - a).cross(b - a).normalized()
+				if normal == Vector3.ZERO:
+					continue
+				for v: Vector3 in [a, b, c]:
+					indices.append(vertices.size())
+					vertices.append(v)
+					normals.append(normal)
+					colors.append(mat.albedo_color)
+			mi.get_parent().remove_child(mi)
+			mi.free()
+			continue
 		for v: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
 			vertices.append(xf * v)
 		for n: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
@@ -87,11 +178,6 @@ static func bake(root: Node3D, keep: Array = []) -> void:
 		mi.free()
 	if vertices.is_empty():
 		return
-	if _baked_material == null:
-		_baked_material = StandardMaterial3D.new()
-		_baked_material.vertex_color_use_as_albedo = true
-		_baked_material.vertex_color_is_srgb = true
-		_baked_material.roughness = 1.0
 	var data := []
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX] = vertices
@@ -100,7 +186,7 @@ static func bake(root: Node3D, keep: Array = []) -> void:
 	data[Mesh.ARRAY_INDEX] = indices
 	var baked := ArrayMesh.new()
 	baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-	baked.surface_set_material(0, _baked_material)
+	baked.surface_set_material(0, _vertex_color_material())
 	var out := MeshInstance3D.new()
 	out.mesh = baked
 	root.add_child(out)

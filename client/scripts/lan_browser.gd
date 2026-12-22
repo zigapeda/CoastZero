@@ -87,7 +87,7 @@ func _process(_delta: float) -> void:
 		var ip := _socket.get_packet_ip().trim_prefix("::ffff:")
 		var address := "%s:%d" % [ip, port]
 		var line := "%s   %s   %d/%d   %s" % [
-			{"coast": "Küste", "flusstal": "Flusstal"}.get(info.map, info.map),
+			{"coast": "Küste", "flusstal": "Flusstal", "stadt": "Stadt"}.get(info.map, info.map),
 			"Frei" if info.free else "Reihenfolge", info.players, info.capacity, address]
 		changed = changed or _found.get(address, {}).get("line") != line
 		_found[address] = {"line": line, "expires": now + EXPIRY_MS}

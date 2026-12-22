@@ -1,9 +1,11 @@
-//! 2-m-Gitter mit vorberechnetem Distanzfeld je Wachposten.
+//! 2-m-Gitter mit vorberechnetem Distanzfeld je Wachposten. Maps mit Etagen bekommen
+//! stattdessen ein 1-m-Gitter, in dem jede Zelle mehrere Böden übereinander haben kann.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use crate::level::Level;
+use crate::math::{v3, V3};
 
 const CELL: f32 = 2.0;
 const UNREACHED: u32 = u32::MAX;
@@ -14,13 +16,117 @@ pub struct Nav {
     xmin: f32,
     zmin: f32,
     fields: Vec<Vec<u32>>,
+    floors: Option<Floors>,
+}
+
+/// Wegenetz über Etagen: Knoten sind Standplätze, Kanten sind mit der Fußbewegung geprüft.
+struct Floors {
+    w: i32,
+    h: i32,
+    xmin: f32,
+    zmin: f32,
+    nodes: Vec<V3>,
+    /// Knoten je Zelle
+    cells: Vec<Vec<u32>>,
+    /// (Nachbar, Kosten)
+    edges: Vec<Vec<(u32, u32)>>,
+}
+
+impl Floors {
+    fn build(l: &Level) -> Floors {
+        let (w, h) = ((l.xmax - l.xmin) as i32, (l.zmax - l.zmin) as i32);
+        let mut f = Floors { w, h, xmin: l.xmin, zmin: l.zmin, nodes: vec![], cells: vec![vec![]; (w * h) as usize], edges: vec![] };
+        for c in 0..(w * h) {
+            let (x, z) = (l.xmin + (c % w) as f32 + 0.5, l.zmin + (c / w) as f32 + 0.5);
+            for y in l.floors_at(x, z) {
+                f.cells[c as usize].push(f.nodes.len() as u32);
+                f.nodes.push(v3(x, y, z));
+            }
+        }
+        f.edges = vec![vec![]; f.nodes.len()];
+        for c in 0..(w * h) {
+            for (dx, dz, cost) in [(1, 0, 10), (0, 1, 10), (1, 1, 14), (-1, 1, 14)] {
+                let Some(n) = f.cell(c % w + dx, c / w + dz) else { continue };
+                for a in f.cells[c as usize].clone() {
+                    let from = f.nodes[a as usize];
+                    for b in f.cells[n].clone() {
+                        let to = f.nodes[b as usize];
+                        // Steiler als eine Treppe geht es zu Fuß nicht.
+                        if (to.y - from.y).abs() > 1.5 || !l.walk_clear(from, to.x, to.z).is_some_and(|y| (y - to.y).abs() < 0.01) {
+                            continue;
+                        }
+                        f.edges[a as usize].push((b, cost));
+                        f.edges[b as usize].push((a, cost));
+                    }
+                }
+            }
+        }
+        f
+    }
+
+    fn cell(&self, cx: i32, cz: i32) -> Option<usize> {
+        (cx >= 0 && cz >= 0 && cx < self.w && cz < self.h).then(|| (cz * self.w + cx) as usize)
+    }
+
+    /// Nächster Standplatz auf derselben Etage, notfalls in einer Nachbarzelle.
+    fn nearest(&self, p: V3) -> Option<usize> {
+        let (cx, cz) = ((p.x - self.xmin).floor() as i32, (p.z - self.zmin).floor() as i32);
+        let dist = |k: &u32| {
+            let d = self.nodes[*k as usize].sub(p);
+            d.len_xz() + d.y.abs() * 3.0
+        };
+        let around = (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz)));
+        around
+            .filter_map(|(dx, dz)| self.cell(cx + dx, cz + dz))
+            .flat_map(|c| self.cells[c].iter())
+            .min_by(|a, b| dist(a).total_cmp(&dist(b)))
+            .map(|k| *k as usize)
+    }
+
+    fn field(&self, goal: V3) -> Vec<u32> {
+        let mut dist = vec![UNREACHED; self.nodes.len()];
+        let Some(goal) = self.nearest(goal) else { return dist };
+        let mut heap = BinaryHeap::new();
+        dist[goal] = 0;
+        heap.push(Reverse((0u32, goal)));
+        while let Some(Reverse((d, c))) = heap.pop() {
+            if d > dist[c] {
+                continue;
+            }
+            for (n, cost) in &self.edges[c] {
+                let (n, nd) = (*n as usize, d + cost);
+                if nd < dist[n] {
+                    dist[n] = nd;
+                    heap.push(Reverse((nd, n)));
+                }
+            }
+        }
+        dist
+    }
+
+    fn next_step(&self, field: &[u32], p: V3) -> V3 {
+        let Some(here) = self.nearest(p) else { return p };
+        // Erst auf den eigenen Standplatz, dann weiter: so schneidet niemand Türrahmen.
+        let at = self.nodes[here];
+        if at.sub(p).len_xz() > 0.75 {
+            return at;
+        }
+        let best = self.edges[here].iter().map(|e| e.0 as usize).filter(|n| field[*n] < field[here]).min_by_key(|n| field[*n]);
+        best.map_or(at, |n| self.nodes[n])
+    }
 }
 
 impl Nav {
     pub fn build(l: &Level) -> Nav {
         let w = ((l.xmax - l.xmin) / CELL) as usize;
         let h = ((l.zmax - l.zmin) / CELL) as usize;
-        let mut nav = Nav { w, h, xmin: l.xmin, zmin: l.zmin, fields: vec![] };
+        let mut nav = Nav { w, h, xmin: l.xmin, zmin: l.zmin, fields: vec![], floors: None };
+        if !l.solids.boxes.is_empty() {
+            let floors = Floors::build(l);
+            nav.fields = l.guards.iter().map(|g| floors.field(v3(g.x, g.y, g.z))).collect();
+            nav.floors = Some(floors);
+            return nav;
+        }
         let blocked: Vec<bool> = (0..w * h)
             .map(|c| {
                 let (x, z) = nav.center(c);
@@ -84,9 +190,14 @@ impl Nav {
         dist
     }
 
-    /// Mitte der nächsten Zelle auf dem Weg zum Wachposten `field`.
-    pub fn next_step(&self, field: usize, x: f32, z: f32) -> (f32, f32) {
+    /// Mitte der nächsten Zelle auf dem Weg zum Wachposten `field`. Die Höhe stimmt nur auf
+    /// Maps mit Etagen, sonst bleibt sie unverändert.
+    pub fn next_step(&self, field: usize, p: V3) -> V3 {
         let f = &self.fields[field];
+        if let Some(floors) = &self.floors {
+            return floors.next_step(f, p);
+        }
+        let (x, z) = (p.x, p.z);
         let here = self.cell(x, z);
         let mut best = here;
         let mut best_d = f[here];
@@ -98,10 +209,15 @@ impl Nav {
                 best_d = f[n];
             }
         });
-        self.center(best)
+        let (x, z) = self.center(best);
+        v3(x, p.y, z)
     }
 
-    pub fn reachable(&self, field: usize, x: f32, z: f32) -> bool {
+    pub fn reachable(&self, field: usize, p: V3) -> bool {
+        if let Some(floors) = &self.floors {
+            return floors.nearest(p).is_some_and(|n| self.fields[field][n] != UNREACHED);
+        }
+        let (x, z) = (p.x, p.z);
         self.fields[field][self.cell(x, z)] != UNREACHED
     }
 }
@@ -119,8 +235,8 @@ mod tests {
                 // Bei freier Reihenfolge ist jeder Weg zwischen allen Orten möglich.
                 for s in l.bot_spawns.iter().chain(&l.spawns).chain(&l.guards) {
                     // Direkt neben Deckung zählt die Nachbarzelle, über die Bots losgehen.
-                    let (nx, nz) = nav.next_step(g, s.x, s.z);
-                    assert!(nav.reachable(g, nx, nz), "{}: Posten {} {} unerreichbar von {} {}", m.id, guard.x, guard.z, s.x, s.z);
+                    let next = nav.next_step(g, v3(s.x, s.y, s.z));
+                    assert!(nav.reachable(g, next), "{}: Posten {} {} unerreichbar von {} {}", m.id, guard.x, guard.z, s.x, s.z);
                 }
             }
         }

@@ -350,7 +350,7 @@ impl World {
         let yaw = wrap_angle(v.yaw + steer * 1.0 * DT);
         let (dx, dz) = (-yaw.sin() * speed * DT, -yaw.cos() * speed * DT);
         let l = &self.level;
-        let (mut x, mut z) = l.slide(v.pos.x, v.pos.z, dx, dz, 2.0);
+        let (mut x, mut z) = l.slide(v.pos.x, v.pos.z, v.pos.y, dx, dz, 2.0);
         x = x.clamp(l.xmin + 2.5, l.xmax - 2.5);
         z = z.clamp(l.zmin + 2.5, l.tankmax);
         // Neigung aus der Geländehöhe vorn/hinten und rechts/links.

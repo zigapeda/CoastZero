@@ -186,9 +186,9 @@ impl World {
         let l = &self.level;
         let (x, z) = (pos.x - yaw.sin(), pos.z - yaw.cos());
         let inside = x > l.xmin + 0.5 && x < l.xmax - 0.5 && z > l.zmin + 0.5 && z < l.zmax - 0.5;
-        let free = inside && !l.overlaps_block(x, z, 0.3) && (l.height(x, z) - pos.y).abs() < 1.2;
+        let free = inside && !l.overlaps_at(x, z, pos.y, 0.3) && (l.floor_at(x, z, pos.y) - pos.y).abs() < 1.2;
         let (x, z) = if free { (x, z) } else { (pos.x, pos.z) };
-        v3(x, l.height(x, z), z)
+        v3(x, l.floor_at(x, z, pos.y), z)
     }
 
     fn spawn_device(&mut self, kind: u8, owner: u8, pos: V3, vel: V3) {

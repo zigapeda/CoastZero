@@ -56,7 +56,7 @@ den gebauten Server in `build\server\` und Godot 4.8 in `.tools\godot\`.
 
 ### Map und Modus wählen
 
-Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal` und `--mode ordered|free`
+Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal|stadt` und `--mode ordered|free`
 entfallen die Fragen. Die Clients übernehmen beides automatisch.
 
 | Modus | Regeln |
@@ -68,9 +68,14 @@ entfallen die Fragen. Die Clients übernehmen beides automatisch.
 |---|---|
 | `coast` | Dünenstellung → Salzbrück → Batterie Möwenkopf |
 | `flusstal` | A Dorf → B Steinbrücke → C Burgruine → D Waldlager → E Depot. Der Fluss ist nur über drei Brücken passierbar |
+| `stadt` | A Südstraße → B Platz → C Nordhof. Häuserkampf in Ruinen mit bis zu vier begehbaren Etagen, ohne Fahrzeuge |
 
 **Flusstal ändern:** Werte in `tools/make_flusstal.py` anpassen (`CELL_M` ist der Maßstab), dann
 `python tools/make_flusstal.py vorschau.png` und den Server neu bauen.
+**Stadt ändern:** `tools/make_stadt.gd` anpassen, dann `godot --headless --path client --script ../tools/make_stadt.gd`
+und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (Aufruf steht in der Datei).
+**Etagen:** `solid`-Quader haben Ober- und Unterseite; man kann auf, unter und über ihnen stehen. Stufen bis 45 cm
+gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge, Stürze richten keinen Schaden an.
 **Eigene Map:** Textdatei nach `client/level/` legen und in `MAPS` in `server/src/level.rs` eintragen.
 
 ### Clients lokal weitergeben

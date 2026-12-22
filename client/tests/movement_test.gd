@@ -10,18 +10,25 @@ func _init() -> void:
 		quit(2)
 		return
 	var pos := Vector2.ZERO
+	var feet := 0.0
+	var vy := 0.0
 	var steps := 0
 	var worst := 0.0
 	for line in FileAccess.get_file_as_string(args[0]).split("\n", false):
 		var p := line.split(" ", false)
 		if p[0] == "start":
 			pos = Vector2(p[1].to_float(), p[2].to_float())
+			feet = p[3].to_float()
+			vy = 0.0
 		elif p[0] == "step":
-			pos = level.move_infantry(pos, p[1].to_float(), p[2].to_int(), 1.0 / 30.0)
+			var moved := level.step_foot(pos, feet, vy, p[1].to_float(), p[2].to_int(), 1.0 / 30.0, 1.0, p[7] == "1", false)
+			pos = moved[0]
 			var expected := Vector2(p[3].to_float(), p[4].to_float())
-			worst = maxf(worst, pos.distance_to(expected))
+			worst = maxf(worst, maxf(pos.distance_to(expected), absf(float(moved[1]) - p[5].to_float())))
 			# Jeder Schritt wird gegen den Server geprüft; Folgefehler nicht aufsummieren.
 			pos = expected
+			feet = p[5].to_float()
+			vy = p[6].to_float()
 			steps += 1
 	var ok := steps > 1000 and worst < 0.005
 	print("%s Bewegung Client = Server: %d Schritte, größte Abweichung %.5f m, Level-Hash %08x" % ["ok  " if ok else "FAIL", steps, worst, level.hash_value])

@@ -87,6 +87,16 @@ func _ready() -> void:
 		"frei":
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
+		"stadt":
+			# Blickpunkte der Bilder in docs/konzepte/map-stadt, dann alle drei Ziele
+			_steps = [["join", 1], ["walk", 1.0, 52.0], ["look", 0.0, 6.6, 14.0], ["shot", "40_strasse"],
+				["walk", -3.0, 36.0], ["look", 5.0, 6.2, 22.0], ["shot", "41_platz"],
+				["walk", 1.0, 53.0], ["go", 1.0, 65.0, 0], ["look", 0.0, 5.5, 20.0], ["shot", "42_haus"], ["go", 1.0, 53.0, 0],
+				["walk", -8.0, 24.25], ["go", -14.0, 24.25, 0], ["go", -21.0, 24.25, 0], ["go", -21.0, 37.5, 0],
+				["go", -14.0, 37.5, 0], ["go", -14.0, 28.4, 1], ["go", -20.5, 28.4, 1], ["go", -20.5, 37.5, 1],
+				["go", -16.0, 37.5, 1], ["go", -16.0, 28.4, 2], ["go", -13.4, 28.4, 2], ["look", 8.0, 5.0, 25.0], ["shot", "43_oben"],
+				["go", -8.0, 28.4, 0],
+				["assault", 0], ["assault", 1], ["assault", 2], ["shot", "44_nordhof"], ["phase", 1], ["restart"]]
 		"idle":
 			_steps = [["join", 1], ["idle", 600.0]]
 		"perf":
@@ -125,6 +135,9 @@ func _build_grid() -> void:
 		for z in h:
 			var p := _astar.get_point_position(Vector2i(x, z))
 			if level.too_deep(p.x, p.y):
+				_astar.set_point_solid(Vector2i(x, z), true)
+				continue
+			if level.has_floors() and level.blocked(p.x, p.y, level.height(p.x, p.y), 0.75):
 				_astar.set_point_solid(Vector2i(x, z), true)
 				continue
 			for b in level.blocks:
@@ -250,6 +263,18 @@ func _run_step(step: Array) -> bool:
 		"walk":
 			# Ist die Runde schon entschieden, gibt es nichts mehr zu laufen.
 			return _game.latest.phase != 0 or _walk_to(Vector2(step[1], step[2]))
+		"go":
+			# Gerade zum Punkt, auch über Treppen; prüft die Etage bei der Ankunft.
+			var way := Vector2(step[1], step[2]) - _game._pred
+			if way.length() < 0.4 and _game._vy == 0.0:
+				var storey := (_game._feet - _game.level.height(step[1], step[2])) / 3.25
+				_check(absf(storey - float(step[3])) < 0.05, "Etage %d bei %.1f/%.1f erreicht (%.2f)" % [step[3], step[1], step[2], storey])
+				return true
+			if way.length() >= 0.4:
+				_game.yaw = atan2(-way.x, -way.y)
+				_game.pitch = 0.0
+				_data.buttons = FWD
+			return false
 		"idle":
 			return _t >= float(step[1])
 		"sample":

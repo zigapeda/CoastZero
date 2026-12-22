@@ -162,31 +162,10 @@ pub struct Soldier {
 
 impl Soldier {
     fn move_on_foot(&mut self, level: &Level, stance: u8) {
-        let grounded = self.vy == 0.0 && self.pos.y <= level.height(self.pos.x, self.pos.z) + 0.001;
         let scoped = self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
         self.crouching = stance & STANCE_CROUCH != 0;
-        if !scoped {
-            let (buttons, dt) = if self.crouching {
-                (self.buttons & !BTN_SPRINT, DT * 0.5)
-            } else {
-                (self.buttons, DT)
-            };
-            (self.pos.x, self.pos.z) = level.move_infantry(self.pos.x, self.pos.z, self.yaw, buttons, dt);
-        }
-        let floor = level.height(self.pos.x, self.pos.z);
-        if grounded {
-            if scoped || stance & STANCE_JUMP == 0 {
-                self.pos.y = floor;
-                return;
-            }
-            self.vy = 5.5;
-        }
-        self.vy -= 15.0 * DT;
-        self.pos.y += self.vy * DT;
-        if self.pos.y <= floor {
-            self.pos.y = floor;
-            self.vy = 0.0;
-        }
+        let (buttons, pace) = if self.crouching { (self.buttons & !BTN_SPRINT, 0.5) } else { (self.buttons, 1.0) };
+        (self.pos, self.vy) = level.step_foot(self.pos, self.vy, self.yaw, buttons, DT, pace, stance & STANCE_JUMP != 0, scoped);
     }
 
     fn stance_drop(&self) -> f32 {
@@ -529,11 +508,10 @@ impl World {
     pub fn spawn_human(&mut self, i: usize) {
         let spots = self.rally_for(i);
         let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];
-        let y = self.level.height(spot.x, spot.z);
         let s = &mut self.soldiers[i];
         let want = s.human.as_ref().map(|h| Class::from_u8(h.wanted_class)).unwrap_or(s.class);
         s.class = want;
-        s.pos = v3(spot.x, y, spot.z);
+        s.pos = v3(spot.x, spot.y, spot.z);
         s.vy = 0.0;
         s.crouching = false;
         s.yaw = spot.yaw;
