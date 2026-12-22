@@ -189,8 +189,13 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-Der Tag-Push startet Tests, drei Client- und fünf Server-Builds. Erst wenn alle
-erfolgreich sind, veröffentlicht der Workflow die Archive und das gemeinsame
-Update-Paket. Nur der Release-Job hat Schreibrechte. Da die Clients Spielskripte
+Der Tag-Push startet Tests, die Client-Builds und drei Server-Builds (Windows x64, Linux x64
+und arm64), alles ohne macOS-Runner. Erst wenn alle erfolgreich sind, veröffentlicht der Workflow
+die Archive und das gemeinsame Update-Paket. Danach startet er **macOS server**, der die
+macOS-Server nachreicht. Dieser Lauf ist optional: Ohne freien macOS-Runner bricht er nach etwa
+einer Minute ab, das Release bleibt gültig. Er lässt sich unter Actions für den Tag erneut starten.
+Selbst kompilieren: `cargo build --release --manifest-path server/Cargo.toml`.
+
+Schreibrechte haben nur der Release-Job und der Workflow **macOS server**. Da die Clients Spielskripte
 aus Releases laden, den Zugriff auf Tags und Veröffentlichungen auf vertrauenswürdige
 Personen begrenzen. Die Prüfsumme ist keine unabhängige Signatur.
