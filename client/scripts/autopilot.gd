@@ -110,15 +110,15 @@ func _ready() -> void:
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
 		"stadt":
-			# Blickpunkte der Bilder in docs/konzepte/map-stadt, dann alle drei Ziele
-			_steps = [["join", 1], ["walk", 1.0, 52.0], ["look", 0.0, 6.6, 14.0], ["shot", "40_strasse"],
+			# Markthalle und Platz, dann die Blickpunkte aus docs/konzepte/map-stadt, zuletzt die Kirche
+			_steps = [["join", 1], ["assault", 0], ["shot", "39_markthalle"], ["assault", 1], ["walk", 1.0, 52.0], ["look", 0.0, 6.6, 14.0], ["shot", "40_strasse"],
 				["walk", -3.0, 36.0], ["look", 5.0, 6.2, 22.0], ["shot", "41_platz"],
 				["walk", 1.0, 53.0], ["go", 1.0, 65.0, 0], ["look", 0.0, 5.5, 20.0], ["shot", "42_haus"], ["go", 1.0, 53.0, 0],
 				["walk", -8.0, 24.25], ["go", -14.0, 24.25, 0], ["go", -21.0, 24.25, 0], ["go", -21.0, 37.5, 0],
 				["go", -14.0, 37.5, 0], ["go", -14.0, 28.4, 1], ["go", -20.5, 28.4, 1], ["go", -20.5, 37.5, 1],
 				["go", -16.0, 37.5, 1], ["go", -16.0, 28.4, 2], ["go", -13.4, 28.4, 2], ["look", 8.0, 5.0, 25.0], ["shot", "43_oben"],
 				["go", -8.0, 28.4, 0],
-				["assault", 0], ["assault", 1], ["assault", 2], ["shot", "44_nordhof"], ["phase", 1], ["restart"]]
+				["assault", 2], ["shot", "44_kirche"], ["phase", 1], ["restart"]]
 		"idle":
 			_steps = [["join", 1], ["idle", 600.0]]
 		"perf":

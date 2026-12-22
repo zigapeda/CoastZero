@@ -10,7 +10,7 @@ const COLORS := {
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
 	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
-	"tile": Color("9c4636"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
+	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
 	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 
@@ -83,6 +83,36 @@ static func _vertex_color_material() -> StandardMaterial3D:
 	return _baked_material
 
 
+static var _bricks: StandardMaterial3D
+
+
+## Ziegelmauerwerk, in Weltkoordinaten aufgetragen: 4 Steine und 12 Lagen je 1,8 m.
+static func brick_material() -> StandardMaterial3D:
+	if _bricks != null:
+		return _bricks
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1944
+	var image := Image.create(240, 240, false, Image.FORMAT_RGB8)
+	image.fill(Color("a39a8c"))
+	for row in 12:
+		for i in 4:
+			var tint := Color("8f4f3c").lerp(Color("6f3a2e"), rng.randf()).lerp(Color("a9674c"), rng.randf() * 0.5)
+			for px in range(2, 60):
+				for py in range(2, 20):
+					var grain := rng.randf_range(0.94, 1.05)
+					image.set_pixel((i * 60 + px + (row % 2) * 30) % 240, row * 20 + py, Color(tint.r * grain, tint.g * grain, tint.b * grain))
+	image.generate_mipmaps()
+	_bricks = StandardMaterial3D.new()
+	_bricks.albedo_texture = ImageTexture.create_from_image(image)
+	_bricks.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_bricks.uv1_triplanar = true
+	_bricks.uv1_world_triplanar = true
+	_bricks.uv1_triplanar_sharpness = 20.0
+	_bricks.uv1_scale = Vector3.ONE / 1.8
+	_bricks.roughness = 1.0
+	return _bricks
+
+
 ## Sammelt achsparallele Quader direkt in einem Mesh. Viel schneller als `bake`, weil je
 ## Quader kein Knoten entsteht; für Maps mit Tausenden Bauteilen.
 class Batch:
@@ -114,7 +144,26 @@ class Batch:
 			else:
 				_indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
 
-	func commit(parent: Node3D) -> void:
+	## Unregelmäßiges Vieleck auf einer Wand; `u` und `v` spannen die Wandfläche auf.
+	func splat(at: Vector3, n: Vector3, u: Vector3, v: Vector3, radius: float, color: String, rng: RandomNumberGenerator, sides := 7) -> void:
+		var base := _vertices.size()
+		var tint: Color = COLORS[color]
+		var turn := rng.randf() * TAU
+		_vertices.append(at)
+		for i in sides:
+			var a := turn + i * TAU / sides
+			var r := radius * rng.randf_range(0.65, 1.15)
+			_vertices.append(at + u * cos(a) * r + v * sin(a) * r)
+		for i in sides + 1:
+			_normals.append(n)
+			_colors.append(tint)
+		var flip := u.cross(v).dot(n) > 0.0
+		for i in sides:
+			var p := base + 1 + i
+			var q := base + 1 + (i + 1) % sides
+			_indices.append_array(PackedInt32Array([base, q, p] if flip else [base, p, q]))
+
+	func commit(parent: Node3D, material: Material = null) -> void:
 		if _vertices.is_empty():
 			return
 		var data := []
@@ -125,7 +174,7 @@ class Batch:
 		data[Mesh.ARRAY_INDEX] = _indices
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-		mesh.surface_set_material(0, Models._vertex_color_material())
+		mesh.surface_set_material(0, material if material != null else Models._vertex_color_material())
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		parent.add_child(mi)

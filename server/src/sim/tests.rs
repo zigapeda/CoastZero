@@ -1486,6 +1486,36 @@ fn stadt_floors_stop_bullets_and_windows_do_not() {
     assert!(!l.line_of_sight(v3(3.0, 3.6, 30.0), v3(3.0, 3.6, 7.0)));
 }
 
+/// X-Sperren halten Personen auf, Schüsse gehen zwischen den Balken hindurch.
+#[test]
+fn stadt_hedgehogs_stop_people_but_not_shots_between_the_beams() {
+    let l = Level::named("stadt").unwrap();
+    let (x, z) = (11.0, 43.5);
+    // Schussfeld über die ganze Silhouette: Balken halten auf, dazwischen ist Luft.
+    let (mut hit, mut free) = (0, 0);
+    for i in -10..=10 {
+        for j in 2..=17 {
+            let from = v3(x + i as f32 * 0.1, 2.0 + j as f32 * 0.1, z + 1.5);
+            if l.raycast(from, v3(0.0, 0.0, -1.0), 3.0) < 2.9 { hit += 1 } else { free += 1 }
+        }
+    }
+    assert!(hit > 60 && free > 60, "getroffen {hit}, frei {free}");
+    // Aus acht Richtungen läuft niemand hindurch oder hinauf.
+    for k in 0..8 {
+        let yaw = k as f32 * std::f32::consts::FRAC_PI_4;
+        let (sx, sz) = (x + yaw.sin() * 1.9, z + yaw.cos() * 1.9);
+        if l.blocked(sx, sz, 2.0, BODY_HALF) {
+            continue; // dort steht der zweite Igel des Paars
+        }
+        let (mut pos, mut vy) = (v3(sx, 2.0, sz), 0.0);
+        for _ in 0..25 {
+            (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false, false);
+        }
+        let along = (pos.x - x) * yaw.sin() + (pos.z - z) * yaw.cos();
+        assert!(along > 0.0 && pos.y < 2.1, "Richtung {k}: {pos:?}");
+    }
+}
+
 #[test]
 fn stadt_can_be_won() {
     let mut w = world(Config { capture_secs: 1.0, ..stadt() });
@@ -1509,13 +1539,52 @@ fn stadt_guard_posts_are_on_the_floor_the_map_names() {
     }
 }
 
+#[test]
+fn stadt_runs_west_to_east_between_two_bases() {
+    let l = Level::named("stadt").unwrap();
+    for w in l.objectives.windows(2) {
+        assert!(w[1].x - w[0].x >= 70.0, "{} und {} liegen zu nah", w[0].name, w[1].name);
+    }
+    for o in &l.objectives {
+        assert!(l.spawns.iter().filter(|s| s.stage == 0).all(|s| s.z > o.z + 50.0), "Stützpunkt Süd");
+        assert!(l.bot_spawns.iter().all(|s| s.z < o.z - 50.0), "Stützpunkt Nord");
+    }
+}
+
+/// Wer eine Straße zum Rand läuft, bleibt vor den Panzersperren stehen.
+#[test]
+fn stadt_streets_end_at_tank_barriers() {
+    let l = Level::named("stadt").unwrap();
+    let run = |mut x: f32, mut z: f32, yaw: f32| {
+        for _ in 0..200 {
+            (x, z) = l.move_infantry(x, z, 2.0, yaw, BTN_FWD, 1.0 / 30.0);
+        }
+        (x, z)
+    };
+    let pi = std::f32::consts::PI;
+    for (a, b) in [(-97, -91), (-57, -51), (-35, -25), (25, 35), (51, 61), (91, 97)] {
+        for k in a * 4..=b * 4 {
+            let x = k as f32 / 4.0;
+            assert!(run(x, l.zmin + 5.0, 0.0).1 > l.zmin + 1.85, "Nordrand bei x={x}");
+            assert!(run(x, l.zmax - 5.0, pi).1 < l.zmax - 1.85, "Südrand bei x={x}");
+        }
+    }
+    for (a, b) in [(-30, -24), (-3, 8), (44, 55), (76, 86)] {
+        for k in a * 4..=b * 4 {
+            let z = k as f32 / 4.0;
+            assert!(run(l.xmin + 5.0, z, pi / 2.0).0 > l.xmin + 1.85, "Westrand bei z={z}");
+            assert!(run(l.xmax - 5.0, z, -pi / 2.0).0 < l.xmax - 1.85, "Ostrand bei z={z}");
+        }
+    }
+}
+
 /// Nachschub läuft vom Bot-Spawn über Treppen auf seine Posten, ohne abzustürzen.
 fn stadt_bots_reach_their_posts(stage: usize) {
     let mut w = world(Config { bots: 12, difficulty: 0, ..stadt() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     w.round.stage = stage;
     w.spawn_all_bots();
-    p.place(&mut w, 0.0, 90.0);
+    p.place(&mut w, 0.0, 100.0);
     let bots: Vec<usize> = (0..w.soldiers.len()).filter(|i| w.soldiers[*i].bot.is_some()).collect();
     for i in &bots {
         w.kill(*i, 0);
@@ -1536,7 +1605,7 @@ fn stadt_bots_reach_their_posts(stage: usize) {
 }
 
 #[test]
-fn stadt_bots_reach_the_south_street() {
+fn stadt_bots_reach_the_market_hall() {
     stadt_bots_reach_their_posts(0);
 }
 
@@ -1546,6 +1615,6 @@ fn stadt_bots_reach_the_square() {
 }
 
 #[test]
-fn stadt_bots_reach_the_north_yard() {
+fn stadt_bots_reach_the_church() {
     stadt_bots_reach_their_posts(2);
 }

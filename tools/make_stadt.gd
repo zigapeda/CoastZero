@@ -3,8 +3,9 @@ extends SceneTree
 ##
 ## Aufruf: Godot --headless --path client --script ../tools/make_stadt.gd
 ##
-## Maße in Metern: x nach Osten, z nach Süden, Boden auf G. Der südliche Häuserblock ist die
-## Vorlage aus konzept.png; der nördliche ist derselbe Block, an der Mittelstraße gespiegelt.
+## Maße in Metern: x nach Osten, z nach Süden, Boden auf G. Der Block am Platz ist die
+## Vorlage aus konzept.png. Stützpunkte liegen im Süden (Spieler) und Norden (Verteidiger), dazwischen
+## von West nach Ost: Markthalle (A), Wohnhaus, Platz (B), Wohnhaus, Kirche (C).
 ## Alle Höhen sind Vielfache von 1/8 m, damit Server (f32) und Client (f64) gleich rechnen.
 
 const G := 2.0
@@ -19,15 +20,15 @@ const RISE := 0.25
 const TREAD := 0.375
 const FLIGHT := STEPS * TREAD
 
-const XMIN := -50
-const XMAX := 50
-const ZMIN := -78
-const ZMAX := 92
+const XMIN := -100
+const XMAX := 100
+const ZMIN := -50
+const ZMAX := 110
 
 ## Reihenfolge wie in level_view.gd
-enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE}
+enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK}
 
-const FLIP := {"n": "s", "s": "n", "o": "o", "w": "w", "x": "x", "": ""}
+const FLIP := {"n": "s", "s": "n", "o": "o", "w": "w", "x": "x", "c": "c", "": ""}
 
 var out: PackedStringArray = []
 var paint: Array[PackedByteArray] = []
@@ -35,6 +36,10 @@ var rng := RandomNumberGenerator.new()
 var solids := 0
 ## Spiegelachse in z (Summe zweier gespiegelter Werte); NAN = nicht gespiegelt
 var mirror := NAN
+## Verschiebung (x, z) ganzer Bauten, die in eigenen Koordinaten beschrieben sind
+var shift := Vector2.ZERO
+## Wandmaterial für Fassaden ohne eigene Angabe
+var wall := FACADE
 
 
 func num(v: float) -> String:
@@ -47,6 +52,10 @@ func solid(x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, mat
 		z0 = mirror - z1
 		z1 = mirror - t
 		side = FLIP[side]
+	x0 += shift.x
+	x1 += shift.x
+	z0 += shift.y
+	z1 += shift.y
 	var line := " ".join([kind, num(x0), num(y0), num(z0), num(x1), num(y1), num(z1), str(mat)])
 	out.append(line if side == "" else line + " " + side)
 	solids += int(kind == "solid")
@@ -87,7 +96,7 @@ func _same_run(row: PackedByteArray, u0: int, u1: int) -> bool:
 
 ## Außenwand. `face`: n, s (läuft in x) oder w, o (läuft in z), `at` ist die Außenkante.
 ## opt: windows (Mitten), doors (Mitten, Erdgeschoss), links (Durchgänge auf jeder Etage),
-## hole (Liste [v0, v1, u0, u1] über dem Boden).
+## hole (Liste [v0, v1, u0, u1] über dem Boden), mat (Wandmaterial, sonst FACADE).
 func facade(face: String, at: float, u0: float, u1: float, floors: int, opt: Dictionary) -> void:
 	var cols := int((u1 - u0) / CELL_U)
 	var rows := int(floors * STOREY / CELL_V)
@@ -122,7 +131,7 @@ func facade(face: String, at: float, u0: float, u1: float, floors: int, opt: Dic
 		mask.append(row)
 	# Sockel und Wand getrennt, weil sie verschiedene Farben haben
 	var base := int(0.5 / CELL_V)
-	for part: Array in [[mask.slice(0, base), 0, SLAB], [mask.slice(base), base, FACADE]]:
+	for part: Array in [[mask.slice(0, base), 0, SLAB], [mask.slice(base), base, opt.get("mat", wall)]]:
 		var typed: Array[PackedByteArray] = []
 		typed.assign(part[0])
 		for r: Array in rects(typed):
@@ -142,25 +151,29 @@ func facade(face: String, at: float, u0: float, u1: float, floors: int, opt: Dic
 					solid(at - WALL, lo, a, at, hi, b, part[2], "w" if side != "" else "")
 
 
+## Eine Decke von `lo` bis `hi` über dem Boden; `cuts` sind offene Stellen [x0, x1, z0, z1].
+func layer(x0: float, z0: float, x1: float, z1: float, lo: float, hi: float, cuts: Array, mat := SLAB) -> void:
+	var mask: Array[PackedByteArray] = []
+	for j in int((z1 - z0) / CELL_U):
+		var row := PackedByteArray()
+		row.resize(int((x1 - x0) / CELL_U))
+		for i in row.size():
+			var x := x0 + (i + 0.5) * CELL_U
+			var z := z0 + (j + 0.5) * CELL_U
+			var full := true
+			for c: Array in cuts:
+				full = full and not (x > c[0] and x < c[1] and z > c[2] and z < c[3])
+			row[i] = int(full)
+		mask.append(row)
+	for r: Array in rects(mask):
+		solid(maxf(x0 + r[0] * CELL_U, x0 + 0.125), G + lo, maxf(z0 + r[1] * CELL_U, z0 + 0.125),
+			minf(x0 + r[2] * CELL_U, x1 - 0.125), G + hi, minf(z0 + r[3] * CELL_U, z1 - 0.125), mat)
+
+
 ## Decken aller Etagen und das Dach. `cuts`: Etage -> Liste [x0, x1, z0, z1] offener Stellen.
 func slabs(x0: float, z0: float, x1: float, z1: float, floors: int, cuts: Dictionary) -> void:
 	for k in range(1, floors + 1):
-		var mask: Array[PackedByteArray] = []
-		for j in int((z1 - z0) / CELL_U):
-			var row := PackedByteArray()
-			row.resize(int((x1 - x0) / CELL_U))
-			for i in row.size():
-				var x := x0 + (i + 0.5) * CELL_U
-				var z := z0 + (j + 0.5) * CELL_U
-				var full := true
-				for c: Array in cuts.get(k, []):
-					full = full and not (x > c[0] and x < c[1] and z > c[2] and z < c[3])
-				row[i] = int(full)
-			mask.append(row)
-		var top := G + k * STOREY
-		for r: Array in rects(mask):
-			solid(maxf(x0 + r[0] * CELL_U, x0 + 0.125), top - SLAB_H, maxf(z0 + r[1] * CELL_U, z0 + 0.125),
-				minf(x0 + r[2] * CELL_U, x1 - 0.125), top, minf(z0 + r[3] * CELL_U, z1 - 0.125), SLAB)
+		layer(x0, z0, x1, z1, k * STOREY - SLAB_H, k * STOREY, cuts.get(k, []))
 	var roof := G + floors * STOREY
 	solid(x0 - 0.375, roof, z0 - 0.375, x1 + 0.375, roof + 0.625, z1 + 0.375, TILE)
 
@@ -258,6 +271,10 @@ func ground(x0: float, z0: float, x1: float, z1: float, key: String) -> void:
 		var t := z0
 		z0 = mirror - z1
 		z1 = mirror - t
+	x0 += shift.x
+	x1 += shift.x
+	z0 += shift.y
+	z1 += shift.y
 	for j in paint.size():
 		for i in paint[j].size():
 			var x := XMIN + i + 0.5
@@ -309,8 +326,37 @@ func tooth(x: float, z: float) -> void:
 	solid(x - 0.75, G, z - 0.75, x + 0.75, G + 1.375, z + 0.75, TOOTH)
 
 
-func hedgehog(x: float, z: float) -> void:
-	solid(x - 0.75, G, z - 0.75, x + 0.75, G + 1.5, z + 0.75, HEDGEHOG)
+## Tschechenigel: drei rechtwinklig verschraubte Winkeleisen auf drei Füßen. Gezeichnet wird er
+## in level_view.gd aus dem deco-Quader (letztes Feld: Drehung in Grad); die Kollision folgt den
+## Balken, durch die Lücken kann man schießen. "c" heißt: nur Kollision, wird nicht gezeichnet.
+func hedgehog(x: float, z: float, scenery := false) -> void:
+	var turn := roundi(fposmod(x * 37.0 + z * 53.0, 120.0))
+	solid(x - 1.25, G, z - 1.25, x + 1.25, G + 1.875, z + 1.25, HEDGEHOG, str(turn), "deco")
+	if scenery:
+		return  # jenseits des Kartenrands
+	var grid := func(v: float) -> float: return snappedf(v - 0.0625, 0.125) + 0.0625
+	var placed := {}
+	var axis := func(arm: int) -> Vector3:
+		var a := deg_to_rad(turn + arm * 120.0)
+		return Vector3(cos(a) * sqrt(2.0 / 3.0), sqrt(1.0 / 3.0), -sin(a) * sqrt(2.0 / 3.0))
+	for arm in 3:
+		# Die Balken liegen aneinander vorbei, jeder um 10 cm zum vorigen versetzt.
+		var middle: Vector3 = Vector3(x, G + 0.95, z) + axis.call(arm + 2) * 0.1
+		var along: Vector3 = axis.call(arm)
+		for k in range(-4, 5):
+			var at := middle + along * k * 0.35
+			at = Vector3(grid.call(at.x), grid.call(at.y), grid.call(at.z))
+			# Die flachen Fußspitzen fehlen, sonst wäre der Balken eine Treppe.
+			if at.y + 0.1875 < G + 0.5 or placed.has(at):
+				continue
+			placed[at] = true
+			solid(at.x - 0.1875, at.y - 0.1875, at.z - 0.1875, at.x + 0.1875, at.y + 0.1875, at.z + 0.1875, HEDGEHOG, "c")
+
+
+## Zwei Igel versetzt hintereinander.
+func double_x(x: float, z: float, side := 1.0) -> void:
+	hedgehog(x, z)
+	hedgehog(x + side * 2.0, z + 2.0)
 
 
 ## Sperrriegel quer über eine Straße in x-Richtung; `gap` bleibt frei.
@@ -319,8 +365,8 @@ func barricade(x0: float, x1: float, z: float, gap: float) -> void:
 	var x := x0
 	while x <= x1:
 		if absf(x - gap) > 1.8:
-			if k % 3 == 1:
-				hedgehog(x, z + 0.5)
+			if k % 4 == 1:
+				double_x(x, z)
 			else:
 				tooth(x, z - 0.5 * (k % 2))
 		x += 2.75
@@ -347,6 +393,147 @@ func south_house() -> void:
 		rubble(p[0], p[1], p[2])
 
 
+## Ausgebrannte Ruine ohne Decken: Mauern mit gezackter Oberkante, Türen nach allen Seiten.
+func shell(x0: float, z0: float, x1: float, z1: float) -> void:
+	for face: String in ["n", "s", "w", "o"]:
+		var along_x := face == "n" or face == "s"
+		var u0 := x0 if along_x else z0 + WALL
+		var u1 := x1 if along_x else z1 - WALL
+		var mid := snappedf((u0 + u1) / 2.0, 1.0)
+		var hole := []
+		var top := rng.randf_range(3.0, 6.0)
+		var u := u0
+		while u < u1:
+			top = clampf(top + rng.randf_range(-1.5, 1.5), 1.0 if absf(u - mid) > 3.0 else 3.25, 6.5)
+			if top < 6.5:
+				hole.append([snappedf(top, 0.5), 6.5, u, minf(u + 1.0, u1)])
+			u += 1.0
+		facade(face, {"n": z0, "s": z1, "w": x0, "o": x1}[face], u0, u1, 2,
+			{"windows": [mid - 4.0, mid + 4.0], "doors": [mid], "hole": hole})
+	building_floor(x0, z0, x1, z1)
+	for k in 5:
+		rubble(rng.randf_range(x0 + 2.5, x1 - 2.5), rng.randf_range(z0 + 2.5, z1 - 2.5), rng.randf_range(0.8, 1.8))
+
+
+## Ziel A: Markthalle mit umlaufender Galerie, zwei Treppen und eingestürztem Dach.
+func market_hall() -> void:
+	var gates := [-9.0, -1.0, 1.0, 9.0]
+	facade("n", 112, -16, 16, 2, {"mat": BRICK, "windows": [-13.0, -9.0, 9.0, 13.0], "doors": gates,
+		"hole": [[3.25, 4.25, -4.0, 3.0], [4.25, 5.25, -5.0, 4.0], [5.25, 6.25, -5.5, 5.0]]})
+	facade("s", 138, -16, 16, 2, {"mat": BRICK, "windows": [-13.0, -9.0, -5.0, 0.0, 5.0, 9.0, 13.0], "doors": gates})
+	facade("w", -16, 112.5, 137.5, 2, {"mat": BRICK, "windows": [115.0, 119.0, 123.0], "doors": [133.0], "hole": torn_wall(124.0, 2)})
+	facade("o", 16, 112.5, 137.5, 2, {"mat": BRICK, "windows": [121.0, 125.0, 129.0, 133.0], "doors": [117.0]})
+	var gallery: Array = [[-11.0, 11.0, 116.0, 134.0]]
+	gallery.append_array(stairs("z", 120.0, 1, [[-15.5, -13.5]], 2)[1])
+	gallery.append_array(stairs("z", 130.0, -1, [[13.5, 15.5]], 2)[1])
+	layer(-16, 112, 16, 138, STOREY - SLAB_H, STOREY, gallery)
+	var sky := [[-8.0, 7.0, 119.0, 131.0], [-9.5, 4.0, 121.0, 128.0], [-3.0, 9.0, 123.0, 132.5], [-5.0, 2.0, 117.5, 122.0]]
+	layer(-16, 112, 16, 138, 2 * STOREY - SLAB_H, 2 * STOREY, sky)
+	layer(-16.5, 111.5, 16.5, 138.5, 2 * STOREY, 2 * STOREY + 0.625, sky, TILE)
+	for side: float in [-1.0, 1.0]:
+		for z: float in [116.5, 122.0, 128.0, 133.5]:
+			solid(side * 10.5 - 0.25, G, z - 0.25, side * 10.5 + 0.25, G + 2 * STOREY - SLAB_H, z + 0.25, SLAB, "x")
+		for stall: Array in [[2.0, 4.5, 123.5, 125.0], [7.0, 8.5, 123.5, 126.5], [2.5, 5.0, 126.5, 127.75]]:
+			box_at(side, stall, 1.0, STALL)
+		rubble(side * 5.0, 132.5, 1.4)
+		rubble(side * 3.5, 117.75, 1.2)
+	building_floor(-16, 112, 16, 138)
+	ground(-15, 113, 15, 137, "l")
+
+
+## Quader [x0, x1, z0, z1] am Boden, mit side = -1 auf die Westseite gespiegelt.
+func box_at(side: float, r: Array, height: float, mat: int) -> void:
+	solid(minf(side * r[0], side * r[1]), G, r[2], maxf(side * r[0], side * r[1]), G + height, r[3], mat)
+
+
+## Ziel C: Kirchenruine. Vorn der Turm mit fünf Etagen, dahinter das Schiff mit Empore;
+## Empore und erste Turmetage sind verbunden.
+func church() -> void:
+	# Turm: Treppen im Westen, Gang im Osten
+	var passage := [[0.0, 2.5, 1.0, 3.0], [STOREY, STOREY + 2.5, 1.0, 3.0]]
+	facade("s", -46, -4, 4, 5, {"mat": STONE, "windows": [-2.0, 2.0], "doors": [2.0]})
+	facade("n", -56, -4, 4, 5, {"mat": STONE, "hole": passage + [[10.75, 12.25, -0.75, 0.75], [14.0, 15.5, -0.75, 0.75]]})
+	facade("w", -4, -55.5, -46.5, 5, {"mat": STONE, "windows": [-51.0]})
+	facade("o", 4, -55.5, -46.5, 5, {"mat": STONE, "windows": [-51.0]})
+	slabs(-4, -56, 4, -46, 5, stairs("z", -48.5, -1, [[-3.5, -1.5], [-1.5, 0.5]], 5))
+	var y := G + 5 * STOREY + 0.625
+	for k in 5:
+		var half := 3.75 - k * 0.75
+		solid(-half, y + k * 1.5, -51.0 - half, half, y + (k + 1) * 1.5, -51.0 + half, TILE)
+	building_floor(-4, -56, 4, -46)
+
+	# Schiff: hohe Fenster, Osten über der Empore aufgerissen
+	var tall := func(centers: Array, from: float) -> Array:
+		return centers.map(func(c: float) -> Array: return [from, 8.0, c - 0.75, c + 0.75])
+	facade("s", -56, -12, 12, 3, {"mat": STONE, "doors": [-9.0, 9.0], "hole": passage + tall.call([-9.0, 9.0], 4.5)})
+	facade("n", -88, -12, 12, 3, {"mat": STONE, "doors": [-1.0, 1.0], "hole": tall.call([-8.0, 8.0], 1.5) + tall.call([-3.0, 0.0, 3.0], 4.5)})
+	facade("w", -12, -87.5, -56.5, 3, {"mat": STONE, "doors": [-65.0], "hole": tall.call([-60.0, -70.0, -75.0, -80.0, -85.0], 1.5) + tall.call([-65.0], 4.5)})
+	facade("o", 12, -87.5, -56.5, 3, {"mat": STONE, "doors": [-79.0], "hole": tall.call([-60.0, -66.0, -72.0, -85.0], 1.5)
+		+ [[3.75, 5.0, -81.0, -75.0], [5.0, 6.5, -82.0, -74.0], [6.5, 8.0, -82.5, -73.0], [8.0, 9.5, -83.5, -74.5]]})
+	var loft: Array = [[-7.0, 7.0, -88.0, -60.0]]
+	loft.append_array(stairs("z", -78.0, -1, [[-11.5, -9.5]], 2)[1])
+	loft.append_array(stairs("z", -70.0, 1, [[9.5, 11.5]], 2)[1])
+	layer(-12, -88, 12, -56, STOREY - SLAB_H, STOREY, loft)
+	var sky := [[-5.0, 6.0, -77.0, -64.0], [-3.0, 9.0, -80.0, -70.0], [1.0, 12.5, -82.0, -74.0], [-6.5, 0.0, -73.0, -67.0]]
+	layer(-12, -88, 12, -56, 3 * STOREY - SLAB_H, 3 * STOREY, sky)
+	layer(-12.5, -88.5, 12.5, -56, 3 * STOREY, 3 * STOREY + 0.625, sky, TILE)
+	for side: float in [-1.0, 1.0]:
+		for z: float in [-61.0, -67.0, -73.0, -79.0, -85.0]:
+			solid(side * 6.5 - 0.375, G, z - 0.375, side * 6.5 + 0.375, G + 3 * STOREY - SLAB_H, z + 0.375, STONE)
+		# Bankreihen als Deckung, der Mittelgang bleibt frei
+		for z: float in [-66.5, -72.5, -75.0]:
+			box_at(side, [2.0, 5.0, z, z + 0.625], 0.875, STALL)
+		rubble(side * 3.5, -80.0, 1.6)
+		box_at(side, [8.0, 13.0, -43.0, -42.0], 1.0, SANDBAG)
+	building_floor(-12, -88, 12, -56)
+	ground(-11, -87, 11, -57, "l")
+	# Friedhof an der Ostseite
+	for z in range(-84, -58, 4):
+		for x: float in [16.0, 19.5]:
+			if rng.randf() < 0.8:
+				box_at(1.0, [x, x + 1.0, z, z + 0.375], 1.25, STONE)
+	ground(13.5, -86, 21.5, -58, "e")
+
+
+## Stützpunkt am Südrand (der nördliche ist gespiegelt): Bunker, Sandsackring und zwei Türme.
+func base(team: int) -> void:
+	facade("n", 98, -7, 7, 1, {"mat": STONE, "windows": [-4.0, 4.0], "doors": [-1.0, 1.0]})
+	facade("s", 106, -7, 7, 1, {"mat": STONE})
+	facade("w", -7, 98.5, 105.5, 1, {"mat": STONE, "doors": [102.0]})
+	facade("o", 7, 98.5, 105.5, 1, {"mat": STONE, "doors": [102.0]})
+	layer(-7.5, 97.5, 7.5, 106.5, STOREY - SLAB_H, STOREY + 0.25, [])
+	box_at(1.0, [-6.0, -3.5, 104.0, 105.25], 1.0, STALL)
+	box_at(1.0, [3.5, 6.0, 104.0, 105.25], 1.0, STALL)
+	building_floor(-7, 98, 7, 106)
+	for side: float in [-1.0, 1.0]:
+		for r: Array in [[3.0, 9.0, 86.0, 87.0], [12.0, 20.0, 86.0, 87.0], [21.0, 22.0, 89.0, 95.0], [21.0, 22.0, 98.0, 104.0]]:
+			box_at(side, r, 1.0, SANDBAG)
+		box_at(side, [12.0, 13.5, 93.0, 94.5], 1.25, STALL)
+		box_at(side, [14.0, 15.5, 93.5, 95.0], 1.0, STALL)
+		box_at(side, [13.5, 18.5, 98.5, 103.5], 1.0, SANDBAG)
+		var z := 101.0 if is_nan(mirror) else mirror - 101.0
+		out.append("prop tower %s %s %d" % [num(side * 16.0), num(z), team])
+	ground(-23, 85, 23, 107, "e")
+
+
+## Kartengrenze quer über eine Straße: lückenlose Panzersperren, dahinter eine zweite Reihe.
+## axis "x": Riegel läuft in x bei z = at; `away` (-1/1) zeigt aus der Karte hinaus.
+func border(axis: String, u0: float, u1: float, at: float, away: float) -> void:
+	var count := int((u1 - u0) / 2.0)
+	var first := (u0 + u1) / 2.0 - (count - 1)
+	for row in 2:
+		for i in count:
+			var u := first + i * 2.0
+			var v := at + away * (row * 3.0 - 1.25)
+			var x := u if axis == "x" else v
+			var z := v if axis == "x" else u
+			if row == 1 and i % 2 == 1:
+				hedgehog(x, z, true)
+				continue
+			var kind := "solid" if row == 0 else "deco"
+			solid(x - 0.75, G, z - 0.75, x + 0.75, G + 1.375, z + 0.75, TOOTH, "", kind)
+
+
 func house(x0: float, z0: float, x1: float, z1: float, storeys: int, kind := "solid") -> void:
 	solid(x0, G, z0, x1, G + storeys * STOREY, z1, HOUSE, "", kind)
 	building_floor(x0, z0, x1, z1)
@@ -371,81 +558,122 @@ func _init() -> void:
 		row.fill("k".unicode_at(0))
 		paint.append(row)
 
-	# Südlicher Block mit dem Platz, nördlicher mit dem Nordhof
+	# Mitte, von West nach Ost: Markthalle (A), Wohnhaus, Platz (B), Wohnhaus, Kirche (C)
 	ublock()
-	mirror = 6.0
-	ublock()
-	mirror = NAN
-	south_house()
+	shift = Vector2(-74, -96)
+	market_hall()
+	shift = Vector2(74, 98)
+	church()
+	shift = Vector2.ZERO
+	wing(-50, 20, -36, 3, "o", -1, true, true)
+	wall = BRICK
+	wing(36, 20, 50, 3, "w", 1, true, true)
+	wall = FACADE
 
-	# Häuserzeilen an den Seitenstraßen, teils begehbar
-	wing(-50, 20, -36, 3, "o", -1, true, false)
-	wing(36, -34, 50, 3, "w", 1, true, false)
-	house(-50, 10, -36, 19, 4)
-	house(36, 26, 50, 40, 4)
-	house(36, 10, 50, 25, 3)
-	house(-50, -34, -36, -20, 3)
-	house(-50, -19, -36, -4, 4)
-	house(36, -13, 50, -4, 4)
+	# Je eine Häuserzeile zwischen den Einnahmepunkten und den Stützpunkten
+	south_house()
+	mirror = 52.0
+	south_house()
+	mirror = NAN
 	for side: float in [-1.0, 1.0]:
-		for h: Array in [[56, 73, 3], [74, 92, 4], [-62, -48, 4], [-78, -63, 3]]:
-			house(minf(side * 36, side * 50), h[0], maxf(side * 36, side * 50), h[1], h[2] if side < 0 else 7 - h[2])
-		house(minf(side * 16, side * 22), 56, maxf(side * 16, side * 22), 70, 3)
-		house(minf(side * 4, side * 22), -62, maxf(side * 4, side * 22), -48, 3 if side < 0 else 4)
-		# Kulisse jenseits des Kartenrands: Die Straßen laufen im Dunst weiter.
-		for k in 3:
-			for far: float in [104.0 + k * 19.0, -90.0 - k * 19.0]:
-				house(minf(side * 36, side * 50), far - 8, maxf(side * 36, side * 50), far + 8, 3 + (k + int(side)) % 2, "deco")
-				house(minf(side * 4, side * 22), far - 8, maxf(side * 4, side * 22), far + 8, 4 - k % 2, "deco")
-			for row: Array in [[25, 40], [56, 73], [10, 24], [-18, -4], [-34, -19], [-62, -48]]:
-				var x := side * (61.0 + k * 19.0)
-				house(x - 8, row[0], x + 8, row[1], 3 + (k + int(row[0])) % 2, "deco")
+		var row := func(a: float, b: float, z0: float, z1: float, storeys: int) -> void:
+			house(minf(side * a, side * b), z0, maxf(side * a, side * b), z1, storeys)
+		row.call(16, 22, 56, 70, 3)
+		row.call(16, 22, -18, -4, 3)
+		row.call(76, 90, 58, 74, 4 if side < 0 else 3)
+		row.call(76, 90, -20, -4, 3 if side < 0 else 4)
+		wall = BRICK if side > 0 else FACADE
+		shell(minf(side * 58, side * 73), 60, maxf(side * 58, side * 73), 74)
+		wall = FACADE
+		shell(minf(side * 58, side * 73), -20, maxf(side * 58, side * 73), -6)
+		# Häuser neben den Stützpunkten
+		for z: Array in [[88, 107], [-47, -32]]:
+			row.call(36, 50, z[0], z[1], 3)
+			row.call(62, 90, z[0], z[1], 4)
+	for z: float in [56.0, -24.0]:
+		wall = BRICK if z > 0 else FACADE
+		wing(-50, z, -36, 3, "o", -1, true, false)
+		wall = FACADE
+		wing(36, z, 50, 3, "w", 1, true, false)
+
+	# Stützpunkte: Süden Spieler, Norden Verteidiger
+	base(0)
+	mirror = 60.0
+	base(1)
+	mirror = NAN
+
+	# Rand: Häuserfronten und dazwischen auf jeder Straße Panzersperren
+	var fronts_x := [[-90, -58], [-50, -36], [-24, 24], [36, 50], [62, 90]]
+	var fronts_z := [[-62, -31], [-23, -4], [9, 43], [56, 75], [87, 122]]
+	for k in 3:
+		# Dahinter läuft die Stadt als Kulisse im Dunst weiter.
+		var kind := "solid" if k == 0 else "deco"
+		var gap := k * 19.0
+		for i in 5:
+			var fx: Array = fronts_x[i]
+			var fz: Array = fronts_z[i]
+			house(fx[0], ZMIN - 12 - gap, fx[1], ZMIN + 2 - gap, 3 + (i + k) % 2, kind)
+			house(fx[0], ZMAX - 2 + gap, fx[1], ZMAX + 12 + gap, 4 - (i + k) % 2, kind)
+			house(XMIN - 12 - gap, fz[0], XMIN + 2 - gap, fz[1], 4 - (i + k) % 2, kind)
+			house(XMAX - 2 + gap, fz[0], XMAX + 12 + gap, fz[1], 3 + (i + k) % 2, kind)
+	for u: Array in [[-98, -90], [-58, -50], [-36, -24], [24, 36], [50, 62], [90, 98]]:
+		border("x", u[0], u[1], ZMIN, -1.0)
+		border("x", u[0], u[1], ZMAX, 1.0)
+	for u: Array in [[-31, -23], [-4, 9], [43, 56], [75, 87]]:
+		border("z", u[0], u[1], XMIN, -1.0)
+		border("z", u[0], u[1], XMAX, 1.0)
 
 	# Panzersperren vor dem Platz wie in konzept.png
 	for side: float in [-1.0, 1.0]:
 		tooth(side * 5.0, 42.5)
 		tooth(side * 6.5, 44.75)
 		tooth(side * 8.0, 47.0)
-		hedgehog(side * 11.0, 43.5)
-		hedgehog(side * 11.5, 48.5)
-		hedgehog(side * 16.0, 44.0)
+		double_x(side * 11.0, 43.5, side)
+		tooth(side * 11.5, 48.5)
+		double_x(side * 16.5, 44.0, side)
 		tooth(side * 20.0, 47.0)
-		for z: float in [48.0, 16.0, 3.0, -20.0, -41.0, 76.0]:
+		for z: float in [48.0, 3.0, 80.0, -27.0]:
 			barricade(minf(side * 25.5, side * 35.0), maxf(side * 25.5, side * 35.0), z, side * (26.0 if int(z) % 4 == 0 else 32.0))
-	barricade(-9.0, 9.0, -38.0, 0.0)
 	barricade(-19.0, 19.0, 3.0, 0.0)
-	for p: Array in [[-9, 76], [-3, 75], [4, 77], [10, 75], [-13, 73], [14, 74], [-12, -66], [-4, -67], [5, -66], [13, -67]]:
-		tooth(p[0], p[1])
+	barricade(-20.0, 20.0, 79.0, 0.0)
+
+	# Wracks und Sandsäcke auf den Straßen
+	for w: Array in [[-32, -29.5, 62, 73, 2.75], [28.5, 31, -16, -7, 2.75], [-70, -60, 51, 53.25, 2.25], [42, 49, 47, 49.25, 2.25],
+			[-56, -53.75, 14, 20, 2.25], [54, 56.25, 20, 31, 2.75], [-68, -61, 1, 3.25, 2.25], [66, 73, -1, 1.25, 2.25]]:
+		solid(w[0], G, w[2], w[1], G + w[4], w[3], WRECK)
+	for p: Array in [[-84, -79, 46], [-69, -64, 46], [-46, -41, 44], [40, 45, 43.5], [-84, -79, 11], [-68, -63, 11], [64, 69, 5], [79, 84, 5],
+			[-46, -41, 14], [40, 45, 14], [-66, -61, 80], [61, 66, 80]]:
+		solid(p[0], G, p[2], p[1], G + 1.0, p[2] + 1.0, SANDBAG)
 
 	# Posten: [x, z] am Boden oder [x, z, Etage]
-	spots("spawn", 0, [[-8, 84], [-5, 86], [-2, 84], [1, 86], [4, 84], [7, 86], [10, 84], [-11, 86]], Vector2(0, 50))
-	spots("spawn", 1, [[-8, 72.5], [-5.5, 73], [-1, 72.5], [2, 73], [6, 72.5], [8.5, 73], [11, 72], [-10.5, 73]], Vector2(0, 30))
-	spots("spawn", 2, [[-3, 28], [0, 32], [3, 28], [-5, 31], [-2, 34], [2, 34], [5, 31], [-4, 37]], Vector2(0, -24))
-	spots("botspawn", 0, [[-29, 7], [29, 7]], Vector2.ZERO)
-	spots("botspawn", 1, [[-29, -10], [29, -10]], Vector2.ZERO)
-	spots("botspawn", 2, [[-8, -71], [8, -71]], Vector2.ZERO)
-	spots("guard", 0, [[-3, 44.5], [-17.5, 38.5, 1], [17.5, 38.5, 1], [3, 46], [9.5, 45], [-9.5, 45], [17.5, 38.5, 2], [-17.5, 38.5, 2],
-		[0, 41.5], [-18, 44.5], [18.5, 44.5], [0.5, 53]], Vector2(0, 66))
-	spots("guard", 1, [[0, 26], [-1.5, 18.5, 2], [-6, 31], [6, 31], [0.5, 18.5, 1], [-13.5, 28.5, 1], [13.5, 34.5, 1], [0, 22.5],
-		[-6, 25], [6, 25], [13.5, 34.5, 2], [-13.5, 28.5, 2]], Vector2(0, 50))
-	spots("guard", 2, [[0, -20], [-1.5, -12.5, 2], [-6, -25], [6, -25], [0.5, -12.5, 1], [-13.5, -22.5, 1], [13.5, -28.5, 1], [0, -16.5],
-		[-6, -19], [6, -19], [-3, -30], [3, -30]], Vector2(0, -4))
+	var south := Vector2(0, 92)
+	spots("spawn", 0, [[-8, 91], [-5, 93], [-2, 91], [1, 93], [4, 91], [7, 93], [10, 91], [-10, 94]], Vector2(0, 30))
+	spots("spawn", 1, [[-74, 35], [-81, 33], [-67, 33], [-80, 25], [-68, 25], [-74, 23]], Vector2(0, 30))
+	spots("spawn", 2, [[-3, 28], [0, 32], [3, 28], [-5, 31], [-2, 34], [2, 34], [5, 31], [-4, 37]], Vector2(74, 30))
+	for stage in 3:
+		spots("botspawn", stage, [[-10, -33], [0, -31], [10, -33]], Vector2.ZERO)
+	spots("guard", 0, [[-74, 35], [-79, 39.5, 1], [-68, 39.5, 1], [-81, 33], [-67, 33], [-37.5, 28.5, 1], [-74, 45], [-80, 25],
+		[-68, 25], [-74, 23], [-79, 39.5], [-37.5, 28.5, 2]], south)
+	spots("guard", 1, [[0, 26], [-1.5, 18.5, 2], [-6, 31], [6, 31], [-17.5, 38.5, 1], [17.5, 38.5, 1], [0.5, 53], [0, 22.5],
+		[0.5, 18.5, 1], [-13.5, 28.5, 1], [13.5, 34.5, 1], [3, 46], [17.5, 38.5, 2], [-17.5, 38.5, 2]], south)
+	spots("guard", 2, [[74, 34], [76, 50.5, 2], [69, 28], [79, 28], [68, 40, 1], [82, 40, 1], [76, 50.5, 3], [37.5, 34.5, 1],
+		[59, 48], [89, 48], [74, 22], [37.5, 34.5, 2]], south)
 
 	var head := PackedStringArray([
 		"# Coast Zero – Level \"Stadt\". Erzeugt von tools/make_stadt.gd, nicht von Hand ändern.",
 		"bounds %d %d %d %d" % [XMIN, XMAX, ZMIN, ZMAX], "labels A B C", "sky 9cc3e2 0.005",
 		"# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern",
-		"grid %d %d 10 11 18" % [XMIN, ZMIN]])
-	for j in 18:
-		head.append("r" + " 20".repeat(11))
+		"grid %d %d 10 %d %d" % [XMIN, ZMIN, (XMAX - XMIN) / 10 + 1, (ZMAX - ZMIN) / 10 + 1]])
+	for j in (ZMAX - ZMIN) / 10 + 1:
+		head.append("r" + " 20".repeat((XMAX - XMIN) / 10 + 1))
 	head.append("# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)")
 	head.append("paint 1 %d %d" % [XMAX - XMIN, ZMAX - ZMIN])
 	for row in paint:
 		head.append("p " + row.get_string_from_ascii())
-	head.append("# solid x0 y0 z0 x1 y1 z1 material [dunkle Seite]: Quader mit Ober- und Unterseite; deco ohne Kollision")
-	head.append("obj 0 0 50 9.5 Südstraße")
+	head.append("# solid x0 y0 z0 x1 y1 z1 material [dunkle Seite, c = nur Kollision, Zahl = Drehung]: Quader mit Ober- und Unterseite; deco ohne Kollision")
+	head.append("obj 0 -74 29 9 Markthalle")
 	head.append("obj 1 0 30 8.5 Platz")
-	head.append("obj 2 0 -24 8.5 Nordhof")
+	head.append("obj 2 74 28 9 Kirche")
 	var path := "res://level/stadt.txt"
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string("\n".join(head) + "\n" + "\n".join(out) + "\n")

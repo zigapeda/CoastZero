@@ -14,8 +14,8 @@ pub struct MapInfo {
 pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "coast", title: "Küste – Strand, Salzbrück, Batterie Möwenkopf", text: include_str!("../../client/level/coast.txt") },
     MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", text: include_str!("../../client/level/flusstal.txt") },
-    MapInfo { id: "stadt", title: "Stadt – Südstraße, Platz, Nordhof (Häuserkampf auf vier Etagen)", text: include_str!("../../client/level/stadt.txt") },
     MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", text: include_str!("../../client/level/flugplatz.txt") },
+    MapInfo { id: "stadt", title: "Stadt – Markthalle, Platz, Kirche (Häuserkampf auf mehreren Etagen)", text: include_str!("../../client/level/stadt.txt") },
 ];
 
 /// So viele Ziele passen in Rundenstatus und Snapshot.

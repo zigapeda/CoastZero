@@ -79,6 +79,24 @@ var _solid_buckets := {}
 var _no_solids := PackedInt32Array()
 
 
+## Prüfsumme der Skripte beim Programmstart, siehe `code_changed`.
+static var _started_with := _code_stamp()
+
+
+static func _code_stamp() -> int:
+	var all := ""
+	for file in DirAccess.get_files_at("res://scripts"):
+		if file.ends_with(".gd"):
+			all += FileAccess.get_md5("res://scripts".path_join(file))
+	return all.hash()
+
+
+## Wurde das Projekt geändert, während das Spiel läuft? Dann passt der geladene Code nicht mehr
+## zu den Maps auf der Festplatte, und Bauteile könnten fehlen. Im fertigen Export nie der Fall.
+static func code_changed() -> bool:
+	return _code_stamp() != _started_with
+
+
 static func load_map(map: String) -> LevelData:
 	var path := DIR.path_join(map + ".txt")
 	var text := FileAccess.get_file_as_string(path)

@@ -75,7 +75,7 @@ entfallen die Fragen. Die Clients übernehmen beides automatisch.
 | `coast` | Dünenstellung → Salzbrück → Batterie Möwenkopf |
 | `flusstal` | A Dorf → B Steinbrücke → C Burgruine → D Waldlager → E Depot. Der Fluss ist nur über drei Brücken passierbar |
 | `flugplatz` | A Flakstellung → D Lager → B Rollfeld → C Höhenposten. Je ein Hubschrauber steht am blauen und am roten Heliport. Die zwei Flugzeuge am Südende der Landebahn sind erst nach Einnahme von B nutzbar |
-| `stadt` | A Südstraße → B Platz → C Nordhof. Häuserkampf in Ruinen mit bis zu vier begehbaren Etagen, ohne Fahrzeuge |
+| `stadt` | Stützpunkte im Süden (Spieler) und Norden (Verteidiger), dazwischen von West nach Ost A Markthalle → B Platz → C Kirche. Häuserkampf in Ruinen mit bis zu fünf begehbaren Etagen, ohne Fahrzeuge |
 
 **Stadt ändern:** `tools/make_stadt.gd` anpassen, dann `godot --headless --path client --script ../tools/make_stadt.gd`
 und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (Aufruf steht in der Datei).

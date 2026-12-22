@@ -275,6 +275,10 @@ func _receive(delta: float) -> void:
 		match msg.kind:
 			Net.WELCOME:
 				if msg.nonce == _nonce and not connected:
+					if LevelData.code_changed():
+						net.send_bye(msg.session)
+						_leave("Das Spiel wurde aktualisiert – bitte ganz schließen und neu starten.")
+						return
 					if not _load_level(msg.level_hash):
 						# Abmelden, damit der Platz auf dem Server sofort frei wird.
 						net.send_bye(msg.session)
