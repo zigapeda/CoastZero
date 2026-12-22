@@ -173,26 +173,31 @@ pub struct Soldier {
     pub bot: Option<bots::Bot>,
 }
 
+/// Von höheren Kanten, etwa Brücken, fällt man, statt hinabzugleiten.
+const MAX_STEP_DOWN: f32 = 0.7;
+
 impl Soldier {
     fn move_on_foot(&mut self, level: &Level, stance: u8) {
-        let grounded = self.vy == 0.0 && self.pos.y <= level.height(self.pos.x, self.pos.z) + 0.001;
-        let scoped = self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
-        self.crouching = stance & STANCE_CROUCH != 0;
+        let grounded = self.vy == 0.0 && self.pos.y <= level.footing(self.pos.x, self.pos.z, self.pos.y) + 0.001;
+        let swimming = self.swimming();
+        let scoped = !swimming && self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
+        self.crouching = !swimming && stance & STANCE_CROUCH != 0;
         if !scoped {
             let (buttons, dt) = if self.crouching {
                 (self.buttons & !BTN_SPRINT, DT * 0.5)
             } else {
                 (self.buttons, DT)
             };
-            (self.pos.x, self.pos.z) = level.move_infantry(self.pos.x, self.pos.z, self.yaw, buttons, dt);
+            (self.pos.x, self.pos.z) = level.move_infantry(self.pos.x, self.pos.z, self.pos.y, self.yaw, buttons, dt);
         }
-        let floor = level.height(self.pos.x, self.pos.z);
+        let floor = level.footing(self.pos.x, self.pos.z, self.pos.y);
         if grounded {
-            if scoped || stance & STANCE_JUMP == 0 {
+            if !scoped && !swimming && stance & STANCE_JUMP != 0 {
+                self.vy = 5.5;
+            } else if self.pos.y - floor <= MAX_STEP_DOWN {
                 self.pos.y = floor;
                 return;
             }
-            self.vy = 5.5;
         }
         self.vy -= 15.0 * DT;
         self.pos.y += self.vy * DT;
@@ -200,6 +205,11 @@ impl Soldier {
             self.pos.y = floor;
             self.vy = 0.0;
         }
+    }
+
+    /// Im tiefen Wasser: langsamer, ohne Waffen, Ducken und Springen.
+    pub fn swimming(&self) -> bool {
+        self.vehicle.is_none() && self.pos.y < DEEP
     }
 
     fn stance_drop(&self) -> f32 {
@@ -233,6 +243,8 @@ pub const EV_CAPTURE: u8 = 6;
 pub const EV_MESSAGE: u8 = 7;
 pub const EV_REVIVE: u8 = 8;
 pub const EV_REPAIR: u8 = 9;
+/// Treffer an einem Fahrzeug: a Fahrzeug, b Schütze, `value` der Schaden (0 = prallt ab).
+pub const EV_VEHICLE_HIT: u8 = 10;
 
 pub const MSG_TOO_DEEP: u8 = 1;
 pub const MSG_NO_TICKETS: u8 = 2;
@@ -530,9 +542,11 @@ impl World {
             s.reload_t = gun(s.class, s.slot).reload;
         }
         let gadget = s.slot >= 2;
+        let swimming = s.swimming();
         match s.vehicle {
             Some((v, 0)) => self.drive_input(v, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot),
             Some((v, _)) if self.vehicles[v].kind == vehicles::KIND_TANK => {}
+            _ if swimming => {}
             _ if gadget => self.use_gadget(i, shot),
             _ => self.fire_personal(i, shot, cmd.view_tick),
         }

@@ -588,12 +588,12 @@ impl World {
             _ => 11.0,
         };
         let vehicle_damage = match foe {
-            Foe::Vehicle(v) if diff > 0 => vehicles::rifle_damage(self.vehicles[v].kind),
+            Foe::Vehicle(_) if diff > 0 => 4.0,
             Foe::Vehicle(_) => 0.001,
             _ => 0.0,
         };
         let dir = dir_from(ty + self.rng.range(-spread, spread), tp + self.rng.range(-spread, spread));
-        self.fire(Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 90.0, damage, rewind: 0.0, vehicle_damage });
+        self.fire(Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 90.0, damage, rewind: 0.0, vehicle_damage, kind: combat::Damage::Bullet });
     }
 
     fn bot_rocket(&mut self, i: usize, eye: V3, point: V3, damage: f32) {
@@ -601,7 +601,7 @@ impl World {
         let jitter = v3(self.rng.range(-1.2, 1.2), self.rng.range(-0.6, 0.6), self.rng.range(-1.2, 1.2));
         let aim = point.add(jitter);
         let dir = aim.sub(eye).norm();
-        let shot = Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 100.0, damage: 0.0, rewind: 0.0, vehicle_damage: 1.0 };
+        let shot = Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 100.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: combat::Damage::Shell };
         let (target, dist) = self.trace(&shot);
         let end = eye.add(dir.scale(dist));
         self.event(EV_SHOT, id, 1, eye, end);
@@ -609,10 +609,11 @@ impl World {
             self.event(EV_EXPLOSION, id, 0, end, end);
             return;
         }
-        if let combat::Target::Vehicle(v) = target {
-            self.damage_vehicle(v, damage);
+        let direct = if let combat::Target::Vehicle(v) = target { Some(v) } else { None };
+        if let Some(v) = direct {
+            self.hit_vehicle(v, damage, shot.kind, id, end);
         }
-        self.explode(end, 3.0, 45.0, TEAM_BOTS, id);
+        self.explode(end, 3.0, 45.0, TEAM_BOTS, id, direct);
     }
 
     /// Schritt in Richtung eines Punktes mit Kollision; liefert true bei Ankunft.

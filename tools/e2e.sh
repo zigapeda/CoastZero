@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|flug|frei|all]    Ergebnisse: build/test/
+# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|flug|schwimmen|frei|all]    Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
 # PACK=Pfad/zur/Datei.pck                prüft die Daten eines Exports (z. B. Windows).
 set -u
@@ -71,6 +71,13 @@ run() {
 		start_server flugplatz --map flugplatz --bots 8 --difficulty 0 --capture-secs 3
 		client flugplatz-a flugplatz rifle Anna || status=1
 		stop_server; show "$OUT/flugplatz-a.log" ;;
+	schwimmen)
+		for pair in "fluss flusstal" "meer coast"; do
+			set -- $pair
+			start_server "schwimmen-$1" --map "$2" --bots 0
+			client "schwimmen-$1" "schwimmen_$1" rifle Anna || status=1
+			stop_server; show "$OUT/schwimmen-$1.log"
+		done ;;
 	flug)
 		start_server flug --map coast --bots 8 --difficulty 0
 		client flug-a flug rifle Anna || status=1
@@ -84,7 +91,7 @@ run() {
 		client frei-a frei rifle Anna || status=1
 		stop_server; show "$OUT/frei-a.log" ;;
 	heal)
-		start_server heal --bots 3 --difficulty 1
+		start_server heal --bots 1 --difficulty 1
 		pair heal heal_medic medic heal_rifle rifle || status=1
 		stop_server; show "$OUT/heal-a.log" "$OUT/heal-b.log" ;;
 	revive)
@@ -122,7 +129,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run flug; run frei ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run flug; run schwimmen; run frei ;;
 *) run "$1" ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

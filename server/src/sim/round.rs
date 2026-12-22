@@ -226,12 +226,16 @@ impl World {
         }
     }
 
-    /// Fortschritt eines offenen Ziels; true, wenn es gerade gefallen ist.
-    fn step_objective(&mut self, k: usize) -> bool {
+    /// Menschen und Bots im Kreis eines Ziels und dessen Mitte.
+    fn presence(&self, k: usize) -> (i32, i32, V3) {
         let obj = &self.level.objectives[k];
         let count = |team: u8| self.soldiers.iter().filter(|s| s.team == team && self.on_objective(s, obj)).count() as i32;
-        let (a, d) = (count(TEAM_PLAYERS), count(TEAM_BOTS));
-        let at = v3(obj.x, self.level.height(obj.x, obj.z), obj.z);
+        (count(TEAM_PLAYERS), count(TEAM_BOTS), v3(obj.x, self.level.height(obj.x, obj.z), obj.z))
+    }
+
+    /// Fortschritt eines offenen Ziels; true, wenn es gerade gefallen ist.
+    fn step_objective(&mut self, k: usize) -> bool {
+        let (a, d, at) = self.presence(k);
         self.round.contested |= ((a > 0 && a <= d) as u8) << k;
         let p = &mut self.round.progress[k];
         if a > d {

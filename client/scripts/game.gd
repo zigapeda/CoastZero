@@ -30,6 +30,7 @@ const EV_CAPTURE := 6
 const EV_MESSAGE := 7
 const EV_REVIVE := 8
 const EV_REPAIR := 9
+const EV_VEHICLE_HIT := 10
 
 const DEV_CLOUD := 2
 const DEV_ROCKET := 3
@@ -94,6 +95,8 @@ var _prev_feet := 0.0
 var _vy := 0.0
 var _eye := EYE
 const JUMP := 1
+## Von höheren Kanten, etwa Brücken, fällt man (wie im Server).
+const MAX_STEP_DOWN := 0.7
 const CROUCH := 2
 var _fire_held := false
 var _aim_held := false
@@ -122,6 +125,7 @@ var _tracer_mesh: BoxMesh
 var feed: Array[Dictionary] = []
 var banner := ""
 var banner_t := 0.0
+var banner_color := Color.WHITE
 var hit_t := 0.0
 var damage_t := 0.0
 var damage_from := Vector3.ZERO
@@ -194,6 +198,16 @@ func goal_done(i: int) -> bool:
 ## Kann das Ziel gerade eingenommen werden?
 func goal_open(i: int) -> bool:
 	return latest.phase == 0 and not goal_done(i) and (latest.free or i == latest.stage)
+
+
+## Im tiefen Wasser: keine Waffen, kein Ducken und Springen.
+func swimming() -> bool:
+	return alive() and not me.in_vehicle and _feet < LevelData.DEEP
+
+
+## Nimmt der Gegner dieses eroberte Ziel gerade ein?
+func goal_attacked(i: int) -> bool:
+	return latest.phase == 0 and goal_done(i) and (latest.contested & (1 << i)) != 0
 
 
 func alive() -> bool:
@@ -391,18 +405,21 @@ func _reconcile() -> void:
 func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var buttons: int = cmd.buttons
 	var aiming := (buttons & LevelData.BTN_UP) != 0
-	var locked: bool = aiming and me.cls == 1 and cmd.slot == 0
-	var crouching: bool = (cmd.stance & CROUCH) != 0
-	var grounded := _vy == 0.0 and _feet <= level.height(pos.x, pos.y) + 0.001
+	var swims := _feet < LevelData.DEEP
+	var locked: bool = aiming and me.cls == 1 and cmd.slot == 0 and not swims
+	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims
+	var grounded := _vy == 0.0 and _feet <= level.footing(pos.x, pos.y, _feet) + 0.001
 	if not locked:
 		if crouching:
 			buttons &= ~LevelData.BTN_SPRINT
 		var speed := 0.5 if crouching else 1.0
-		pos = level.move_infantry(pos, cmd.yaw, buttons, DT * speed)
-		if grounded and (cmd.stance & JUMP) != 0:
+		pos = level.move_infantry(pos, _feet, cmd.yaw, buttons, DT * speed)
+		if grounded and not swims and (cmd.stance & JUMP) != 0:
 			_vy = 5.5
 			grounded = false
-	var ground := level.height(pos.x, pos.y)
+	var ground := level.footing(pos.x, pos.y, _feet)
+	if grounded and _feet - ground > MAX_STEP_DOWN:
+		grounded = false
 	if not grounded:
 		_vy -= 15.0 * DT
 		_feet += _vy * DT
@@ -539,7 +556,7 @@ func _physics_process(_delta: float) -> void:
 	else:
 		buttons = _keys()
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
-	_aiming = on_foot and (buttons & LevelData.BTN_UP) != 0
+	_aiming = on_foot and not swimming() and (buttons & LevelData.BTN_UP) != 0
 	scoped = _aiming and me.cls == 1 and slot == 0
 	var stance := 0
 	if on_foot and _captured() and autopilot == null:
@@ -885,7 +902,7 @@ func _update_camera(delta: float) -> void:
 		fov = 16.0 if scoped else lerpf(78.0, 62.0, ads_blend)
 		_show_gun(me.cls, slot)
 		var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0
-		gun.visible = not scoped and not empty
+		gun.visible = not scoped and not empty and not swimming()
 		gun.position = Models.gun_position(ads_blend, _recoil)
 	else:
 		# Gefallen: Blick von schräg oben auf die eigene Position
@@ -930,6 +947,14 @@ func _on_event(e: Dictionary) -> void:
 			if e.a == my_id:
 				damage_t = 1.2
 				damage_from = e.from
+		EV_VEHICLE_HIT:
+			if e.b == my_id:
+				if e.value > 0:
+					hit_t = 0.22
+				stats.hits += 1
+				damage_numbers.append({"at": e.to, "value": e.value, "head": false, "vehicle": true, "t": 0.0, "side": randf_range(-26.0, 26.0)})
+				while damage_numbers.size() > 24:
+					damage_numbers.pop_front()
 		EV_DEATH:
 			if e.a == my_id:
 				stats.deaths += 1
@@ -958,11 +983,10 @@ func _on_event(e: Dictionary) -> void:
 				tip = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls, slot))
 			for i in 3:
 				_burst(tip + Vector3(randf_range(-0.12, 0.12), randf_range(-0.1, 0.12), randf_range(-0.12, 0.12)), 0.06, "tracer", 0.18)
+		EV_CAPTURE when e.b == 1:
+			show_banner("Gegner hat %s zurückerobert" % level.objectives[e.a].name, Color(1.0, 0.45, 0.4))
 		EV_CAPTURE:
 			var idx: int = e.a
-			if e.b != 0:
-				show_banner("%s an die Verteidiger verloren" % level.objectives[idx].name)
-				return
 			stats.captures += 1
 			var left_over := level.objectives.size() - int(latest.stage)
 			if latest.free:
@@ -984,8 +1008,9 @@ func display_name(id: int) -> String:
 	return "Spieler %d" % id
 
 
-func show_banner(text: String) -> void:
+func show_banner(text: String, color := Color(1.0, 0.92, 0.6)) -> void:
 	banner = text
+	banner_color = color
 	banner_t = 3.5
 
 

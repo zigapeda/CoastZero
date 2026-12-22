@@ -26,12 +26,18 @@ pub const MODES: [(&str, &str); 2] = [
 
 /// So viele Ziele passen in Rundenstatus und Snapshot.
 pub const MAX_OBJECTIVES: usize = 5;
-/// Tiefer kommt niemand zu Fuß oder mit dem Panzer (Maps mit Höhenraster, Wasserspiegel 0).
-const DEEP: f32 = -1.2;
+/// Ab hier steht niemand mehr (Wasserspiegel 0): Menschen schwimmen, Bots und Panzer kehren um.
+pub const DEEP: f32 = -1.2;
+/// So tief hängen die Füße beim Schwimmen; der Kopf bleibt über Wasser.
+pub const SWIM_FEET: f32 = -1.3;
+/// Wer tiefer ist, taucht unter Brücken durch, statt auf ihnen zu stehen.
+const UNDER_DECK: f32 = -0.6;
 
 pub const WALK_SPEED: f32 = 5.0;
 pub const SPRINT_SPEED: f32 = 7.5;
 pub const WADE_FACTOR: f32 = 0.6;
+pub const SWIM_SPEED: f32 = 2.8;
+pub const SWIM_SPRINT: f32 = 4.0;
 pub const BODY_HALF: f32 = 0.4;
 /// Bloßes Berühren zählt nicht; so entscheiden f32 (Server) und f64 (Client) gleich.
 const SKIN: f32 = 0.001;
@@ -310,6 +316,12 @@ impl Level {
         y
     }
 
+    /// Worauf Menschen stehen oder schwimmen, abhängig von ihrer jetzigen Fußhöhe.
+    pub fn footing(&self, x: f32, z: f32, feet: f32) -> f32 {
+        let y = if feet < UNDER_DECK { self.ground(x, z) } else { self.height(x, z) };
+        y.max(SWIM_FEET)
+    }
+
     pub fn boat_height(&self, x: f32, z: f32) -> f32 {
         self.ground(x, z).max(0.0)
     }
@@ -382,9 +394,13 @@ impl Level {
     }
 
     /// Verschiebt einen quadratischen Grundriss (halbe Kante `half`) achsweise und blockiert an Quadern.
+    /// Tiefes Wasser sperrt; wer schon drin ist, kommt heraus.
     pub fn slide(&self, x: f32, z: f32, dx: f32, dz: f32, half: f32) -> (f32, f32) {
-        // Tiefes Wasser sperrt nur Raster-Maps achsweise; wer schon drin ist, kommt heraus.
         let guard = self.grid.is_some() && !self.footprint_deep(x, z, half);
+        self.slide_with(x, z, dx, dz, half, |x, z| guard && self.footprint_deep(x, z, half))
+    }
+
+    fn slide_with(&self, x: f32, z: f32, dx: f32, dz: f32, half: f32, barred: impl Fn(f32, f32) -> bool) -> (f32, f32) {
         let x_old = x;
         let mut x = x + dx;
         if dx != 0.0 {
@@ -394,7 +410,7 @@ impl Level {
                 }
             }
         }
-        if guard && self.footprint_deep(x, z, half) {
+        if barred(x, z) {
             x = x_old;
         }
         let z_old = z;
@@ -406,7 +422,7 @@ impl Level {
                 }
             }
         }
-        if guard && self.footprint_deep(x, z, half) {
+        if barred(x, z) {
             z = z_old;
         }
         (x, z)
@@ -418,8 +434,8 @@ impl Level {
             .any(|b| !b.overhead && x + half > b.min.x && x - half < b.max.x && z + half > b.min.z && z - half < b.max.z)
     }
 
-    /// Ein 30-Hz-Schritt der Fußbewegung.
-    pub fn move_infantry(&self, x: f32, z: f32, yaw: f32, buttons: u8, dt: f32) -> (f32, f32) {
+    /// Ein 30-Hz-Schritt der Fußbewegung von Menschen, auch schwimmend.
+    pub fn move_infantry(&self, x: f32, z: f32, feet: f32, yaw: f32, buttons: u8, dt: f32) -> (f32, f32) {
         let bit = |m: u8| if buttons & m != 0 { 1.0f32 } else { 0.0 };
         let mx = bit(BTN_RIGHT) - bit(BTN_LEFT);
         let mz = bit(BTN_FWD) - bit(BTN_BACK);
@@ -428,17 +444,21 @@ impl Level {
             return (x, z);
         }
         let mut speed = if buttons & BTN_UP != 0 { WALK_SPEED * 0.55 } else if buttons & BTN_SPRINT != 0 && mz > 0.0 { SPRINT_SPEED } else { WALK_SPEED };
-        if self.wading(x, z) {
+        if feet < DEEP {
+            speed = if buttons & BTN_SPRINT != 0 && mz > 0.0 { SWIM_SPRINT } else { SWIM_SPEED };
+        } else if self.wading(x, z) {
             speed *= WADE_FACTOR;
         }
         let (s, c) = (yaw.sin(), yaw.cos());
         let step = speed * dt / len;
         let dx = (-s * mz + c * mx) * step;
         let dz = (-c * mz - s * mx) * step;
-        let (x, z) = self.slide(x, z, dx, dz, BODY_HALF);
+        // Menschen schwimmen, aber steiler Fels hält auch sie auf.
+        let on_rock = self.too_steep(x, z);
+        let (x, z) = self.slide_with(x, z, dx, dz, BODY_HALF, |x, z| !on_rock && self.too_steep(x, z));
         (
             x.clamp(self.xmin + BODY_HALF, self.xmax - BODY_HALF),
-            z.clamp(self.zmin + BODY_HALF, self.wade),
+            z.clamp(self.zmin + BODY_HALF, self.zmax - BODY_HALF),
         )
     }
 
@@ -507,17 +527,30 @@ mod tests {
     }
 
     #[test]
-    fn the_river_can_only_be_crossed_on_bridges() {
+    fn the_river_can_be_crossed_on_bridges_or_swimming() {
         let l = Level::named("flusstal").unwrap();
         let bridge = l.objectives[1].clone();
         let run = |mut x: f32, mut z: f32| {
-            for _ in 0..900 {
-                (x, z) = l.move_infantry(x, z, -std::f32::consts::FRAC_PI_2, BTN_FWD, 1.0 / 30.0);
+            let mut feet = l.height(x, z);
+            let mut swam = 0;
+            for _ in 0..1200 {
+                (x, z) = l.move_infantry(x, z, feet, -std::f32::consts::FRAC_PI_2, BTN_FWD, 1.0 / 30.0);
+                feet = l.footing(x, z, feet);
+                assert!(feet >= SWIM_FEET);
+                swam += (feet < DEEP) as u32;
             }
-            x
+            (x, swam)
         };
-        assert!(run(bridge.x - 40.0, bridge.z) > bridge.x + 40.0, "über die Brücke");
-        assert!(run(bridge.x - 40.0, bridge.z + 25.0) < bridge.x, "neben der Brücke hält der Fluss auf");
+        let (x, swam) = run(bridge.x - 40.0, bridge.z);
+        assert!(x > bridge.x + 40.0 && swam == 0, "über die Brücke: {x} {swam}");
+        let (x, swam) = run(bridge.x - 40.0, bridge.z + 25.0);
+        assert!(x > bridge.x + 25.0 && swam > 60, "daneben schwimmend: {x} {swam}");
+        // Bots und Panzer hält das Wasser weiterhin auf.
+        let (mut x, mut z) = (bridge.x - 40.0, bridge.z + 25.0);
+        for _ in 0..900 {
+            (x, z) = l.slide(x, z, 0.1, 0.0, BODY_HALF);
+        }
+        assert!(x < bridge.x);
     }
 
     #[test]
@@ -542,7 +575,7 @@ mod tests {
         // Wer vom Start gerade auf das Silo zuläuft, bleibt am Fels hängen.
         let (mut x, mut z) = (l.spawns[0].x, l.spawns[0].z);
         for _ in 0..900 {
-            (x, z) = l.move_infantry(x, z, -std::f32::consts::FRAC_PI_2, BTN_FWD | BTN_SPRINT, 1.0 / 30.0);
+            (x, z) = l.move_infantry(x, z, l.height(x, z), -std::f32::consts::FRAC_PI_2, BTN_FWD | BTN_SPRINT, 1.0 / 30.0);
         }
         assert!(x < -25.0 && l.height(x, z) < 6.0, "{x} {z}");
     }
@@ -563,10 +596,13 @@ mod tests {
     #[test]
     fn the_carrier_docks_connect_to_the_deck() {
         let l = Level::builtin();
-        for (start, yaw, berth) in [(-44.0, std::f32::consts::FRAC_PI_2, -52.0), (-20.0, -std::f32::consts::FRAC_PI_2, -12.0)] {
+        for (start, yaw, berth) in [(-44.0f32, std::f32::consts::FRAC_PI_2, -52.0f32), (-20.0, -std::f32::consts::FRAC_PI_2, -12.0)] {
             let mut x = start;
             for _ in 0..60 {
-                (x, _) = l.move_infantry(x, 151.0, yaw, BTN_FWD, 1.0 / 30.0);
+                if (x - berth).abs() < 4.5 {
+                    break;
+                }
+                (x, _) = l.move_infantry(x, 151.0, l.height(x, 151.0), yaw, BTN_FWD, 1.0 / 30.0);
             }
             assert!((x - berth).abs() < 4.6 && !l.too_deep(x, 151.0), "kein Einstieg vom Deck zum Boot bei {berth}");
         }
@@ -578,14 +614,15 @@ mod tests {
         // Gegen die Brustwehr westlich des Strandkopfs laufen.
         let (mut x, mut z) = (-21.0, 32.0);
         for _ in 0..300 {
-            (x, z) = l.move_infantry(x, z, 0.0, BTN_FWD, 1.0 / 30.0);
+            (x, z) = l.move_infantry(x, z, 2.0, 0.0, BTN_FWD, 1.0 / 30.0);
         }
-        assert!((z - (25.0 + BODY_HALF)).abs() < 0.01, "z={z}");
-        let (mut x, mut z) = (-16.0, 70.0);
-        // Die Watgrenze trennt Strand und Träger.
-        for _ in 0..900 {
-            (x, z) = l.move_infantry(x, z, 0.0, BTN_BACK, 1.0 / 30.0);
+        // Vom Strand ins Meer geht es schwimmend weiter, unter dem Träger hindurch bis zum Kartenrand.
+        (x, z) = (-16.0, 70.0);
+        let mut feet = l.height(x, z);
+        for _ in 0..2400 {
+            (x, z) = l.move_infantry(x, z, feet, 0.0, BTN_BACK, 1.0 / 30.0);
+            feet = l.footing(x, z, feet);
         }
-        assert!((77.0..91.0).contains(&z) && !l.too_deep(x, z) && l.too_deep(x, z + 0.2), "z={z}");
+        assert!(z > 100.0 && feet == SWIM_FEET, "{x} {z} {feet}");
     }
 }
