@@ -161,25 +161,28 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 	_ip.text_submitted.connect(_connect_to)
 	direct.add_child(join)
 
-	var host := HostMenu.new(config.get_value("host", "rotation", ""), config.get_value("host", "mode", "ordered"))
-	host.host_requested.connect(func(rotation: String, mode: String) -> void:
+	var host := HostMenu.new(config.get_value("host", "rotation", ""), config.get_value("host", "mode", "ordered"),
+			config.get_value("host", "bots_per_player", HostMenu.DEFAULT_BOTS), config.get_value("host", "difficulty", 1))
+	host.host_requested.connect(func(rotation: String, mode: String, bots_per_player: int, difficulty: int) -> void:
 		var saved := ConfigFile.new()
 		saved.load(SETTINGS)
 		saved.set_value("host", "rotation", rotation)
 		saved.set_value("host", "mode", mode)
+		saved.set_value("host", "bots_per_player", bots_per_player)
+		saved.set_value("host", "difficulty", difficulty)
 		saved.save(SETTINGS)
 		host.set_busy(true)
-		await _start_host(rotation, mode)
+		await _start_host(rotation, mode, bots_per_player, difficulty)
 		host.set_busy(false))
 	column.add_child(host)
 
 
 ## rotation: eine Map oder die ganze Mapreihenfolge, wie sie `--map` des Servers erwartet.
-func _start_host(rotation: String, mode: String) -> void:
+func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEFAULT_BOTS, difficulty := 1) -> void:
 	if _game != null or _starting_host:
 		return
 	var port := LanBrowser.DEFAULT_PORT
-	var error := _hosted.start(rotation, mode, port)
+	var error := _hosted.start(rotation, mode, bots_per_player, difficulty, port)
 	if not error.is_empty():
 		_message.text = error
 		return

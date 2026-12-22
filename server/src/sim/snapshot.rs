@@ -60,7 +60,7 @@ impl World {
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);
-            let rocket = s.bot.as_ref().is_some_and(|b| b.rocket);
+            let rocket = s.bot.is_some() && s.class == Class::Engineer;
             w.u8(s.id);
             w.u8(s.alive as u8
                 | (s.bot.is_some() as u8) << 1
@@ -74,7 +74,7 @@ impl World {
             w.angle(s.yaw);
             w.tilt(s.pitch);
             // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden
-            w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3 | ((!s.alive && s.down_t > 0.0) as u8) << 4);
+            w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3 | ((!s.alive && s.human.is_some() && s.down_t > 0.0) as u8) << 4);
         }
 
         w.u8(self.vehicles.len() as u8);
@@ -95,7 +95,8 @@ impl World {
         w.u8(self.devices.len() as u8);
         for d in &self.devices {
             w.u8(d.id);
-            w.u8(d.kind);
+            // Bit 7: Gerät der Bots
+            w.u8(d.kind | (d.team == TEAM_BOTS) as u8 * 0x80);
             w.pos(d.pos);
         }
 

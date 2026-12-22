@@ -3,7 +3,7 @@ extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
 const MAGIC := 0x5A43
-const VERSION := 7
+const VERSION := 8
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -286,7 +286,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	for i in n:
 		var id := b.get_u8()
 		var dkind := b.get_u8()
-		devices[id] = {"type": dkind, "pos": _pos(b)}
+		devices[id] = {"type": dkind & 0x7F, "bot": (dkind & 0x80) != 0, "pos": _pos(b)}
 	s.devices = devices
 
 	var events: Array = []

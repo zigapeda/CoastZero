@@ -253,6 +253,11 @@ impl Nav {
         self.center(best)
     }
 
+    /// Steht hier jemand auf dem Wegenetz? Simse und Trümmerkanten ohne Rückweg gehören nicht dazu.
+    pub fn on_net(&self, p: V3) -> bool {
+        self.floors.as_ref().is_none_or(|f| f.nearest(p).is_some_and(|n| (f.nodes[n].y - p.y).abs() < 1.0))
+    }
+
     pub fn reachable(&self, field: usize, p: V3) -> bool {
         if let Some(floors) = &self.floors {
             return floors.nearest(p).is_some_and(|n| self.fields[field][n] != UNREACHED);

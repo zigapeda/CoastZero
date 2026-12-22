@@ -5,6 +5,7 @@ pub mod combat;
 pub mod gear;
 pub mod round;
 pub mod snapshot;
+pub mod tactics;
 pub mod vehicles;
 
 #[cfg(test)]
@@ -23,6 +24,11 @@ pub const TEAM_PLAYERS: u8 = 0;
 pub const TEAM_BOTS: u8 = 1;
 pub const MAX_HUMANS: usize = 16;
 pub const MAX_BOTS: usize = 48;
+/// Standardverhältnis, damit weitere Menschen die Runde nicht leichter machen.
+pub const BOTS_PER_PLAYER: usize = 3;
+pub const MAX_DIFFICULTY: u8 = 3;
+/// Gefallene Bots kommen frühestens danach zurück; so lange kann ein Bot-Sanitäter sie retten.
+pub const BOT_DOWN_SECS: f32 = 12.0;
 pub const FIRST_BOT_ID: u8 = 32;
 /// Positionshistorie für die Lag-Kompensation.
 pub const HISTORY: usize = 16;
@@ -42,12 +48,12 @@ pub const SPAWN_BASE: u8 = 1;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Feste Anzahl bzw. bei `auto_bots` die Obergrenze.
+    /// Feste Anzahl bzw. mit `bots_per_player` die Obergrenze.
     pub bots: usize,
-    /// Verteidigung nach Spielerzahl skalieren: 8 Bots solo, +3 je weiterer Person.
-    pub auto_bots: bool,
+    /// So viele Bots je Mensch; None = feste Anzahl.
+    pub bots_per_player: Option<usize>,
     pub max_players: usize,
-    /// 0 = Bots richten keinen Schaden an, 1 = normal, 2 = hart.
+    /// 0 = Bots richten keinen Schaden an, 1 = normal, 2 = schwer, 3 = extrem (siehe `tactics::skill`).
     pub difficulty: u8,
     pub tickets: u32,
     pub time_limit_s: u32,
@@ -64,7 +70,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             bots: 18,
-            auto_bots: false,
+            bots_per_player: None,
             max_players: 8,
             difficulty: 1,
             tickets: 30,
@@ -148,7 +154,7 @@ pub struct Soldier {
     pub hp: f32,
     pub alive: bool,
     pub respawn_t: f32,
-    /// Restliche Liegezeit; nur bei Menschen.
+    /// Restliche Liegezeit, in der ein Sanitäter des eigenen Teams helfen kann.
     pub down_t: f32,
     pub slot: u8,
     /// Magazine von Hauptwaffe und Pistole.
@@ -160,6 +166,8 @@ pub struct Soldier {
     pub stowed_cd: f32,
     /// Von einem Bewegungssensor erfasst.
     pub spotted: bool,
+    /// Von einem Sensor der Bots erfasst.
+    pub exposed: bool,
     pub reload_t: f32,
     pub cooldown: f32,
     pub ability_cd: f32,
@@ -378,6 +386,7 @@ impl World {
             recharge: [0.0; 2],
             stowed_cd: 0.0,
             spotted: false,
+            exposed: false,
             reload_t: 0.0,
             cooldown: 0.0,
             ability_cd: 0.0,
@@ -452,9 +461,7 @@ impl World {
                     s.ammo[(s.slot != 0) as usize] = gun(s.class, s.slot).magazine;
                 }
             }
-            if s.human.is_some() {
-                s.step_supply();
-            }
+            s.step_supply();
         }
 
         for cd in &mut self.reinforce_cd {
