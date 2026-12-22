@@ -40,8 +40,8 @@ ist `a` der Zielindex und `b` die einnehmende Fraktion (0 Spieler, 1 Bots).
 jedem Snapshot auf den Serverstand und spielt unbestätigte Kommandos neu ab. Andere Figuren und
 Fahrzeuge werden ca. 100 ms verzögert interpoliert. Für Handwaffen spult der Server Ziele auf den
 dargestellten Tick zurück (höchstens 8 Ticks). Fahrzeuge werden nicht vorhergesagt.
-Fahrzeugart 4 ist ein ortsfestes Geschütz, Fahrzeugart 5 eine ortsfeste Flak. Bei beiden
-trägt das Nickfeld die Rohrneigung. Drehwinkel des Unterbaus und Turmwinkel bleiben getrennt.
+Die Fahrzeugarten 4 (Flugplatz-Flak), 5 (Festgeschütz) und 6 (Küstenflak) sind ortsfest.
+Ihr Nickfeld trägt die Rohrneigung. Drehwinkel des Unterbaus und Turmwinkel bleiben getrennt.
 
 **Vertrauen:** Für ein LAN unter Bekannten gedacht. Der Server begrenzt Bewegung, Kadenz, Kommandorate
 und Rückspulzeit; es gibt keine Verschlüsselung oder Anmeldung. Nicht ins Internet freigeben.

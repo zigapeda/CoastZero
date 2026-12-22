@@ -5,6 +5,8 @@ extends RefCounted
 
 const DIR := "res://level"
 const DEFAULT := "coast"
+## Anzeigenamen; Reihenfolge wie MAPS im Server.
+const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
 ## Kantenlänge der Suchfelder für Quader und ihr Rand.
@@ -132,8 +134,9 @@ func parse(text: String) -> void:
 			"spawn":
 				if p[1].to_int() == 0:
 					base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
-			"vehicle", "botvehicle":
-				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float()})
+			"vehicle", "botvehicle", "reservevehicle":
+				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(),
+					"needs": p[5].to_int() if p[0] == "vehicle" and p.size() > 5 else -1})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
 	if has_grid():

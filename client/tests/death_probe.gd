@@ -102,6 +102,11 @@ func _map_only() -> void:
 	_fake_dead = true
 	_fake_done = 7
 	await _wait(0.5)
+	# Jedes Serverpaket stellt für ein Bild den echten Zustand her; ein Bild mit offener Karte abwarten.
+	for i in 60:
+		await get_tree().process_frame
+		if game.deploying() and game.camera.projection == Camera3D.PROJECTION_ORTHOGONAL and game.camera.position.y == 200.0:
+			break
 	var seen := get_viewport().get_visible_rect().grow(-30)
 	_check(game.deploying() and game.spawn_points().size() == 4, "Karte mit Basis und drei Zielen")
 	for p in game.spawn_points():

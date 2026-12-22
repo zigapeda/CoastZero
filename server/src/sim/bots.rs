@@ -573,9 +573,8 @@ impl World {
             1 => 7.0,
             _ => 11.0,
         };
-        // Gegen gepanzerte Fahrzeuge richtet das Gewehr nichts aus.
         let vehicle_damage = match foe {
-            Foe::Vehicle(v) if self.vehicles[v].kind != vehicles::KIND_TANK && diff > 0 => 4.0,
+            Foe::Vehicle(v) if diff > 0 => vehicles::rifle_damage(self.vehicles[v].kind),
             Foe::Vehicle(_) => 0.001,
             _ => 0.0,
         };
@@ -627,7 +626,9 @@ impl World {
         let spot = self.level.guards[self.bot_destination(i).0];
         let (target, t) = (b.last_known, b.mode_t);
         let leashed = (s.pos.x - spot.x).hypot(s.pos.z - spot.z) > LEASH;
-        let arrived = if leashed || t > 7.0 {
+        // Flakschützen bleiben am Geschütz, statt einem Flugzeug nachzulaufen.
+        let gunner = matches!(b.foe, Some(Foe::Vehicle(_))) && self.mans_flak(spot);
+        let arrived = if leashed || gunner || t > 7.0 {
             true
         } else if t > 0.8 {
             self.bot_walk(i, target.x, target.z)

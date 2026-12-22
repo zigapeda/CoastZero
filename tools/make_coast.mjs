@@ -83,6 +83,7 @@ const box = (...values) => lines.push(`box ${values.join(' ')}`);
 const roof = (...values) => lines.push(`roof ${values.join(' ')}`);
 const vehicle = (...values) => lines.push(`vehicle ${values.join(' ')}`);
 const botVehicle = (...values) => lines.push(`botvehicle ${values.join(' ')}`);
+const reserveVehicle = (...values) => lines.push(`reservevehicle ${values.join(' ')}`);
 
 for (const [step, key, row] of [[3, 'grid', 'r'], [2, 'paint', 'p']]) {
     const grid = key === 'grid';
@@ -112,15 +113,15 @@ box(-22, 181, 5, 15, 5.2, 8);
 box(-22, 181, 2, 3, 10.5, 7);
 box(43, 170, 8, 15, 4.5, 8);
 box(43, 177, 2, 2, 8.5, 7);
-vehicle(0, -52, 151, 0, 18);
+reserveVehicle(0, -52, 151, 0, 18);
 vehicle(0, -12, 151, 0);
 vehicle(1, 21, 54, 0);
-vehicle(2, -24, 201, 0, 22);
-vehicle(3, -34, 210, 0, 25);
-vehicle(4, -23, 134, 0);
-vehicle(5, -42, 212, 180);
-vehicle(4, 43, 145, 0);
-vehicle(5, 43, 191, 0);
+reserveVehicle(2, -24, 201, 0, 22);
+reserveVehicle(3, -34, 210, 0, 25);
+vehicle(5, -23, 134, 0);
+vehicle(6, -42, 212, 180);
+vehicle(5, 43, 145, 0);
+vehicle(6, 43, 191, 0);
 botVehicle(1, -35, 18, 180);
 botVehicle(2, 31, -8, 180);
 
@@ -128,7 +129,7 @@ lines.push('# Strand. Sperren bleiben zwischen den beiden Auffahrten befahrbar.'
 for (let i = 0; i < 32; i++) {
     const x = -139 + i * 9;
     if (Math.abs(x + 17) < 9 || Math.abs(x - 23) < 9) continue;
-    box(x, 60 + (i * 13 % 3) * 3, 2.1, 2.1, 1.4, 11);
+    box(x, 60 + (i * 13 % 3) * 3, 2.1, 2.1, 1.4, 16);
 }
 for (const [x, z] of [[-111, 32], [-78, 43], [-42, 46], [4, 50], [38, 44], [82, 45], [114, 35]]) {
     box(x, z, 7, 1.1, 1.05, 3);
@@ -154,8 +155,8 @@ for (const [center, sign] of [[-62, -1], [60, 1]]) {
     box(center + sign * 9, z + 1, 4, 1.0, 1.1, 3);
     box(center - sign * 9, z - 3, 3, 1.0, 1.1, 3);
     box(center + sign * 8, z + 16, 6, 1.2, 1.0, 3);
-    botVehicle(4, center, z + 4, 180);
-    botVehicle(5, center + sign * 14, z + 17, 180);
+    botVehicle(5, center, z + 4, 180);
+    botVehicle(6, center + sign * 14, z + 17, 180);
 }
 for (const [a, b] of [[-151, -83], [-49, 48], [80, 156]]) {
     for (let x = a; x < b; x += 8) {
