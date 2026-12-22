@@ -106,6 +106,10 @@ func _ready() -> void:
 		"flak":
 			_steps = [["join", 1], ["board", 4], ["drive", {"buttons": 0, "secs": 1.5, "yaw": 0.8, "pitch": -0.1, "name": "Flak bemannt"}], ["shot", "60_flak_flach"],
 				["drive", {"buttons": FIRE, "secs": 1.5, "yaw": 0.8, "pitch": 0.7, "name": "Flak feuert"}], ["shot", "61_flak_hoch"], ["leave"]]
+		"schwimmen_fluss":
+			_steps = [["join", 1], ["walk", -27.0, 25.0], ["swim", 13.0, 25.0], ["shot", "70_fluss"], ["swim", 50.0, 25.0, 60]]
+		"schwimmen_meer":
+			_steps = [["join", 1], ["walk", 8.0, 88.0], ["swim", 8.0, 125.0, 150], ["shot", "71_meer"], ["swim", 8.0, 84.0, 150]]
 		"frei":
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
@@ -317,6 +321,18 @@ func _run_step(step: Array) -> bool:
 			else:
 				var at: Vector3 = _game.latest.vehicles[target].pos
 				_walk_to(Vector2(at.x, at.z), 1.0)
+			return false
+		"swim":
+			# Geradeaus durchs Wasser, ohne den Umweg über die Brücke.
+			var here := Vector2(_game._pred.x, _game._pred.y)
+			var goal := Vector2(step[1], step[2])
+			_data.wet = int(_data.get("wet", 0)) + int(_game.swimming())
+			if here.distance_to(goal) < 1.5:
+				var need: int = step[3] if step.size() > 3 else 1
+				_check(_data.wet >= need and _game.stats.corrections == 0, "Geschwommen: %d Takte, Korrekturen %d" % [_data.wet, _game.stats.corrections])
+				return true
+			_game.yaw = atan2(-(goal.x - here.x), -(goal.y - here.y))
+			_data.buttons = FWD | SPRINT
 			return false
 		"leave":
 			if not me.in_vehicle:

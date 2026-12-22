@@ -120,7 +120,7 @@ func paint(c: Control) -> void:
 		c.draw_arc(mid, 90.0, screen_angle - 0.35, screen_angle + 0.35, 12, Color(1.0, 0.15, 0.1, minf(1.0, game.damage_t)), 9.0)
 
 	if game.banner_t > 0.0:
-		_text(c, Vector2(mid.x, size.y * 0.24), game.banner, 26, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.24), game.banner, 26, game.banner_color, HORIZONTAL_ALIGNMENT_CENTER)
 	_revive_hint(c, size, me)
 	var reach := game.vehicle_in_reach()
 	if reach >= 0:
@@ -155,7 +155,7 @@ func paint(c: Control) -> void:
 
 
 func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
-	if not me.alive or game.scoped:
+	if not me.alive or game.scoped or game.swimming():
 		return
 	var opacity := 1.0 if me.in_vehicle else 1.0 - smoothstep(0.0, 0.8, game.ads_blend)
 	if opacity <= 0.0:
@@ -207,10 +207,16 @@ func _objectives(c: Control, size: Vector2, s: Dictionary) -> void:
 	for i in game.level.objectives.size():
 		var done := game.goal_done(i)
 		var active := game.goal_open(i)
-		var color := Color(0.55, 0.8, 1.0) if done else (Color.WHITE if active else Color(0.65, 0.65, 0.65))
+		var attacked := game.goal_attacked(i)
+		# Blau gehört uns, Rot dem Gegner; noch gesperrte Ziele sind blasser.
+		var color := Color(0.55, 0.8, 1.0) if done else (Color(1.0, 0.55, 0.48) if active else Color(0.8, 0.55, 0.52))
 		_text(c, Vector2(x + w / 2.0, 22), "%s  %s" % [game.level.labels[i], game.level.objectives[i].name], 16, color, HORIZONTAL_ALIGNMENT_CENTER)
-		_bar(c, Rect2(x, 30, w, 8), 1.0 if done else s.progress[i], Color(0.25, 0.55, 0.85))
-		if active and s.contested & (1 << i):
+		var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.012) if attacked else 1.0
+		c.draw_rect(Rect2(x, 30, w, 8), Color(0.82 * pulse, 0.2 * pulse, 0.16 * pulse) if active or done else Color(0.5, 0.2, 0.18))
+		c.draw_rect(Rect2(x, 30, w * s.progress[i], 8), Color(0.25, 0.55, 0.85))
+		if attacked:
+			_text(c, Vector2(x + w / 2.0, 54), "Gegner nimmt ein", 14, Color(1.0, 0.4, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
+		elif active and s.contested & (1 << i):
 			_text(c, Vector2(x + w / 2.0, 54), "umkämpft", 14, Color(1.0, 0.6, 0.3), HORIZONTAL_ALIGNMENT_CENTER)
 		x += w + 10
 	_text(c, Vector2(16, 26), "Nachschub %d" % s.tickets, 20)
@@ -239,7 +245,9 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 		_text(c, Vector2(16, y + 14), "F – Teamheilung bereit" if ready else "Teamheilung in %.0f s" % ceilf(me.ability), 16, Color(0.5, 1.0, 0.6) if ready else Color(0.7, 0.7, 0.7))
 	var v := game.my_vehicle()
 	if v.is_empty():
-		if me.alive:
+		if game.swimming():
+			_text(c, Vector2(size.x - 16, y), "Schwimmen – keine Waffen · Umschalt schneller", 17, Color(0.7, 0.9, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
+		elif me.alive:
 			_loadout(c, size, me)
 		return
 	var seat := "Fahrer" if me.seat == 0 else "Mitfahrer"
@@ -396,7 +404,7 @@ func _markers(c: Control, size: Vector2) -> void:
 		if not e.alive:
 			_text(c, p + Vector2(0, 16), ("wiederbeleben" if game.me.cls == 2 else "am Boden") if e.down else "ausgefallen", 15 if e.down else 12, Color(0.5, 1.0, 0.6) if e.down and game.me.cls == 2 else Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
 	for i in game.level.objectives.size():
-		if game.goal_open(i):
+		if game.goal_open(i) or game.goal_attacked(i):
 			_goal_marker(c, size, i)
 
 
@@ -415,7 +423,7 @@ func _goal_marker(c: Control, size: Vector2, i: int) -> void:
 	if (game.scoped or game.ads_blend > 0.5) and p.distance_to(size * 0.5) < 70.0:
 		return
 	var meters := Vector2(o.x - game.camera.position.x, o.z - game.camera.position.z).length()
-	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 0), p + Vector2(0, 9), p + Vector2(-8, 0)]), Color(1.0, 0.85, 0.3, 0.9))
+	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 0), p + Vector2(0, 9), p + Vector2(-8, 0)]), Color(1.0, 0.3, 0.25) if game.goal_attacked(i) else Color(1.0, 0.85, 0.3, 0.9))
 	_text(c, p + Vector2(0, 26), "%s · %d m" % [game.level.labels[i], meters], 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 
 

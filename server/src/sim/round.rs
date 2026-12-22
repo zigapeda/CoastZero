@@ -64,6 +64,11 @@ impl Round {
     pub fn is_open(&self, k: usize) -> bool {
         k < self.stages && !self.done[k] && (self.free_order || k == self.stage)
     }
+
+    /// Kann der Gegner das Ziel zurückholen? Bei fester Reihenfolge nur das zuletzt eroberte.
+    pub fn can_fall(&self, k: usize) -> bool {
+        k < self.stages && self.done[k] && (self.free_order || k + 1 == self.stage)
+    }
 }
 
 impl World {
@@ -172,7 +177,11 @@ impl World {
                 }
             }
         }
-        if captured {
+        let mut lost = false;
+        for k in 0..self.level.objectives.len() {
+            lost |= self.round.can_fall(k) && self.step_defence(k);
+        }
+        if captured || lost {
             if self.round.stage >= self.level.objectives.len() {
                 self.finish(Phase::Won);
                 return;
@@ -212,12 +221,37 @@ impl World {
         }
     }
 
-    /// Fortschritt eines offenen Ziels; true, wenn es gerade gefallen ist.
-    fn step_objective(&mut self, k: usize) -> bool {
+    /// Menschen und Bots im Kreis eines Ziels und dessen Mitte.
+    fn presence(&self, k: usize) -> (i32, i32, V3) {
         let obj = &self.level.objectives[k];
         let count = |team: u8| self.soldiers.iter().filter(|s| s.team == team && self.on_objective(s, obj)).count() as i32;
-        let (a, d) = (count(TEAM_PLAYERS), count(TEAM_BOTS));
-        let at = v3(obj.x, self.level.height(obj.x, obj.z), obj.z);
+        (count(TEAM_PLAYERS), count(TEAM_BOTS), v3(obj.x, self.level.height(obj.x, obj.z), obj.z))
+    }
+
+    /// Eroberte Ziele fallen zurück, solange mehr Bots als Menschen im Kreis stehen; true beim Verlust.
+    fn step_defence(&mut self, k: usize) -> bool {
+        let (a, d, at) = self.presence(k);
+        // Bei eroberten Zielen heißt das Bit: Der Gegner nimmt es gerade ein.
+        self.round.contested |= ((d > a) as u8) << k;
+        let p = &mut self.round.progress[k];
+        if d > a {
+            *p -= DT / self.cfg.capture_secs * (d - a).min(3) as f32;
+        } else if d == 0 || a > d {
+            *p = (*p + if a > d { DT / self.cfg.capture_secs * (a - d).min(3) as f32 } else { DT / 40.0 }).min(1.0);
+        }
+        if *p > 0.0 {
+            return false;
+        }
+        *p = 0.0;
+        self.round.done[k] = false;
+        self.round.stage -= 1;
+        self.event(EV_CAPTURE, k as u8, 1, at, at);
+        true
+    }
+
+    /// Fortschritt eines offenen Ziels; true, wenn es gerade gefallen ist.
+    fn step_objective(&mut self, k: usize) -> bool {
+        let (a, d, at) = self.presence(k);
         self.round.contested |= ((a > 0 && a <= d) as u8) << k;
         let p = &mut self.round.progress[k];
         if a > d {

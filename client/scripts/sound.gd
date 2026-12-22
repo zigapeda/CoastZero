@@ -199,7 +199,7 @@ func on_event(e: Dictionary, game: Game) -> void:
 		Game.EV_REVIVE:
 			_world("zap", e.from, -9.0)
 		Game.EV_CAPTURE:
-			_local("heal", -12, 1.33)
+			_local("heal", -12, 0.6 if e.b == 1 else 1.33)
 
 
 func update_player(game: Game) -> void:
@@ -216,7 +216,7 @@ func update_player(game: Game) -> void:
 		else:
 			_local("bolt", -15, 1.05)
 	var pos: Vector3 = me.pos
-	var air := pos.y > game.level.height(pos.x, pos.z) + 0.04
+	var air := pos.y > game.level.footing(pos.x, pos.z, pos.y) + 0.04
 	if _last.distance_to(pos) > 3.0:
 		_stride = 0.0
 	elif air != _airborne:
@@ -224,7 +224,7 @@ func update_player(game: Game) -> void:
 		if air:
 			_step(game, pos, -18)
 		else:
-			_local("land", -12, _rng.randf_range(0.95, 1.05))
+			_local("splash1" if game.swimming() else "land", -12, _rng.randf_range(0.95, 1.05))
 	elif not air:
 		_stride += Vector2(pos.x - _last.x, pos.z - _last.z).length()
 		if _stride >= 1.65:

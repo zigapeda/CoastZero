@@ -201,6 +201,11 @@ impl World {
         x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && !l.too_deep(x, z) && !l.overlaps_block(x, z, BODY_HALF)
     }
 
+    fn swimmable(&self, x: f32, z: f32) -> bool {
+        let l = &self.level;
+        x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && z < l.zmax - 1.0 && l.height(x, z) < DEEP && !l.overlaps_block(x, z, BODY_HALF)
+    }
+
     /// Freier Platz neben dem Fahrzeug bzw. am Boden darunter (abstrahierter Fallschirm).
     pub fn exit_spot(&self, k: usize) -> Option<(f32, f32)> {
         let v = &self.vehicles[k];
@@ -231,9 +236,10 @@ impl World {
                 }
             }
         }
-        candidates
-            .into_iter()
-            .find(|(x, z)| self.standable(*x, *z) && (airborne || (v.pos.x - x).hypot(v.pos.z - z) <= 16.0))
+        let near = |x: f32, z: f32| airborne || (v.pos.x - x).hypot(v.pos.z - z) <= 16.0;
+        let land = candidates.iter().find(|(x, z)| self.standable(*x, *z) && near(*x, *z));
+        // Kein Ufer in der Nähe: schwimmen.
+        land.or_else(|| candidates.iter().find(|(x, z)| self.swimmable(*x, *z) && near(*x, *z))).copied()
     }
 
     pub fn exit_vehicle(&mut self, i: usize) -> bool {
@@ -244,7 +250,7 @@ impl World {
             return false;
         };
         self.vacate_seat(i);
-        let y = self.level.height(x, z);
+        let y = self.level.height(x, z).max(SWIM_FEET);
         let s = &mut self.soldiers[i];
         s.pos = v3(x, y, z);
         s.history = [s.pos; HISTORY];
@@ -272,7 +278,7 @@ impl World {
             let v = &self.vehicles[k];
             // Ohne freien Platz: an der Küste ins flache Wasser, sonst neben den Startplatz.
             let (x, z) = spot.unwrap_or(if self.level.grid.is_some() { (v.home.x, v.home.z) } else { (v.pos.x, self.level.wade - 1.0) });
-            let y = self.level.height(x, z);
+            let y = self.level.height(x, z).max(SWIM_FEET);
             self.soldiers[i].pos = v3(x, y, z);
             self.soldiers[i].history = [self.soldiers[i].pos; HISTORY];
             self.damage_soldier(i, 40.0, 0, center, center);

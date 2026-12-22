@@ -575,14 +575,94 @@ fn boat_stays_in_water_and_crew_disembarks_at_the_beach() {
 }
 
 #[test]
-fn leaving_a_boat_far_out_at_sea_is_refused() {
+fn leaving_a_boat_far_out_at_sea_means_swimming() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_BOAT);
     w.vehicles[k].pos = v3(0.0, 0.0, 130.0);
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
-    assert!(p.me(&w).vehicle.is_some());
+    assert!(p.me(&w).vehicle.is_none() && p.me(&w).swimming(), "{:?}", p.me(&w).pos);
+    // Keine Waffen im Wasser, langsame Fahrt, und an Land geht es normal weiter.
+    let ammo = p.me(&w).ammo;
+    let z = p.me(&w).pos.z;
+    p.cmd.shot += 1;
+    p.cmd.yaw = 0.0;
+    p.cmd.buttons = BTN_FWD | BTN_FIRE;
+    p.cmd.stance = STANCE_JUMP | STANCE_CROUCH;
+    p.run(&mut w, 30);
+    let me = p.me(&w);
+    assert!((z - me.pos.z - SWIM_SPEED).abs() < 0.1 && me.pos.y == SWIM_FEET && !me.crouching, "{:?}", me.pos);
+    assert_eq!(me.ammo, ammo);
+    p.cmd.stance = 0;
+    p.run(&mut w, 30 * 14);
+    assert!(!p.me(&w).swimming() && p.me(&w).ammo[0] < ammo[0]);
+}
+
+#[test]
+fn stepping_off_a_bridge_falls_into_the_river() {
+    let mut w = world(Config { map: "flusstal", ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let deck = w.level.decks.iter().find(|d| w.level.footing(d.x, d.z, -1.3) == SWIM_FEET && (0..12).all(|i| !w.level.overlaps_block(d.x - d.sin * i as f32, d.z + d.cos * i as f32, BODY_HALF))).expect("Brücke ohne Geländer");
+    let (x, z, top) = (deck.x, deck.z, deck.y);
+    let across = deck.sin.atan2(-deck.cos);
+    p.place(&mut w, x, z);
+    p.cmd.yaw = across;
+    p.cmd.buttons = BTN_FWD;
+    let mut airborne = 0;
+    for _ in 0..120 {
+        p.run(&mut w, 1);
+        let y = p.me(&w).pos.y;
+        airborne += (y < top - 0.2 && y > SWIM_FEET + 0.2) as u32;
+        if p.me(&w).swimming() {
+            break;
+        }
+    }
+    assert!(p.me(&w).swimming() && airborne >= 5, "{:?} {airborne}", p.me(&w).pos);
+    // Unter der Brücke hindurch zurück, ohne auf die Fahrbahn zu springen.
+    p.cmd.yaw = across + std::f32::consts::PI;
+    for _ in 0..60 {
+        p.run(&mut w, 1);
+        assert!(p.me(&w).swimming(), "{:?}", p.me(&w).pos);
+    }
+}
+
+/// Stellt einen harmlosen Bot fest in den Kreis eines Ziels.
+fn occupy(w: &mut World, p: &mut Pilot, bot: usize, k: usize, ticks: usize) {
+    let id = w.soldiers[bot].id;
+    for _ in 0..ticks {
+        let (x, z) = (w.level.objectives[k].x, w.level.objectives[k].z);
+        let y = w.level.height(x, z);
+        if let Some(i) = w.index_of(id) {
+            w.soldiers[i].pos = v3(x, y, z);
+        }
+        p.run(w, 1);
+    }
+}
+
+#[test]
+fn bots_on_a_captured_objective_take_it_back() {
+    for free_order in [true, false] {
+        let mut w = world(Config { capture_secs: 2.0, map: "flusstal", free_order, ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        stand_on_objective(&mut w, &mut p, 0);
+        p.run(&mut w, 70);
+        assert!(w.round.done[0] && w.round.stage == 1);
+        let home = w.level.spawns[0];
+        p.place(&mut w, home.x, home.z);
+        let bot = add_bot_at(&mut w, home.x, home.z);
+        w.cfg.difficulty = 0;
+        occupy(&mut w, &mut p, bot, 0, 30);
+        assert!(w.round.done[0] && w.round.contested & 1 != 0 && w.round.progress[0] < 0.6);
+        let mut reported = false;
+        for _ in 0..40 {
+            occupy(&mut w, &mut p, bot, 0, 1);
+            reported |= w.events.iter().any(|e| e.kind == EV_CAPTURE && (e.a, e.b) == (0, 1));
+        }
+        assert!(!w.round.done[0] && w.round.stage == 0 && w.round.progress[0] < 0.1);
+        assert!(reported);
+        assert!(w.round.is_open(0) && w.round.phase == round::Phase::Play);
+    }
 }
 
 #[test]
@@ -815,7 +895,7 @@ fn aiming_and_crouching_override_sprint() {
         let mut w = world(quiet());
         let mut p = Pilot::join(&mut w, "A", class);
         let start = p.me(&w).pos;
-        let walk = start.z - w.level.move_infantry(start.x, start.z, 0.0, BTN_FWD, DT).1;
+        let walk = start.z - w.level.move_infantry(start.x, start.z, start.y, 0.0, BTN_FWD, DT).1;
         p.cmd.buttons = BTN_FWD | BTN_UP | BTN_SPRINT;
         p.cmd.stance = STANCE_JUMP;
         p.run(&mut w, 1);
@@ -1201,7 +1281,7 @@ fn free_order_spreads_bots_and_moves_only_the_defeated_garrison() {
 }
 
 #[test]
-fn jumping_on_flusstal_follows_slopes_and_cannot_cross_the_river() {
+fn jumping_on_flusstal_follows_slopes_and_ends_in_the_river() {
     let mut w = world(Config { map: "flusstal", ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let bridge = w.level.objectives[1].clone();
@@ -1216,16 +1296,14 @@ fn jumping_on_flusstal_follows_slopes_and_cannot_cross_the_river() {
             p.run(&mut w, 1);
             let pos = p.me(&w).pos;
             let over = pos.y - w.level.height(pos.x, pos.z);
-            assert!((-0.001..4.0).contains(&over), "{pos:?} {over}");
-            assert!(!w.level.too_deep(pos.x, pos.z), "im Fluss: {pos:?}");
+            assert!((-0.001..4.5).contains(&over) && pos.y >= SWIM_FEET, "{pos:?} {over}");
         }
         p.cmd.stance = 0;
         p.cmd.buttons = 0;
         p.run(&mut w, 60);
         let pos = p.me(&w).pos;
-        assert!((pos.y - w.level.height(pos.x, pos.z)).abs() < 0.001 && p.me(&w).vy == 0.0);
+        assert!((pos.y - w.level.footing(pos.x, pos.z, pos.y)).abs() < 0.001 && p.me(&w).vy == 0.0);
     }
-    assert!(p.me(&w).pos.x < bridge.x);
 }
 
 /// Slot wählen, Waffe ziehen lassen und einmal auslösen.

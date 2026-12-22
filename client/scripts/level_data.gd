@@ -9,6 +9,10 @@ const DEFAULT := "coast"
 const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
+const SWIM_FEET := -1.3
+const UNDER_DECK := -0.6
+const SWIM_SPEED := 2.8
+const SWIM_SPRINT := 4.0
 ## Kantenlänge der Suchfelder für Quader und ihr Rand.
 const BUCKET := 16.0
 const BUCKET_MARGIN := 1.0
@@ -195,6 +199,11 @@ func height(x: float, z: float) -> float:
 	return y
 
 
+## Worauf Menschen stehen oder schwimmen, abhängig von ihrer jetzigen Fußhöhe.
+func footing(x: float, z: float, feet: float) -> float:
+	return maxf(ground(x, z) if feet < UNDER_DECK else height(x, z), SWIM_FEET)
+
+
 func too_deep(x: float, z: float) -> bool:
 	return z > wade or (has_grid() and height(x, z) < DEEP)
 
@@ -229,7 +238,6 @@ func ground(x: float, z: float) -> float:
 ## Liefert (x, z) nach achsweiser Verschiebung mit Quaderkollision.
 func slide(x: float, z: float, dx: float, dz: float, half: float) -> Vector2:
 	var near: Array = _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), [])
-	var guard := has_grid() and not too_deep(x, z)
 	var nx := x + dx
 	if dx != 0.0:
 		for b: Dictionary in near:
@@ -237,8 +245,6 @@ func slide(x: float, z: float, dx: float, dz: float, half: float) -> Vector2:
 			var hi: Vector3 = b.max
 			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN:
 				nx = lo.x - half if dx > 0.0 else hi.x + half
-	if guard and too_deep(nx, z):
-		nx = x
 	var nz := z + dz
 	if dz != 0.0:
 		for b: Dictionary in near:
@@ -246,29 +252,30 @@ func slide(x: float, z: float, dx: float, dz: float, half: float) -> Vector2:
 			var hi: Vector3 = b.max
 			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and nz + half > lo.z + SKIN and nz - half < hi.z - SKIN:
 				nz = lo.z - half if dz > 0.0 else hi.z + half
-	if guard and too_deep(nx, nz):
-		nz = z
 	return Vector2(nx, nz)
 
 
 ## Ein 30-Hz-Schritt der Fußbewegung; pos.x = x, pos.y = z.
-func move_infantry(pos: Vector2, yaw: float, buttons: int, dt: float) -> Vector2:
+func move_infantry(pos: Vector2, feet: float, yaw: float, buttons: int, dt: float) -> Vector2:
 	var mx := float((buttons & BTN_RIGHT) != 0) - float((buttons & BTN_LEFT) != 0)
 	var mz := float((buttons & BTN_FWD) != 0) - float((buttons & BTN_BACK) != 0)
 	var length := sqrt(mx * mx + mz * mz)
 	if length == 0.0:
 		return pos
-	if (buttons & BTN_UP) != 0:
+	var swimming := feet < DEEP
+	if (buttons & BTN_UP) != 0 and not swimming:
 		buttons &= ~BTN_SPRINT
 		dt *= 0.55
 	var speed := SPRINT if (buttons & BTN_SPRINT) != 0 and mz > 0.0 else WALK
-	if (height(pos.x, pos.y) < 0.0) if has_grid() else (pos.y > waterline):
+	if swimming:
+		speed = SWIM_SPRINT if (buttons & BTN_SPRINT) != 0 and mz > 0.0 else SWIM_SPEED
+	elif (height(pos.x, pos.y) < 0.0) if has_grid() else (pos.y > waterline):
 		speed *= WADE_FACTOR
 	var s := sin(yaw)
 	var c := cos(yaw)
 	var step := speed * dt / length
 	var moved := slide(pos.x, pos.y, (-s * mz + c * mx) * step, (-c * mz - s * mx) * step, HALF)
-	return Vector2(clampf(moved.x, xmin + HALF, xmax - HALF), clampf(moved.y, zmin + HALF, wade))
+	return Vector2(clampf(moved.x, xmin + HALF, xmax - HALF), clampf(moved.y, zmin + HALF, zmax - HALF))
 
 
 ## Freie Sicht zwischen zwei Punkten (nur Quader und Gelände).

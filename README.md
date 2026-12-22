@@ -154,6 +154,9 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 ### Regeln
 
 - Ein Ziel wird eingenommen, solange mehr Menschen als Bots im Kreis stehen; eine Person braucht 12 s.
+- Eroberte Ziele fallen an den Gegner zurück, solange dort mehr Bots als Menschen stehen (bei fester
+  Reihenfolge nur das zuletzt eroberte). In der Leiste oben ist Blau euer Anteil und Rot der des Gegners.
+- In tiefem Wasser schwimmt man: langsamer, ohne Waffen. Bots und Panzer meiden es.
 - Kopftreffer richten den 1,6-fachen Schaden an und erscheinen als gelbe Zahl mit „Kopf“.
 - Wer ausfällt, bleibt 20 s am Boden und kann vom Sanitäter wiederbelebt werden. Leertaste halten gibt
   vorher auf. Danach öffnet sich die Karte: nach 6 s steigt man am gewählten Punkt ein, in der Basis oder an
