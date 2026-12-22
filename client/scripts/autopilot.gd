@@ -88,6 +88,24 @@ func _ready() -> void:
 				["shot", "21_luftbild"], ["leave"],
 				["assault", 0], ["shot", "22_dorf"], ["assault", 1], ["shot", "23_bruecke"], ["assault", 2], ["shot", "24_burgruine"],
 				["assault", 3], ["shot", "25_waldlager"], ["assault", 4], ["shot", "26_depot"], ["phase", 1], ["restart"]]
+		"flugplatz":
+			_steps = [["join", 1], ["shot", "40_basis"],
+				["board", 2],
+				["drive", {"buttons": UP, "secs": 4.0, "yaw": -1.57, "min_alt": 12.0, "name": "Hubschrauber steigt"}], ["leave"],
+				["assault", 0], ["shot", "44_flak"], ["board", 4],
+				["drive", {"buttons": FIRE, "secs": 2.0, "yaw": 0.6, "pitch": 0.5, "name": "Flak feuert"}], ["shot", "48_flakschuetze"], ["leave"], ["assault", 1], ["shot", "45_lager"],
+				["assault", 2], ["shot", "46_rollfeld"], ["board", 3], ["shot", "41_startbahn"],
+				["drive", {"buttons": FWD, "secs": 5.0, "yaw": 0.0, "pitch": 0.3, "min_alt": 12.0, "min_move": 80.0, "name": "Flugzeug startet"}],
+				["shot", "42_luftbild"], ["leave"], ["assault", 3], ["shot", "47_hoehe"], ["phase", 1], ["restart"]]
+		"flug":
+			# Maus bis zum Anschlag: Die Kamera muss trotzdem hinter und über dem Flugzeug bleiben.
+			_steps = [["join", 1], ["board", 3],
+				["drive", {"buttons": FWD, "secs": 4.0, "yaw": -PI / 2.0, "pitch": 1.3, "min_alt": 8.0, "name": "Steigflug"}], ["camera"], ["shot", "50_steigen"],
+				["drive", {"buttons": FWD, "secs": 1.5, "yaw": 1.5, "pitch": 0.0, "name": "Kurve"}], ["camera"], ["shot", "51_kurve"],
+				["drive", {"buttons": FWD, "secs": 0.8, "yaw": 1.5, "pitch": -1.3, "name": "Sinkflug"}], ["camera"], ["shot", "52_sinken"]]
+		"flak":
+			_steps = [["join", 1], ["board", 4], ["drive", {"buttons": 0, "secs": 1.5, "yaw": 0.8, "pitch": -0.1, "name": "Flak bemannt"}], ["shot", "60_flak_flach"],
+				["drive", {"buttons": FIRE, "secs": 1.5, "yaw": 0.8, "pitch": 0.7, "name": "Flak feuert"}], ["shot", "61_flak_hoch"], ["leave"]]
 		"frei":
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
@@ -312,6 +330,13 @@ func _run_step(step: Array) -> bool:
 			return false
 		"drive":
 			return _move_vehicle_done(step[1])
+		"camera":
+			var plane: Node3D = _game._vehicles[me.vehicle]
+			var offset := Basis.from_euler(Vector3(plane.rotation.x, plane.rotation.y, 0)).inverse() * (_game.camera.position - plane.position)
+			var tilt := _game.camera.rotation.x - plane.rotation.x
+			var seen := _game.get_viewport().get_visible_rect().has_point(_game.camera.unproject_position(plane.position))
+			_check(_game.flying() and offset.z > 11.0 and offset.y > 3.5 and absf(tilt + 0.22) < 0.12 and seen, "Kamera fest hinter und über dem Flugzeug (%.1f m, %.1f m, Winkel %.2f)" % [offset.z, offset.y, tilt])
+			return true
 		"cannon":
 			if not _data.has("shots"):
 				_data.shots = _game.stats.shots_seen

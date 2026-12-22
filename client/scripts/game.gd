@@ -13,10 +13,10 @@ const GUN_NAMES := ["Sturmgewehr", "Scharfschützengewehr", "Maschinenpistole", 
 ## Ausrüstung je Klasse (Slot 3 und 4) und ihr Vorrat; 0 = unbegrenzt. Gegenstück: server/src/sim/gear.rs
 const GADGET_NAMES := [["Splittergranate", "Munitionskiste"], ["Claymore", "Bewegungssensor"], ["Defibrillator", "Rauchgranate"], ["Schweißgerät", "Panzerfaust"]]
 const GADGET_MAX := [[2, 1], [2, 1], [0, 2], [0, 2]]
-const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug"]
-const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4]
-const VEHICLE_CAM := [11.0, 10.0, 12.0, 14.0]
-const MUZZLE_HEIGHT := [2.0, 2.2, 0.4, 1.0]
+const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak"]
+const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4]
+const VEHICLE_CAM := [11.0, 10.0, 12.0, 14.0, 3.2]
+const MUZZLE_HEIGHT := [2.0, 2.2, 0.4, 1.0, 0.9]
 
 const EV_SHOT := 1
 const EV_HIT := 2
@@ -40,6 +40,13 @@ var autopilot: Autopilot = null
 ## Nur für den Eingabetest: ohne Fenster lässt sich die Maus nicht fangen.
 var force_captured := false
 
+## Größter Steig- und Sinkwinkel wie im Server; so weit eilt die Maus dem Flugzeug höchstens voraus.
+const PLANE_PITCH := 0.55
+const PLANE_LEAD := 1.2
+## Fester Kameraplatz hinter und über dem Flugzeug und Neigung gegen den Rumpf.
+const PLANE_CAM := Vector3(0, 5.5, 14.0)
+const PLANE_TILT := -0.22
+var _plane_look := Vector2.INF
 var sound := preload("res://scripts/sound.gd").new()
 var net := Net.new()
 var level: LevelData
@@ -123,7 +130,7 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.fov = 78.0
 	camera.near = 0.04
-	camera.far = 600.0
+	camera.far = 1100.0
 	camera.position = Vector3(0, 30, 130)
 	camera.rotation.x = -0.25
 	add_child(camera)
@@ -416,7 +423,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		var motion := event as InputEventMouseMotion
 		var factor := sensitivity * (0.25 if scoped else 1.0)
 		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
-		pitch = clampf(pitch - motion.screen_relative.y * factor, -1.35, 1.35)
+		# Im Flugzeug wie ein Steuerknüppel: Maus zurückziehen hebt die Nase.
+		var stick := -1.0 if flying() else 1.0
+		pitch = clampf(pitch - motion.screen_relative.y * factor * stick, -1.35, 1.35)
 	elif event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
 		if not captured:
@@ -662,7 +671,7 @@ func _update_vehicles(delta: float) -> void:
 		var node: Node3D = _vehicles[id]
 		node.visible = b.alive
 		node.position = _lerp_pos(a.pos, b.pos, t)
-		if b.alive and b.driver != 0:
+		if b.alive and b.driver != 0 and b.type != 4:
 			var span := maxf(0.001, float(newer.tick - older.tick) / 30.0)
 			sound.engine(id, b.type, node.position, a.pos.distance_to(b.pos) / span, me.in_vehicle and me.vehicle == id)
 		node.rotation = Vector3(lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
@@ -674,6 +683,13 @@ func _update_vehicles(delta: float) -> void:
 				turret.rotation.y = lerp_angle(a.turret, b.turret, t) - node.rotation.y
 				if me.in_vehicle and me.vehicle == id and me.seat == 0:
 					(turret.get_node("Gun") as Node3D).rotation.x = clampf(pitch, -0.2, 0.45)
+			4:
+				# Der Sockel steht fest; Neigung und Turmrichtung gelten nur für das Geschütz.
+				node.rotation = Vector3.ZERO
+				var mount: Node3D = body.get_node("Turret")
+				var own: bool = me.in_vehicle and me.vehicle == id
+				mount.rotation.y = lerp_angle(a.turret, b.turret, t)
+				(mount.get_node("Gun") as Node3D).rotation.x = clampf(pitch, -0.12, 1.4) if own else lerp_angle(a.pitch, b.pitch, t)
 			2:
 				if b.driver != 0:
 					(body.get_node("Rotor") as Node3D).rotate_y(delta * 22.0)
@@ -748,9 +764,31 @@ func aim_ray() -> Array:
 	var dir := dir_from(yaw, pitch)
 	if v.type == 1:
 		dir = dir_from(v.turret, clampf(pitch, -0.2, 0.45))
+	elif v.type == 4:
+		dir = dir_from(v.turret, clampf(pitch, -0.12, 1.4))
 	elif v.type == 3:
 		dir = dir_from(v.yaw, v.pitch)
 	return [origin + Vector3(0, MUZZLE_HEIGHT[v.type], 0), dir]
+
+
+## Steuert die eigene Figur gerade ein Flugzeug?
+func flying() -> bool:
+	return my_vehicle().get("type", -1) == 3
+
+
+## Fest am Flugzeug: immer derselbe Winkel von hinten oben, im Steig- wie im Sinkflug.
+func _plane_camera(delta: float) -> void:
+	var plane: Node3D = _vehicles[me.vehicle]
+	var heading := plane.rotation.y
+	# Die Maus gibt nur die Richtung vor; weiter als hier darf sie dem Flugzeug nicht vorauseilen.
+	pitch = clampf(pitch, -PLANE_PITCH, PLANE_PITCH)
+	yaw = wrapf(heading + clampf(wrapf(yaw - heading, -PI, PI), -PLANE_LEAD, PLANE_LEAD), -PI, PI)
+	var turn := 1.0 if _plane_look == Vector2.INF else minf(1.0, delta * 12.0)
+	_plane_look = Vector2(lerp_angle(_plane_look.x, plane.rotation.x, turn), lerp_angle(_plane_look.y, heading, turn)) if turn < 1.0 else Vector2(plane.rotation.x, heading)
+	var at := plane.position + Basis.from_euler(Vector3(_plane_look.x, _plane_look.y, 0)) * PLANE_CAM
+	at.y = maxf(at.y, maxf(level.height(at.x, at.z), 0.0) + 2.0)
+	camera.position = at
+	camera.rotation = Vector3(_plane_look.x + PLANE_TILT, _plane_look.y, 0)
 
 
 static func dir_from(y: float, p: float) -> Vector3:
@@ -772,6 +810,7 @@ func _update_deploy(delta: float) -> void:
 		return
 	_map_open = not _map_open
 	view.env.fog_enabled = not _map_open
+	view.clouds.visible = not _map_open
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if _map_open else Camera3D.PROJECTION_PERSPECTIVE
 	if autopilot == null and not force_captured:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _map_open or hud.menu_open else Input.MOUSE_MODE_CAPTURED
@@ -802,7 +841,15 @@ func _update_camera(delta: float) -> void:
 	if _map_open:
 		_map_camera()
 		return
-	if not v.is_empty():
+	if not flying():
+		_plane_look = Vector2.INF
+	if flying() and _vehicles.has(me.vehicle):
+		_plane_camera(delta)
+	elif v.get("type", -1) == 4:
+		# Richtschütze: dicht hinter dem Geschütz, nach oben frei schwenkbar.
+		camera.position = vehicle_position(me.vehicle) + Vector3(0, 1.9, 0) - dir_from(yaw, 0.0) * float(VEHICLE_CAM[4])
+		camera.rotation = Vector3(pitch, yaw, 0)
+	elif not v.is_empty():
 		var center := vehicle_position(me.vehicle)
 		var dir := dir_from(yaw, pitch)
 		var at: Vector3 = center + Vector3(0, 3.6, 0) - dir * float(VEHICLE_CAM[v.type])
@@ -850,6 +897,8 @@ func _on_event(e: Dictionary) -> void:
 				from = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls, slot))
 				_recoil = 0.12 if me.cls == 1 and slot == 0 else 0.035
 			_tracer(from, e.to, heavy)
+			if e.b == 2:  # Sprengwolke der Flak
+				_burst(e.to, 1.1, "soot", 0.9, 0.4)
 		EV_HIT:
 			if e.b == my_id:
 				hit_t = 0.22
@@ -901,7 +950,7 @@ func _on_event(e: Dictionary) -> void:
 				show_banner("%s eingenommen" % level.objectives[idx].name)
 		EV_MESSAGE:
 			if e.a == my_id:
-				show_banner(["", "Zu tief zum Aussteigen – näher ans Ufer", "Kein Nachschub mehr", "Alle Plätze belegt"][clampi(e.b, 0, 3)])
+				show_banner(["", "Zu tief zum Aussteigen – näher ans Ufer", "Kein Nachschub mehr", "Alle Plätze belegt", "Noch gesperrt – erst das zugehörige Ziel erobern"][clampi(e.b, 0, 4)])
 
 
 func display_name(id: int) -> String:
@@ -974,6 +1023,12 @@ func _update_effects(delta: float) -> void:
 			node.position.y += fx.rise * delta
 			var mat: StandardMaterial3D = (node.mesh as PrimitiveMesh).material
 			mat.albedo_color.a = fx.alpha * (1.0 - k)
+
+
+## Ziel, das für dieses Fahrzeug noch erobert werden muss, sonst -1.
+func vehicle_locked(id: int) -> int:
+	var needs: int = level.vehicle_homes[id].needs
+	return needs if needs >= 0 and not goal_done(needs) else -1
 
 
 ## Fahrzeug in Einstiegsreichweite (für den Hinweis), sonst -1.

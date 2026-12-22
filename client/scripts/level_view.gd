@@ -2,10 +2,14 @@ class_name LevelView
 extends Node3D
 ## Sichtbares Level: Gelände, Wasser, Quader, Flaggen, Himmel.
 
-const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood", "canvas", "stone", "stone", "hull", "stone"]
+const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood", "canvas", "stone", "stone", "hull", "stone",
+	"steel", "enemy", "concrete", "dark", ""]
+## Material ohne eigenen Quader: abgestelltes Flugzeug
+const PARKED_PLANE := 15
+const FENCE := 14
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
-	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0")}
+	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34")}
 const BORDER := 80.0
 
 var level: LevelData
@@ -15,6 +19,7 @@ var flags: Array[Dictionary] = []
 func build(data: LevelData) -> void:
 	level = data
 	_environment()
+	add_child(clouds)
 	var scenery := Node3D.new()
 	add_child(scenery)
 	if level.has_grid():
@@ -34,6 +39,7 @@ func build(data: LevelData) -> void:
 
 
 var env := Environment.new()
+var clouds: Node3D = preload("res://scripts/clouds.gd").new()
 
 
 func _environment() -> void:
@@ -126,7 +132,10 @@ func _blocks(scenery: Node3D) -> void:
 		var size := hi - lo
 		var center := (lo + hi) / 2.0
 		var mat: int = b.material
-		Models.box(scenery, size, center, BOX_COLORS[mat])
+		if mat == FENCE:  # Gezeichnet wird er dünner als sein Kollisionsquader.
+			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
+		if mat != PARKED_PLANE:
+			Models.box(scenery, size, center, BOX_COLORS[mat])
 		if mat >= 5 or level.has_grid():
 			_detail(scenery, mat, i, lo, hi)
 		if mat == 2:  # Haus: Dach und Fensterreihe
@@ -280,6 +289,51 @@ func _props(scenery: Node3D) -> void:
 				Models.box(at, Vector3(0.5, 9.0, 0.5), Vector3(0, foot + 4.5, 0), "steel")
 				for i in 3:
 					Models.box(at, Vector3(2.4 - i * 0.6, 0.15, 0.15), Vector3(0, foot + 5.0 + i * 1.6, 0), "steel")
+			"hangar":
+				_hangar_roof(at)
+			"control":  # Kanzel und Radarkugel auf dem Kontrollturm (Schaft: 20 m)
+				Models.box(at, Vector3(12.0, 0.8, 12.0), Vector3(0, 19.6, 0), "stone")
+				Models.box(at, Vector3(10.6, 2.6, 10.6), Vector3(0, 21.3, 0), "glass")
+				for side: float in [-1.0, 1.0]:
+					for other: float in [-1.0, 1.0]:
+						Models.box(at, Vector3(0.6, 2.6, 0.6), Vector3(side * 5.2, 21.3, other * 5.2), "dark")
+				Models.box(at, Vector3(12.4, 0.7, 12.4), Vector3(0, 22.9, 0), "concrete")
+				Models.box(at, Vector3(3.4, 2.4, 3.4), Vector3(0, 24.4, 0), "white")
+				Models.box(at, Vector3(2.4, 3.2, 2.4), Vector3(0, 24.6, 0), "white")
+				Models.box(at, Vector3(0.3, 4.0, 0.3), Vector3(4.4, 25.2, 4.4), "steel")
+			"radar":  # Antenne auf dem Flachdach (6 m)
+				Models.box(at, Vector3(2.0, 3.0, 2.0), Vector3(0, 7.5, 0), "steel")
+				var dish := Models.pivot(at, Vector3(0, 10.4, 0))
+				dish.rotation = Vector3(0.35, 0.6, 0)
+				Models.box(dish, Vector3(10.0, 0.4, 0.4), Vector3(0, 0, 0.4), "steel")
+				for i in 5:
+					Models.box(dish, Vector3(10.0 - absf(i - 2.0) * 1.6, 0.8, 0.2), Vector3(0, (i - 2.0) * 0.95, 0), "stone")
+				Models.box(dish, Vector3(0.25, 0.25, 2.6), Vector3(0, 0, -1.3), "dark")
+
+
+## Bogendach und Giebel der Halle, 42 x 44 m, Wände 9,5 m hoch, bis unter den äußersten Dachstreifen; Kollision haben nur die Wände.
+func _hangar_roof(at: Node3D) -> void:
+	const STRIPS := 11
+	for i in STRIPS:
+		var u := (i + 0.5) / STRIPS * 2.0 - 1.0
+		var y := 7.0 + 5.5 * sqrt(1.0 - u * u * 0.92)
+		var z := u * 22.0
+		Models.box(at, Vector3(43.0, 0.5, 4.3), Vector3(0, y, z), "steel" if i % 2 == 0 else "stone")
+		for side: float in [-1.0, 1.0]:
+			Models.box(at, Vector3(1.0, y - 9.4, 4.2), Vector3(side * 20.5, (y + 9.4) / 2.0, z), "steel")
+		# Lücke zwischen den gestuften Dachstreifen schließen
+		if i > 0:
+			var v := (i - 0.5) / STRIPS * 2.0 - 1.0
+			var other := 7.0 + 5.5 * sqrt(1.0 - v * v * 0.92)
+			Models.box(at, Vector3(43.0, absf(y - other) + 0.4, 0.4), Vector3(0, (y + other) / 2.0, z - 2.0), "steel")
+	for side: float in [-1.0, 1.0]:
+		for i in 5:
+			var x := (i - 2) * 9.0
+			Models.box(at, Vector3(0.7, 9.4, 0.5), Vector3(x, 4.7, side * 20.8), "stone")
+			if i < 4:
+				Models.box(at, Vector3(5.5, 1.3, 1.1), Vector3(x + 4.5, 6.6, side * 21.5), "glass")
+		for x: float in [-12.0, 0.0, 12.0]:
+			Models.box(at, Vector3(4.0, 0.15, 0.5), Vector3(x, 10.4, side * 8.0), "white", true)
 
 
 ## Aufbauten, die nur zur Optik gehören; die Kollision ist immer der Quader.
@@ -288,7 +342,7 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 	var c := (lo + hi) / 2.0
 	var floor_y := level.height(c.x, c.z)
 	match mat:
-		0:  # Bunker: umlaufende Brüstung und Sehschlitze
+		0 when hi.y - floor_y > 2.4:  # Bunker: umlaufende Brüstung und Sehschlitze; niedrige Sockel bleiben glatt
 			Models.box(scenery, Vector3(size.x + 1.0, 0.7, size.z + 1.0), Vector3(c.x, hi.y - 0.2, c.z), "stone")
 			for side: float in [-1.0, 1.0]:
 				Models.box(scenery, Vector3(size.x * 0.6, 0.6, 0.1), Vector3(c.x, floor_y + 2.0, c.z + side * (size.z / 2.0 + 0.02)), "dark")
@@ -317,6 +371,28 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 						Models.box(scenery, Vector3(1.4, 0.9, 0.08), Vector3(c.x + t * size.x, floor_y + 2.6, c.z + side * (size.z / 2.0 + 0.02)), "dark")
 					else:
 						Models.box(scenery, Vector3(0.08, 0.9, 1.4), Vector3(c.x + side * (size.x / 2.0 + 0.02), floor_y + 2.6, c.z + t * size.z), "dark")
+		12:  # Container: Sicken und Tür
+			for i in 5:
+				Models.box(scenery, Vector3(0.25, size.y * 0.5, size.z + 0.12), Vector3(c.x + (i - 2) * size.x * 0.2, floor_y + 1.5, c.z), "roof")
+			Models.box(scenery, Vector3(0.08, 2.2, size.z * 0.8), Vector3(hi.x + 0.02, floor_y + 1.4, c.z), "dark")
+		13:  # Treibstofftank: Rundung angedeutet, Ringe, Sockel
+			Models.box(scenery, Vector3(size.x - 0.6, 0.7, size.z * 0.6), Vector3(c.x, hi.y + 0.3, c.z), "concrete")
+			for i in 3:
+				Models.box(scenery, Vector3(0.4, size.y * 0.9, size.z + 0.3), Vector3(c.x + (i - 1) * size.x * 0.36, floor_y + size.y * 0.25, c.z), "steel")
+		FENCE:  # Zaun: helle Pfosten und Querriegel
+			var flat := size.x >= size.z
+			var reach := maxf(size.x, size.z)
+			var posts := maxi(1, roundi(reach / 4.0))
+			for i in posts + 1:
+				var u := (i / float(posts) - 0.5) * reach
+				Models.box(scenery, Vector3(0.36, 2.5, 0.36), Vector3(c.x + (u if flat else 0.0), floor_y + 1.2, c.z + (0.0 if flat else u)), "steel")
+			Models.box(scenery, Vector3(reach, 0.14, 0.4) if flat else Vector3(0.4, 0.14, reach), Vector3(c.x, hi.y - 0.1, c.z), "steel")
+		PARKED_PLANE:  # Abgestelltes Flugzeug ohne Propeller, Nase nach Osten
+			var plane := Models.vehicle(3)
+			plane.get_node("Body/Prop").free()
+			plane.position = Vector3(c.x, floor_y, c.z)
+			plane.rotation.y = -PI / 2.0
+			scenery.add_child(plane)
 		9:  # Lastwagen: Fahrerhaus und Räder
 			var along := Vector3(1, 0, 0) if size.x >= size.z else Vector3(0, 0, 1)
 			var across := Vector3(along.z, 0, along.x)

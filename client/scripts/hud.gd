@@ -91,7 +91,7 @@ func paint(c: Control) -> void:
 		return
 	var s := game.latest
 	var me := game.me
-	if game.deploying():
+	if game._map_open:
 		_deploy(c, size, s, me)
 		_objectives(c, size, s)
 		_team(c)
@@ -124,7 +124,12 @@ func paint(c: Control) -> void:
 	_revive_hint(c, size, me)
 	var reach := game.vehicle_in_reach()
 	if reach >= 0:
-		_text(c, Vector2(mid.x, size.y * 0.72), "E – %s besteigen" % Game.VEHICLE_NAMES[s.vehicles[reach].type], 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		var label: String = Game.VEHICLE_NAMES[s.vehicles[reach].type]
+		var needs := game.vehicle_locked(reach)
+		if needs >= 0:
+			_text(c, Vector2(mid.x, size.y * 0.72), "%s gesperrt – erst %s %s erobern" % [label, game.level.labels[needs], game.level.objectives[needs].name], 22, Color(1.0, 0.75, 0.65), HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			_text(c, Vector2(mid.x, size.y * 0.72), ("E – %s bemannen" if s.vehicles[reach].type == 4 else "E – %s besteigen") % label, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	if not me.alive and s.phase == 0:
 		var line := "Warte auf einen Sanitäter – noch %.0f s" % ceilf(me.down)
 		if s.tickets == 0:
@@ -164,6 +169,10 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 		if p == Vector2.INF:
 			return
 		at = p
+		if game.flying():  # Ring: wohin die Maus das Flugzeug lenkt
+			var goal := _screen(c, origin + Game.dir_from(game.yaw, game.pitch) * 60.0)
+			if goal != Vector2.INF:
+				c.draw_arc(goal, 22.0, 0, TAU, 32, Color(1.0, 0.92, 0.6, 0.7), 2.0)
 		c.draw_arc(at, 10.0, 0, TAU, 24, Color(1, 1, 1, 0.8), 1.5)
 	for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 		c.draw_line(at + d * 4, at + d * 10, Color(1, 1, 1, 0.9 * opacity), 2.0)
@@ -234,10 +243,15 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 			_loadout(c, size, me)
 		return
 	var seat := "Fahrer" if me.seat == 0 else "Mitfahrer"
-	_text(c, Vector2(size.x - 16, y - 50), "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(c, Vector2(size.x - 16, y - 26), "Zustand %d %%  ·  Höhe %.0f m" % [v.hp, maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.x, v.pos.z)))], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	var title := "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew] if v.type != 4 else "Flak · Richtschütze"
+	_text(c, Vector2(size.x - 16, y - 50), title, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	var state := "Zustand %d %%" % v.hp
+	if v.type != 4:
+		state += "  ·  Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.x, v.pos.z)))
+	_text(c, Vector2(size.x - 16, y - 26), state, 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	var help: String = ["W/S Fahrt · A/D Ruder · Maus zielen · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
-		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus lenkt · S langsamer · E abspringen"][v.type]
+		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · E abspringen",
+		"Maus richten · Klick halten feuert · E aussteigen"][v.type]
 	if me.seat != 0:
 		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Maus zielen · Klick schießen · E aussteigen"
 	_text(c, Vector2(size.x - 16, y), help, 15, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
