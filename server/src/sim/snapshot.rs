@@ -31,7 +31,7 @@ impl World {
         w.f32(me.pos.y);
         w.f32(me.pos.z);
         w.u8(me.hp.ceil().clamp(0.0, 255.0) as u8);
-        w.u8(me.ammo.min(255) as u8);
+        w.u8(me.ammo[(me.slot == 1) as usize].min(255) as u8);
         w.u8((me.reload_t.max(0.0) * 10.0).ceil() as u8);
         w.u8((me.ability_cd * 10.0).ceil() as u8);
         w.u8((me.respawn_t.max(0.0) * 10.0).ceil().min(255.0) as u8);
@@ -47,6 +47,11 @@ impl World {
         w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
 
         w.f32(me.vy);
+        w.u8(me.slot);
+        for k in 0..2 {
+            w.u8(me.charges[k]);
+            w.u8(me.recharge[k].ceil().clamp(0.0, 255.0) as u8);
+        }
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);
@@ -63,7 +68,8 @@ impl World {
             w.pos(s.pos);
             w.angle(s.yaw);
             w.tilt(s.pitch);
-            w.u8(s.crouching as u8);
+            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst
+            w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3);
         }
 
         w.u8(self.vehicles.len() as u8);
@@ -81,9 +87,16 @@ impl World {
             w.u8(v.seats.iter().flatten().count() as u8);
         }
 
+        w.u8(self.devices.len() as u8);
+        for d in &self.devices {
+            w.u8(d.id);
+            w.u8(d.kind);
+            w.pos(d.pos);
+        }
+
         // Ereignisse füllen nur den Restplatz; eigene zuerst, dann die neuesten.
         let room = MAX_PACKET.saturating_sub(w.0.len() + 1) / EVENT_BYTES;
-        let mine = |e: &&Event| e.a == id || (e.kind == EV_HIT && e.b == id) || e.kind == EV_CAPTURE || e.kind == EV_EXPLOSION;
+        let mine = |e: &&Event| e.a == id || ((e.kind == EV_HIT || e.kind == EV_REVIVE) && e.b == id) || e.kind == EV_CAPTURE || e.kind == EV_EXPLOSION;
         let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;
         let chosen: Vec<&Event> = self
             .events

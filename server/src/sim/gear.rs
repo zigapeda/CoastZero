@@ -1,0 +1,388 @@
+//! Ausrüstung der Klassen (Slot 3 und 4) und alles, was dabei in der Welt liegt oder fliegt.
+
+use super::combat::Shot;
+use super::*;
+
+/// Slots: 0 Hauptwaffe, 1 Pistole, 2 und 3 Ausrüstung.
+pub const SLOTS: u8 = 4;
+/// Zeit zum Ziehen nach einem Wechsel.
+pub const DRAW: f32 = 0.35;
+/// Obergrenze, damit der Snapshot in ein Datagramm passt.
+pub const MAX_DEVICES: usize = 20;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Gadget {
+    Frag,
+    AmmoBox,
+    Claymore,
+    Sensor,
+    Defib,
+    Smoke,
+    Welder,
+    Rocket,
+}
+
+pub fn gadget(class: Class, slot: u8) -> Gadget {
+    match (class, slot) {
+        (Class::Rifle, 2) => Gadget::Frag,
+        (Class::Rifle, _) => Gadget::AmmoBox,
+        (Class::Sniper, 2) => Gadget::Claymore,
+        (Class::Sniper, _) => Gadget::Sensor,
+        (Class::Medic, 2) => Gadget::Defib,
+        (Class::Medic, _) => Gadget::Smoke,
+        (Class::Engineer, 2) => Gadget::Welder,
+        (Class::Engineer, _) => Gadget::Rocket,
+    }
+}
+
+/// (Vorrat, Sekunden je nachgefülltem Stück). Vorrat 0 = unbegrenzt.
+pub fn supply(g: Gadget) -> (u8, f32) {
+    match g {
+        Gadget::Frag => (2, 25.0),
+        Gadget::AmmoBox => (1, 40.0),
+        Gadget::Claymore => (2, 30.0),
+        Gadget::Sensor => (1, 40.0),
+        Gadget::Defib => (0, 0.0),
+        Gadget::Smoke => (2, 30.0),
+        Gadget::Welder => (0, 0.0),
+        Gadget::Rocket => (2, 30.0),
+    }
+}
+
+pub const DEV_FRAG: u8 = 0;
+pub const DEV_SMOKE: u8 = 1;
+pub const DEV_CLOUD: u8 = 2;
+pub const DEV_ROCKET: u8 = 3;
+pub const DEV_AMMO: u8 = 4;
+pub const DEV_CLAYMORE: u8 = 5;
+pub const DEV_SENSOR: u8 = 6;
+
+pub const CLOUD_RADIUS: f32 = 4.5;
+const CLOUD_SECS: f32 = 14.0;
+const AMMO_RADIUS: f32 = 4.0;
+const AMMO_EVERY: f32 = 4.0;
+const SENSOR_RADIUS: f32 = 32.0;
+const CLAYMORE_TRIGGER: f32 = 2.6;
+const CLAYMORE_ARM: f32 = 1.5;
+const REVIVE_REACH: f32 = 2.6;
+const REVIVE_HP: f32 = 60.0;
+const WELD_REACH: f32 = 2.2;
+const WELD_INTERVAL: f32 = 0.2;
+/// Anteil der vollen Fahrzeug-LP je Sekunde.
+pub const WELD_RATE: f32 = 0.08;
+
+pub struct Device {
+    pub id: u8,
+    pub kind: u8,
+    pub owner: u8,
+    pub pos: V3,
+    pub vel: V3,
+    pub age: f32,
+    /// Zeit bis zur nächsten Ausgabe der Munitionskiste.
+    pub timer: f32,
+}
+
+impl Soldier {
+    /// Volle Ausstattung der aktuellen Klasse.
+    pub fn equip(&mut self) {
+        self.slot = 0;
+        self.ammo = [gun(self.class, 0).magazine, gun(self.class, 1).magazine];
+        self.reload_t = 0.0;
+        self.stowed_cd = 0.0;
+        for k in 0..2 {
+            (self.charges[k], self.recharge[k]) = supply(gadget(self.class, k as u8 + 2));
+        }
+    }
+
+    pub fn select_slot(&mut self, slot: u8) {
+        if slot == self.slot || slot >= SLOTS {
+            return;
+        }
+        // Die Hauptwaffe behält ihre Restzeit, sonst ließe sich die Kadenz per Wechsel umgehen.
+        let left = self.cooldown.max(0.0);
+        if self.slot == 0 {
+            self.stowed_cd = left;
+        }
+        self.cooldown = if slot == 0 { self.stowed_cd.max(DRAW) } else { DRAW };
+        self.slot = slot;
+        self.reload_t = 0.0;
+        self.queued_shot = 0.0;
+    }
+
+    /// Füllt Ausrüstung langsam von selbst nach.
+    pub fn step_supply(&mut self) {
+        self.stowed_cd = (self.stowed_cd - DT).max(0.0);
+        for k in 0..2 {
+            let (max, secs) = supply(gadget(self.class, k as u8 + 2));
+            if self.charges[k] >= max {
+                self.recharge[k] = secs;
+                continue;
+            }
+            self.recharge[k] -= DT;
+            if self.recharge[k] <= 0.0 {
+                self.charges[k] += 1;
+                self.recharge[k] = secs;
+            }
+        }
+    }
+}
+
+impl World {
+    pub fn use_gadget(&mut self, i: usize, edge: bool) {
+        if edge {
+            self.soldiers[i].queued_shot = CLICK_BUFFER;
+        }
+        let s = &self.soldiers[i];
+        if s.vehicle.is_some() || s.cooldown > 0.0 {
+            return;
+        }
+        let g = gadget(s.class, s.slot);
+        let k = s.slot as usize - 2;
+        if g == Gadget::Welder {
+            if s.buttons & BTN_FIRE != 0 {
+                self.weld(i);
+            }
+            return;
+        }
+        if s.queued_shot <= 0.0 || (supply(g).0 > 0 && s.charges[k] == 0) {
+            return;
+        }
+        let (id, team, pos) = (s.id, s.team, s.pos);
+        let dir = dir_from(s.yaw, s.pitch);
+        let eye = pos.add(v3(0.0, EYE - s.stance_drop(), 0.0));
+        // Nicht durch die Wand werfen, vor der man steht.
+        let hand = eye.add(dir.scale((self.level.raycast(eye, dir, 0.6) - 0.15).max(0.0)));
+        let lob = dir.scale(17.0).add(v3(0.0, 3.0, 0.0));
+        let ground = self.place_ahead(pos, s.yaw);
+        match g {
+            Gadget::Frag => self.spawn_device(DEV_FRAG, id, hand, lob),
+            Gadget::Smoke => self.spawn_device(DEV_SMOKE, id, hand, lob),
+            Gadget::Rocket => self.spawn_device(DEV_ROCKET, id, hand, dir.scale(48.0)),
+            Gadget::AmmoBox => self.spawn_device(DEV_AMMO, id, ground, V3::default()),
+            Gadget::Sensor => self.spawn_device(DEV_SENSOR, id, ground, V3::default()),
+            Gadget::Claymore => {
+                let mine = |d: &Device| d.kind == DEV_CLAYMORE && d.owner == id;
+                if self.devices.iter().filter(|d| mine(d)).count() >= 2 {
+                    let oldest = self.devices.iter().position(mine).unwrap();
+                    self.devices.remove(oldest);
+                }
+                self.spawn_device(DEV_CLAYMORE, id, ground, V3::default());
+            }
+            Gadget::Defib => {
+                self.revive_nearby(id, team, pos);
+            }
+            Gadget::Welder => {}
+        }
+        let s = &mut self.soldiers[i];
+        s.queued_shot = 0.0;
+        s.fired_t = 0.0;
+        s.cooldown = 0.8;
+        if supply(g).0 > 0 {
+            s.charges[k] -= 1;
+        }
+    }
+
+    fn place_ahead(&self, pos: V3, yaw: f32) -> V3 {
+        let l = &self.level;
+        let (x, z) = (pos.x - yaw.sin(), pos.z - yaw.cos());
+        let inside = x > l.xmin + 0.5 && x < l.xmax - 0.5 && z > l.zmin + 0.5 && z < l.zmax - 0.5;
+        let free = inside && !l.overlaps_block(x, z, 0.3) && (l.height(x, z) - pos.y).abs() < 1.2;
+        let (x, z) = if free { (x, z) } else { (pos.x, pos.z) };
+        v3(x, l.height(x, z), z)
+    }
+
+    fn spawn_device(&mut self, kind: u8, owner: u8, pos: V3, vel: V3) {
+        if self.devices.len() >= MAX_DEVICES {
+            self.devices.remove(0);
+        }
+        self.next_device = self.next_device.wrapping_add(1);
+        self.devices.push(Device { id: self.next_device, kind, owner, pos, vel, age: 0.0, timer: 0.0 });
+    }
+
+    fn revive_nearby(&mut self, medic: u8, team: u8, pos: V3) {
+        let found = self
+            .soldiers
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.human.is_some() && o.team == team && !o.alive)
+            .map(|(k, o)| (o.pos.sub(pos).len(), k))
+            .filter(|(d, _)| *d <= REVIVE_REACH)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, k)) = found else { return };
+        let o = &mut self.soldiers[k];
+        o.alive = true;
+        o.hp = REVIVE_HP;
+        o.vy = 0.0;
+        o.respawn_t = 0.0;
+        o.reload_t = 0.0;
+        o.history = [o.pos; HISTORY];
+        let (id, at) = (o.id, o.pos);
+        self.event(EV_REVIVE, medic, id, at, at);
+    }
+
+    fn weld(&mut self, i: usize) {
+        let s = &self.soldiers[i];
+        let (id, pos, yaw) = (s.id, s.pos, s.yaw);
+        let found = self
+            .vehicles
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.alive && (v.pos.y - pos.y).abs() < 3.5)
+            .map(|(k, v)| (v.pos.sub(pos).len_xz() - vehicles::spec(v.kind).radius, k))
+            .filter(|(d, k)| *d <= WELD_REACH && wrap_angle(yaw_pitch_to(pos, self.vehicles[*k].pos).0 - yaw).abs() < 1.2)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, k)) = found else { return };
+        let v = &mut self.vehicles[k];
+        let max = vehicles::spec(v.kind).hp;
+        if v.hp >= max {
+            return;
+        }
+        v.hp = (v.hp + max * WELD_RATE * WELD_INTERVAL).min(max);
+        v.idle_t = 0.0;
+        let to = v.aim_point();
+        let s = &mut self.soldiers[i];
+        s.cooldown = WELD_INTERVAL + s.cooldown.max(-DT);
+        s.fired_t = 0.0;
+        self.event(EV_REPAIR, id, k as u8, pos.add(v3(0.0, 1.2, 0.0)), to);
+    }
+
+    /// Verdeckt eine Rauchwolke die Sicht?
+    pub fn smoke_between(&self, a: V3, b: V3) -> bool {
+        let ab = b.sub(a);
+        let len2 = ab.len().powi(2).max(0.01);
+        self.devices.iter().filter(|d| d.kind == DEV_CLOUD).any(|d| {
+            let c = d.pos.add(v3(0.0, 1.2, 0.0));
+            let ac = c.sub(a);
+            let t = ((ac.x * ab.x + ac.y * ab.y + ac.z * ab.z) / len2).clamp(0.0, 1.0);
+            a.add(ab.scale(t)).sub(c).len() < CLOUD_RADIUS
+        })
+    }
+
+    pub fn step_devices(&mut self) {
+        for s in &mut self.soldiers {
+            s.spotted = false;
+        }
+        if !self.round.playing() {
+            return;
+        }
+        let mut n = 0;
+        while n < self.devices.len() {
+            self.devices[n].age += DT;
+            if self.step_device(n) {
+                n += 1;
+            } else {
+                self.devices.remove(n);
+            }
+        }
+    }
+
+    /// false, wenn das Gerät verschwindet. Entfernt selbst nichts aus der Liste.
+    fn step_device(&mut self, n: usize) -> bool {
+        let d = &self.devices[n];
+        let (kind, owner, pos, age) = (d.kind, d.owner, d.pos, d.age);
+        match kind {
+            DEV_FRAG => {
+                self.roll(n);
+                if age < 2.4 {
+                    return true;
+                }
+                self.explode(self.devices[n].pos, 6.5, 130.0, TEAM_PLAYERS, owner);
+                false
+            }
+            DEV_SMOKE => {
+                self.roll(n);
+                if age >= 1.6 {
+                    let d = &mut self.devices[n];
+                    d.kind = DEV_CLOUD;
+                    d.age = 0.0;
+                }
+                true
+            }
+            DEV_CLOUD => age < CLOUD_SECS,
+            DEV_ROCKET => {
+                let vel = d.vel;
+                let len = vel.len() * DT;
+                let dir = vel.norm();
+                let shot = Shot { shooter: owner, team: TEAM_PLAYERS, origin: pos, dir, range: len, damage: 0.0, rewind: 0.0, vehicle_damage: 0.0 };
+                let (_, dist) = self.trace(&shot);
+                let d = &mut self.devices[n];
+                d.vel.y -= 3.0 * DT;
+                if dist < len || age > 5.0 {
+                    let center = pos.add(dir.scale((dist - 0.3).max(0.0)));
+                    self.explode(center, 5.0, 150.0, TEAM_PLAYERS, owner);
+                    return false;
+                }
+                d.pos = pos.add(dir.scale(len));
+                true
+            }
+            DEV_AMMO => {
+                self.devices[n].timer -= DT;
+                if self.devices[n].timer <= 0.0 {
+                    self.devices[n].timer = AMMO_EVERY;
+                    for s in &mut self.soldiers {
+                        if s.human.is_none() || !s.alive || s.vehicle.is_some() || s.pos.sub(pos).len() > AMMO_RADIUS {
+                            continue;
+                        }
+                        s.ammo = [gun(s.class, 0).magazine, gun(s.class, 1).magazine];
+                        s.reload_t = 0.0;
+                        for k in 0..2 {
+                            let g = gadget(s.class, k as u8 + 2);
+                            // Die Kiste füllt keine Kisten nach, sonst stünden endlos welche.
+                            if g != Gadget::AmmoBox {
+                                s.charges[k] = (s.charges[k] + 1).min(supply(g).0);
+                            }
+                        }
+                    }
+                }
+                age < 40.0
+            }
+            DEV_CLAYMORE => {
+                let eye = pos.add(v3(0.0, 0.4, 0.0));
+                let near = age > CLAYMORE_ARM
+                    && self.soldiers.iter().any(|s| s.alive && s.team == TEAM_BOTS && s.pos.sub(pos).len() < CLAYMORE_TRIGGER && self.level.line_of_sight(eye, s.chest()));
+                if near {
+                    self.explode(eye, 5.0, 150.0, TEAM_PLAYERS, owner);
+                }
+                !near
+            }
+            _ => {
+                for s in &mut self.soldiers {
+                    s.spotted |= s.alive && s.team == TEAM_BOTS && s.pos.sub(pos).len_xz() < SENSOR_RADIUS;
+                }
+                age < 45.0
+            }
+        }
+    }
+
+    /// Wurfkörper: fliegt, prallt ab, bleibt liegen.
+    fn roll(&mut self, n: usize) {
+        const SIZE: f32 = 0.08;
+        let l = &self.level;
+        let d = &mut self.devices[n];
+        if d.vel == V3::default() {
+            return;
+        }
+        d.vel.y -= 14.0 * DT;
+        let step = d.vel.scale(DT);
+        let len = step.len();
+        let dir = d.vel.norm();
+        let hit = l.raycast(d.pos, dir, len + SIZE);
+        if hit < len + SIZE {
+            d.pos = d.pos.add(dir.scale((hit - SIZE).max(0.0)));
+            let floor = l.raycast(d.pos.add(v3(0.0, 0.05, 0.0)), v3(0.0, -1.0, 0.0), 0.35) < 0.35;
+            if floor {
+                d.vel = v3(d.vel.x * 0.55, d.vel.y.abs() * 0.3, d.vel.z * 0.55);
+                if d.vel.len() < 1.2 {
+                    d.vel = V3::default();
+                }
+            } else {
+                d.vel = v3(d.vel.x * -0.3, d.vel.y, d.vel.z * -0.3);
+            }
+        } else {
+            d.pos = d.pos.add(step);
+        }
+        d.pos.x = d.pos.x.clamp(l.xmin + 0.5, l.xmax - 0.5);
+        d.pos.z = d.pos.z.clamp(l.zmin + 0.5, l.zmax - 0.5);
+        d.pos.y = d.pos.y.max(l.height(d.pos.x, d.pos.z) + 0.02);
+    }
+}

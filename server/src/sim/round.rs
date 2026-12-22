@@ -76,6 +76,7 @@ impl World {
         self.round = round::Round::new(&self.cfg, id, self.level.objectives.len());
         self.round.peak_humans = self.humans() as u32;
         self.events.clear();
+        self.devices.clear();
         for k in 0..self.vehicles.len() {
             self.reset_vehicle(k);
         }

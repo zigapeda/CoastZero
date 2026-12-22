@@ -34,6 +34,7 @@ func _ready() -> void:
 	resume.text = "Weiterspielen"
 	resume.pressed.connect(toggle_menu)
 	column.add_child(resume)
+	column.add_child(preload("res://scripts/graphics.gd").new())
 	var leave := Button.new()
 	leave.text = "Verbindung trennen"
 	leave.pressed.connect(func() -> void: game.disconnect_now())
@@ -93,6 +94,7 @@ func paint(c: Control) -> void:
 	if game.scoped:
 		_scope(c, size)
 	_markers(c, size)
+	_repair_bars(c)
 	_objectives(c, size, s)
 	_team(c)
 	for i in game.feed.size():
@@ -158,7 +160,7 @@ func _reload_ring(c: Control, mid: Vector2, me: Dictionary) -> void:
 	var full := 0.0
 	if not v.is_empty():
 		full = 2.5 if v.type == 1 and me.seat == 0 else 0.0
-	elif me.cls == 1:
+	elif me.cls == 1 and game.slot == 0:
 		full = 1.2
 	if not me.alive or full == 0.0 or me.cooldown <= 0.05:
 		return
@@ -198,7 +200,7 @@ func _team(c: Control) -> void:
 		var p: Dictionary = game.roster[id]
 		var e: Dictionary = game.latest.entities.get(id, {})
 		var color := Color(1.0, 0.92, 0.6) if id == game.my_id else Color.WHITE
-		_text(c, Vector2(16, y), "%s · %s" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 2)]], 15, color)
+		_text(c, Vector2(16, y), "%s · %s" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 3)]], 15, color)
 		if not e.is_empty():
 			_bar(c, Rect2(16, y + 4, 120, 4), e.hp / 100.0 if e.alive else 0.0, Color(0.35, 0.8, 0.4))
 		y += 28
@@ -206,15 +208,14 @@ func _team(c: Control) -> void:
 
 func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 	var y := size.y - 24
-	_text(c, Vector2(16, y - 26), "%s · LP %d" % [Game.CLASS_NAMES[clampi(me.cls, 0, 2)], me.hp], 22)
+	_text(c, Vector2(16, y - 26), "%s · LP %d" % [Game.CLASS_NAMES[clampi(me.cls, 0, 3)], me.hp], 22)
 	_bar(c, Rect2(16, y - 16, 240, 12), me.hp / 100.0, Color(0.35, 0.8, 0.4) if me.hp > 35 else Color(0.9, 0.3, 0.25))
 	if me.cls == 2:
 		var ready: bool = me.ability <= 0.0
 		_text(c, Vector2(16, y + 14), "F – Teamheilung bereit" if ready else "Teamheilung in %.0f s" % ceilf(me.ability), 16, Color(0.5, 1.0, 0.6) if ready else Color(0.7, 0.7, 0.7))
 	var v := game.my_vehicle()
 	if v.is_empty():
-		var text := "lädt nach …" if me.reload > 0.0 else "Munition %d" % me.ammo
-		_text(c, Vector2(size.x - 16, y), text, 24, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		_loadout(c, size, me)
 		return
 	var seat := "Fahrer" if me.seat == 0 else "Mitfahrer"
 	_text(c, Vector2(size.x - 16, y - 50), "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -224,6 +225,54 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 	if me.seat != 0:
 		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Maus zielen · Klick schießen · E aussteigen"
 	_text(c, Vector2(size.x - 16, y), help, 15, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## Die vier Slots rechts unten; der gewählte ist hervorgehoben.
+func _loadout(c: Control, size: Vector2, me: Dictionary) -> void:
+	var cls := clampi(me.cls, 0, 3)
+	var names := [Game.GUN_NAMES[cls], "Pistole", Game.GADGET_NAMES[cls][0], Game.GADGET_NAMES[cls][1]]
+	for i in 4:
+		var active := i == game.slot
+		var info := ""
+		var usable := true
+		if i >= 2 and Game.GADGET_MAX[cls][i - 2] > 0:
+			var left: int = me.charges[i - 2]
+			usable = left > 0
+			info = " ×%d" % left
+			if left < Game.GADGET_MAX[cls][i - 2]:
+				info += " (+1 in %d s)" % me.recharge[i - 2]
+		var color := Color(1.0, 0.92, 0.6) if active else Color(0.8, 0.8, 0.8)
+		if not usable:
+			color = Color(1.0, 0.55, 0.45) if active else Color(0.55, 0.55, 0.55)
+		_text(c, Vector2(size.x - 16, size.y - 96 + i * 21), "%s%s  %d" % [names[i], info, i + 1], 18 if active else 15, color, HORIZONTAL_ALIGNMENT_RIGHT)
+	if game.slot < 2 and me.slot == game.slot:
+		var text := "lädt nach …" if me.reload > 0.0 else "Munition %d" % me.ammo
+		_text(c, Vector2(size.x - 16, size.y - 126), text, 24, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## Mit gezogenem Schweißgerät: Zustand aller Fahrzeuge in der Nähe.
+func _repair_bars(c: Control) -> void:
+	if not game.alive() or game.me.in_vehicle or game.me.cls != 3 or game.slot != 2:
+		return
+	var reach := game.vehicle_in_reach()
+	for id: int in game.latest.vehicles:
+		var v: Dictionary = game.latest.vehicles[id]
+		var at := game.vehicle_position(id)
+		if not v.alive or at == Vector3.INF or at.distance_to(game.camera.position) > 80.0:
+			continue
+		var p := _screen(c, at + Vector3(0, 3.4, 0))
+		if p == Vector2.INF:
+			continue
+		# Dicht am Fahrzeug läge der Balken sonst über dem Bildrand.
+		p = p.clamp(Vector2(90, 110), c.size - Vector2(90, 130))
+		var near := id == reach
+		var w := 160.0 if near else 90.0
+		var h := 12.0 if near else 7.0
+		var color := Color(0.35, 0.8, 0.4) if v.hp > 50 else (Color(1.0, 0.75, 0.25) if v.hp > 25 else Color(0.9, 0.3, 0.25))
+		_bar(c, Rect2(p.x - w / 2.0, p.y, w, h), v.hp / 100.0, color)
+		_text(c, p - Vector2(0, 5), "%s %d %%" % [Game.VEHICLE_NAMES[v.type], v.hp], 16 if near else 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		if near:
+			_text(c, p + Vector2(0, h + 18), "Schießen halten zum Reparieren" if v.hp < 100 else "voll einsatzbereit", 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## Namen der Verbündeten und Richtung zum aktiven Ziel.
@@ -238,11 +287,11 @@ func _markers(c: Control, size: Vector2) -> void:
 		var p := _screen(c, pos + Vector3(0, 2.2, 0))
 		if p == Vector2.INF or (aiming and p.distance_to(size * 0.5) < 70.0):
 			continue
-		var letter: String = ["S", "SNP", "✚"][clampi(e.cls, 0, 2)]
+		var letter: String = ["S", "SNP", "✚", "M"][clampi(e.cls, 0, 3)]
 		var color := Color(0.6, 0.85, 1.0) if e.hp > 45 else Color(1.0, 0.55, 0.45)
 		_text(c, p, "%s %s" % [letter, game.roster[id].name], 14, color, HORIZONTAL_ALIGNMENT_CENTER)
 		if not e.alive:
-			_text(c, p + Vector2(0, 16), "ausgefallen", 12, Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+			_text(c, p + Vector2(0, 16), "wiederbeleben" if game.me.cls == 2 else "ausgefallen", 12, Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
 	for i in game.level.objectives.size():
 		if game.goal_open(i):
 			_goal_marker(c, size, i)
@@ -275,7 +324,7 @@ func _scoreboard(c: Control, at: Vector2) -> void:
 	var y := 26.0
 	for id: int in game.roster:
 		var p: Dictionary = game.roster[id]
-		_text(c, at + Vector2(0, y), "%s (%s)" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 2)]], 17)
+		_text(c, at + Vector2(0, y), "%s (%s)" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 3)]], 17)
 		_text(c, at + Vector2(280, y), str(p.kills), 17)
 		_text(c, at + Vector2(360, y), str(p.deaths), 17)
 		y += 24

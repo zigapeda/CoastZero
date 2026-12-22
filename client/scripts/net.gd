@@ -3,7 +3,7 @@ extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
 const MAGIC := 0x5A43
-const VERSION := 3
+const VERSION := 4
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -18,6 +18,7 @@ const ROSTER := 13
 const ENTITY_BYTES := 13
 const VEHICLE_BYTES := 18
 const EVENT_BYTES := 17
+const DEVICE_BYTES := 8
 
 var peer := PacketPeerUDP.new()
 
@@ -66,7 +67,7 @@ func send_input(session: int, cmds: Array) -> void:
 		b.put_float(c.yaw)
 		b.put_float(c.pitch)
 		b.put_float(c.view_tick)
-		for key: String in ["shot", "use", "ability", "reload", "restart", "cls", "stance"]:
+		for key: String in ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot"]:
 			b.put_u8(int(c[key]) & 0xFF)
 	peer.put_packet(b.data_array)
 
@@ -159,8 +160,8 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (15 + Fortschritt) + Eigenzustand (30) + drei Zähler
-	if _left(b) < 48 + MAX_OBJECTIVES:
+	# Kopf (15 + Fortschritt) + Eigenzustand (35) + vier Zähler
+	if _left(b) < 54 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
@@ -198,6 +199,12 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	me.cls = b.get_u8()
 	me.cooldown = b.get_u8() / 10.0
 	me.vy = b.get_float()
+	me.slot = b.get_u8()
+	me.charges = [0, 0]
+	me.recharge = [0, 0]
+	for i in 2:
+		me.charges[i] = b.get_u8()
+		me.recharge[i] = b.get_u8()
 	s.me = me
 
 	var entities := {}
@@ -211,10 +218,12 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		var pos := _pos(b)
 		var yaw := _angle(b)
 		var pitch := _tilt(b)
+		var extra := b.get_u8()
 		entities[id] = {
 			"alive": (f & 1) != 0, "bot": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
 			"alert": (f & 32) != 0, "seated": (f & 64) != 0, "rocket": (f & 128) != 0,
-			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "crouching": b.get_u8() != 0,
+			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "crouching": (extra & 1) != 0,
+			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0,
 		}
 	s.entities = entities
 
@@ -236,6 +245,16 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		var crew := b.get_u8()
 		vehicles[id] = {"type": vkind, "alive": alive, "hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "roll": roll, "turret": turret, "driver": driver, "crew": crew}
 	s.vehicles = vehicles
+
+	var devices := {}
+	n = b.get_u8()
+	if _left(b) < n * DEVICE_BYTES + 1:
+		return {}
+	for i in n:
+		var id := b.get_u8()
+		var dkind := b.get_u8()
+		devices[id] = {"type": dkind, "pos": _pos(b)}
+	s.devices = devices
 
 	var events: Array = []
 	n = b.get_u8()

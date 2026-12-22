@@ -91,12 +91,33 @@ Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level 
 | Maus, linke Taste | umsehen, schießen |
 | rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Mit Zielfernrohr sind Laufen und Springen gesperrt. |
 | E | ein-/aussteigen (in der Luft: abspringen) |
+| 1 / 2 / 3 / 4 oder Mausrad | Hauptwaffe / Pistole / Ausrüstung 1 / Ausrüstung 2 |
 | F oder Q | Sanitäter: Teamheilung im Umkreis von 9 m |
 | R | nachladen |
-| 1 / 2 / 3 | Schütze / Scharfschütze / Sanitäter (am Sammelpunkt sofort, sonst beim Wiedereinstieg) |
+| F1 / F2 / F3 / F4 | Schütze / Scharfschütze / Sanitäter / Mechaniker (am Sammelpunkt sofort, sonst beim Wiedereinstieg) |
 | Tab | Teamliste |
 | Enter | nach Rundenende neue Runde |
 | Esc | Menü |
+| F11 oder Alt+Enter | Vollbild an/aus |
+
+### Grafik
+
+Anzeige und Auflösung stehen im Startmenü und im Esc-Menü und werden gespeichert. Im Fenster ist die
+Auflösung die Fenstergröße. Im Vollbild bleibt die Desktop-Auflösung; eine kleinere Auflösung rechnet dann
+nur die 3D-Ansicht gröber (mehr Bilder pro Sekunde), Text und Anzeigen bleiben scharf.
+
+### Klassen
+
+| Klasse | Hauptwaffe | Taste 3 | Taste 4 |
+|---|---|---|---|
+| Schütze | Sturmgewehr | Splittergranate (2) | Munitionskiste (1): füllt Magazine und Ausrüstung im Umkreis von 4 m |
+| Scharfschütze | Gewehr mit Zielfernrohr | Claymore (2): zündet, wenn ein Gegner näher als 2,6 m kommt | Bewegungssensor (1): zeigt Gegner im Umkreis von 32 m durch Wände |
+| Sanitäter | Maschinenpistole | Defibrillator: belebt Gefallene ohne Nachschubkosten | Rauchgranate (2): nimmt Bots die Sicht |
+| Mechaniker | Karabiner | Schweißgerät: Schießen halten repariert 8 % je Sekunde | Panzerfaust (2) |
+
+Alle tragen eine Pistole. Verbrauchte Ausrüstung füllt sich nach 25 bis 40 s je Stück von selbst auf.
+Mit gezogenem Schweißgerät zeigen Balken den Zustand der Fahrzeuge in der Nähe. Ab 50 % Schaden
+raucht ein Fahrzeug, unter 25 % Zustand brennt es sichtbar; Schaden entsteht dadurch nicht.
 
 Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken. **Hubschrauber** WASD fliegen,
 Leertaste steigen, C sinken. **Flugzeug** W halten (hebt am Ende der Anlaufstrecke selbst ab),
@@ -105,6 +126,7 @@ dann mit der Maus lenken, S langsamer; landen kann es nicht, mit E springt man a
 ### Regeln
 
 - Ein Ziel wird eingenommen, solange mehr Menschen als Bots im Kreis stehen; eine Person braucht 12 s.
+- Wer ausfällt, steigt nach 8 s wieder ein; bis dahin kann ein Sanitäter wiederbeleben.
 - Wiedereinstiege kosten gemeinsamen Nachschub (30, +10 je weiterer Person). Niederlage, wenn er
   aufgebraucht ist und niemand mehr steht, oder nach 20 Minuten.
 - Bots rücken nur nach, solange niemand nahe am Ziel ist. Wer im Umkreis des Sammelpunkts nicht

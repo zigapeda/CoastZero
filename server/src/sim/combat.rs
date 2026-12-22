@@ -109,7 +109,7 @@ impl World {
         s.hp = 0.0;
         s.alive = false;
         s.deaths = s.deaths.saturating_add(1);
-        s.respawn_t = if s.bot.is_some() { 12.0 } else { 6.0 };
+        s.respawn_t = if s.bot.is_some() { 12.0 } else { 8.0 };
         let (id, pos) = (s.id, s.pos);
         if let Some(a) = self.index_of(attacker) {
             if self.soldiers[a].team != self.soldiers[i].team {
@@ -143,12 +143,13 @@ impl World {
             self.soldiers[i].queued_shot = CLICK_BUFFER;
         }
         let s = &self.soldiers[i];
-        let w = weapon(s.class);
+        let slot = s.slot as usize;
+        let w = gun(s.class, s.slot);
         let held = s.buttons & BTN_FIRE != 0;
         if !(s.queued_shot > 0.0 || (w.auto && held)) || s.cooldown > 0.0 || s.reload_t > 0.0 {
             return;
         }
-        if s.ammo == 0 {
+        if s.ammo[slot] == 0 {
             self.soldiers[i].reload_t = w.reload;
             return;
         }
@@ -160,12 +161,12 @@ impl World {
         let pitch = pitch + self.rng.range(-spread, spread);
         let rewind = (self.tick as f32 - view_tick).clamp(0.0, MAX_REWIND_TICKS);
         let s = &mut self.soldiers[i];
-        s.ammo -= 1;
+        s.ammo[slot] -= 1;
         // Restzeit mitführen, damit die Kadenz nicht auf ganze Ticks aufgerundet wird.
         s.cooldown = w.interval + s.cooldown.max(-DT);
         s.fired_t = 0.0;
         s.queued_shot = 0.0;
-        if s.ammo == 0 {
+        if s.ammo[slot] == 0 {
             s.reload_t = w.reload;
         }
         self.fire(Shot { shooter: id, team, origin, dir: dir_from(yaw, pitch), range: w.range, damage: w.damage, rewind, vehicle_damage: 0.0 });

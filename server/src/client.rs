@@ -82,11 +82,14 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     s.class = r.u8()?;
     r.u8()?; // Ladezeit
     s.vy = r.f32()?;
+    for _ in 0..5 {
+        r.u8()?; // Slot und Ausrüstung
+    }
     for _ in 0..r.u8()? {
         let (id, flags, hp, pos) = (r.u8()?, r.u8()?, r.u8()?, r.pos()?);
         r.u16()?;
         r.i8()?;
-        let crouching = r.u8()? != 0;
+        let crouching = r.u8()? & 1 != 0;
         s.entities.push(Entity { id, flags, hp, pos, crouching });
     }
     for _ in 0..r.u8()? {
@@ -101,6 +104,10 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
         r.u16()?;
         let (driver, crew) = (r.u8()?, r.u8()?);
         s.vehicles.push(VehicleState { kind, pos, driver, crew });
+    }
+    for _ in 0..r.u8()? {
+        r.u16()?; // Gerät
+        r.pos()?;
     }
     for _ in 0..r.u8()? {
         r.u16()?;

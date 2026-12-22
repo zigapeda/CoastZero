@@ -1,4 +1,4 @@
-# Protokoll (Version 3)
+# Protokoll (Version 4)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
@@ -15,15 +15,15 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | 12 SNAPSHOT | S→C | 30×/s, siehe unten |
 | 13 ROSTER | S→C | 1×/s: ID, Klasse, Abschüsse, Ausfälle, Name |
 
-**Kommando** (24 Byte, eines je 30-Hz-Schritt): Nummer u32, Tasten u8, yaw f32, pitch f32,
+**Kommando** (25 Byte, eines je 30-Hz-Schritt): Nummer u32, Tasten u8, yaw f32, pitch f32,
 dargestellter Server-Tick f32, dann Zähler für Schuss, Einsteigen, Fähigkeit, Nachladen,
-Neustart, gewünschte Klasse und Haltung (je u8). Haltung enthält den Sprungimpuls (Bit 0)
+Neustart, gewünschte Klasse, Haltung und Slot (je u8; 0 Hauptwaffe, 1 Pistole, 2/3 Ausrüstung). Haltung enthält den Sprungimpuls (Bit 0)
 und Ducken (Bit 1). Tastenbit 6 bedeutet zu Fuß Zielen, im Fahrzeug Steigen.
 
 **Keine Zuverlässigkeitsschicht nötig:** Kommandos werden viermal wiederholt. Einmal-Aktionen sind
 Zählerstände, auf deren *Änderung* der Server reagiert; das erste Kommando legt die Basis fest.
 Snapshots sind vollständig. Ereignisse (Leuchtspur, Treffer, Ausfall, Explosion, Heilung, Einnahme,
-Meldung) tragen eine laufende ID, werden in drei Snapshots wiederholt und im Client dedupliziert;
+Meldung, Wiederbelebung, Reparatur) tragen eine laufende ID, werden in drei Snapshots wiederholt und im Client dedupliziert;
 sie füllen nur den Restplatz bis 1400 Byte.
 
 **Map:** Der Server legt sie beim Start fest. Der Client sucht in `client/level/` die Datei, deren
@@ -31,8 +31,8 @@ Hash zum WELCOME passt; fehlt sie, meldet er sich wieder ab.
 
 **Snapshot:** Rundenkopf (immer 5 Fortschrittswerte, auch bei weniger Zielen; dann Bitmaske der umkämpften
 Ziele und Bitmaske der eroberten Ziele, deren Bit 7 die freie Reihenfolge anzeigt) → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
-Ladezeiten, Fahrzeug/Sitz, vertikale Geschwindigkeit f32, Ducken in Flag-Bit 2) → Figuren (13 Byte, Position in 2-cm-Schritten, Ducken als abschließendes u8) → Fahrzeuge (18 Byte) →
-Ereignisse (17 Byte).
+Ladezeiten, Fahrzeug/Sitz, vertikale Geschwindigkeit f32, Ducken in Flag-Bit 2, Slot, dann je Ausrüstung Vorrat und Sekunden bis zum nächsten Stück) → Figuren (13 Byte, Position in 2-cm-Schritten, abschließendes u8: Bit 0 Ducken, Bit 1–2 Slot, Bit 3 vom Sensor erfasst) → Fahrzeuge (18 Byte) → Geräte
+(8 Byte: ID, Typ, Position; höchstens 20, Typen in `server/src/sim/gear.rs`) → Ereignisse (17 Byte).
 
 **Vorhersage:** Der Client rechnet die Fußbewegung mit denselben Regeln wie der Server, setzt bei
 jedem Snapshot auf den Serverstand und spielt unbestätigte Kommandos neu ab. Andere Figuren und

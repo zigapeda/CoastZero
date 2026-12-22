@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [coop|heal|defeat|input|flusstal|frei|all]    Ergebnisse: build/test/
+# Aufruf: tools/e2e.sh [coop|heal|defeat|input|gear|flusstal|frei|all]    Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
 # PACK=Pfad/zur/Datei.pck                prüft die Daten eines Exports (z. B. Windows).
 set -u
@@ -90,11 +90,18 @@ run() {
 		start_server input --bots 8 --difficulty 0
 		godot -- --connect="127.0.0.1:$PORT" --class=sniper --name=Mensch --input-test=1 >"$OUT/input.log" 2>&1 || status=1
 		stop_server; show "$OUT/input.log" ;;
+	gear)
+		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
+		for cls in rifle sniper medic engineer; do
+			start_server gear --map flusstal --bots 8 --difficulty 0
+			godot -- --connect="127.0.0.1:$PORT" --class="$cls" --name=Mensch --input-test=gear >"$OUT/gear-$cls.log" 2>&1 || status=1
+			stop_server; show "$OUT/gear-$cls.log"
+		done ;;
 	esac
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run defeat; run input; run flusstal; run frei ;;
+all) run coop; run heal; run defeat; run input; run gear; run flusstal; run frei ;;
 *) run "$1" ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

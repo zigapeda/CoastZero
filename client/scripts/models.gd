@@ -10,7 +10,7 @@ const COLORS := {
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
 	"stone": Color("8b8a84"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
-	"smoke": Color("b9b6ae"), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
+	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 
 static var _materials := {}
@@ -139,29 +139,40 @@ static func gun_position(ads_blend: float, recoil: float) -> Vector3:
 	return (hip.lerp(aimed, ads_blend) + Vector3.BACK * recoil * 0.4) * VIEW_SCALE
 
 
-static func muzzle_offset(cls: int) -> Vector3:
+static func muzzle_offset(cls: int, slot := 0) -> Vector3:
+	if slot > 0:
+		return Vector3(0, 0.02, -0.26 if slot == 1 else -0.4) * VIEW_SCALE
 	match cls:
 		1: return Vector3(0, 0.02, -1.02) * VIEW_SCALE
 		2: return Vector3(0, 0.01, -0.38) * VIEW_SCALE
+		3: return Vector3(0, 0.02, -0.55) * VIEW_SCALE
 		_: return Vector3(0, 0.02, -0.67) * VIEW_SCALE
 
 
 ## Oberkanten der Kimme und Kornspitze liegen beim Anlegen auf der Kameraachse.
-static func _iron_sights(g: Node3D, short: bool) -> void:
+static func _iron_sights(g: Node3D, front_z: float) -> void:
 	var rear := pivot(g, Vector3(0, SIGHT_HEIGHT, 0.035))
 	box(rear, Vector3(0.052, 0.031, 0.04), Vector3(0, -0.027, 0), "dark")
 	for side: float in [-1.0, 1.0]:
 		box(rear, Vector3(0.018, 0.012, 0.014), Vector3(side * 0.014, -0.006, 0), "dark")
 		box(rear, Vector3(0.003, 0.003, 0.001), Vector3(side * 0.01, -0.004, 0.0075), "white", true)
-	var front := pivot(g, Vector3(0, SIGHT_HEIGHT, -0.33 if short else -0.59))
+	var front := pivot(g, Vector3(0, SIGHT_HEIGHT, front_z))
 	box(front, Vector3(0.027, 0.05, 0.025), Vector3(0, -0.047, 0), "dark")
 	box(front, Vector3(0.007, 0.023, 0.008), Vector3(0, -0.0115, 0), "dark")
 	box(front, Vector3(0.005, 0.007, 0.001), Vector3(0, -0.0035, 0.0045), "fire", true)
 
 
 ## Waffenmodell; Ursprung am Abzug.
-static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false) -> Node3D:
+static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false, slot := 0) -> Node3D:
 	var g := pivot(parent, at, "Weapon")
+	if slot > 0:
+		_held(g, cls, slot)
+		if first_person:
+			if slot == 1:
+				_iron_sights(g, -0.2)
+			bake(g)
+			g.scale = Vector3.ONE * VIEW_SCALE
+		return g
 	match cls:
 		1:  # Scharfschützengewehr: lang, mit Zielfernrohr
 			box(g, Vector3(0.07, 0.1, 0.7), Vector3(0, 0, -0.1), "wood")
@@ -171,6 +182,12 @@ static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false)
 			box(g, Vector3(0.08, 0.11, 0.36), Vector3(0, 0, -0.05), "steel")
 			box(g, Vector3(0.04, 0.04, 0.16), Vector3(0, 0.01, -0.3), "dark")
 			box(g, Vector3(0.05, 0.22, 0.07), Vector3(0, -0.14, -0.08), "dark")
+		3:  # Karabiner: kurz, heller Schaft, gerades Magazin
+			box(g, Vector3(0.08, 0.11, 0.42), Vector3(0, 0, -0.08), "hull")
+			box(g, Vector3(0.045, 0.045, 0.26), Vector3(0, 0.02, -0.42), "dark")
+			box(g, Vector3(0.05, 0.14, 0.08), Vector3(0, -0.11, -0.14), "dark")
+			if not first_person:
+				box(g, Vector3(0.06, 0.08, 0.16), Vector3(0, -0.01, 0.2), "dark")
 		_:
 			box(g, Vector3(0.08, 0.12, 0.55), Vector3(0, 0, -0.1), "dark")
 			box(g, Vector3(0.04, 0.04, 0.3), Vector3(0, 0.02, -0.52), "steel")
@@ -179,14 +196,102 @@ static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false)
 				box(g, Vector3(0.07, 0.1, 0.18), Vector3(0, -0.02, 0.26), "wood")
 	if first_person:
 		if cls != 1:
-			_iron_sights(g, cls == 2)
+			_iron_sights(g, {2: -0.33, 3: -0.5}.get(cls, -0.59))
 		bake(g)
 		g.scale = Vector3.ONE * VIEW_SCALE
 	return g
 
 
+## Pistole oder Ausrüstung in der Hand.
+static func _held(g: Node3D, cls: int, slot: int) -> void:
+	if slot == 1:
+		box(g, Vector3(0.05, 0.06, 0.26), Vector3(0, 0.02, -0.1), "dark")
+		box(g, Vector3(0.045, 0.15, 0.07), Vector3(0, -0.07, 0), "wood")
+		return
+	# Werfen und Ablegen: verkleinert, damit die Sicht frei bleibt.
+	var small := pivot(g, Vector3(0.03, -0.1, -0.1))
+	small.scale = Vector3.ONE * 0.55
+	match cls * 2 + slot - 2:
+		0:
+			_grenade(small, "hull")
+		1:
+			_crate(small, 0.4)
+		2:
+			_claymore(small)
+		3:
+			_sensor(small)
+		4:  # Defibrillator: zwei Paddel
+			for side: float in [-1.0, 1.0]:
+				box(g, Vector3(0.1, 0.14, 0.04), Vector3(side * 0.12, 0, -0.2), "white")
+				box(g, Vector3(0.04, 0.05, 0.12), Vector3(side * 0.12, 0.02, -0.12), "medic")
+		5:
+			_grenade(small, "white")
+		6:  # Schweißgerät: Griff, Gasflasche, Düse
+			box(g, Vector3(0.05, 0.16, 0.06), Vector3(0, -0.07, 0), "dark")
+			box(g, Vector3(0.09, 0.09, 0.2), Vector3(0, 0.03, -0.05), "enemy")
+			box(g, Vector3(0.03, 0.03, 0.24), Vector3(0, 0.03, -0.26), "steel")
+		7:  # Panzerfaust: Rohr mit Gefechtskopf
+			box(g, Vector3(0.09, 0.09, 0.8), Vector3(0, 0.05, 0.05), "hull")
+			box(g, Vector3(0.15, 0.15, 0.2), Vector3(0, 0.05, -0.42), "wood")
+			box(g, Vector3(0.04, 0.12, 0.05), Vector3(0, -0.05, -0.05), "dark")
+
+
+static func _grenade(p: Node3D, color: String) -> void:
+	box(p, Vector3(0.09, 0.13, 0.09), Vector3.ZERO, color)
+	box(p, Vector3(0.04, 0.05, 0.04), Vector3(0, 0.09, 0), "steel")
+
+
+static func _crate(p: Node3D, f: float) -> void:
+	box(p, Vector3(0.7, 0.4, 0.45) * f, Vector3(0, 0.2, 0) * f, "hull")
+	box(p, Vector3(0.74, 0.08, 0.49) * f, Vector3(0, 0.42, 0) * f, "wood")
+	box(p, Vector3(0.3, 0.14, 0.02) * f, Vector3(0, 0.2, 0.235) * f, "tracer")
+
+
+static func _claymore(p: Node3D) -> void:
+	box(p, Vector3(0.32, 0.18, 0.06), Vector3(0, 0.17, 0), "hull")
+	for side: float in [-1.0, 1.0]:
+		box(p, Vector3(0.02, 0.1, 0.02), Vector3(side * 0.1, 0.05, 0), "dark")
+
+
+static func _sensor(p: Node3D) -> void:
+	box(p, Vector3(0.2, 0.12, 0.2), Vector3(0, 0.06, 0), "dark")
+	box(p, Vector3(0.02, 0.4, 0.02), Vector3(0, 0.3, 0), "steel")
+	box(p, Vector3(0.06, 0.06, 0.06), Vector3(0, 0.5, 0), "fire")
+
+
+## Was in der Welt liegt oder fliegt; Typen wie in server/src/sim/gear.rs.
+static func device(kind: int) -> Node3D:
+	var root := Node3D.new()
+	match kind:
+		0:
+			_grenade(root, "hull")
+		1:
+			_grenade(root, "white")
+		2:  # Rauchwolke aus mehreren Kugeln, wächst beim Erscheinen
+			for at: Vector3 in [Vector3(0, 1.4, 0), Vector3(2.2, 1.2, 0.6), Vector3(-2.0, 1.3, 0.9), Vector3(0.5, 1.2, -2.2), Vector3(-0.6, 1.1, 2.3), Vector3(0.3, 3.0, 0.2)]:
+				var ball := SphereMesh.new()
+				ball.radius = 2.2
+				ball.height = 4.2
+				ball.radial_segments = 14
+				ball.rings = 7
+				_instance(root, ball, at, "cloud", true)
+			root.scale = Vector3.ONE * 0.1
+		3:
+			box(root, Vector3(0.12, 0.12, 0.5), Vector3.ZERO, "wood")
+			box(root, Vector3(0.16, 0.16, 0.06), Vector3(0, 0, 0.28), "fire", true)
+			return root
+		4:
+			_crate(root, 1.3)
+		5:
+			_claymore(root)
+		_:
+			_sensor(root)
+	bake(root)
+	return root
+
+
 ## Figur mit klar unterscheidbarer Silhouette je Team und Klasse.
-static func soldier(bot: bool, cls: int, rocket: bool) -> Node3D:
+static func soldier(bot: bool, cls: int, rocket: bool, slot := 0) -> Node3D:
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO, "Body")
 	var cloth := "enemy" if bot else "ally"
@@ -215,10 +320,14 @@ static func soldier(bot: bool, cls: int, rocket: bool) -> Node3D:
 				box(body, Vector3(0.46, 0.5, 0.26), Vector3(0, 1.18, 0.29), "medic")
 				box(body, Vector3(0.28, 0.09, 0.02), Vector3(0, 1.18, 0.43), "white")
 				box(body, Vector3(0.09, 0.28, 0.02), Vector3(0, 1.18, 0.43), "white")
+			3:  # Mechaniker: gelber Helm, Werkzeugtasche
+				box(body, Vector3(0.4, 0.18, 0.42), Vector3(0, 1.84, 0), "tracer")
+				box(body, Vector3(0.5, 0.26, 0.24), Vector3(0, 1.02, 0.28), "steel")
+				box(body, Vector3(0.08, 0.34, 0.08), Vector3(0.14, 1.28, 0.26), "enemy")
 			_:
 				box(body, Vector3(0.38, 0.18, 0.4), Vector3(0, 1.84, 0), "ally")
 				box(body, Vector3(0.36, 0.36, 0.16), Vector3(0, 1.2, 0.24), "wood")
-	weapon(body, cls, Vector3(0.18, 1.2, -0.28))
+	weapon(body, cls, Vector3(0.18, 1.2, -0.28), false, slot)
 	bake(body, ["LegL", "LegR"])
 	return root
 

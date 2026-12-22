@@ -300,7 +300,7 @@ impl World {
             }
         }
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        found.into_iter().find(|(_, _, p)| self.level.line_of_sight(eye, *p)).map(|f| f.1)
+        found.into_iter().find(|(_, _, p)| self.level.line_of_sight(eye, *p) && !self.smoke_between(eye, *p)).map(|f| f.1)
     }
 
     pub fn run_bot(&mut self, i: usize) {

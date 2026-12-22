@@ -2,6 +2,7 @@
 
 pub mod bots;
 pub mod combat;
+pub mod gear;
 pub mod round;
 pub mod snapshot;
 pub mod vehicles;
@@ -74,6 +75,7 @@ pub enum Class {
     Rifle = 0,
     Sniper = 1,
     Medic = 2,
+    Engineer = 3,
 }
 
 impl Class {
@@ -81,6 +83,7 @@ impl Class {
         match v {
             1 => Class::Sniper,
             2 => Class::Medic,
+            3 => Class::Engineer,
             _ => Class::Rifle,
         }
     }
@@ -102,6 +105,8 @@ pub struct Cmd {
     pub restart: u8,
     pub class: u8,
     pub stance: u8,
+    /// Gewünschter Slot: 0 Hauptwaffe, 1 Pistole, 2 und 3 Ausrüstung.
+    pub slot: u8,
 }
 
 #[derive(Default)]
@@ -131,7 +136,16 @@ pub struct Soldier {
     pub hp: f32,
     pub alive: bool,
     pub respawn_t: f32,
-    pub ammo: u16,
+    pub slot: u8,
+    /// Magazine von Hauptwaffe und Pistole.
+    pub ammo: [u16; 2],
+    /// Vorrat der Ausrüstung und Sekunden bis zum nächsten Stück.
+    pub charges: [u8; 2],
+    pub recharge: [f32; 2],
+    /// Restliche Kadenzzeit der weggesteckten Hauptwaffe.
+    pub stowed_cd: f32,
+    /// Von einem Bewegungssensor erfasst.
+    pub spotted: bool,
     pub reload_t: f32,
     pub cooldown: f32,
     pub ability_cd: f32,
@@ -149,7 +163,7 @@ pub struct Soldier {
 impl Soldier {
     fn move_on_foot(&mut self, level: &Level, stance: u8) {
         let grounded = self.vy == 0.0 && self.pos.y <= level.height(self.pos.x, self.pos.z) + 0.001;
-        let scoped = self.class == Class::Sniper && self.buttons & BTN_UP != 0;
+        let scoped = self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
         self.crouching = stance & STANCE_CROUCH != 0;
         if !scoped {
             let (buttons, dt) = if self.crouching {
@@ -202,6 +216,8 @@ pub const EV_EXPLOSION: u8 = 4;
 pub const EV_HEAL: u8 = 5;
 pub const EV_CAPTURE: u8 = 6;
 pub const EV_MESSAGE: u8 = 7;
+pub const EV_REVIVE: u8 = 8;
+pub const EV_REPAIR: u8 = 9;
 
 pub const MSG_TOO_DEEP: u8 = 1;
 pub const MSG_NO_TICKETS: u8 = 2;
@@ -223,7 +239,16 @@ pub fn weapon(class: Class) -> Weapon {
         Class::Rifle => Weapon { interval: 0.13, damage: 26.0, magazine: 30, reload: 2.0, spread_hip: 0.014, spread_aim: 0.005, range: 150.0, auto: true },
         Class::Sniper => Weapon { interval: 1.2, damage: 100.0, magazine: 5, reload: 2.6, spread_hip: 0.05, spread_aim: 0.0005, range: 300.0, auto: false },
         Class::Medic => Weapon { interval: 0.1, damage: 16.0, magazine: 32, reload: 1.8, spread_hip: 0.025, spread_aim: 0.014, range: 80.0, auto: true },
+        Class::Engineer => Weapon { interval: 0.115, damage: 20.0, magazine: 25, reload: 1.9, spread_hip: 0.018, spread_aim: 0.008, range: 110.0, auto: true },
     }
+}
+
+/// Schusswaffe im Slot: 0 Hauptwaffe der Klasse, sonst die Pistole.
+pub fn gun(class: Class, slot: u8) -> Weapon {
+    if slot == 0 {
+        return weapon(class);
+    }
+    Weapon { interval: 0.18, damage: 30.0, magazine: 12, reload: 1.3, spread_hip: 0.018, spread_aim: 0.007, range: 70.0, auto: false }
 }
 
 pub const HEAL_RADIUS: f32 = 9.0;
@@ -245,6 +270,8 @@ pub struct World {
     restart_pending: bool,
     /// Wartezeit bis zum nächsten Bot-Nachschub je Ziel.
     pub reinforce_cd: [f32; MAX_OBJECTIVES],
+    pub devices: Vec<gear::Device>,
+    next_device: u8,
 }
 
 impl World {
@@ -269,6 +296,8 @@ impl World {
             next_event: 1,
             restart_pending: false,
             reinforce_cd: [0.0; MAX_OBJECTIVES],
+            devices: vec![],
+            next_device: 0,
         };
         w.spawn_all_bots();
         w
@@ -303,7 +332,12 @@ impl World {
             hp: 100.0,
             alive: false,
             respawn_t: 0.0,
-            ammo: weapon(class).magazine,
+            slot: 0,
+            ammo: [weapon(class).magazine, gun(class, 1).magazine],
+            charges: [0; 2],
+            recharge: [0.0; 2],
+            stowed_cd: 0.0,
+            spotted: false,
             reload_t: 0.0,
             cooldown: 0.0,
             ability_cd: 0.0,
@@ -343,6 +377,8 @@ impl World {
             }
             self.vacate_seat(i);
             self.soldiers.remove(i);
+            // Die ID wird neu vergeben; liegengebliebene Geräte gingen sonst an Fremde.
+            self.devices.retain(|d| d.owner != id);
         }
     }
 
@@ -373,8 +409,11 @@ impl World {
             if s.reload_t > 0.0 {
                 s.reload_t -= DT;
                 if s.reload_t <= 0.0 {
-                    s.ammo = weapon(s.class).magazine;
+                    s.ammo[(s.slot != 0) as usize] = gun(s.class, s.slot).magazine;
                 }
+            }
+            if s.human.is_some() {
+                s.step_supply();
             }
         }
 
@@ -395,6 +434,7 @@ impl World {
             }
         }
         self.step_vehicles();
+        self.step_devices();
         self.step_round();
         if std::mem::take(&mut self.restart_pending) {
             self.restart_round();
@@ -449,6 +489,7 @@ impl World {
             return;
         }
         self.try_switch_class(i);
+        self.soldiers[i].select_slot(cmd.slot);
         if use_ {
             self.toggle_vehicle(i);
         }
@@ -459,12 +500,14 @@ impl World {
             self.heal_pulse(i);
         }
         let s = &mut self.soldiers[i];
-        if reload && s.reload_t <= 0.0 && s.ammo < weapon(s.class).magazine {
-            s.reload_t = weapon(s.class).reload;
+        if reload && s.slot < 2 && s.reload_t <= 0.0 && s.ammo[s.slot as usize] < gun(s.class, s.slot).magazine {
+            s.reload_t = gun(s.class, s.slot).reload;
         }
+        let gadget = s.slot >= 2;
         match s.vehicle {
             Some((v, 0)) => self.drive_input(v, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot),
             Some((v, _)) if self.vehicles[v].kind == vehicles::KIND_TANK => {}
+            _ if gadget => self.use_gadget(i, shot),
             _ => self.fire_personal(i, shot, cmd.view_tick),
         }
     }
@@ -479,8 +522,7 @@ impl World {
         if near_spawn {
             let s = &mut self.soldiers[i];
             s.class = want;
-            s.ammo = weapon(want).magazine;
-            s.reload_t = 0.0;
+            s.equip();
         }
     }
 
@@ -499,8 +541,7 @@ impl World {
         s.hp = 100.0;
         s.alive = true;
         s.vehicle = None;
-        s.ammo = weapon(want).magazine;
-        s.reload_t = 0.0;
+        s.equip();
         s.ability_cd = 0.0;
         s.history = [s.pos; HISTORY];
     }
