@@ -7,6 +7,14 @@ Modelle und Texte sind eigens erstellt. LAN-Spiel ohne Konto. Die Updatesuche nu
 - **Server:** Rust, headless, autoritativ, ohne externe Crates (`server/`)
 - **Client:** Godot 4.8, Compatibility-Renderer, macOS, Windows und Linux (`client/`)
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Doppeldecker über dem Strand](docs/screenshots/kueste-flugzeug.png)<br>Küste: Anflug vom Träger | ![Panzer am Strandkopf](docs/screenshots/kueste-panzer.png)<br>Küste: Panzer am Strandkopf |
+| ![Hubschrauber über Dorf und Fluss](docs/screenshots/flusstal.png)<br>Flusstal | ![Flugzeuge auf der Startbahn](docs/screenshots/flugplatz.png)<br>Flugplatz |
+| ![Blick aus einer Ruine auf den Platz](docs/screenshots/stadt.png)<br>Stadt | ![Schlucht vor dem Talposten](docs/screenshots/silo.png)<br>Silo |
+
 ## Downloads und Updates
 
 Unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Archiv für
@@ -292,3 +300,9 @@ Selbst kompilieren: `cargo build --release --manifest-path server/Cargo.toml`.
 Schreibrechte haben nur der Release-Job und der Workflow **macOS server**. Da die Clients Spielskripte
 aus Releases laden, den Zugriff auf Tags und Veröffentlichungen auf vertrauenswürdige
 Personen begrenzen. Die Prüfsumme ist keine unabhängige Signatur.
+
+## Lizenz
+
+Copyright © 2026 Coast Zero contributors. Code, Maps und Modelle stehen unter der
+[GNU General Public License, Version 3](LICENSE). Ausgenommen sind die mit ElevenLabs
+erzeugten Sounds in `client/sounds/`; für sie gelten die Nutzungsbedingungen von ElevenLabs.
