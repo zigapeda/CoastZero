@@ -7,6 +7,40 @@ pub const HEAD_FACTOR: f32 = 1.6;
 /// Kennzeichen für einen Kopftreffer in `Event::value`; die übrigen Bits sind der Schaden.
 pub const HIT_HEAD: u8 = 0x80;
 
+/// Schadensart gegen Fahrzeuge. Soldaten trifft immer der volle Wert `Shot::damage`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Damage {
+    /// Handwaffen und MGs
+    Bullet,
+    /// Splitter: Granate, Claymore und jeder Einschlag in der Nähe
+    Blast,
+    /// Direkttreffer von Panzerfaust, Panzerkanone und Festgeschütz
+    Shell,
+    Flak,
+}
+
+/// Grundwert der Handwaffen und MGs gegen Fahrzeuge, als Anteil ihres Schadens an Soldaten.
+pub const BULLET_BASE: f32 = 0.25;
+/// Panzerbrechende Geschosse richten an Fahrzeugen so viel mehr an.
+pub const SHELL_BASE: f32 = 1.6;
+
+/// Anteil des Schadens, der durch die Panzerung kommt.
+pub fn pierce(damage: Damage, kind: u8) -> f32 {
+    use vehicles::*;
+    match (damage, kind) {
+        (Damage::Shell, _) => 1.0,
+        (Damage::Bullet, KIND_TANK) => 0.0,
+        (Damage::Bullet, KIND_PLANE) => 0.25,
+        (Damage::Bullet, k) if fixed_gun(k) => 0.375,
+        (Damage::Bullet, _) => 1.0,
+        (Damage::Blast, KIND_TANK) => 0.5,
+        (Damage::Blast, _) => 0.8,
+        (Damage::Flak, KIND_PLANE | KIND_HELI) => 1.0,
+        (Damage::Flak, KIND_TANK) => 0.1,
+        (Damage::Flak, _) => 0.4,
+    }
+}
+
 pub struct Shot {
     pub shooter: u8,
     pub team: u8,
@@ -16,7 +50,9 @@ pub struct Shot {
     pub damage: f32,
     /// Lag-Kompensation in Ticks (0 = aktuelle Positionen).
     pub rewind: f32,
+    /// Grundwert gegen Fahrzeuge vor der Panzerung; 0 = fliegt durch sie hindurch.
     pub vehicle_damage: f32,
+    pub kind: Damage,
 }
 
 pub enum Target {
@@ -92,9 +128,24 @@ impl World {
                 let dmg = shot.damage * if head { HEAD_FACTOR } else { 1.0 };
                 self.hit_soldier(i, dmg, shot.shooter, shot.origin, end, head);
             }
-            Target::Vehicle(v) => self.damage_vehicle(v, shot.vehicle_damage),
+            Target::Vehicle(v) => self.hit_vehicle(v, shot.vehicle_damage, shot.kind, shot.shooter, end),
             Target::None => {}
         }
+    }
+
+    /// Treffer an einem Fahrzeug nach Schadensart; der menschliche Schütze bekommt den Wert gemeldet.
+    pub fn hit_vehicle(&mut self, k: usize, base: f32, kind: Damage, attacker: u8, at: V3) {
+        let v = &self.vehicles[k];
+        if !v.alive {
+            return;
+        }
+        let dmg = base * pierce(kind, v.kind);
+        let shown = dmg.min(v.hp).ceil().clamp(0.0, 255.0) as u8;
+        if self.index_of(attacker).is_some_and(|i| self.soldiers[i].human.is_some()) {
+            self.event(EV_VEHICLE_HIT, k as u8, attacker, at, at);
+            self.events.back_mut().unwrap().value = shown;
+        }
+        self.damage_vehicle(k, dmg);
     }
 
     pub fn damage_soldier(&mut self, i: usize, dmg: f32, attacker: u8, from: V3, at: V3) {
@@ -141,8 +192,8 @@ impl World {
         }
     }
 
-    /// Explosion mit Flächenschaden; Wände schirmen ab.
-    pub fn explode(&mut self, center: V3, radius: f32, damage: f32, team: u8, attacker: u8) {
+    /// Explosion mit Flächenschaden; Wände schirmen ab. `direct` ist ein schon voll getroffenes Fahrzeug.
+    pub fn explode(&mut self, center: V3, radius: f32, damage: f32, team: u8, attacker: u8, direct: Option<usize>) {
         self.event(EV_EXPLOSION, attacker, 0, center, center);
         let probe = center.add(v3(0.0, 0.3, 0.0));
         for i in 0..self.soldiers.len() {
@@ -157,6 +208,17 @@ impl World {
             }
             let dmg = damage * (1.0 - 0.6 * d / radius);
             self.damage_soldier(i, dmg, attacker, center, chest);
+        }
+        for k in 0..self.vehicles.len() {
+            if direct == Some(k) || !self.vehicles[k].alive || self.vehicle_team(k).is_none_or(|t| t == team) {
+                continue;
+            }
+            let (min, max) = self.vehicles[k].hit_box();
+            let hull = v3(center.x.clamp(min.x, max.x), center.y.clamp(min.y, max.y), center.z.clamp(min.z, max.z));
+            let d = hull.sub(center).len();
+            if d <= radius && self.level.line_of_sight(probe, self.vehicles[k].aim_point()) {
+                self.hit_vehicle(k, damage * (1.0 - 0.6 * d / radius), Damage::Blast, attacker, hull);
+            }
         }
     }
 
@@ -191,6 +253,6 @@ impl World {
         if s.ammo[slot] == 0 {
             s.reload_t = w.reload;
         }
-        self.fire(Shot { shooter: id, team, origin, dir: dir_from(yaw, pitch), range: w.range, damage: w.damage, rewind, vehicle_damage: 0.0 });
+        self.fire(Shot { shooter: id, team, origin, dir: dir_from(yaw, pitch), range: w.range, damage: w.damage, rewind, vehicle_damage: w.damage * BULLET_BASE, kind: Damage::Bullet });
     }
 }

@@ -30,6 +30,7 @@ const EV_CAPTURE := 6
 const EV_MESSAGE := 7
 const EV_REVIVE := 8
 const EV_REPAIR := 9
+const EV_VEHICLE_HIT := 10
 
 const DEV_CLOUD := 2
 const DEV_ROCKET := 3
@@ -91,6 +92,8 @@ var _aiming := false
 var _jump_requested := false
 var _feet := 0.0
 var _prev_feet := 0.0
+## Gleicht Treppenstufen in der Kamera aus.
+var _step_offset := 0.0
 var _vy := 0.0
 var _eye := EYE
 const JUMP := 1
@@ -122,6 +125,7 @@ var _tracer_mesh: BoxMesh
 var feed: Array[Dictionary] = []
 var banner := ""
 var banner_t := 0.0
+var banner_color := Color.WHITE
 var hit_t := 0.0
 var damage_t := 0.0
 var damage_from := Vector3.ZERO
@@ -226,6 +230,16 @@ func goal_open(i: int) -> bool:
 	return latest.phase == 0 and not goal_done(i) and (latest.free or i == latest.stage)
 
 
+## Im tiefen Wasser: keine Waffen, kein Ducken und Springen.
+func swimming() -> bool:
+	return alive() and not me.in_vehicle and _feet < LevelData.DEEP
+
+
+## Nimmt der Gegner dieses eroberte Ziel gerade ein?
+func goal_attacked(i: int) -> bool:
+	return latest.phase == 0 and goal_done(i) and (latest.contested & (1 << i)) != 0
+
+
 func alive() -> bool:
 	return not me.is_empty() and me.alive
 
@@ -306,6 +320,10 @@ func _receive(delta: float) -> void:
 		match msg.kind:
 			Net.WELCOME:
 				if msg.nonce == _nonce and not connected:
+					if LevelData.code_changed():
+						net.send_bye(msg.session)
+						_leave("Das Spiel wurde aktualisiert – bitte ganz schließen und neu starten.")
+						return
 					if not _load_level(msg.level_hash, msg.reversed):
 						# Abmelden, damit der Platz auf dem Server sofort frei wird.
 						net.send_bye(msg.session)
@@ -427,25 +445,15 @@ func _reconcile() -> void:
 func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var buttons: int = cmd.buttons
 	var aiming := (buttons & LevelData.BTN_UP) != 0
-	var locked: bool = aiming and me.cls == 1 and cmd.slot == 0
-	var crouching: bool = (cmd.stance & CROUCH) != 0
-	var grounded := _vy == 0.0 and _feet <= level.height(pos.x, pos.y) + 0.001
-	if not locked:
-		if crouching:
-			buttons &= ~LevelData.BTN_SPRINT
-		var speed := 0.5 if crouching else 1.0
-		pos = level.move_infantry(pos, cmd.yaw, buttons, DT * speed)
-		if grounded and (cmd.stance & JUMP) != 0:
-			_vy = 5.5
-			grounded = false
-	var ground := level.height(pos.x, pos.y)
-	if not grounded:
-		_vy -= 15.0 * DT
-		_feet += _vy * DT
-	if grounded or _feet <= ground:
-		_feet = ground
-		_vy = 0.0
-	return pos
+	var swims := _feet < LevelData.DEEP
+	var locked: bool = aiming and me.cls == 1 and cmd.slot == 0 and not swims
+	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims
+	if crouching:
+		buttons &= ~LevelData.BTN_SPRINT
+	var moved := level.step_foot(pos, _feet, _vy, cmd.yaw, buttons, DT, 0.5 if crouching else 1.0, (cmd.stance & JUMP) != 0, locked)
+	_feet = moved[1]
+	_vy = moved[2]
+	return moved[0]
 
 
 func predicted_position() -> Vector3:
@@ -575,7 +583,7 @@ func _physics_process(_delta: float) -> void:
 	else:
 		buttons = _keys()
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
-	_aiming = on_foot and (buttons & LevelData.BTN_UP) != 0
+	_aiming = on_foot and not swimming() and (buttons & LevelData.BTN_UP) != 0
 	scoped = _aiming and me.cls == 1 and slot == 0
 	var stance := 0
 	if on_foot and _captured() and autopilot == null:
@@ -598,7 +606,11 @@ func _physics_process(_delta: float) -> void:
 	_prev_pred = _pred
 	if _was_predicting:
 		_prev_feet = _feet
+		var walking := _vy == 0.0
 		_pred = _predict_step(_pred, cmd)
+		if level.has_floors() and walking and _vy == 0.0:
+			_step_offset = clampf(_step_offset + _prev_feet - _feet, -0.6, 0.6)
+			_prev_feet = _feet
 
 
 # ---------------------------------------------------------------- Darstellung
@@ -916,12 +928,13 @@ func _update_camera(delta: float) -> void:
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth
 		var feet := lerpf(_prev_feet, _feet, Engine.get_physics_interpolation_fraction())
 		_eye = move_toward(_eye, 1.05 if me.crouching else EYE, delta * 5.0)
-		camera.position = Vector3(p.x, feet + _eye, p.y)
+		_step_offset *= exp(-delta * 14.0)
+		camera.position = Vector3(p.x, feet + _eye + _step_offset, p.y)
 		camera.rotation = Vector3(pitch + _recoil * 0.3, yaw, 0)
 		fov = 16.0 if scoped else lerpf(78.0, 62.0, ads_blend)
 		_show_gun(me.cls, slot)
 		var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0
-		gun.visible = not scoped and not empty
+		gun.visible = not scoped and not empty and not swimming()
 		gun.position = Models.gun_position(ads_blend, _recoil)
 	else:
 		# Gefallen: Blick von schräg oben auf die eigene Position
@@ -966,6 +979,14 @@ func _on_event(e: Dictionary) -> void:
 			if e.a == my_id:
 				damage_t = 1.2
 				damage_from = e.from
+		EV_VEHICLE_HIT:
+			if e.b == my_id:
+				if e.value > 0:
+					hit_t = 0.22
+				stats.hits += 1
+				damage_numbers.append({"at": e.to, "value": e.value, "head": false, "vehicle": true, "t": 0.0, "side": randf_range(-26.0, 26.0)})
+				while damage_numbers.size() > 24:
+					damage_numbers.pop_front()
 		EV_DEATH:
 			if e.a == my_id:
 				stats.deaths += 1
@@ -994,11 +1015,10 @@ func _on_event(e: Dictionary) -> void:
 				tip = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls, slot))
 			for i in 3:
 				_burst(tip + Vector3(randf_range(-0.12, 0.12), randf_range(-0.1, 0.12), randf_range(-0.12, 0.12)), 0.06, "tracer", 0.18)
+		EV_CAPTURE when e.b == 1:
+			show_banner("Gegner hat %s zurückerobert" % level.objectives[e.a].name, Color(1.0, 0.45, 0.4))
 		EV_CAPTURE:
 			var idx: int = e.a
-			if e.b != 0:
-				show_banner("%s an die Verteidiger verloren" % level.objectives[idx].name)
-				return
 			stats.captures += 1
 			var left_over := level.objectives.size() - int(latest.stage)
 			if latest.free:
@@ -1020,8 +1040,9 @@ func display_name(id: int) -> String:
 	return "Spieler %d" % id
 
 
-func show_banner(text: String) -> void:
+func show_banner(text: String, color := Color(1.0, 0.92, 0.6)) -> void:
 	banner = text
+	banner_color = color
 	banner_t = 3.5
 
 

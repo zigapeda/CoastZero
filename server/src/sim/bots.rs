@@ -106,10 +106,14 @@ impl World {
 
     fn nth_post(&self, guard: usize, taken: usize) -> (f32, f32) {
         let spot = self.level.guards[guard];
+        let floors = !self.level.solids.boxes.is_empty();
+        let at = v3(spot.x, spot.y, spot.z);
         let free: Vec<(f32, f32)> = POST_OFFSETS
             .iter()
             .map(|(dx, dz)| (spot.x + dx, spot.z + dz))
-            .filter(|(x, z)| !self.level.overlaps_block(*x, *z, BODY_HALF) && !self.level.too_deep(*x, *z))
+            .filter(|(x, z)| !self.level.overlaps_at(*x, *z, spot.y, BODY_HALF) && !self.level.too_deep(*x, *z))
+            // Mit Etagen darf zwischen Posten und Platz weder Wand noch Abgrund liegen.
+            .filter(|(x, z)| !floors || self.level.walk_clear(at, *x, *z).is_some())
             .collect();
         free.get(taken % free.len().max(1)).copied().unwrap_or((spot.x, spot.z))
     }
@@ -134,7 +138,7 @@ impl World {
         let (stage, guard, post) = self.placement(k);
         let id = FIRST_BOT_ID + k as u8;
         let mut s = World::blank_soldier(id, TEAM_BOTS, Class::Rifle, format!("Garde {}", k + 1));
-        s.pos = v3(post.0, self.level.height(post.0, post.1), post.1);
+        s.pos = v3(post.0, self.level.floor_at(post.0, post.1, self.level.guards[guard].y), post.1);
         s.history = [s.pos; HISTORY];
         s.yaw = self.level.guards[guard].yaw;
         s.alive = true;
@@ -452,7 +456,7 @@ impl World {
             b.stuck_t = 0.0;
             b.stuck_pos = self.vehicles[id].pos;
         } else {
-            self.bot_walk(i, x, z);
+            self.bot_walk(i, x, z, 0.6);
         }
         true
     }
@@ -550,9 +554,15 @@ impl World {
         if self.cfg.difficulty > 0 && id % 2 == 1 && b.reaction <= 0.0 && b.pause > 0.24 && cycle % 54 < 13 {
             let side = if (cycle / 54) % 2 == 0 { 1.0 } else { -1.0 };
             let step = BOT_SPEED * DT * side;
-            let (x, z) = self.level.slide(pos.x, pos.z, ty.cos() * step, -ty.sin() * step, BODY_HALF);
-            if !self.level.too_deep(x, z) {
-                self.soldiers[i].pos = v3(x, self.level.height(x, z), z);
+            let (x, z) = self.level.slide(pos.x, pos.z, pos.y, ty.cos() * step, -ty.sin() * step, BODY_HALF);
+            // Auf Etagen bleibt der Bot auf seinem Boden und tritt nicht über Kanten.
+            let floor = if self.level.solids.boxes.is_empty() {
+                (!self.level.too_deep(x, z)).then(|| self.level.height(x, z))
+            } else {
+                self.level.walk_clear(pos, x, z)
+            };
+            if let Some(y) = floor {
+                self.soldiers[i].pos = v3(x, y, z);
             }
         }
         let s = &mut self.soldiers[i];
@@ -588,12 +598,12 @@ impl World {
             _ => 11.0,
         };
         let vehicle_damage = match foe {
-            Foe::Vehicle(v) if diff > 0 => vehicles::rifle_damage(self.vehicles[v].kind),
+            Foe::Vehicle(_) if diff > 0 => 4.0,
             Foe::Vehicle(_) => 0.001,
             _ => 0.0,
         };
         let dir = dir_from(ty + self.rng.range(-spread, spread), tp + self.rng.range(-spread, spread));
-        self.fire(Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 90.0, damage, rewind: 0.0, vehicle_damage });
+        self.fire(Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 90.0, damage, rewind: 0.0, vehicle_damage, kind: combat::Damage::Bullet });
     }
 
     fn bot_rocket(&mut self, i: usize, eye: V3, point: V3, damage: f32) {
@@ -601,7 +611,7 @@ impl World {
         let jitter = v3(self.rng.range(-1.2, 1.2), self.rng.range(-0.6, 0.6), self.rng.range(-1.2, 1.2));
         let aim = point.add(jitter);
         let dir = aim.sub(eye).norm();
-        let shot = Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 100.0, damage: 0.0, rewind: 0.0, vehicle_damage: 1.0 };
+        let shot = Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 100.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: combat::Damage::Shell };
         let (target, dist) = self.trace(&shot);
         let end = eye.add(dir.scale(dist));
         self.event(EV_SHOT, id, 1, eye, end);
@@ -609,23 +619,29 @@ impl World {
             self.event(EV_EXPLOSION, id, 0, end, end);
             return;
         }
-        if let combat::Target::Vehicle(v) = target {
-            self.damage_vehicle(v, damage);
+        let direct = if let combat::Target::Vehicle(v) = target { Some(v) } else { None };
+        if let Some(v) = direct {
+            self.hit_vehicle(v, damage, shot.kind, id, end);
         }
-        self.explode(end, 3.0, 45.0, TEAM_BOTS, id);
+        self.explode(end, 3.0, 45.0, TEAM_BOTS, id, direct);
     }
 
-    /// Schritt in Richtung eines Punktes mit Kollision; liefert true bei Ankunft.
-    fn bot_walk(&mut self, i: usize, x: f32, z: f32) -> bool {
+    /// Schritt in Richtung eines Punktes mit Kollision; liefert true bei Ankunft (näher als `reach`).
+    fn bot_walk(&mut self, i: usize, x: f32, z: f32, reach: f32) -> bool {
         let s = &self.soldiers[i];
         let (dx, dz) = (x - s.pos.x, z - s.pos.z);
         let d = dx.hypot(dz);
-        if d < 0.6 {
+        if d < reach {
             return true;
         }
         let step = (BOT_SPEED * DT).min(d);
-        let (nx, nz) = self.level.slide(s.pos.x, s.pos.z, dx / d * step, dz / d * step, BODY_HALF);
-        let y = self.level.height(nx, nz);
+        let feet = s.pos.y;
+        let (mut nx, mut nz) = self.level.slide(s.pos.x, s.pos.z, feet, dx / d * step, dz / d * step, BODY_HALF);
+        let mut y = if self.level.solids.boxes.is_empty() { self.level.height(nx, nz) } else { self.level.floor_at(nx, nz, feet) };
+        // Bots springen nicht von Kanten und stoßen sich nicht den Kopf.
+        if !self.level.solids.boxes.is_empty() && (feet - y > STEP_UP || self.level.blocked(nx, nz, y, BODY_HALF)) {
+            (nx, nz, y) = (s.pos.x, s.pos.z, feet);
+        }
         let want = (-dx).atan2(-dz);
         let s = &mut self.soldiers[i];
         s.pos = v3(nx, y, nz);
@@ -645,7 +661,7 @@ impl World {
         let arrived = if leashed || gunner || t > 7.0 {
             true
         } else if t > 0.8 {
-            self.bot_walk(i, target.x, target.z)
+            self.bot_walk(i, target.x, target.z, 0.6)
         } else {
             false
         };
@@ -662,9 +678,15 @@ impl World {
         let (guard, post) = self.bot_destination(i);
         let spot = self.level.guards[guard];
         let pos = s.pos;
-        let direct = (spot.x - pos.x).hypot(spot.z - pos.z) < 2.5;
-        let (x, z) = if direct { post } else { self.nav.next_step(guard, pos.x, pos.z) };
-        let arrived = self.bot_walk(i, x, z) && direct;
+        let floors = !self.level.solids.boxes.is_empty();
+        let direct = (spot.x - pos.x).hypot(spot.z - pos.z) < 2.5 && (!floors || self.level.walk_clear(pos, post.0, post.1).is_some_and(|y| (y - spot.y).abs() < STEP_UP));
+        let (x, z) = if direct {
+            post
+        } else {
+            let p = self.nav.next_step(guard, pos);
+            (p.x, p.z)
+        };
+        let arrived = self.bot_walk(i, x, z, if floors && !direct { 0.1 } else { 0.6 }) && direct;
         let s = &mut self.soldiers[i];
         let pos = s.pos;
         let b = s.bot.as_mut().unwrap();
@@ -676,9 +698,8 @@ impl World {
         if b.stuck_t > 2.0 {
             if pos.sub(b.stuck_pos).len_xz() < 0.5 {
                 // Festhänger: auf die Mitte der nächsten Gitterzelle setzen.
-                let (cx, cz) = self.nav.next_step(guard, pos.x, pos.z);
-                let y = self.level.height(cx, cz);
-                s.pos = v3(cx, y, cz);
+                let p = self.nav.next_step(guard, pos);
+                s.pos = v3(p.x, if floors { p.y } else { self.level.height(p.x, p.z) }, p.z);
             }
             let b = s.bot.as_mut().unwrap();
             b.stuck_t = 0.0;

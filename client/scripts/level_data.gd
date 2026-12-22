@@ -6,13 +6,19 @@ extends RefCounted
 const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
-const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal"}
+const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt"}
 ## Startseiten der Menschen, vorwärts und in Gegenrichtung; wie `sides` im Server.
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
-	"silo": ["Tal", "Silokammer"]}
+	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"]}
 const MODE_TITLES := {"ordered": "Reihenfolge der Ziele", "free": "Ziele frei"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
+const SWIM_FEET := -1.3
+const UNDER_DECK := -0.6
+const SWIM_SPEED := 2.8
+const SWIM_SPRINT := 4.0
+## Von höheren Kanten, etwa Brücken, fällt man (wie im Server).
+const MAX_STEP_DOWN := 0.7
 ## Kantenlänge der Suchfelder für Quader und ihr Rand.
 const BUCKET := 16.0
 const BUCKET_MARGIN := 1.0
@@ -20,6 +26,14 @@ const WALK := 5.0
 const SPRINT := 7.5
 const WADE_FACTOR := 0.6
 const HALF := 0.4
+## Körpergröße für Decken und Stürze; so hohe Stufen steigt man ohne Sprung.
+const BODY_HEIGHT := 1.8
+const STEP_UP := 0.45
+const JUMP_SPEED := 5.5
+const GRAVITY := 15.0
+## Suchfelder für `solid`-Quader; der Rand deckt Körper und einen Schritt ab.
+const SOLID_BUCKET := 2.0
+const SOLID_MARGIN := 0.8
 ## Bloßes Berühren zählt nicht; so entscheiden f32 (Server) und f64 (Client) gleich.
 const SKIN := 0.001
 
@@ -57,6 +71,15 @@ var props: Array[Dictionary] = []
 var labels := PackedStringArray(["A", "B", "C", "D", "E"])
 ## {min: Vector3, max: Vector3, material: int, top: float}
 var blocks: Array[Dictionary] = []
+## Freistehende Quader (Wände, Decken, Stufen): man kann auf, unter und über ihnen sein.
+var solid_min := PackedVector3Array()
+var solid_max := PackedVector3Array()
+## {material, side}: side ist die dunkle Innenseite einer Wand (n, o, s, w) oder leer.
+var solid_look: Array[Dictionary] = []
+## {min, max, material, side}: Kulisse ohne Kollision
+var decos: Array[Dictionary] = []
+## Himmelsfarbe und Nebeldichte der Map; leer = Standard
+var sky := PackedStringArray()
 var objectives: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
 var strips: Array[Dictionary] = []
@@ -68,6 +91,26 @@ var reversed := false
 ## Plätze in der Basis, nur für die Einstiegskarte.
 var base_spots: Array[Vector2] = []
 var _buckets := {}
+var _solid_buckets := {}
+var _no_solids := PackedInt32Array()
+
+
+## Prüfsumme der Skripte beim Programmstart, siehe `code_changed`.
+static var _started_with := _code_stamp()
+
+
+static func _code_stamp() -> int:
+	var all := ""
+	for file in DirAccess.get_files_at("res://scripts"):
+		if file.ends_with(".gd"):
+			all += FileAccess.get_md5("res://scripts".path_join(file))
+	return all.hash()
+
+
+## Wurde das Projekt geändert, während das Spiel läuft? Dann passt der geladene Code nicht mehr
+## zu den Maps auf der Festplatte, und Bauteile könnten fehlen. Im fertigen Export nie der Fall.
+static func code_changed() -> bool:
+	return _code_stamp() != _started_with
 
 
 static func supported_modes(map: String) -> PackedStringArray:
@@ -161,6 +204,19 @@ func parse(text: String) -> void:
 				labels = p.slice(1)
 			"box", "roof":
 				boxes.append(p)
+			"solid", "deco":
+				var lo := Vector3(p[1].to_float(), p[2].to_float(), p[3].to_float())
+				var hi := Vector3(p[4].to_float(), p[5].to_float(), p[6].to_float())
+				var look := {"material": p[7].to_int(), "side": p[8] if p.size() > 8 else ""}
+				if p[0] == "deco":
+					look.merge({"min": lo, "max": hi})
+					decos.append(look)
+				else:
+					solid_min.append(lo)
+					solid_max.append(hi)
+					solid_look.append(look)
+			"sky":
+				sky = p.slice(1)
 			"obj":
 				objectives.append({"x": p[2].to_float(), "z": p[3].to_float(), "radius": p[4].to_float(), "name": " ".join(p.slice(5))})
 			"spawn":
@@ -195,6 +251,80 @@ func parse(text: String) -> void:
 			"overhead": overhead,
 		})
 	_fill_buckets()
+	for k in solid_min.size():
+		var lo := solid_min[k]
+		var hi := solid_max[k]
+		for i in range(floori((lo.x - SOLID_MARGIN) / SOLID_BUCKET), floori((hi.x + SOLID_MARGIN) / SOLID_BUCKET) + 1):
+			for j in range(floori((lo.z - SOLID_MARGIN) / SOLID_BUCKET), floori((hi.z + SOLID_MARGIN) / SOLID_BUCKET) + 1):
+				var key := Vector2i(i, j)
+				if not _solid_buckets.has(key):
+					_solid_buckets[key] = PackedInt32Array()
+				_solid_buckets[key].append(k)
+
+
+func has_floors() -> bool:
+	return not solid_min.is_empty()
+
+
+func _solids_near(x: float, z: float) -> PackedInt32Array:
+	return _solid_buckets.get(Vector2i(floori(x / SOLID_BUCKET), floori(z / SOLID_BUCKET)), _no_solids)
+
+
+func _overlaps(k: int, x: float, z: float, half: float) -> bool:
+	var lo := solid_min[k]
+	var hi := solid_max[k]
+	return x + half > lo.x + SKIN and x - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN
+
+
+func _obstructs(k: int, feet: float) -> bool:
+	return solid_max[k].y > feet + STEP_UP and solid_min[k].y < feet + BODY_HEIGHT - SKIN
+
+
+## Boden unter jemandem, dessen Füße auf Höhe `feet` sind.
+func floor_at(x: float, z: float, feet: float) -> float:
+	var y := footing(x, z, feet)
+	for k in _solids_near(x, z):
+		var top := solid_max[k].y
+		if top > y and top <= feet + STEP_UP and _overlaps(k, x, z, HALF):
+			y = top
+	return y
+
+
+## Kein Platz zum Stehen auf Höhe `feet`.
+func blocked(x: float, z: float, feet: float, half: float) -> bool:
+	for k in _solids_near(x, z):
+		if _obstructs(k, feet) and _overlaps(k, x, z, half):
+			return true
+	return false
+
+
+## Ein 30-Hz-Schritt zu Fuß samt Springen, Fallen, Stufen und Decken.
+## Liefert [Vector2(x, z), Fußhöhe, vy]; Gegenstück: step_foot in server/src/level.rs
+func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, dt: float, pace: float, jump: bool, frozen: bool) -> Array:
+	var grounded := vy == 0.0 and feet <= floor_at(pos.x, pos.y, feet) + 0.001
+	if feet < DEEP:
+		jump = false
+	var to := pos if frozen else move_infantry(pos, feet, yaw, buttons, dt * pace)
+	var ground_y := floor_at(to.x, to.y, feet)
+	if ground_y > feet and blocked(to.x, to.y, ground_y, HALF):
+		to = pos
+		ground_y = floor_at(to.x, to.y, feet)
+	if grounded:
+		if jump and not frozen:
+			vy = JUMP_SPEED
+		elif feet - ground_y <= (STEP_UP if has_floors() else MAX_STEP_DOWN):
+			return [to, ground_y, 0.0]
+	vy -= GRAVITY * dt
+	var y := feet + vy * dt
+	if vy > 0.0:
+		for k in _solids_near(to.x, to.y):
+			var under := solid_min[k].y
+			if solid_max[k].y > feet + BODY_HEIGHT and under > feet + 1.0 and y + BODY_HEIGHT > under and _overlaps(k, to.x, to.y, HALF):
+				y = maxf(under - BODY_HEIGHT, feet)
+				vy = -SKIN
+	if y <= ground_y:
+		return [to, ground_y, 0.0]
+	return [to, y, vy]
 
 
 ## In Gegenrichtung ist das letzte Ziel der Datei das erste.
@@ -253,6 +383,11 @@ func height(x: float, z: float) -> float:
 	return y
 
 
+## Worauf Menschen stehen oder schwimmen, abhängig von ihrer jetzigen Fußhöhe.
+func footing(x: float, z: float, feet: float) -> float:
+	return maxf(ground(x, z) if feet < UNDER_DECK else height(x, z), SWIM_FEET)
+
+
 func too_deep(x: float, z: float) -> bool:
 	return z > wade or (has_grid() and (height(x, z) < DEEP or too_steep(x, z)))
 
@@ -301,9 +436,11 @@ func ground(x: float, z: float) -> float:
 
 
 ## Liefert (x, z) nach achsweiser Verschiebung mit Quaderkollision.
-func slide(x: float, z: float, dx: float, dz: float, half: float) -> Vector2:
+func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -> Vector2:
 	var near: Array = _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), [])
-	var guard := has_grid() and not too_deep(x, z)
+	# Steiler Fels hält auf; wer schon darauf steht, kommt herunter.
+	var on_rock := too_steep(x, z)
+	var solids := _solids_near(x, z)
 	var nx := x + dx
 	if dx != 0.0:
 		for b: Dictionary in near:
@@ -311,7 +448,10 @@ func slide(x: float, z: float, dx: float, dz: float, half: float) -> Vector2:
 			var hi: Vector3 = b.max
 			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN:
 				nx = lo.x - half if dx > 0.0 else hi.x + half
-	if guard and too_deep(nx, z):
+		for k in solids:
+			if _obstructs(k, feet) and _overlaps(k, nx, z, half) and not _overlaps(k, x, z, half):
+				nx = solid_min[k].x - half if dx > 0.0 else solid_max[k].x + half
+	if not on_rock and too_steep(nx, z):
 		nx = x
 	var nz := z + dz
 	if dz != 0.0:
@@ -320,29 +460,35 @@ func slide(x: float, z: float, dx: float, dz: float, half: float) -> Vector2:
 			var hi: Vector3 = b.max
 			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and nz + half > lo.z + SKIN and nz - half < hi.z - SKIN:
 				nz = lo.z - half if dz > 0.0 else hi.z + half
-	if guard and too_deep(nx, nz):
+		for k in solids:
+			if _obstructs(k, feet) and _overlaps(k, nx, nz, half) and not _overlaps(k, nx, z, half):
+				nz = solid_min[k].z - half if dz > 0.0 else solid_max[k].z + half
+	if not on_rock and too_steep(nx, nz):
 		nz = z
 	return Vector2(nx, nz)
 
 
-## Ein 30-Hz-Schritt der Fußbewegung; pos.x = x, pos.y = z.
-func move_infantry(pos: Vector2, yaw: float, buttons: int, dt: float) -> Vector2:
+## Waagerechter Teil eines 30-Hz-Schritts der Fußbewegung; pos.x = x, pos.y = z.
+func move_infantry(pos: Vector2, feet: float, yaw: float, buttons: int, dt: float) -> Vector2:
 	var mx := float((buttons & BTN_RIGHT) != 0) - float((buttons & BTN_LEFT) != 0)
 	var mz := float((buttons & BTN_FWD) != 0) - float((buttons & BTN_BACK) != 0)
 	var length := sqrt(mx * mx + mz * mz)
 	if length == 0.0:
 		return pos
-	if (buttons & BTN_UP) != 0:
+	var swimming := feet < DEEP
+	if (buttons & BTN_UP) != 0 and not swimming:
 		buttons &= ~BTN_SPRINT
 		dt *= 0.55
 	var speed := SPRINT if (buttons & BTN_SPRINT) != 0 and mz > 0.0 else WALK
-	if (height(pos.x, pos.y) < 0.0) if has_grid() else (pos.y > waterline):
+	if swimming:
+		speed = SWIM_SPRINT if (buttons & BTN_SPRINT) != 0 and mz > 0.0 else SWIM_SPEED
+	elif (height(pos.x, pos.y) < 0.0) if has_grid() else (pos.y > waterline):
 		speed *= WADE_FACTOR
 	var s := sin(yaw)
 	var c := cos(yaw)
 	var step := speed * dt / length
-	var moved := slide(pos.x, pos.y, (-s * mz + c * mx) * step, (-c * mz - s * mx) * step, HALF)
-	return Vector2(clampf(moved.x, xmin + HALF, xmax - HALF), clampf(moved.y, zmin + HALF, wade))
+	var moved := slide(pos.x, pos.y, feet, (-s * mz + c * mx) * step, (-c * mz - s * mx) * step, HALF)
+	return Vector2(clampf(moved.x, xmin + HALF, xmax - HALF), clampf(moved.y, zmin + HALF, zmax - HALF))
 
 
 ## Freie Sicht zwischen zwei Punkten (nur Quader und Gelände).
@@ -352,6 +498,17 @@ func line_of_sight(a: Vector3, b: Vector3) -> bool:
 		var hi: Vector3 = block.max
 		if AABB(lo, hi - lo).intersects_segment(a, b) != null:
 			return false
+	if has_floors():
+		# Der Rand der Suchfelder deckt die Lücken zwischen den Abtastpunkten.
+		var seen := {}
+		var cells := int(a.distance_to(b)) + 1
+		for i in cells + 1:
+			var p := a.lerp(b, float(i) / cells)
+			for k in _solids_near(p.x, p.z):
+				if not seen.has(k):
+					seen[k] = true
+					if AABB(solid_min[k], solid_max[k] - solid_min[k]).intersects_segment(a, b) != null:
+						return false
 	var steps := int(a.distance_to(b) / 2.0) + 1
 	for i in range(1, steps):
 		var p := a.lerp(b, float(i) / steps)

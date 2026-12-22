@@ -10,12 +10,12 @@ use std::time::Duration;
 use coastzero_server::level::{Level, MAPS, MODES};
 use coastzero_server::rotation::{self, Stop};
 use coastzero_server::server::{NetSim, Server};
-use coastzero_server::sim::{Config, DT, MAX_BOTS, MAX_HUMANS};
+use coastzero_server::sim::{Config, MAX_BOTS, MAX_HUMANS};
 
 const HELP: &str = "Coast Zero – LAN-Server
 
   --map LISTE        Mapreihenfolge, durch Komma getrennt: coast, flusstal, flugplatz,
-                     silo (ohne Angabe fragt der Server im Terminal nach, sonst coast).
+                     silo, stadt (ohne Angabe fragt der Server im Terminal nach, sonst coast).
                      Zusätze je Map, mit Doppelpunkt angehängt:
                        front | back  Startseite der Menschen (Standard front)
                        both | once   danach auch die andere Richtung (Standard) oder nicht
@@ -36,37 +36,6 @@ const HELP: &str = "Coast Zero – LAN-Server
   --sim-jitter MS    Testhilfe: eingehende Pakete bis zu MS verzögern
   --movement-vectors Bewegungs-Testvektoren ausgeben und beenden
 ";
-
-/// Referenzbahnen, gegen die der Godot-Client seine Vorhersage prüft.
-fn movement_vectors(map: &str) {
-    let l = Level::named(map).unwrap();
-    let mut starts = vec![(30.0, 45.0), (-70.0, 45.0), (0.0, 94.0), (-22.0, -12.0), (10.0, 16.0), (-119.0, -30.0), (50.0, 62.0), (2.0, 34.0)];
-    if l.grid.is_some() {
-        // Sammelpunkte, Posten und Uferstellen, an denen das tiefe Wasser sperrt.
-        starts = l.spawns.iter().chain(&l.guards).step_by(4).map(|s| (s.x, s.z)).collect();
-        for k in 1..12 {
-            let z = l.zmin + (l.zmax - l.zmin) * k as f32 / 12.0;
-            let shore = (0..(l.xmax - l.xmin) as i32).map(|i| l.xmin + i as f32).find(|x| (-1.1..-0.2).contains(&l.height(*x, z)));
-            starts.extend(shore.map(|x| (x, z)));
-        }
-    }
-    let mut seed = 7u64;
-    for (k, (sx, sz)) in starts.iter().enumerate() {
-        let (mut x, mut z): (f32, f32) = (*sx, *sz);
-        println!("start {x} {z}");
-        let mut buttons = 1u8;
-        let mut yaw = k as f32 * 0.7;
-        for i in 0..150 {
-            if i % 15 == 0 {
-                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                buttons = ((seed >> 33) & 0x5F) as u8;
-                yaw = ((seed >> 41) % 628) as f32 / 100.0;
-            }
-            (x, z) = l.move_infantry(x, z, yaw, buttons, DT);
-            println!("step {yaw} {buttons} {x} {z}");
-        }
-    }
-}
 
 /// Fragt den Host im Terminal; Enter nimmt den ersten Eintrag.
 fn ask(question: &str, options: &[(&'static str, &'static str)]) -> &'static str {
@@ -184,7 +153,7 @@ fn main() {
         }
     }
     if vectors {
-        movement_vectors(map.map_or(MAPS[0].id, |stops| MAPS[stops[0].map].id));
+        print!("{}", Level::load(map.map_or(0, |stops| stops[0].map), false).movement_vectors());
         return;
     }
     let terminal = hosted_ready.is_none() && stdin().is_terminal() && stdout().is_terminal();

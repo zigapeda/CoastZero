@@ -7,15 +7,22 @@ const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood"
 ## Material ohne eigenen Quader: abgestelltes Flugzeug
 const PARKED_PLANE := 15
 const FENCE := 14
-## Panzersperre; ohne eigenen Quader gezeichnet
-const HEDGEHOG := 16
+## Panzersperre aus einem `box`-Quader; ohne eigenen Quader gezeichnet
+const BOX_HEDGEHOG := 16
+## Bauteile der Maps mit Etagen (`solid` und `deco`), Reihenfolge wie in tools/make_stadt.gd
+enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK}
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
-	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"), "r": Color("77736b")}
+	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
+	"k": Color("45454b"), "l": Color("7d7c81"), "t": Color("5d5c61"), "r": Color("77736b")}
 const BORDER := 80.0
 
 var level: LevelData
 var flags: Array[Dictionary] = []
+var _batch: Models.Batch
+var _masonry: Models.Batch
+var _scars := RandomNumberGenerator.new()
+var _hedgehogs: Array[Transform3D] = []
 
 
 func build(data: LevelData) -> void:
@@ -31,6 +38,16 @@ func build(data: LevelData) -> void:
 	else:
 		_terrain()
 	_blocks(scenery)
+	_batch = Models.Batch.new()
+	_masonry = Models.Batch.new()
+	_scars.seed = 1944
+	for k in level.solid_min.size():
+		_solid(scenery, k, level.solid_min[k], level.solid_max[k], level.solid_look[k])
+	for k in level.decos.size():
+		_solid(scenery, k, level.decos[k].min, level.decos[k].max, level.decos[k])
+	_batch.commit(self)
+	_masonry.commit(self, Models.brick_material())
+	_place_hedgehogs()
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	Models.bake(scenery)
 	for o in level.objectives:
@@ -53,6 +70,12 @@ func _environment() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color("a9c3d4")
 	env.fog_density = 0.0028
+	if level.sky.size() == 2:
+		env.background_color = Color(level.sky[0])
+		env.fog_light_color = Color(level.sky[0])
+		env.fog_density = level.sky[1].to_float()
+		env.ambient_light_color = Color("b9bac2")
+		env.ambient_light_energy = 0.5
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -62,7 +85,11 @@ func _environment() -> void:
 	sun.shadow_enabled = true
 	# Eine Schattenkarte genügt und kostet einen Bruchteil der vier Kaskaden.
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 60.0
+	sun.directional_shadow_max_distance = 90.0 if level.has_floors() else 60.0
+	if level.has_floors():
+		# Stadt: Sonne von vorn links, damit die Hoffassaden Licht bekommen
+		sun.rotation = Vector3(-0.8, -0.4, 0)
+		sun.light_energy = 0.55
 	add_child(sun)
 
 
@@ -134,8 +161,8 @@ func _blocks(scenery: Node3D) -> void:
 		var size := hi - lo
 		var center := (lo + hi) / 2.0
 		var mat: int = b.material
-		if mat == HEDGEHOG:
-			_hedgehog(scenery, Vector3(center.x, level.height(center.x, center.z), center.z), Vector3(size.x, hi.y - level.height(center.x, center.z), size.z))
+		if mat == BOX_HEDGEHOG:
+			_box_hedgehog(scenery, Vector3(center.x, level.height(center.x, center.z), center.z), Vector3(size.x, hi.y - level.height(center.x, center.z), size.z))
 			continue
 		if mat == FENCE:  # Gezeichnet wird er dünner als sein Kollisionsquader.
 			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
@@ -158,9 +185,222 @@ func _blocks(scenery: Node3D) -> void:
 			Models.box(mount, Vector3(0.45, 0.45, 4.2), Vector3(0, 0.45, 2.2), "dark").rotation.x = -0.12
 
 
+## Bauteil einer Map mit Etagen. Wände und Decken sind zur Raumseite dunkel verkleidet.
+func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Dictionary) -> void:
+	if look.side == "c":
+		return  # Kollision zu einem Bauteil, das als deco gezeichnet wird
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	match int(look.material):
+		FACADE, BRICK, STONE:
+			var skin := 0.1
+			var inner_lo := lo
+			var inner_hi := hi
+			match look.side:
+				"n":
+					lo.z += skin
+					inner_hi.z = lo.z
+				"s":
+					hi.z -= skin
+					inner_lo.z = hi.z
+				"w":
+					lo.x += skin
+					inner_hi.x = lo.x
+				"o":
+					hi.x -= skin
+					inner_lo.x = hi.x
+			var outside := _masonry if int(look.material) == BRICK else _batch
+			outside.box(hi - lo, (lo + hi) / 2.0, {FACADE: "facade", BRICK: "brick", STONE: "church"}[int(look.material)])
+			if look.side != "":
+				_batch.box(inner_hi - inner_lo, (inner_lo + inner_hi) / 2.0, "wall_in")
+				var out: Vector3 = {"n": Vector3.BACK, "s": Vector3.FORWARD, "w": Vector3.RIGHT, "o": Vector3.LEFT}[look.side]
+				_bullet_holes(lo, hi, out, int(look.material), [])
+		SLAB:
+			if size.y > 1.0:
+				_batch.box(size, c, "slab" if look.side == "" else "wall_in")
+			else:
+				_batch.box(size - Vector3(0, 0.05, 0), c + Vector3(0, 0.025, 0), "slab")
+				_batch.box(Vector3(size.x, 0.05, size.z), Vector3(c.x, lo.y + 0.025, c.z), "ceiling" if lo.y > 2.5 else "slab")
+		TILE:
+			_batch.box(size, c, "tile")
+		STEP:
+			_batch.box(size, c, "slab")
+		TOOTH:
+			Models.frustum(scenery, Vector3(size.x * 1.15, size.y, size.z * 1.15), 0.55, c, "block")
+		HEDGEHOG:
+			_hedgehogs.append(Transform3D(Basis(Vector3.UP, deg_to_rad(look.side.to_int())), Vector3(c.x, lo.y + 0.95, c.z)))
+		RUBBLE:
+			var stone := Models.frustum(scenery, Vector3(size.x * 1.15, size.y, size.z * 1.15), 0.62, c, "rubble")
+			stone.basis = Basis(Vector3.UP, index * 0.37) * stone.basis
+		HOUSE:
+			_house(index, lo, hi)
+		STALL:
+			_batch.box(Vector3(size.x, 0.125, size.z), Vector3(c.x, hi.y - 0.0625, c.z), "sandbag")
+			_batch.box(Vector3(size.x - 0.2, size.y - 0.125, size.z - 0.2), c - Vector3(0, 0.0625, 0), "wood")
+		SANDBAG:
+			for k in 3:
+				var inset := k * 0.12
+				_batch.box(Vector3(size.x - inset, size.y / 3.0 - 0.03, size.z - inset), Vector3(c.x, lo.y + (k + 0.5) * size.y / 3.0, c.z), "sandbag" if k % 2 == 0 else "rubble")
+		WRECK:
+			_wreck(lo, hi)
+		_:
+			# Lieber falsch gefärbt als eine unsichtbare Wand
+			_batch.box(size, c, "facade")
+
+
+## Tschechenigel aus drei Winkeleisen, die paarweise senkrecht stehen. Im gekippten System
+## liegen sie auf den Achsen; jeder Arm ist derselbe Bausatz, nur mit vertauschten Achsen.
+func _hedgehog(parent: Node3D) -> void:
+	var axes: Array[Vector3] = []
+	for arm in 3:
+		var a := deg_to_rad(arm * 120.0)
+		axes.append(Vector3(cos(a) * sqrt(2.0 / 3.0), sqrt(1.0 / 3.0), -sin(a) * sqrt(2.0 / 3.0)))
+	var root := Models.pivot(parent, Vector3.ZERO)
+	root.basis = Basis(axes[0], axes[1], axes[2])
+	for arm: Basis in [Basis.IDENTITY, Basis(Vector3.UP, Vector3.BACK, Vector3.RIGHT), Basis(Vector3.BACK, Vector3.RIGHT, Vector3.UP)]:
+		var part := Models.pivot(root, arm * Vector3(0.1, 0, 0))
+		part.basis = arm
+		# L-Profil: zwei Schenkel über die ganze Länge
+		Models.box(part, Vector3(0.32, 3.1, 0.05), Vector3(0, 0, -0.135), "corten")
+		Models.box(part, Vector3(0.05, 3.1, 0.32), Vector3(-0.135, 0, 0), "corten_dark")
+		# Knotenblech mit Nieten, die auf beiden Seiten herausstehen
+		Models.box(part, Vector3(0.05, 0.85, 0.85), Vector3(0.05, 0, 0), "corten_dark").rotation.x = 0.35
+		for rivet: Vector2 in [Vector2(-0.24, -0.1), Vector2(-0.24, 0.1), Vector2(0.24, -0.1), Vector2(0.24, 0.1), Vector2(0.0, 0.3), Vector2(0.0, -0.3)]:
+			Models.box(part, Vector3(0.13, 0.055, 0.055), Vector3(0.05, rivet.x, rivet.y), "rust")
+
+
+## Lose Rolle Stacheldraht, die um einen Igel hängt.
+func _barbed_wire(parent: Node3D) -> void:
+	var wire := Models.pivot(parent, Vector3(0, 0.1, 0))
+	wire.rotation = Vector3(0.35, 0, 0.2)
+	var points: Array[Vector3] = []
+	for i in 29:
+		var a := i * TAU / 14.0
+		var r := 0.95 + 0.09 * sin(i * 2.3)
+		points.append(Vector3(cos(a) * r, sin(a) * r * 0.8, 0.12 * sin(i * 1.1) + i * 0.012))
+	for i in 28:
+		var step := points[i + 1] - points[i]
+		var basis_along := Basis.looking_at(step.normalized(), Vector3.BACK)
+		Models.box(wire, Vector3(0.022, 0.022, step.length() + 0.01), (points[i] + points[i + 1]) / 2.0, "iron").basis = basis_along
+		Models.box(wire, Vector3(0.13, 0.016, 0.016), points[i], "iron").rotation = Vector3(0, i * 0.9, i * 1.3)
+
+
+## Alle Igel sind gleich: ein Mesh, an jeder Stelle gedreht gezeichnet. Jeder dritte trägt Draht.
+func _place_hedgehogs() -> void:
+	if _hedgehogs.is_empty():
+		return
+	var wired: Array[Transform3D] = []
+	for i in range(0, _hedgehogs.size(), 3):
+		wired.append(_hedgehogs[i])
+	for kind: Array in [[_hedgehog, _hedgehogs], [_barbed_wire, wired]]:
+		var model := Node3D.new()
+		kind[0].call(model)
+		Models.bake(model)
+		var many := MultiMesh.new()
+		many.transform_format = MultiMesh.TRANSFORM_3D
+		many.mesh = (model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		many.instance_count = kind[1].size()
+		for i in many.instance_count:
+			many.set_instance_transform(i, kind[1][i])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = many
+		add_child(node)
+		model.free()
+
+
+## Ausgebranntes Fahrzeug: Wagenkasten, dunkles Fensterband, Dach und Räder.
+func _wreck(lo: Vector3, hi: Vector3) -> void:
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	var part := func(y0: float, y1: float, inset: float, color: String) -> void:
+		_batch.box(Vector3(size.x - inset, (y1 - y0) * size.y, size.z - inset), Vector3(c.x, lo.y + (y0 + y1) / 2.0 * size.y, c.z), color)
+	part.call(0.15, 0.5, 0.0, "rust")
+	part.call(0.5, 0.88, 0.2, "interior")
+	part.call(0.88, 1.0, 0.0, "iron")
+	var along_x := size.x > size.z
+	var span := maxf(size.x, size.z)
+	var posts := int(span / 1.6)
+	for i in posts + 1:
+		var u := -span / 2.0 + 0.1 + i * (span - 0.2) / posts
+		var at := Vector3(c.x + u, lo.y + 0.69 * size.y, c.z) if along_x else Vector3(c.x, lo.y + 0.69 * size.y, c.z + u)
+		_batch.box(Vector3(0.2, 0.38 * size.y, size.z) if along_x else Vector3(size.x, 0.38 * size.y, 0.2), at, "rust")
+	for t: float in [-0.32, 0.32]:
+		var at := Vector3(c.x + t * span, lo.y + 0.35, c.z) if along_x else Vector3(c.x, lo.y + 0.35, c.z + t * span)
+		_batch.box(Vector3(0.9, 0.7, size.z - 0.1) if along_x else Vector3(size.x - 0.1, 0.7, 0.9), at, "iron")
+
+
+## Einschusslöcher auf der Außenseite eines Wandstücks: Garben kleiner Löcher und einzelne
+## größere Abplatzungen, unter denen beim Putz die Ziegel liegen. `grid` (Etage, Fensterabstand)
+## lässt bei geschlossenen Häusern die Fenster frei.
+func _bullet_holes(lo: Vector3, hi: Vector3, out: Vector3, material: int, grid: Array) -> void:
+	var u := Vector3(absf(out.z), 0, absf(out.x))
+	var size := hi - lo
+	var width := size.dot(u)
+	var c := (lo + hi) / 2.0 + out * (absf(size.dot(out)) / 2.0)
+	var area := width * size.y
+	var chip: String = {FACADE: "chip", BRICK: "chip_brick", STONE: "chip_stone"}[material]
+	var free := func(a: float, b: float, r: float) -> bool:
+		if absf(a) > width / 2.0 - r or absf(b) > size.y / 2.0 - r:
+			return false
+		if grid.is_empty():
+			return true
+		var count := int(width / grid[1])
+		var pitch := width / count
+		var du := absf(fposmod(a + width / 2.0, pitch) - pitch / 2.0)
+		var dv := absf(fposmod(b + size.y / 2.0, grid[0]) - 1.75)
+		return du > 0.7 + r or dv > 0.75 + r
+	var bursts := int(area * 0.1 + _scars.randf())
+	for k in bursts:
+		var a := _scars.randf_range(-0.5, 0.5) * width
+		var b := _scars.randf_range(-0.5, 0.5) * size.y
+		if _scars.randf() < 0.3:
+			var r := _scars.randf_range(0.25, 0.6)
+			if free.call(a, b, r * 1.15):
+				var at := c + u * a + Vector3.UP * b
+				_batch.splat(at + out * 0.006, out, u, Vector3.UP, r, chip, _scars, 11)
+				if material == FACADE:
+					_masonry.splat(at + out * 0.012, out, u, Vector3.UP, r * 0.8, chip, _scars, 11)
+		var slope := _scars.randf_range(-0.4, 0.4)
+		for i in _scars.randi_range(3, 9):
+			a += _scars.randf_range(0.12, 0.45)
+			b += slope * 0.3 + _scars.randf_range(-0.14, 0.14)
+			var r := _scars.randf_range(0.05, 0.1)
+			if free.call(a, b, r * 2.0):
+				var at := c + u * a + Vector3.UP * b
+				_batch.splat(at + out * 0.018, out, u, Vector3.UP, r * 1.7, chip, _scars)
+				_batch.splat(at + out * 0.024, out, u, Vector3.UP, r * 0.75, "hole", _scars, 6)
+
+
+## Nicht betretbares Haus: Fassade mit Fensterreihen, Dachkante und Schornsteinen.
+func _house(index: int, lo: Vector3, hi: Vector3) -> void:
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	# Jedes vierte geschlossene Haus ist unverputzt
+	var brick := index % 4 == 1
+	(_masonry if brick else _batch).box(size, c, "facade")
+	for out: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
+		_bullet_holes(lo, hi, out, BRICK if brick else FACADE, [3.25, 3.5])
+	_batch.box(Vector3(size.x + 0.1, 0.5, size.z + 0.1), Vector3(c.x, lo.y + 0.25, c.z), "slab")
+	_batch.box(Vector3(size.x + 0.8, 0.7, size.z + 0.8), Vector3(c.x, hi.y + 0.35, c.z), "tile")
+	for k in 2:
+		_batch.box(Vector3(1.0, 1.8, 1.0), Vector3(c.x + (k - 0.5) * size.x * 0.45, hi.y + 1.5, c.z + (index % 3 - 1) * size.z * 0.2), "tile")
+	for storey in int(size.y / 3.25):
+		var y := lo.y + storey * 3.25 + 1.75
+		for along_x: bool in [true, false]:
+			var width := size.x if along_x else size.z
+			var count := int(width / 3.5)
+			for i in count:
+				var u := (i + 0.5) * width / count - width / 2.0
+				for side: float in [-1.0, 1.0]:
+					if along_x:
+						_batch.box(Vector3(1.4, 1.5, 0.06), Vector3(c.x + u, y, c.z + side * (size.z / 2.0 + 0.01)), "interior")
+					else:
+						_batch.box(Vector3(0.06, 1.5, 1.4), Vector3(c.x + side * (size.x / 2.0 + 0.01), y, c.z + u), "interior")
+
+
 ## Tschechenigel: drei gekreuzte Träger, jeder reicht von Bodenecke zu Oberkante und
 ## bleibt damit im Kollisionsquader.
-func _hedgehog(scenery: Node3D, foot: Vector3, size: Vector3) -> void:
+func _box_hedgehog(scenery: Node3D, foot: Vector3, size: Vector3) -> void:
 	const THICK := 0.2
 	var root := Models.pivot(scenery, foot + Vector3(0, size.y / 2.0, 0))
 	var reach := minf(size.x, size.z) / 2.0 - THICK
@@ -221,6 +461,8 @@ func _grid_terrain() -> void:
 	mi.mesh = mesh
 	add_child(mi)
 
+	if Array(level.grid).min() > 0.0:
+		return  # Stadt ohne Wasser; den Rand bilden Häuser
 	var water := PlaneMesh.new()
 	water.size = extent + Vector2.ONE * BORDER * 2.0
 	water.material = Models.material("water")
@@ -249,7 +491,7 @@ func _paint_image() -> Image:
 		palette[key.unicode_at(0)] = PAINT[key]
 	for code in level.paint:
 		var color: Color = palette[code]
-		var shade := rng.randf_range(0.93, 1.07)
+		var shade := rng.randf_range(0.985, 1.015) if level.has_floors() else rng.randf_range(0.93, 1.07)
 		bytes.append(int(minf(color.r * shade, 1.0) * 255.0))
 		bytes.append(int(minf(color.g * shade, 1.0) * 255.0))
 		bytes.append(int(minf(color.b * shade, 1.0) * 255.0))

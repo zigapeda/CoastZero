@@ -69,11 +69,11 @@ func _ready() -> void:
 				["phase", 1], ["restart"],
 			]
 		"heal_medic":
-			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 36.0], ["heal"], ["idle", 3.0]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["heal"], ["idle", 3.0]]
 		"heal_rifle":
-			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 7.0, 26.0], ["walk", 8.0, 36.0], ["be_healed"]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 7.0, 26.0], ["walk", 8.0, 55.0], ["be_healed"]]
 		"revive_medic":
-			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 36.0], ["revive"], ["idle", 2.0]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["revive"], ["idle", 2.0]]
 		"revive_down":
 			_steps = [["join", 2], ["board", 0], ["land"], ["fall", 7.0, 26.0], ["be_revived"], ["idle", 1.0]]
 		"defeat":
@@ -104,6 +104,11 @@ func _ready() -> void:
 		"flak":
 			_steps = [["join", 1], ["board", 4], ["drive", {"buttons": 0, "secs": 1.5, "yaw": 0.8, "pitch": -0.1, "name": "Flak bemannt"}], ["shot", "60_flak_flach"],
 				["drive", {"buttons": FIRE, "secs": 1.5, "yaw": 0.8, "pitch": 0.7, "name": "Flak feuert"}], ["shot", "61_flak_hoch"], ["leave"]]
+		"schwimmen_fluss":
+			_steps = [["join", 1], ["walk", -27.0, 25.0], ["swim", 13.0, 25.0], ["shot", "70_fluss"], ["swim", 50.0, 25.0, 60]]
+		"schwimmen_meer":
+			# Vom Bootssteg des Trägers ins Wasser und schwimmend an den Strand
+			_steps = [["join", 1], ["walk", -17.0, 152.0], ["swim", 4.0, 140.0, 100], ["shot", "71_meer"], ["swim", 4.0, 84.0, 150]]
 		"silo":
 			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_talposten"], ["assault", 1], ["shot", "42_nordkehre"],
 				["assault", 2], ["shot", "43_antennenfeld"], ["assault", 3], ["shot", "44_bunkertor"], ["assault", 4], ["shot", "45_leitstand"], ["phase", 1], ["restart"]]
@@ -113,6 +118,19 @@ func _ready() -> void:
 		"frei":
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
+		"stadt":
+			# Markthalle und Platz, dann die Blickpunkte aus docs/konzepte/map-stadt, zuletzt die Kirche
+			_steps = [["join", 1], ["assault", 0], ["shot", "39_markthalle"], ["assault", 1], ["walk", 1.0, 52.0], ["look", 0.0, 6.6, 14.0], ["shot", "40_strasse"],
+				["walk", -3.0, 36.0], ["look", 5.0, 6.2, 22.0], ["shot", "41_platz"],
+				["walk", 1.0, 53.0], ["go", 1.0, 65.0, 0], ["look", 0.0, 5.5, 20.0], ["shot", "42_haus"], ["go", 1.0, 53.0, 0],
+				["walk", -8.0, 24.25], ["go", -14.0, 24.25, 0], ["go", -21.0, 24.25, 0], ["go", -21.0, 37.5, 0],
+				["go", -14.0, 37.5, 0], ["go", -14.0, 28.4, 1], ["go", -20.5, 28.4, 1], ["go", -20.5, 37.5, 1],
+				["go", -16.0, 37.5, 1], ["go", -16.0, 28.4, 2], ["go", -13.4, 28.4, 2], ["look", 8.0, 5.0, 25.0], ["shot", "43_oben"],
+				["go", -8.0, 28.4, 0],
+				["assault", 2], ["shot", "44_kirche"], ["phase", 1], ["restart"]]
+		"stadtback":
+			_steps = [["join", 1], ["level", "stadt", true], ["shot", "83_stuetzpunkt_nord"], ["assault", 0], ["shot", "84_kirche"], ["assault", 1], ["assault", 2],
+				["shot", "85_markthalle"], ["phase", 1], ["restart"]]
 		"wechsel":
 			# Küste vom Festland aus gewinnen, danach geht es auf der nächsten Map weiter.
 			_steps = [["join", 1], ["level", "coast", true], ["shot", "70_festland"], ["board", 1],
@@ -159,6 +177,9 @@ func _build_grid() -> void:
 		for z in h:
 			var p := _astar.get_point_position(Vector2i(x, z))
 			if level.too_deep(p.x, p.y):
+				_astar.set_point_solid(Vector2i(x, z), true)
+				continue
+			if level.has_floors() and level.blocked(p.x, p.y, level.height(p.x, p.y), 0.75):
 				_astar.set_point_solid(Vector2i(x, z), true)
 	# Je Quader nur die Zellen darunter; alle Paare zu prüfen dauert auf großen Maps Sekunden.
 	for b in level.blocks:
@@ -213,9 +234,11 @@ func _nearest_bot(range_m: float) -> int:
 	var eye := _game.predicted_position() + Vector3(0, Game.EYE, 0)
 	var best := -1
 	var best_d := range_m
+	# Fahrer sind mit Handwaffen nicht zu treffen.
+	var drivers: Array = _game.latest.vehicles.values().map(func(v: Dictionary) -> int: return v.driver)
 	for id: int in _game.latest.entities:
 		var e: Dictionary = _game.latest.entities[id]
-		if not e.bot or not e.alive:
+		if not e.bot or not e.alive or id in drivers:
 			continue
 		var p := _game.soldier_position(id) + Vector3(0, 1.1, 0)
 		var d := eye.distance_to(p)
@@ -286,6 +309,18 @@ func _run_step(step: Array) -> bool:
 		"walk":
 			# Ist die Runde schon entschieden, gibt es nichts mehr zu laufen.
 			return _game.latest.phase != 0 or _walk_to(Vector2(step[1], step[2]))
+		"go":
+			# Gerade zum Punkt, auch über Treppen; prüft die Etage bei der Ankunft.
+			var way := Vector2(step[1], step[2]) - _game._pred
+			if way.length() < 0.4 and _game._vy == 0.0:
+				var storey := (_game._feet - _game.level.height(step[1], step[2])) / 3.25
+				_check(absf(storey - float(step[3])) < 0.05, "Etage %d bei %.1f/%.1f erreicht (%.2f)" % [step[3], step[1], step[2], storey])
+				return true
+			if way.length() >= 0.4:
+				_game.yaw = atan2(-way.x, -way.y)
+				_game.pitch = 0.0
+				_data.buttons = FWD
+			return false
 		"idle":
 			return _t >= float(step[1])
 		"sample":
@@ -350,6 +385,18 @@ func _run_step(step: Array) -> bool:
 			elif _cool <= 0.0:
 				_game.press("use")
 				_cool = 0.8
+			return false
+		"swim":
+			# Geradeaus durchs Wasser, ohne den Umweg über die Brücke.
+			var here := Vector2(_game._pred.x, _game._pred.y)
+			var goal := Vector2(step[1], step[2])
+			_data.wet = int(_data.get("wet", 0)) + int(_game.swimming())
+			if here.distance_to(goal) < 1.5:
+				var need: int = step[3] if step.size() > 3 else 1
+				_check(_data.wet >= need and _game.stats.corrections == 0, "Geschwommen: %d Takte, Korrekturen %d" % [_data.wet, _game.stats.corrections])
+				return true
+			_game.yaw = atan2(-(goal.x - here.x), -(goal.y - here.y))
+			_data.buttons = FWD | SPRINT
 			return false
 		"leave":
 			if not me.in_vehicle:
@@ -471,6 +518,9 @@ func _run_step(step: Array) -> bool:
 		"be_healed":
 			# Die Heilung kann schon auf dem Rückweg angekommen sein.
 			_hurt_hp = mini(_hurt_hp, me.hp)
+			if _game.stats.deaths > 0:
+				_fail("vor der Heilung ausgefallen")
+				return true
 			if me.hp > _hurt_hp:
 				_check(true, "Teamheilung empfangen: %d → %d LP" % [_hurt_hp, me.hp])
 				return true

@@ -55,7 +55,7 @@ func _run() -> void:
 	game.yaw = -PI / 2.0 if game.me.pos.x < -6.0 else PI / 2.0
 	_key(KEY_W, true)
 	var waited := 0.0
-	while absf(game.me.pos.x + 6.0) > 1.0 and waited < 12.0:
+	while game.alive() and absf(game.me.pos.x + 6.0) > 1.0 and waited < 12.0:
 		await _wait(0.1)
 		waited += 0.1
 	_key(KEY_W, false)

@@ -85,6 +85,7 @@ tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
 | `coast` | Flugzeugträger | Festland (rote Basis hinter den Bunkern) |
 | `flusstal`, `flugplatz` | Südwestbasis | Nordostbasis |
 | `silo` | Tal | Silokammer hinter dem Leitstand |
+| `stadt` | Stützpunkt Süd | Stützpunkt Nord |
 
 `free` geht nur, wenn jede Map der Reihenfolge diesen Modus erlaubt.
 
@@ -99,7 +100,12 @@ tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
 | `flusstal` | A Dorf → B Steinbrücke → C Burgruine → D Waldlager → E Depot. Der Fluss ist nur über drei Brücken passierbar |
 | `flugplatz` | A Flakstellung → D Lager → B Rollfeld → C Höhenposten. Je ein Hubschrauber steht am blauen und am roten Heliport. Die zwei Flugzeuge am Südende der Landebahn sind erst nach Einnahme von B nutzbar |
 | `silo` | A Talposten → B Nordkehre → C Antennenfeld → D Bunkertor → E Leitstand. Der Weg führt in einer Spirale um ein Felsmassiv hinauf; graue Steilhänge sind nicht begehbar. Nur `ordered` |
+| `stadt` | Stützpunkte im Süden (Spieler) und Norden (Verteidiger), dazwischen von West nach Ost A Markthalle → B Platz → C Kirche. Häuserkampf in Ruinen mit bis zu fünf begehbaren Etagen, ohne Fahrzeuge |
 
+**Stadt ändern:** `tools/make_stadt.gd` anpassen, dann `godot --headless --path client --script ../tools/make_stadt.gd`
+und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (Aufruf steht in der Datei).
+**Etagen:** `solid`-Quader haben Ober- und Unterseite; man kann auf, unter und über ihnen stehen. Stufen bis 45 cm
+gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge, Stürze richten keinen Schaden an.
 **Flusstal oder Flugplatz ändern:** Werte in `tools/make_flusstal.py` bzw. `tools/make_flugplatz.py` anpassen
 (`CELL_M` ist der Maßstab), dann etwa `python tools/make_flugplatz.py vorschau.png` und den Server neu bauen.
 
@@ -194,6 +200,17 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 - Ein Ziel wird eingenommen, solange mehr Menschen als Bots im Kreis stehen. Eine Person braucht 12 s.
 - Ein Teil der Bots patrouilliert, greift gehaltene Ziele an oder besetzt Panzer, Hubschrauber und verfügbare Bunkergeschütze. Im Übungsmodus (`--difficulty 0`) bleiben Gegenangriffe und Bot-Fahrzeuge aus.
 - Bei einem Gegenangriff sinkt der Haltebalken, solange die Bots im Zielkreis in der Überzahl sind. Geht ein Ziel verloren, fällt auch sein Einstiegspunkt weg.
+- In der Leiste oben ist Blau euer Anteil und Rot der des Gegners; bei einem Gegenangriff pulsiert das Ziel rot.
+- In tiefem Wasser schwimmt man: langsamer, ohne Waffen. Bots und Panzer meiden es.
+- Waffen wirken auf Fahrzeuge je nach Art verschieden. Orange Zahlen zeigen den Schaden, „prallt ab“ heißt: falsche Waffe.
+
+  | Waffe | Soldaten | Fahrzeuge |
+  |---|---|---|
+  | Handwaffen, MGs | hoch | wenig, Panzer gar nicht |
+  | Splittergranate | hoch | mittel |
+  | Panzerfaust, Panzerkanone, Festgeschütz | nur nah am Einschlag | sehr hoch |
+  | Flak | mittel | hoch gegen Flugzeug und Hubschrauber, sonst wenig |
+
 - Kopftreffer richten den 1,6-fachen Schaden an und erscheinen als gelbe Zahl mit „Kopf“.
 - Wer ausfällt, bleibt 20 s am Boden und kann vom Sanitäter wiederbelebt werden. Leertaste halten gibt
   vorher auf. Danach öffnet sich die Karte: nach 6 s steigt man am gewählten Punkt ein, in der Basis oder an

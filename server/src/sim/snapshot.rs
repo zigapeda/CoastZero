@@ -102,7 +102,7 @@ impl World {
         // Ereignisse füllen den Restplatz. Zielwechsel haben Vorrang vor Kampfeffekten.
         let room = MAX_PACKET.saturating_sub(w.0.len() + 1) / EVENT_BYTES;
         let mine = |e: &&Event| e.kind != EV_CAPTURE
-            && (e.a == id || ((e.kind == EV_HIT || e.kind == EV_REVIVE) && e.b == id) || e.kind == EV_EXPLOSION);
+            && ((e.a == id && e.kind != EV_VEHICLE_HIT) || (matches!(e.kind, EV_HIT | EV_REVIVE | EV_VEHICLE_HIT) && e.b == id) || e.kind == EV_EXPLOSION);
         let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;
         let chosen: Vec<&Event> = self
             .events
