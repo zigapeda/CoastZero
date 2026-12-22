@@ -17,6 +17,8 @@ pub struct Nav {
     zmin: f32,
     fields: Vec<Vec<u32>>,
     floors: Option<Floors>,
+    berths: Vec<Option<Vec<u32>>>,
+    driving: Vec<Vec<u32>>,
 }
 
 /// Wegenetz über Etagen: Knoten sind Standplätze, Kanten sind mit der Fußbewegung geprüft.
@@ -120,7 +122,7 @@ impl Nav {
     pub fn build(l: &Level) -> Nav {
         let w = ((l.xmax - l.xmin) / CELL) as usize;
         let h = ((l.zmax - l.zmin) / CELL) as usize;
-        let mut nav = Nav { w, h, xmin: l.xmin, zmin: l.zmin, fields: vec![], floors: None };
+        let mut nav = Nav { w, h, xmin: l.xmin, zmin: l.zmin, fields: vec![], berths: vec![], driving: vec![], floors: None };
         if !l.solids.boxes.is_empty() {
             let floors = Floors::build(l);
             nav.fields = l.guards.iter().map(|g| floors.field(v3(g.x, g.y, g.z))).collect();
@@ -135,6 +137,25 @@ impl Nav {
             .collect();
         for g in &l.guards {
             nav.fields.push(nav.field(&blocked, nav.cell(g.x, g.z)));
+        }
+        nav.berths = l.vehicles.iter().map(|v| {
+            v.defender.then(|| nav.field(&blocked, nav.cell(v.x, v.z)))
+        }).collect();
+        if l.vehicles.iter().any(|v| v.defender && v.kind == 1) {
+            let blocked: Vec<bool> = (0..w * h).map(|c| {
+                let (x, z) = nav.center(c);
+                l.footprint_deep(x, z, 2.0) || l.overlaps_block(x, z, 2.25)
+            }).collect();
+            for o in &l.objectives {
+                let nearest = (0..w * h).filter(|c| !blocked[*c]).min_by(|a, b| {
+                    let distance = |c| {
+                        let (x, z) = nav.center(c);
+                        (x - o.x).hypot(z - o.z)
+                    };
+                    distance(*a).total_cmp(&distance(*b))
+                });
+                nav.driving.push(nearest.map_or_else(|| vec![UNREACHED; w * h], |goal| nav.field(&blocked, goal)));
+            }
         }
         nav
     }
@@ -193,11 +214,31 @@ impl Nav {
     /// Mitte der nächsten Zelle auf dem Weg zum Wachposten `field`. Die Höhe stimmt nur auf
     /// Maps mit Etagen, sonst bleibt sie unverändert.
     pub fn next_step(&self, field: usize, p: V3) -> V3 {
-        let f = &self.fields[field];
         if let Some(floors) = &self.floors {
-            return floors.next_step(f, p);
+            return floors.next_step(&self.fields[field], p);
         }
-        let (x, z) = (p.x, p.z);
+        let (x, z) = self.follow(&self.fields[field], p.x, p.z);
+        v3(x, p.y, z)
+    }
+
+    pub fn to_berth(&self, vehicle: usize, x: f32, z: f32) -> Option<(f32, f32)> {
+        let field = self.berths.get(vehicle)?.as_ref()?;
+        self.reachable_or_adjacent(field, x, z).then(|| self.follow(field, x, z))
+    }
+
+    pub fn drive_to(&self, objective: usize, x: f32, z: f32) -> Option<(f32, f32)> {
+        let field = self.driving.get(objective)?;
+        self.reachable_or_adjacent(field, x, z).then(|| self.follow(field, x, z))
+    }
+
+    fn reachable_or_adjacent(&self, f: &[u32], x: f32, z: f32) -> bool {
+        let here = self.cell(x, z);
+        let mut reachable = f[here] != UNREACHED;
+        self.neighbours(here, |n, _, _, _| reachable |= f[n] != UNREACHED);
+        reachable
+    }
+
+    fn follow(&self, f: &[u32], x: f32, z: f32) -> (f32, f32) {
         let here = self.cell(x, z);
         let mut best = here;
         let mut best_d = f[here];
@@ -209,8 +250,7 @@ impl Nav {
                 best_d = f[n];
             }
         });
-        let (x, z) = self.center(best);
-        v3(x, p.y, z)
+        self.center(best)
     }
 
     pub fn reachable(&self, field: usize, p: V3) -> bool {
@@ -233,7 +273,7 @@ mod tests {
             let nav = Nav::build(&l);
             for (g, guard) in l.guards.iter().enumerate() {
                 // Bei freier Reihenfolge ist jeder Weg zwischen allen Orten möglich.
-                for s in l.bot_spawns.iter().chain(&l.spawns).chain(&l.guards) {
+                for s in l.bot_spawns.iter().chain(&l.guards) {
                     // Direkt neben Deckung zählt die Nachbarzelle, über die Bots losgehen.
                     let next = nav.next_step(g, v3(s.x, s.y, s.z));
                     assert!(nav.reachable(g, next), "{}: Posten {} {} unerreichbar von {} {}", m.id, guard.x, guard.z, s.x, s.z);

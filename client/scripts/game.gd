@@ -13,10 +13,13 @@ const GUN_NAMES := ["Sturmgewehr", "Scharfschützengewehr", "Maschinenpistole", 
 ## Ausrüstung je Klasse (Slot 3 und 4) und ihr Vorrat; 0 = unbegrenzt. Gegenstück: server/src/sim/gear.rs
 const GADGET_NAMES := [["Splittergranate", "Munitionskiste"], ["Claymore", "Bewegungssensor"], ["Defibrillator", "Rauchgranate"], ["Schweißgerät", "Panzerfaust"]]
 const GADGET_MAX := [[2, 1], [2, 1], [0, 2], [0, 2]]
-const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak"]
-const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4]
+const FLAK := 4
+const CANNON := 5
+const AA := 6
+const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak", "Festgeschütz", "Flak"]
+const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4, 1.5, 1.5]
 const VEHICLE_CAM := [11.0, 10.0, 12.0, 14.0, 3.2]
-const MUZZLE_HEIGHT := [2.0, 2.2, 0.4, 1.0, 0.9]
+const MUZZLE_HEIGHT := [2.0, 2.2, 0.4, 1.0, 0.9, 1.7, 1.7]
 
 const EV_SHOT := 1
 const EV_HIT := 2
@@ -597,14 +600,19 @@ func _update_soldiers(delta: float) -> void:
 	var older: Dictionary = br[0]
 	var newer: Dictionary = br[1]
 	var t: float = br[2]
+	var gunners := {}
+	for v: Dictionary in newer.vehicles.values():
+		if v.alive and v.type >= FLAK and v.driver != 0:
+			gunners[v.driver] = true
 	for id: int in newer.entities:
 		var b: Dictionary = newer.entities[id]
 		var a: Dictionary = older.entities.get(id, b)
+		var gunner := gunners.has(id)
 		var rec: Dictionary = _soldiers.get(id, {})
-		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket or rec.slot != b.slot:
+		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket or rec.slot != b.slot or rec.gunner != gunner:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.soldier(b.bot, b.cls, b.rocket, b.slot)
+			var node := Models.soldier(b.bot, b.cls, b.rocket, b.slot, not gunner)
 			add_child(node)
 			var mark := Label3D.new()
 			mark.text = "!"
@@ -625,11 +633,11 @@ func _update_soldiers(delta: float) -> void:
 			spot.modulate = Color(1.0, 0.3, 0.2)
 			spot.position = Vector3(0, 1.2, 0)
 			node.add_child(spot)
-			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "phase": 0.0, "last": b.pos}
+			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "gunner": gunner, "phase": 0.0, "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
-		node.visible = id != my_id and not b.seated
+		node.visible = id != my_id and (not b.seated or gunner)
 		node.position = pos
 		node.rotation.y = lerp_angle(a.yaw, b.yaw, t)
 		var body: Node3D = node.get_node("Body")
@@ -641,7 +649,7 @@ func _update_soldiers(delta: float) -> void:
 		var speed: float = Vector2(pos.x - rec.last.x, pos.z - rec.last.z).length() / maxf(delta, 0.001)
 		rec.last = pos
 		rec.phase += delta * minf(speed, 8.0) * 2.2
-		var swing: float = sin(rec.phase) * 0.6 if speed > 0.4 and b.alive else 0.0
+		var swing: float = sin(rec.phase) * 0.6 if not gunner and speed > 0.4 and b.alive else 0.0
 		(body.get_node("LegL") as Node3D).rotation.x = swing
 		(body.get_node("LegR") as Node3D).rotation.x = -swing
 	for id: int in _soldiers.keys():
@@ -670,17 +678,19 @@ func _update_vehicles(delta: float) -> void:
 		var node: Node3D = _vehicles[id]
 		node.visible = b.alive
 		node.position = _lerp_pos(a.pos, b.pos, t)
-		if b.alive and b.driver != 0 and b.type != 4:
+		if b.alive and b.driver != 0 and b.type < FLAK:
 			var span := maxf(0.001, float(newer.tick - older.tick) / 30.0)
 			sound.engine(id, b.type, node.position, a.pos.distance_to(b.pos) / span, me.in_vehicle and me.vehicle == id)
-		node.rotation = Vector3(lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
+		node.rotation = Vector3(0.0 if b.type >= FLAK else lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
 		_smoke_vehicle(id, b, delta)
 		var body: Node3D = node.get_node("Body")
 		match b.type:
-			1:
+			1, FLAK, CANNON, AA:
 				var turret: Node3D = body.get_node("Turret")
 				turret.rotation.y = lerp_angle(a.turret, b.turret, t) - node.rotation.y
-				if me.in_vehicle and me.vehicle == id and me.seat == 0:
+				if b.type >= FLAK:
+					(turret.get_node("Gun") as Node3D).rotation.x = lerp_angle(a.pitch, b.pitch, t)
+				elif me.in_vehicle and me.vehicle == id and me.seat == 0:
 					(turret.get_node("Gun") as Node3D).rotation.x = clampf(pitch, -0.2, 0.45)
 			4:
 				# Der Sockel steht fest; Neigung und Turmrichtung gelten nur für das Geschütz.
@@ -763,8 +773,10 @@ func aim_ray() -> Array:
 	var dir := dir_from(yaw, pitch)
 	if v.type == 1:
 		dir = dir_from(v.turret, clampf(pitch, -0.2, 0.45))
-	elif v.type == 4:
+	elif v.type == FLAK:
 		dir = dir_from(v.turret, clampf(pitch, -0.12, 1.4))
+	elif v.type >= CANNON:
+		dir = dir_from(v.turret, v.pitch)
 	elif v.type == 3:
 		dir = dir_from(v.yaw, v.pitch)
 	return [origin + Vector3(0, MUZZLE_HEIGHT[v.type], 0), dir]
@@ -796,7 +808,7 @@ static func dir_from(y: float, p: float) -> Vector3:
 
 ## Ausfall bestätigen, Karte öffnen und schließen, Maus freigeben.
 func _update_deploy(delta: float) -> void:
-	if me.alive:
+	if me.alive or (spawn_choice >= 2 and not goal_done(spawn_choice - 2)):
 		spawn_choice = 0
 	var holding: bool = autopilot == null and down() and latest.tickets > 0 and not hud.menu_open and Input.is_physical_key_pressed(KEY_SPACE)
 	if not holding:
@@ -844,16 +856,24 @@ func _update_camera(delta: float) -> void:
 		_plane_look = Vector2.INF
 	if flying() and _vehicles.has(me.vehicle):
 		_plane_camera(delta)
-	elif v.get("type", -1) == 4:
+	elif v.get("type", -1) == FLAK:
 		# Richtschütze: dicht hinter dem Geschütz, nach oben frei schwenkbar.
-		camera.position = vehicle_position(me.vehicle) + Vector3(0, 1.9, 0) - dir_from(yaw, 0.0) * float(VEHICLE_CAM[4])
+		var center := vehicle_position(me.vehicle)
+		if center == Vector3.INF:
+			center = v.pos
+		camera.position = center + Vector3(0, 1.9, 0) - dir_from(yaw, 0.0) * float(VEHICLE_CAM[FLAK])
 		camera.rotation = Vector3(pitch, yaw, 0)
 	elif not v.is_empty():
 		var center := vehicle_position(me.vehicle)
-		var dir := dir_from(yaw, pitch)
-		var at: Vector3 = center + Vector3(0, 3.6, 0) - dir * float(VEHICLE_CAM[v.type])
-		at.y = maxf(at.y, maxf(level.height(at.x, at.z), 0.0) + 1.0)
-		camera.position = at
+		if center == Vector3.INF:
+			center = v.pos
+		if v.type >= CANNON:
+			camera.position = center + Vector3(0, 2.2, 0)
+		else:
+			var dir := dir_from(yaw, pitch)
+			var at: Vector3 = center + Vector3(0, 3.6, 0) - dir * float(VEHICLE_CAM[v.type])
+			at.y = maxf(at.y, maxf(level.height(at.x, at.z), 0.0) + 1.0)
+			camera.position = at
 		camera.rotation = Vector3(pitch, yaw, 0)
 	elif me.alive:
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth
@@ -939,8 +959,11 @@ func _on_event(e: Dictionary) -> void:
 			for i in 3:
 				_burst(tip + Vector3(randf_range(-0.12, 0.12), randf_range(-0.1, 0.12), randf_range(-0.12, 0.12)), 0.06, "tracer", 0.18)
 		EV_CAPTURE:
-			stats.captures += 1
 			var idx: int = e.a
+			if e.b != 0:
+				show_banner("%s an die Verteidiger verloren" % level.objectives[idx].name)
+				return
+			stats.captures += 1
 			var left_over := level.objectives.size() - int(latest.stage)
 			if latest.free:
 				show_banner("%s eingenommen – %s" % [level.objectives[idx].name, "alle Ziele erobert" if left_over == 0 else "noch %d offen" % left_over])
@@ -1035,11 +1058,14 @@ func vehicle_locked(id: int) -> int:
 func vehicle_in_reach() -> int:
 	if not alive() or me.in_vehicle:
 		return -1
+	var best := -1
+	var nearest := INF
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
-		if not v.alive:
+		if not v.alive or latest.entities.get(v.driver, {}).get("bot", false):
 			continue
 		var d := Vector2(v.pos.x - _pred.x, v.pos.z - _pred.y).length() - float(VEHICLE_RADIUS[v.type])
-		if d <= 2.2 and absf(v.pos.y - me.pos.y) < 3.5:
-			return id
-	return -1
+		if d <= 2.2 and d < nearest and absf(v.pos.y - me.pos.y) < 3.5:
+			best = id
+			nearest = d
+	return best

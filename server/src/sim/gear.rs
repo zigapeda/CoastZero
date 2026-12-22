@@ -230,7 +230,8 @@ impl World {
             .vehicles
             .iter()
             .enumerate()
-            .filter(|(_, v)| v.alive && (v.pos.y - pos.y).abs() < 3.5)
+            .filter(|(k, v)| v.alive && (v.pos.y - pos.y).abs() < 3.5
+                && self.vehicle_team(*k).is_none_or(|team| team == s.team))
             .map(|(k, v)| (v.pos.sub(pos).len_xz() - vehicles::spec(v.kind).radius, k))
             .filter(|(d, k)| *d <= WELD_REACH && wrap_angle(yaw_pitch_to(pos, self.vehicles[*k].pos).0 - yaw).abs() < 1.2)
             .min_by(|a, b| a.0.total_cmp(&b.0));
@@ -306,12 +307,15 @@ impl World {
                 let vel = d.vel;
                 let len = vel.len() * DT;
                 let dir = vel.norm();
-                let shot = Shot { shooter: owner, team: TEAM_PLAYERS, origin: pos, dir, range: len, damage: 0.0, rewind: 0.0, vehicle_damage: 0.0 };
-                let (_, dist) = self.trace(&shot);
+                let shot = Shot { shooter: owner, team: TEAM_PLAYERS, origin: pos, dir, range: len, damage: 0.0, rewind: 0.0, vehicle_damage: 150.0 };
+                let (target, dist) = self.trace(&shot);
                 let d = &mut self.devices[n];
                 d.vel.y -= 3.0 * DT;
                 if dist < len || age > 5.0 {
                     let center = pos.add(dir.scale((dist - 0.3).max(0.0)));
+                    if let combat::Target::Vehicle(v) = target {
+                        self.damage_vehicle(v, shot.vehicle_damage);
+                    }
                     self.explode(center, 5.0, 150.0, TEAM_PLAYERS, owner);
                     return false;
                 }

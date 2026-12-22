@@ -6,7 +6,8 @@ extends RefCounted
 const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
-const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "stadt": "Stadt"}
+const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt"}
+const MODE_TITLES := {"ordered": "Reihenfolge", "free": "Frei"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
 ## Kantenlänge der Suchfelder für Quader und ihr Rand.
@@ -43,6 +44,8 @@ var zmax := 100.0
 var waterline := 80.0
 var wade := 96.0
 var heights: Array[Vector2] = []
+## Steilere Hänge sind zu Fuß gesperrt (Höhenmeter je Meter).
+var climb := INF
 ## Höhenraster; leer bei Maps mit reinem z-Profil.
 var grid := PackedFloat32Array()
 var grid_origin := Vector2.ZERO
@@ -97,6 +100,17 @@ static func code_changed() -> bool:
 	return _code_stamp() != _started_with
 
 
+static func supported_modes(map: String) -> PackedStringArray:
+	var file := FileAccess.open(DIR.path_join(map + ".txt"), FileAccess.READ)
+	if file == null:
+		return PackedStringArray()
+	while not file.eof_reached():
+		var line := file.get_line().strip_edges()
+		if line.begins_with("modes "):
+			return line.split(" ", false).slice(1)
+	return PackedStringArray(MODE_TITLES.keys())
+
+
 static func load_map(map: String) -> LevelData:
 	var path := DIR.path_join(map + ".txt")
 	var text := FileAccess.get_file_as_string(path)
@@ -140,6 +154,8 @@ func parse(text: String) -> void:
 				zmax = p[4].to_float()
 			"waterline":
 				waterline = p[1].to_float()
+			"climb":
+				climb = p[1].to_float()
 			"wade":
 				wade = p[1].to_float()
 			"h":
@@ -159,12 +175,12 @@ func parse(text: String) -> void:
 			"deck":
 				var angle := deg_to_rad(p[5].to_float())
 				decks.append({"x": p[1].to_float(), "z": p[2].to_float(), "half_len": p[3].to_float() / 2.0, "half_width": p[4].to_float() / 2.0,
-					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle})
+					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle, "style": p[7] if p.size() > 7 else ""})
 			"prop":
 				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int()})
 			"labels":
 				labels = p.slice(1)
-			"box":
+			"box", "roof":
 				boxes.append(p)
 			"solid", "deco":
 				var lo := Vector3(p[1].to_float(), p[2].to_float(), p[3].to_float())
@@ -184,9 +200,9 @@ func parse(text: String) -> void:
 			"spawn":
 				if p[1].to_int() == 0:
 					base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
-			"vehicle":
+			"vehicle", "botvehicle", "reservevehicle":
 				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(),
-					"needs": p[5].to_int() if p.size() > 5 else -1})
+					"needs": p[5].to_int() if p[0] == "vehicle" and p.size() > 5 else -1})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
 	if has_grid():
@@ -202,10 +218,13 @@ func parse(text: String) -> void:
 		for dx: float in [-sx / 2.0, sx / 2.0]:
 			for dz: float in [-sz / 2.0, sz / 2.0]:
 				low = minf(low, height(cx + dx, cz + dz))
+		var overhead := p[0] == "roof"
+		var clearance := p[7].to_float() if overhead else 0.0
 		blocks.append({
-			"min": Vector3(cx - sx / 2.0, low - 0.5, cz - sz / 2.0),
-			"max": Vector3(cx + sx / 2.0, base + h, cz + sz / 2.0),
+			"min": Vector3(cx - sx / 2.0, base + clearance if overhead else low - 0.5, cz - sz / 2.0),
+			"max": Vector3(cx + sx / 2.0, base + clearance + h, cz + sz / 2.0),
 			"material": p[6].to_int(),
+			"overhead": overhead,
 		})
 	_fill_buckets()
 	for k in solid_min.size():
@@ -289,6 +308,8 @@ func has_grid() -> bool:
 ## Bewegung prüft nur die Quader der Umgebung; die Reihenfolge bleibt wie beim Server.
 func _fill_buckets() -> void:
 	for b in blocks:
+		if b.overhead:
+			continue
 		var lo: Vector3 = b.min
 		var hi: Vector3 = b.max
 		for i in range(floori((lo.x - BUCKET_MARGIN) / BUCKET), floori((hi.x + BUCKET_MARGIN) / BUCKET) + 1):
@@ -318,7 +339,23 @@ func height(x: float, z: float) -> float:
 
 
 func too_deep(x: float, z: float) -> bool:
-	return z > wade or (has_grid() and height(x, z) < DEEP)
+	return z > wade or (has_grid() and (height(x, z) < DEEP or too_steep(x, z)))
+
+
+## Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map.
+func too_steep(x: float, z: float) -> bool:
+	if climb == INF:
+		return false
+	var fx := clampf((x - grid_origin.x) / grid_cell, 0.0, grid_nx - 1)
+	var fz := clampf((z - grid_origin.y) / grid_cell, 0.0, grid_nz - 1)
+	var ix := mini(int(fx), grid_nx - 2)
+	var iz := mini(int(fz), grid_nz - 2)
+	var at := iz * grid_nx + ix
+	var b := grid[at + 1]
+	var c := grid[at + grid_nx]
+	var lower := fx - ix + fz - iz <= 1.0
+	var corner := grid[at] if lower else grid[at + grid_nx + 1]
+	return Vector2(b - corner, c - corner).length() > climb * grid_cell
 
 
 func ground(x: float, z: float) -> float:

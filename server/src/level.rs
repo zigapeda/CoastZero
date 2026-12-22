@@ -12,10 +12,17 @@ pub struct MapInfo {
 
 /// Die erste Map ist der Standard. Neue Maps: Datei nach client/level/ legen und hier eintragen.
 pub const MAPS: &[MapInfo] = &[
-    MapInfo { id: "coast", title: "Küste – Strand, Salzbrück, Batterie Möwenkopf", text: include_str!("../../client/level/coast.txt") },
+    MapInfo { id: "coast", title: "Küste – Trägerverband und Festung Möwenkopf", text: include_str!("../../client/level/coast.txt") },
     MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", text: include_str!("../../client/level/flusstal.txt") },
     MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", text: include_str!("../../client/level/flugplatz.txt") },
+    MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", text: include_str!("../../client/level/silo.txt") },
     MapInfo { id: "stadt", title: "Stadt – Markthalle, Platz, Kirche (Häuserkampf auf mehreren Etagen)", text: include_str!("../../client/level/stadt.txt") },
+];
+
+/// Verfügbare Spielmodi. Karten wählen daraus ihre erlaubten Modi.
+pub const MODES: [(&str, &str); 2] = [
+    ("ordered", "Reihenfolge – Ziele nacheinander einnehmen"),
+    ("free", "Frei – alle Ziele offen, Reihenfolge egal"),
 ];
 
 /// So viele Ziele passen in Rundenstatus und Snapshot.
@@ -52,6 +59,7 @@ pub const BTN_DOWN: u8 = 128;
 pub struct Block {
     pub min: V3,
     pub max: V3,
+    pub overhead: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -78,6 +86,8 @@ pub struct VehicleSpot {
     pub x: f32,
     pub z: f32,
     pub yaw: f32,
+    pub restock_secs: f32,
+    pub defender: bool,
     /// Erst nutzbar, wenn dieses Ziel erobert ist.
     pub needs: Option<usize>,
 }
@@ -199,6 +209,14 @@ fn obstructs(b: &Block, feet: f32) -> bool {
     b.max.y > feet + STEP_UP && b.min.y < feet + BODY_HEIGHT - SKIN
 }
 
+impl Deck {
+    fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
+        let (dx, dz) = (x - self.x, z - self.z);
+        (dx * self.cos + dz * self.sin).abs() <= self.half_len + margin
+            && (dz * self.cos - dx * self.sin).abs() <= self.half_width + margin
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Level {
     pub xmin: f32,
@@ -211,6 +229,8 @@ pub struct Level {
     pub boatmin: f32,
     pub heights: Vec<(f32, f32)>,
     pub grid: Option<Grid>,
+    /// Steilere Hänge sind zu Fuß und für Fahrzeuge gesperrt (Höhenmeter je Meter).
+    pub climb: f32,
     pub decks: Vec<Deck>,
     pub blocks: Vec<Block>,
     pub solids: Solids,
@@ -219,6 +239,9 @@ pub struct Level {
     pub bot_spawns: Vec<Spot>,
     pub guards: Vec<Spot>,
     pub vehicles: Vec<VehicleSpot>,
+    pub modes: Vec<&'static str>,
+    pub defend_all_stages: bool,
+    pub counterattacks: bool,
     pub hash: u32,
 }
 
@@ -254,6 +277,7 @@ impl Level {
             boatmin: 77.0,
             heights: vec![],
             grid: None,
+            climb: f32::INFINITY,
             decks: vec![],
             blocks: vec![],
             solids: Solids::default(),
@@ -262,6 +286,9 @@ impl Level {
             bot_spawns: vec![],
             guards: vec![],
             vehicles: vec![],
+            modes: MODES.iter().map(|(id, _)| *id).collect(),
+            defend_all_stages: false,
+            counterattacks: true,
             hash: text_hash(text),
         };
         let mut boxes = vec![];
@@ -278,6 +305,22 @@ impl Level {
                     .ok_or_else(|| format!("Zeile {}: Zahl {} fehlt", n + 1, i))
             };
             match p[0] {
+                "modes" => {
+                    if p.len() < 2 {
+                        return Err(format!("Zeile {}: mindestens ein Modus nötig", n + 1));
+                    }
+                    l.modes.clear();
+                    for mode in &p[1..] {
+                        let (id, _) = MODES.iter().find(|(id, _)| id == mode)
+                            .ok_or_else(|| format!("Zeile {}: unbekannter Modus '{mode}'", n + 1))?;
+                        if l.modes.contains(id) {
+                            return Err(format!("Zeile {}: doppelter Modus '{mode}'", n + 1));
+                        }
+                        l.modes.push(*id);
+                    }
+                }
+                "defenders" if p.as_slice() == ["defenders", "all"] => l.defend_all_stages = true,
+                "counterattacks" if p.as_slice() == ["counterattacks", "off"] => l.counterattacks = false,
                 "bounds" => {
                     l.xmin = num(1)?;
                     l.xmax = num(2)?;
@@ -285,6 +328,7 @@ impl Level {
                     l.zmax = num(4)?;
                 }
                 "waterline" => l.waterline = num(1)?,
+                "climb" => l.climb = num(1)?,
                 "wade" => l.wade = num(1)?,
                 "tankmax" => l.tankmax = num(1)?,
                 "boatmin" => l.boatmin = num(1)?,
@@ -303,8 +347,8 @@ impl Level {
                     let a = num(5)?.to_radians();
                     l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)? });
                 }
-                "box" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?)),
-                "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?) }),
+                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None })),
+                "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false }),
                 "obj" => l.objectives.push(Objective {
                     x: num(2)?,
                     z: num(3)?,
@@ -319,7 +363,12 @@ impl Level {
                     let y = if p.len() > 5 { num(5)? } else { f32::NAN };
                     l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, y, z: num(3)?, yaw })
                 }
-                "vehicle" => l.vehicles.push(VehicleSpot { kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians(), needs: if p.len() > 5 { Some(num(5)? as usize) } else { None } }),
+                "vehicle" | "botvehicle" | "reservevehicle" => l.vehicles.push(VehicleSpot {
+                    kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians(),
+                    restock_secs: if p[0] == "reservevehicle" { num(5)? } else { 0.0 },
+                    defender: p[0] == "botvehicle",
+                    needs: if p[0] == "vehicle" && p.len() > 5 { Some(num(5)? as usize) } else { None },
+                }),
                 // Nur Optik bzw. Anzeige im Client
                 "sky" | "deco" | "strip" | "labels" | "paint" | "p" | "prop" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
@@ -328,9 +377,6 @@ impl Level {
         if let Some(g) = &l.grid {
             if g.nx < 2 || g.nz < 2 || g.values.len() != g.nx * g.nz {
                 return Err(format!("Höhenraster: {} Werte statt {}x{}", g.values.len(), g.nx, g.nz));
-            }
-            if l.vehicles.iter().any(|v| v.kind == 0) {
-                return Err("Landungsboote gehen nur auf Maps ohne Höhenraster".into());
             }
             l.wade = l.zmax - BODY_HALF;
             l.tankmax = l.zmax - 2.5;
@@ -348,15 +394,16 @@ impl Level {
                 return Err(format!("Ziel {stage}: spawn, botspawn oder guard fehlt"));
             }
         }
-        for (cx, cz, sx, sz, h) in boxes {
+        for (cx, cz, sx, sz, h, clearance) in boxes {
             let base = l.height(cx, cz);
             let mut low = f32::MAX;
             for (x, z) in [(cx - sx / 2.0, cz - sz / 2.0), (cx + sx / 2.0, cz - sz / 2.0), (cx - sx / 2.0, cz + sz / 2.0), (cx + sx / 2.0, cz + sz / 2.0)] {
                 low = low.min(l.height(x, z));
             }
             l.blocks.push(Block {
-                min: v3(cx - sx / 2.0, low - 0.5, cz - sz / 2.0),
-                max: v3(cx + sx / 2.0, base + h, cz + sz / 2.0),
+                min: v3(cx - sx / 2.0, clearance.map_or(low - 0.5, |y| base + y), cz - sz / 2.0),
+                max: v3(cx + sx / 2.0, base + clearance.unwrap_or(0.0) + h, cz + sz / 2.0),
+                overhead: clearance.is_some(),
             });
         }
         if !solids.is_empty() && !l.vehicles.is_empty() {
@@ -373,8 +420,7 @@ impl Level {
     pub fn height(&self, x: f32, z: f32) -> f32 {
         let mut y = self.ground(x, z);
         for d in &self.decks {
-            let (dx, dz) = (x - d.x, z - d.z);
-            if (dx * d.cos + dz * d.sin).abs() <= d.half_len && (dz * d.cos - dx * d.sin).abs() <= d.half_width {
+            if d.contains(x, z, 0.0) {
                 y = y.max(d.y);
             }
         }
@@ -428,6 +474,14 @@ impl Level {
         Some(y)
     }
 
+    pub fn boat_height(&self, x: f32, z: f32) -> f32 {
+        self.ground(x, z).max(0.0)
+    }
+
+    pub fn boat_hits_deck(&self, x: f32, z: f32) -> bool {
+        self.decks.iter().any(|d| d.contains(x, z, 1.5))
+    }
+
     /// Geländehöhe: aus dem Raster oder, ohne Raster, als Profil entlang z.
     fn ground(&self, x: f32, z: f32) -> f32 {
         if let Some(g) = &self.grid {
@@ -460,8 +514,22 @@ impl Level {
         h[h.len() - 1].1
     }
 
+    /// Gesperrtes Gelände: tiefes Wasser oder zu steiler Fels.
     pub fn too_deep(&self, x: f32, z: f32) -> bool {
-        z > self.wade || (self.grid.is_some() && self.height(x, z) < DEEP)
+        z > self.wade || (self.grid.is_some() && (self.height(x, z) < DEEP || self.too_steep(x, z)))
+    }
+
+    /// Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map.
+    fn too_steep(&self, x: f32, z: f32) -> bool {
+        let Some(g) = self.grid.as_ref().filter(|_| self.climb.is_finite()) else { return false };
+        let fx = ((x - g.x0) / g.cell).clamp(0.0, (g.nx - 1) as f32);
+        let fz = ((z - g.z0) / g.cell).clamp(0.0, (g.nz - 1) as f32);
+        let (ix, iz) = ((fx as usize).min(g.nx - 2), (fz as usize).min(g.nz - 2));
+        let at = iz * g.nx + ix;
+        let (b, c) = (g.values[at + 1], g.values[at + g.nx]);
+        let lower = fx - ix as f32 + fz - iz as f32 <= 1.0;
+        let corner = if lower { g.values[at] } else { g.values[at + g.nx + 1] };
+        (b - corner).hypot(c - corner) > self.climb * g.cell
     }
 
     /// Personen zählen als Punkt (wie im Client), Fahrzeuge mit ihren vier Ecken.
@@ -486,7 +554,7 @@ impl Level {
         let mut x = x + dx;
         if dx != 0.0 {
             for b in &self.blocks {
-                if x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
+                if !b.overhead && x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
                     x = if dx > 0.0 { b.min.x - half } else { b.max.x + half };
                 }
             }
@@ -503,7 +571,7 @@ impl Level {
         let mut z = z + dz;
         if dz != 0.0 {
             for b in &self.blocks {
-                if x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
+                if !b.overhead && x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
                     z = if dz > 0.0 { b.min.z - half } else { b.max.z + half };
                 }
             }
@@ -528,7 +596,7 @@ impl Level {
     pub fn overlaps_at(&self, x: f32, z: f32, feet: f32, half: f32) -> bool {
         self.blocks
             .iter()
-            .any(|b| x + half > b.min.x && x - half < b.max.x && z + half > b.min.z && z - half < b.max.z)
+            .any(|b| !b.overhead && x + half > b.min.x && x - half < b.max.x && z + half > b.min.z && z - half < b.max.z)
             || self.blocked(x, z, feet, half)
     }
 
@@ -644,7 +712,7 @@ impl Level {
         let mut starts = vec![(30.0, 45.0), (-70.0, 45.0), (0.0, 94.0), (-22.0, -12.0), (10.0, 16.0), (-119.0, -30.0), (50.0, 62.0), (2.0, 34.0)];
         if l.grid.is_some() {
             // Sammelpunkte, Posten und Uferstellen, an denen das tiefe Wasser sperrt.
-            starts = l.spawns.iter().chain(&l.guards).step_by(6).map(|s| (s.x, s.z)).collect();
+            starts = l.spawns.iter().chain(&l.guards).step_by(4).map(|s| (s.x, s.z)).collect();
             for k in 1..12 {
                 let z = l.zmin + (l.zmax - l.zmin) * k as f32 / 12.0;
                 let shore = (0..(l.xmax - l.xmin) as i32).map(|i| l.xmin + i as f32).find(|x| (-1.1..-0.2).contains(&l.height(*x, z)));
@@ -730,6 +798,33 @@ mod tests {
     }
 
     #[test]
+    fn the_silo_is_only_reached_along_the_spiral() {
+        let l = Level::named("silo").unwrap();
+        // Flutfüllung im 1-m-Raster vom Start aus; `open` sperrt Teile der Karte.
+        let flood = |open: &dyn Fn(f32, f32) -> bool| {
+            let mut seen = std::collections::HashSet::new();
+            let mut todo = vec![(l.spawns[0].x as i32, l.spawns[0].z as i32)];
+            while let Some((x, z)) = todo.pop() {
+                let (fx, fz) = (x as f32, z as f32);
+                if fx < l.xmin || fx > l.xmax || fz < l.zmin || !open(fx, fz) || l.too_deep(fx, fz) || l.overlaps_block(fx, fz, BODY_HALF) || !seen.insert((x, z)) {
+                    continue;
+                }
+                todo.extend([(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)]);
+            }
+            l.objectives.iter().map(|o| seen.contains(&(o.x as i32, o.z as i32))).collect::<Vec<_>>()
+        };
+        assert_eq!(flood(&|_, _| true), [true; 5]);
+        assert_eq!(flood(&|_, z| z > -30.0), [true, false, false, false, false], "Abkürzung durch das Massiv");
+        assert_eq!(flood(&|x, z| x < 0.0 || z > -30.0), [true, true, false, false, false], "Abkürzung hinter der Nordkehre");
+        // Wer vom Start gerade auf das Silo zuläuft, bleibt am Fels hängen.
+        let (mut x, mut z) = (l.spawns[0].x, l.spawns[0].z);
+        for _ in 0..900 {
+            (x, z) = l.move_infantry(x, z, 0.0, -std::f32::consts::FRAC_PI_2, BTN_FWD | BTN_SPRINT, 1.0 / 30.0);
+        }
+        assert!(x < -25.0 && l.height(x, z) < 6.0, "{x} {z}");
+    }
+
+    #[test]
     fn grid_height_is_continuous_and_hits_its_points() {
         let l = Level::named("flusstal").unwrap();
         let g = l.grid.as_ref().unwrap();
@@ -743,18 +838,31 @@ mod tests {
     }
 
     #[test]
+    fn the_carrier_docks_connect_to_the_deck() {
+        let l = Level::builtin();
+        for (start, yaw, berth) in [(-44.0, std::f32::consts::FRAC_PI_2, -52.0), (-20.0, -std::f32::consts::FRAC_PI_2, -12.0)] {
+            let mut x = start;
+            for _ in 0..60 {
+                (x, _) = l.move_infantry(x, 151.0, 0.0, yaw, BTN_FWD, 1.0 / 30.0);
+            }
+            assert!((x - berth).abs() < 4.6 && !l.too_deep(x, 151.0), "kein Einstieg vom Deck zum Boot bei {berth}");
+        }
+    }
+
+    #[test]
     fn movement_stops_at_walls_and_water() {
         let l = Level::builtin();
-        // Gegen die Ufermauer bei x=30 laufen.
-        let (mut x, mut z) = (30.0, 45.0);
+        // Gegen die Brustwehr westlich des Strandkopfs laufen.
+        let (mut x, mut z) = (-21.0, 32.0);
         for _ in 0..300 {
             (x, z) = l.move_infantry(x, z, 0.0, 0.0, BTN_FWD, 1.0 / 30.0);
         }
-        assert!((z - (37.8 + BODY_HALF)).abs() < 0.01, "z={z}");
-        // Ins Meer laufen endet an der Watgrenze.
+        assert!((z - (25.0 + BODY_HALF)).abs() < 0.01, "z={z}");
+        let (mut x, mut z) = (-16.0, 70.0);
+        // Die Watgrenze trennt Strand und Träger.
         for _ in 0..900 {
             (x, z) = l.move_infantry(x, z, 0.0, 0.0, BTN_BACK, 1.0 / 30.0);
         }
-        assert!(z <= l.wade && x > 29.0);
+        assert!((77.0..91.0).contains(&z) && !l.too_deep(x, z) && l.too_deep(x, z + 0.2), "z={z}");
     }
 }

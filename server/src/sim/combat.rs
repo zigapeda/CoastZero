@@ -45,7 +45,7 @@ impl World {
         let mut best = self.level.raycast(shot.origin, shot.dir, shot.range);
         let mut target = Target::None;
         for (i, s) in self.soldiers.iter().enumerate() {
-            if !s.alive || s.team == shot.team || s.vehicle.is_some() {
+            if !s.alive || s.team == shot.team || self.protected_occupant(s) {
                 continue;
             }
             let p = self.rewound(i, shot.rewind);
@@ -58,9 +58,11 @@ impl World {
                 }
             }
         }
-        if shot.vehicle_damage > 0.0 && shot.team == TEAM_BOTS {
+        if shot.vehicle_damage > 0.0 {
             for (i, v) in self.vehicles.iter().enumerate() {
-                if !v.alive || !v.occupied() {
+                if !v.alive || !v.seats.iter().flatten().any(|id| {
+                    self.index_of(*id).is_some_and(|s| self.soldiers[s].team != shot.team)
+                }) {
                     continue;
                 }
                 let (min, max) = v.hit_box();
@@ -145,7 +147,7 @@ impl World {
         let probe = center.add(v3(0.0, 0.3, 0.0));
         for i in 0..self.soldiers.len() {
             let s = &self.soldiers[i];
-            if !s.alive || s.team == team || s.vehicle.is_some() {
+            if !s.alive || s.team == team || self.protected_occupant(s) {
                 continue;
             }
             let chest = s.chest();

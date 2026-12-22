@@ -1,7 +1,7 @@
 # Coast Zero
 
 LAN-Koop-Egoshooter (Prototyp): Alle Menschen sind ein Team und nehmen gegen Server-Bots drei
-Ziele ein – Dünenstellung, Fischerdorf Salzbrück, Höhenbatterie Möwenkopf. Szenario, Level,
+Ziele auf der Küste oder im Flusstal ein. Szenario, Level,
 Modelle und Texte sind eigens erstellt. LAN-Spiel ohne Konto. Die Updatesuche nutzt GitHub.
 
 - **Server:** Rust, headless, autoritativ, ohne externe Crates (`server/`)
@@ -62,19 +62,20 @@ den gebauten Server in `build\server\` und Godot 4.8 in `.tools\godot\`.
 
 ### Map und Modus wählen
 
-Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal|flugplatz|stadt` und `--mode ordered|free`
+Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal|flugplatz|silo|stadt` und `--mode ordered|free`
 entfallen die Fragen. Die Clients übernehmen beides automatisch.
 
 | Modus | Regeln |
 |---|---|
-| `ordered` | Ziele nacheinander; Bots verteidigen das aktive und das nächste Ziel |
-| `free` | Alle Ziele gleichzeitig offen, gewonnen ist mit allen. Bots verteilen sich |
+| `ordered` | Ziele nacheinander. Die Verteidiger können das vorderste gehaltene Ziel zurückerobern. |
+| `free` | Alle Ziele gleichzeitig offen. Gegenangriffe richten sich zuerst gegen das zuletzt eingenommene Ziel. |
 
 | Map | Ziele |
 |---|---|
-| `coast` | Dünenstellung → Salzbrück → Batterie Möwenkopf |
+| `coast` | A Strandkopf → B Westbunker → C Ostbunker |
 | `flusstal` | A Dorf → B Steinbrücke → C Burgruine → D Waldlager → E Depot. Der Fluss ist nur über drei Brücken passierbar |
 | `flugplatz` | A Flakstellung → D Lager → B Rollfeld → C Höhenposten. Je ein Hubschrauber steht am blauen und am roten Heliport. Die zwei Flugzeuge am Südende der Landebahn sind erst nach Einnahme von B nutzbar |
+| `silo` | A Talposten → B Nordkehre → C Antennenfeld → D Bunkertor → E Leitstand. Der Weg führt in einer Spirale um ein Felsmassiv hinauf; graue Steilhänge sind nicht begehbar. Nur `ordered` |
 | `stadt` | Stützpunkte im Süden (Spieler) und Norden (Verteidiger), dazwischen von West nach Ost A Markthalle → B Platz → C Kirche. Häuserkampf in Ruinen mit bis zu fünf begehbaren Etagen, ohne Fahrzeuge |
 
 **Stadt ändern:** `tools/make_stadt.gd` anpassen, dann `godot --headless --path client --script ../tools/make_stadt.gd`
@@ -83,6 +84,18 @@ und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (
 gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge, Stürze richten keinen Schaden an.
 **Flusstal oder Flugplatz ändern:** Werte in `tools/make_flusstal.py` bzw. `tools/make_flugplatz.py` anpassen
 (`CELL_M` ist der Maßstab), dann etwa `python tools/make_flugplatz.py vorschau.png` und den Server neu bauen.
+
+**Küste:** Die Angreifer starten auf dem Flugzeugträger. Auf dem Flugdeck stehen ein Flugzeug und ein
+Hubschrauber, an den Seiten liegen zwei Landungsboote. Sobald ein Startplatz frei ist, kann dort nach
+  18 bis 25 Sekunden ein Ersatzfahrzeug erscheinen. Träger und Begleitschiff bleiben fest verankert.
+Zwei Aufgänge führen vom Strand zu den begehbaren Bunkern. Hinter ihnen liegt der gegnerische
+Nachschubstützpunkt außerhalb der Einnahmeziele. Festgeschütze und Flak auf Schiffen und an Bunkern
+lassen sich mit E besetzen, mit der Maus richten und per Linksklick abfeuern.
+Die Bediener stationärer Geschütze stehen offen an der Lafette und können direkt getroffen werden.
+
+**Küste ändern:** `tools/make_coast.mjs` bearbeiten, `node tools/make_coast.mjs` ausführen und den Server neu bauen.
+
+**Silo ändern:** `tools/make_silo.mjs` bearbeiten, `node tools/make_silo.mjs` ausführen und den Server neu bauen.
 
 **Sounds ändern:** Die Aufnahmen in `client/sounds/` stammen von ElevenLabs. Zum Neuerzeugen
 `.env.example` als `.env` kopieren, dort den API-Schlüssel eintragen (die Datei bleibt lokal),
@@ -158,7 +171,9 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 
 ### Regeln
 
-- Ein Ziel wird eingenommen, solange mehr Menschen als Bots im Kreis stehen; eine Person braucht 12 s.
+- Ein Ziel wird eingenommen, solange mehr Menschen als Bots im Kreis stehen. Eine Person braucht 12 s.
+- Ein Teil der Bots patrouilliert, greift gehaltene Ziele an oder besetzt Panzer, Hubschrauber und verfügbare Bunkergeschütze. Im Übungsmodus (`--difficulty 0`) bleiben Gegenangriffe und Bot-Fahrzeuge aus.
+- Bei einem Gegenangriff sinkt der Haltebalken, solange die Bots im Zielkreis in der Überzahl sind. Geht ein Ziel verloren, fällt auch sein Einstiegspunkt weg.
 - Kopftreffer richten den 1,6-fachen Schaden an und erscheinen als gelbe Zahl mit „Kopf“.
 - Wer ausfällt, bleibt 20 s am Boden und kann vom Sanitäter wiederbelebt werden. Leertaste halten gibt
   vorher auf. Danach öffnet sich die Karte: nach 6 s steigt man am gewählten Punkt ein, in der Basis oder an

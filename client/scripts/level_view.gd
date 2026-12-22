@@ -7,12 +7,14 @@ const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood"
 ## Material ohne eigenen Quader: abgestelltes Flugzeug
 const PARKED_PLANE := 15
 const FENCE := 14
+## Panzersperre aus einem `box`-Quader; ohne eigenen Quader gezeichnet
+const BOX_HEDGEHOG := 16
 ## Bauteile der Maps mit Etagen (`solid` und `deco`), Reihenfolge wie in tools/make_stadt.gd
 enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK}
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
-	"k": Color("45454b"), "l": Color("7d7c81"), "t": Color("5d5c61")}
+	"k": Color("45454b"), "l": Color("7d7c81"), "t": Color("5d5c61"), "r": Color("77736b")}
 const BORDER := 80.0
 
 var level: LevelData
@@ -159,11 +161,14 @@ func _blocks(scenery: Node3D) -> void:
 		var size := hi - lo
 		var center := (lo + hi) / 2.0
 		var mat: int = b.material
+		if mat == BOX_HEDGEHOG:
+			_box_hedgehog(scenery, Vector3(center.x, level.height(center.x, center.z), center.z), Vector3(size.x, hi.y - level.height(center.x, center.z), size.z))
+			continue
 		if mat == FENCE:  # Gezeichnet wird er dünner als sein Kollisionsquader.
 			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
 		if mat != PARKED_PLANE:
 			Models.box(scenery, size, center, BOX_COLORS[mat])
-		if mat >= 5 or level.has_grid():
+		if not b.overhead and (mat >= 5 or level.has_grid()):
 			_detail(scenery, mat, i, lo, hi)
 		if mat == 2:  # Haus: Dach und Fensterreihe
 			Models.box(scenery, Vector3(size.x + 0.7, 0.5, size.z + 0.7), Vector3(center.x, hi.y + 0.25, center.z), "roof")
@@ -393,6 +398,21 @@ func _house(index: int, lo: Vector3, hi: Vector3) -> void:
 						_batch.box(Vector3(0.06, 1.5, 1.4), Vector3(c.x + side * (size.x / 2.0 + 0.01), y, c.z + u), "interior")
 
 
+## Tschechenigel: drei gekreuzte Träger, jeder reicht von Bodenecke zu Oberkante und
+## bleibt damit im Kollisionsquader.
+func _box_hedgehog(scenery: Node3D, foot: Vector3, size: Vector3) -> void:
+	const THICK := 0.2
+	var root := Models.pivot(scenery, foot + Vector3(0, size.y / 2.0, 0))
+	var reach := minf(size.x, size.z) / 2.0 - THICK
+	var rise := size.y / 2.0 - THICK / 2.0
+	for arm in 3:
+		var angle := arm * TAU / 3.0 + 0.3
+		var along := Vector3(cos(angle) * reach, rise, sin(angle) * reach)
+		var beam := Models.box(root, Vector3(THICK, THICK, along.length() * 2.0), Vector3.ZERO, "steel")
+		beam.basis = Basis.looking_at(along)
+	Models.box(root, Vector3(0.34, 0.34, 0.34), Vector3.ZERO, "dark")
+
+
 ## Gelände aus dem Höhenraster als ein Mesh; Bodenfarben als grob gerasterte Textur.
 func _grid_terrain() -> void:
 	var xs := PackedFloat32Array([level.xmin - BORDER])
@@ -488,6 +508,9 @@ func _decks(scenery: Node3D) -> void:
 		var stone := width > 10.0
 		var root := Models.pivot(scenery, Vector3(d.x, d.y, d.z))
 		root.rotation.y = -d.angle
+		if d.style in ["carrier", "warship"]:
+			_ship(root, length, width, d.style == "carrier")
+			continue
 		Models.box(root, Vector3(length, 0.6, width), Vector3(0, -0.3, 0), "stone" if stone else "wood")
 		var piers := maxi(2, int(length / 11.0))
 		for i in piers:
@@ -507,6 +530,31 @@ func _decks(scenery: Node3D) -> void:
 				Models.box(root, Vector3(0.18, 1.1, 0.18), Vector3(-length / 2.0 + i * 4.0, 0.5, side * (width / 2.0 - 0.1)), "wood")
 
 
+func _ship(root: Node3D, length: float, width: float, carrier: bool) -> void:
+	Models.box(root, Vector3(length, 0.5, width), Vector3(0, -0.25, 0), "asphalt" if carrier else "steel")
+	Models.box(root, Vector3(length * 0.91, 2.0, width * 0.9), Vector3(0, -1.45, 0), "steel")
+	Models.box(root, Vector3(length * 0.83, 1.0, width * 0.75), Vector3(0, -2.72, 0), "enemy_dark")
+	Models.box(root, Vector3(length * 0.77, 1.8, width * 0.64), Vector3(0, -3.9, 0), "dark")
+	for side: float in [-1.0, 1.0]:
+		Models.box(root, Vector3(length - 2, 0.035, 0.16), Vector3(0, 0.02, side * (width / 2 - 0.85)), "white")
+		for i in int(length / 6):
+			Models.box(root, Vector3(0.36, 0.38, 0.42), Vector3(-length / 2 + 3 + i * 6, 0.19, side * (width / 2 - 0.37)), "dark")
+	if carrier:
+		for i in 12:
+			Models.box(root, Vector3(4.0, 0.035, 0.25), Vector3(-42 + i * 7.5, 0.02, 2), "white")
+		for x: float in [-42.0, 40.0]:
+			for i in 8:
+				Models.box(root, Vector3(1.6, 0.035, 0.26), Vector3(x, 0.02, -7.0 + i * 1.4), "white")
+		for side: float in [-1.0, 1.0]:
+			Models.box(root, Vector3(9.0, 0.04, 0.16), Vector3(27, 0.02, -8 + side * 4), "white")
+			Models.box(root, Vector3(0.16, 0.04, 8.0), Vector3(27 + side * 4.5, 0.02, -8), "white")
+			Models.box(root, Vector3(4.0, 0.04, 0.22), Vector3(27, 0.02, -8 + side * 1.8), "white")
+		Models.box(root, Vector3(0.22, 0.04, 3.6), Vector3(27, 0.02, -8), "white")
+	else:
+		for side: float in [-1.0, 1.0]:
+			Models.box(root, Vector3(17, 0.75, 0.17), Vector3(0, 0.37, side * (width / 2 - 0.3)), "steel")
+
+
 func _props(scenery: Node3D) -> void:
 	for p in level.props:
 		var y := level.height(p.x, p.z)
@@ -523,6 +571,23 @@ func _props(scenery: Node3D) -> void:
 				Models.box(at, Vector3(5.2, 0.35, 5.2), Vector3(0, 7.6, 0), "stone")
 				Models.box(at, Vector3(3.2, 0.35, 3.2), Vector3(0, 7.95, 0), "stone")
 				Models.box(at, Vector3(1.4, 2.6, 0.08), Vector3(0, 3.6, 2.25), flag)
+			"dish":
+				Models.cylinder(at, 2.4, 1.0, Vector3(0, 0.5, 0), "concrete")
+				Models.cylinder(at, 0.8, 8.0, Vector3(0, 4.0, 0), "steel")
+				var reflector := Models.pivot(at, Vector3(0, 8.0, 0))
+				reflector.rotation_degrees = Vector3(27, p.team * 26, -20)
+				for band in range(7):
+					var radius := 0.8 + band * 0.72
+					var rise := 0.075 * radius * radius
+					Models.cylinder(reflector, radius, 0.22, Vector3(0, rise, 0), "steel", 28)
+				Models.cylinder(reflector, 0.17, 4.0, Vector3(0, 2.0, 0), "dark")
+				Models.cylinder(reflector, 0.45, 0.7, Vector3(0, 4.0, 0), "plaster")
+			"morgenstern":
+				Models.cylinder(at, 3.2, 1.8, Vector3(0, 0.9, 0), "dark")
+				Models.cylinder(at, 2.2, 16.0, Vector3(0, 9.5, 0), "plaster", 24)
+				Models.cylinder(at, 2.24, 1.0, Vector3(0, 14.0, 0), "flag_theirs", 24)
+				var nose := Models.cylinder(at, 2.2, 5.3, Vector3(0, 20.15, 0), "steel", 24)
+				nose.mesh.top_radius = 0.12
 			"cap":  # Zinnenkranz auf den Brückentürmen
 				Models.box(at, Vector3(6.5, 0.6, 6.5), Vector3(0, 7.2, 0), "concrete")
 				Models.box(at, Vector3(4.0, 0.8, 4.0), Vector3(0, 7.9, 0), "stone")

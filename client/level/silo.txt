@@ -1,0 +1,315 @@
+# Letztes Signal – erzeugt von tools/make_silo.mjs, nicht von Hand ändern.
+modes ordered
+defenders all
+counterattacks off
+climb 0.9
+bounds -88 88 -108 108
+grid -88 -108 4 45 55
+r 239 250 265 276 277 271 262 257 259 265 269 266 256 244 239 246 265 288 308 319 324 326 333 347 364 379 387 385 381 379 384 398 413 422 420 410 399 392 393 399 403 402 394 385 382
+r 243 252 262 265 262 256 254 259 269 278 280 272 258 244 239 247 264 283 297 305 312 321 338 360 380 391 392 385 378 376 383 395 407 411 408 401 398 401 408 415 414 405 391 379 376
+r 257 263 263 257 248 242 244 255 271 281 282 274 261 251 250 259 271 281 286 279 271 273 280 292 308 326 343 363 384 386 392 399 402 398 391 387 391 402 416 423 421 409 394 384 384
+r 273 276 270 256 243 236 240 253 266 273 272 265 259 259 265 276 278 256 234 217 206 202 199 199 205 220 241 268 302 343 389 410 403 391 380 377 385 399 413 420 416 407 398 395 399
+r 282 283 274 260 248 243 248 256 262 261 256 250 251 260 266 249 225 200 178 167 170 172 175 179 182 186 189 192 206 248 297 347 392 392 381 379 386 398 406 406 401 396 397 404 413
+r 278 278 270 261 256 258 264 267 264 254 243 238 240 227 212 190 163 161 163 166 169 172 176 179 182 186 189 193 196 199 201 256 310 358 391 392 398 403 401 393 385 383 390 404 418
+r 266 263 257 255 260 270 278 279 270 255 242 218 198 179 157 154 157 159 163 166 169 172 176 179 183 186 190 193 196 200 202 205 225 286 352 408 414 412 402 388 378 377 386 401 412
+r 256 248 242 246 258 273 283 282 272 253 211 181 155 146 149 152 155 159 162 165 168 172 176 179 183 187 190 194 197 200 203 206 208 216 285 366 423 419 406 392 383 383 391 400 404
+r 254 241 236 242 255 268 275 273 253 205 168 139 142 145 148 151 154 157 161 164 168 172 176 180 183 187 191 195 198 202 205 207 210 212 221 303 387 416 406 397 394 399 404 405 399
+r 257 246 242 248 257 263 262 245 196 157 135 137 140 143 146 149 152 156 159 163 167 172 176 180 184 188 192 195 199 203 206 209 212 214 216 244 322 396 397 398 404 414 418 414 401
+r 260 255 257 263 266 263 253 196 152 131 133 135 138 141 144 147 150 154 158 162 167 172 176 180 184 188 192 196 201 205 208 211 214 216 219 221 270 340 385 393 407 420 424 418 404
+r 256 261 271 278 277 267 217 160 127 128 131 133 136 139 142 145 149 152 156 161 166 171 176 181 185 189 193 198 202 207 211 214 217 219 221 223 230 299 368 389 403 414 417 411 402
+r 248 261 275 283 281 262 187 129 125 126 128 130 133 136 139 143 147 150 164 193 201 191 179 181 185 189 194 199 204 210 214 217 220 222 224 226 227 270 342 392 401 404 401 396 393
+r 243 257 270 276 273 230 160 121 122 124 125 128 130 133 137 141 149 191 233 268 278 268 258 253 253 256 260 264 258 225 218 221 223 225 227 229 230 245 323 403 404 398 388 381 383
+r 248 258 264 263 257 200 136 118 119 121 122 124 127 130 133 155 199 247 290 300 308 322 343 350 357 361 360 357 339 289 236 225 227 229 230 232 233 234 304 393 412 398 384 376 379
+r 262 265 261 252 242 178 117 116 116 117 119 120 123 126 150 203 254 279 281 284 296 317 344 370 386 391 388 384 384 355 294 229 231 233 234 235 236 237 283 374 416 402 389 384 388
+r 277 275 264 250 230 165 112 112 113 114 115 116 118 127 193 260 283 280 276 277 290 313 340 364 378 383 385 389 397 407 347 267 235 236 238 239 240 241 263 349 411 402 397 399 404
+r 284 280 268 254 230 161 109 109 110 110 111 112 113 155 236 288 289 283 279 283 297 318 339 354 362 367 375 388 405 419 394 305 239 240 241 242 243 244 247 326 396 394 399 409 419
+r 278 273 265 258 236 161 105 106 106 107 107 108 108 177 263 285 285 283 285 295 312 330 343 349 350 353 365 383 404 419 421 330 246 245 245 246 247 247 248 309 373 384 396 411 422
+r 263 258 254 256 240 162 102 102 102 103 103 104 115 193 268 271 271 275 287 306 328 344 351 350 348 351 363 382 400 410 409 338 261 249 249 250 250 250 251 302 361 381 393 406 414
+r 251 243 242 250 240 161 98 99 99 99 99 100 128 208 260 256 255 264 283 309 333 349 354 353 353 360 373 388 398 400 393 334 267 253 253 254 254 254 254 300 363 388 396 402 401
+r 247 237 238 248 237 157 95 95 95 95 95 96 140 226 259 249 247 258 279 305 327 341 347 352 360 374 390 401 403 395 383 330 270 257 257 257 257 257 257 301 372 404 407 404 394
+r 252 244 246 254 238 154 91 91 91 91 92 92 150 240 263 252 252 263 282 302 316 325 332 343 361 384 403 412 409 398 384 331 272 261 261 261 261 261 261 302 380 418 419 409 394
+r 257 257 262 267 244 152 87 88 88 88 88 88 154 244 264 260 265 278 293 304 309 312 318 334 358 384 404 413 410 401 392 336 273 265 265 265 265 265 265 302 381 423 422 411 398
+r 257 267 276 280 251 150 84 84 84 84 84 84 151 237 258 263 277 294 306 311 309 308 314 331 355 379 395 401 400 398 399 341 273 269 269 269 269 268 268 303 377 415 413 405 399
+r 253 268 280 283 251 148 80 80 80 80 80 80 144 224 248 261 282 301 312 315 313 314 323 340 360 376 383 385 385 390 398 341 273 273 273 272 272 272 272 305 372 402 396 392 393
+r 250 264 273 274 243 145 77 77 76 76 76 76 134 211 241 257 278 295 305 309 313 322 338 357 372 378 377 373 374 382 389 337 277 277 276 276 276 276 276 310 372 393 383 379 386
+r 254 261 263 258 230 141 73 73 73 72 72 72 122 204 245 259 273 284 290 295 306 325 349 370 383 384 378 373 375 384 383 330 280 280 280 280 280 280 280 315 376 391 380 377 385
+r 266 265 257 246 220 137 70 69 69 69 68 68 108 200 259 268 274 275 275 281 298 323 351 373 384 385 382 382 387 395 383 322 280 280 280 280 280 280 280 317 379 396 387 387 394
+r 279 272 258 244 221 137 66 66 65 65 64 64 89 190 276 281 279 273 270 276 294 320 346 364 374 378 382 390 402 412 386 318 280 280 280 280 280 280 280 315 375 398 398 403 409
+r 283 275 261 250 233 142 62 62 62 61 61 60 67 172 284 287 283 277 275 284 302 323 340 351 357 363 375 393 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 415 422
+r 275 268 260 258 250 151 59 58 58 57 57 57 56 148 261 281 279 279 285 299 318 333 341 343 344 352 368 390 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 417 423
+r 259 253 253 260 263 159 55 54 54 54 53 53 52 123 229 266 266 272 288 308 326 337 338 334 332 340 355 374 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 395 398
+r 245 240 244 257 267 161 51 51 50 50 49 49 49 100 201 249 249 260 279 301 317 323 320 316 315 323 335 346 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 353 348
+r 242 236 242 254 264 157 47 47 47 46 46 45 45 80 180 241 240 250 267 284 293 294 291 290 295 305 315 317 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 309 297
+r 248 246 251 259 262 151 43 43 43 42 42 42 42 62 167 245 244 252 261 267 266 262 259 263 275 288 295 293 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 277 262
+r 257 261 267 269 264 147 40 39 39 39 38 38 38 46 156 255 259 264 266 261 251 241 239 247 262 276 282 278 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 265 254
+r 261 273 281 280 269 145 35 35 35 35 35 35 35 35 145 263 272 279 276 265 250 239 238 246 259 268 270 265 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 261 258
+r 259 274 283 280 268 143 31 31 31 31 31 31 31 31 136 259 277 284 280 268 255 247 248 255 261 261 255 248 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 250 257
+r 256 268 273 269 257 137 27 27 27 27 27 27 27 27 132 255 272 276 272 263 258 259 265 270 269 260 247 238 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 240 252
+r 259 262 259 253 240 129 23 23 23 23 23 24 24 24 134 256 264 261 256 252 256 266 277 282 277 264 249 240 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 240 251
+r 268 262 251 240 225 119 19 19 19 20 20 20 20 21 142 265 260 250 241 241 250 265 278 283 277 265 255 251 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 252 259
+r 278 266 251 240 220 112 15 15 16 16 16 16 16 23 153 274 262 247 238 238 248 261 270 271 266 259 258 263 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 269 272
+r 280 268 256 249 225 108 12 12 12 12 12 12 13 26 162 278 265 252 246 248 255 261 261 256 249 248 256 269 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 282
+r 270 262 258 260 233 108 12 12 12 12 12 12 12 34 166 272 263 257 259 264 269 267 258 246 238 239 251 266 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 281
+r 253 250 255 266 235 104 12 12 12 12 12 12 12 42 166 256 253 257 267 278 281 275 261 246 239 241 251 262 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 270 268
+r 240 239 249 264 227 96 12 12 12 12 12 12 12 50 167 242 242 252 268 280 283 276 263 253 250 254 260 263 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 259 252
+r 238 239 248 260 213 85 12 12 12 12 12 12 12 60 173 237 239 250 263 272 272 266 260 258 263 271 274 269 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 254 242
+r 248 250 257 262 201 75 12 12 12 12 12 12 12 70 186 244 247 255 261 262 256 250 250 258 270 281 283 274 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 256 243
+r 260 266 271 269 200 74 12 12 12 12 12 12 12 78 199 258 264 268 266 256 245 238 241 254 269 279 280 272 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 259 252
+r 267 278 282 276 227 103 12 12 12 12 12 12 12 106 224 268 278 280 273 258 244 238 242 253 264 269 266 260 280 280 280 280 280 280 280 280 280 280 280 280 280 280 280 258 260
+r 267 279 282 275 264 159 61 12 12 12 12 12 59 153 255 270 281 283 274 261 251 249 253 260 262 258 250 245 248 259 273 283 282 272 258 248 246 251 259 262 259 252 248 251 262
+r 262 270 270 264 259 236 152 81 30 12 29 73 136 219 252 266 274 273 266 259 258 263 270 272 266 254 241 236 242 255 269 277 275 267 259 257 261 267 269 263 252 241 237 244 259
+r 262 260 254 248 248 257 258 204 163 143 150 180 232 247 256 262 262 257 251 252 260 272 281 282 272 257 244 240 246 256 263 264 259 254 254 262 273 281 279 268 253 241 239 246 257
+r 267 257 244 237 240 252 268 278 279 271 261 256 257 263 267 264 255 244 239 243 256 271 281 280 271 260 253 254 260 264 262 254 245 241 247 260 275 283 280 269 257 250 251 257 262
+paint 2 88 108
+p gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggggggggggggggggggggggggggggggggrrrrrrrrrrrrrrgggggggggggggggggggggggggggggggggg
+p gggggggggggggggggggggggggggggggggggggggrrrrrrrrrrrrrrggggggggggggggggggggggggggggggggggg
+p gggggghhhggggggghhhggggggghhhgggggggrrrrrrrrrrrrrrrrrrrrrrrrggggggghhhggggggghhhgggggggh
+p hggggghhhhhggggghhhhhggggghhhhhggggrrrrrrrrrrrrrrrrrrrrrrrrrhgggggghhhhhggggghhhhhgggggh
+p hhgggghhhhhhgggghhhhhhgggghhhhhhrrrrrrrrrrgggghhhhrrrrrrrrrrrrrrggghhhhhhgggghhhhhhggggh
+p hhgggghhhhhhhggghhhhhhhggghhhhhrrrrrrrrrrhhggghhhhrrrrrrrrrrrrrrggghhhhhhgggghhhhhhhgggh
+p hhgggghhhhhhgggghhhhhhgggghhrrrrrrrrhhhhhhhgggghhhhhhgggrrrrrrrrrrghhhhhhgggghhhhhhggggh
+p hggggghhhhhggggghhhhhggggggrrrrrrrrgghhhhhggggghhhhhggggrrrrrrrrrrghhhhhggggghhhhhgggggh
+p gggggghhhhggggggghhhggggrrrrrrrrggggghhhggggggghhhggggggghhhrrrrrrrrrrggggggghhhgggggggh
+p gggggggggggggggggggggggrrrrrrrrgggggggggggggggggggggggggggggrrrrrrrrrrgggggggggggggggggg
+p ggggggggggggggggggggrrrrrrrrggggggggggggggggggggggggggggggggggggrrrrrrrrgggggggggggggggg
+p gggggggggggggggggggrrrrrrgrggggggggggggggeeeeeggggggggggggggggggrrrrrrrrgggggggggggggggg
+p ggggggggggggggggggrrrrrrggggggggggggeeeeeeeeeeeeeeeeeeggggggggggggrrrrrrrrgggggggggggggg
+p gghhgggggggghhgggrrrrrrhgggggggggeeeeeeeeeeeeeeeeeeeeeeeeeggggghhgrrrrrrrhhgggggggghhggg
+p ghhhhgggggghhhhgrrrrrrhhhggggggeeeeeeeeeeeeeeeeeeeeeeeeeeeeegghhhhggrrrrrrhhgggggghhhhgg
+p hhhhhhgggghhhhhrrrrrrhhhhhgggeeeeeeeeeggghhhhhggggeeeeeeeeeeeehhhhggrrrrrrhhhgggghhhhhhg
+p hhhhhhgggghhhhrrrrgghhhhhhheeeeeeeehhggghhhhhhhgggghhhheeeeeeeehhhhgggrrrrrrhgggghhhhhhh
+p ghhhhhhgggghhrrrrgggghhhhheeeeeeehhhhhggghhhhhhhggghhhhhhheeeeeehhhhggrrrrrrhhgggghhhhhh
+p gghhhhhhggggrrrrhhgggghheeeeeeeghhhhhhgggghhhhhhggggghhhhhggeeeeehhhggrrrrrrhhhgggghhhhh
+p gggghhhhgggrrrrrhhgggggeeeeeeggggghhhhgggggghhhhhggggghhhhhggeeeeehhhgrrrrrrhhhgggggghhh
+p gggggghhggrrrrrrhhggggeeeeeegggggggghhgggggggghhhggggggghhhgggeeeeehhgggrrrrghhggggggggh
+p ggggggggggrrrrrggggggeeeeegggggggggggrgggggggggggggggggggggggggeeeegggggrrrrgrgggggggggg
+p ggggggggggrrrrggggggeeeeegggggggggrrrrrrrrrrrrrrrrrrrrrrrrggggggeeeeggggrrrrrrgggggggggg
+p gggggggggrrrrrgggggeeeeegggggggggrrrrrrrrrrrrrrrrrrrrrrrrrggggggeeeeegggrgrrrrgggggggggg
+p ggggggggrrrrrrgggggeeeegggggggggrrrrrrggggrrrrrrrrrrrrrrrrrrgggggeeeegggggrrrrgggggggggg
+p ggggggggrrrrrgggggeeeegggggghhhrrrrrrghhhrrrrrrrrrrrrrrrrrrrhgggggeeeehgggrrrrghhggggggg
+p hggggghhrrrrgggghheeeegggghhhhrrrrrrhhhhhgggggghhhhgggggrrrrrrggggeeeehgggrrrrhhhhgggggh
+p gggghhhhrrrrggghheeeegggghhhhrrrrrrhhhhhhgggghhhhhhggggrrrrrrrgggheeeehgggrrrrhrhggggghh
+p ggghhhhhrrrrghhhheeeegghhhhhrrrrrrhhhhhhgggghhhhhhgggghhhhrrrrrrhhheeeegggrrrrrrhggghhhh
+p gghhhhhhrrrrhhhhheeegghhhhhrrrrrrhhhhhhgggghhhhhhgggghhhhrrrrrrhhhheeeegghrhrrrrggghhhhh
+p gghhhhhgrrrrhhhhheeegghhhhrrrrrrhhhhhggggghhhhhhgggghhhhhhrrrrrrhhhheeegghhhrrrrggghhhhh
+p gghhhgggrrrrhhhgeeeegghhhrrrrrrghhhhgggggghhhhgggggghhhhggrrrrrrhhggeeeeghhhrrrrggghhhgg
+p gghgggggrrrrghggeeeeggghrrrrrrggghggggggggghggggggggghggggggrrrrggggeeeeghggrrrrgggghggg
+p ggggggggrrrrggggeeeeggggrrrrrgggggggggggggggggggggggggggggggrrrrggggeeeeggggrrrrgggggggg
+p ggggggggrrrrggggeeegggggrrrrggggggggggggggggggggggggggggggggrrrrggggeeeeggggrrrrgggggggg
+p ggggggggrrrrggggeeegggggrrrrggggggggggggggggggggggggggggggggrrrrgggggeeeggggrrrrgggggggg
+p ggggggggrrrrgghgeeegggggrrrrggggggggggggggggggggggggggggggggrrrrgggggeeeggggrrrrggggghgg
+p gggghhhgrrrrgghheeegggggrrrrgggggghhhggggggghhhhgggggghhhhggrrrrhhhhgeeeggghrrrrggggghhh
+p gggghhhhrrrrggheeeegggggrrrrhggggghhhhhggggghhhhhhgggghhhhhhrrrrghhhheeeggghrrrrggggghhh
+p gggghhhhrrrrggheeeehhggrrrrhhhhgggghhhhhhgggghhhhhhgggghhhhhrrrrghhhheeeggghrrrrhhggghhh
+p hhggghhhrrrrgggeeeehhhrrrrhhhhhhggghhhhhhhggghhhhhhhgggghhhhrrrrgghhheeeggggrrrrhhhggghh
+p hhgggghhrrrrgggeeeehhhrrrrhhhhhhgggghhhhhhgggghhhhhhhgggghhhrrrrggghheeehgggrrrrhrhggggh
+p hgggggghrrrrgggeeeehhhrrrrghhhhhggggghhhhhggggghhhhhggggghhhrrrrggggheeeggggrrrrrrhggggg
+p ggggggggrrrrgggeeeehhgrrrrgghhhggggggghhhggggggghhhggggggghhrrrrggggheeeggggrrrrrrgggggg
+p ggggggggrrrrgggeeeegggrrrrggggggggggggggggggggggggggggggggggrrrrgggggeeeggggrrrrrrgggggg
+p ggggggggrrrrgggeeeegggrrrrggggggggggggggggggggggggggggggggggrrrrgggggeeeggggrgrrrrgggggg
+p ggggggggrrrrgggeeeegggrrrrggggggggggggggggggggggggggggggggggrrrrgggggeeeggggggrrrrgggggg
+p ggggggggrrrrgggeeeegggrrrrggggggggggggggggggggggggggggggggggrrrrgggggeeeggggggrrrggggggg
+p gggghhggrrrrggheeeegggrrrrgggggggghhgggggggghhgggggggghhggggrrrrghhggeeeggghhgrrggggghhg
+p gghhhhggrrrrhhheeeegggrrrrgggggghhhhgggggghhhhgggggghhhhhgggrrrrhhhggeeeghhhhgrrggghhhhg
+p hhhhhhggrrrrhhheeeegghrrrrggggghhhhhggggghhhhhhgggghhhhhhgggrrrrhhhggeeehhhhhgrrghhhhhhg
+p hhhhhhggrrrrhhheeeeghhrrrrgrgghhhhhhhggghhhhhhhggghhhhhhhgggrrrrhhhggeeehhhhhgrrghhhhhhg
+p hhhhhhggrrrrhhheeeeghhrrrrrrgghhhhhhhggghhhhhhhggghhhhhhhgggrrrrhhhgeeeehhhhhgrrghhhhhhg
+p hhhhhhggrrrrhhheeeegghrrrrrrggghhhhhggggghhhhhhgggghhhhhhgggrrrrhhhgeeeehhhhhrrrghhhhhhg
+p gghhhhggrrrrhhhheeegggrrrrrrgggghhhhgggggghhhhgggggghhhhhgggrrrrhhhgeeeeghhhrrrrggghhhhg
+p gggghhggrrrrgghheeegggrgrrrrgggggghhgggggggghhgggggggghhggggrrrrghhgeeeeggghrgrrggggghhg
+p ggggggggrrrrggggeeegggggrrrrggggggggggggggggggggggggggggrrrrrrrrggggeeeeggggggrrrrrrrrgg
+p ggggggggrrrrggggeeegggggrrrrgggggggggggggggggggggggggggrrrrrrrrgggggeeeeggggggrrrrrrrrgg
+p ggggggggrrrrggggeeeeggggrrrrggggggggggggggggggggggggggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaargg
+p ggggggggrrrrggggeeeeggggrrrrggggggggggggggggggggggggggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaargg
+p ggggggggrrrrggggeeeehgggrrrrrrhggggggghhhggggggghhhgggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaargg
+p hgggggghrrrrggggeeeehhggrrrrrrhhggggghhhhhggggghhhhhggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaargg
+p hhgggghhrrrrggggeeeehhggrrrrrrhhgggghhhhhhgggghhhhhhhgraaaaaaaaaaaaaaaaaaaaaaaaaaaaaarrr
+p hhggghhhrrrrggghheeehhggrrrrrrhhggghhhhhhhggghhhhhhhggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaarrr
+p gggghhhhrrrrgghhheeehgggrrrrrrhgggghhhhhhgggghhhhhhgggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaarrr
+p gggghhhhrrrrgghhheeeggggrrrrrrgggghhhhhggggghhhhhhggggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaarrr
+p gggghhhgrrrrgghhheeegggghhrrrrgggghhhggggggghhhhggggggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaahhh
+p ggggggggrrrrgghggeeeeggghgrrrrggggggggggggggggggggggggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaahgr
+p ggggggggrrrrgggggeeeegggggrrrrgggggggggggggggggggggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p ggggggggrrrrgggggeeeegggggrrrrgggggggggggggggggggggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p ggggggggrrrrgggggeeeegggggrrrrgggggggggggggggggggggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p gghgggggrrrrghgggeeeegghggrrrrggghggggggggghggggggggghgaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p gghhhgggrrrrhhhggeeeeghhhhrrrrgghhhhgggggghhhhgggggghhhaaaaaaaaaaaaaaaaaaaaaaaaaaaaaahgg
+p gghhhhhgrrrrhhhhheeeeghhhhrrrrgghhhhhggggghhhhhhgggghhhaaaaaaaaaaaaaaaaaaaaaaaaaaaaaahhh
+p gghhhhhhrrrrhhhhheeeeghhhhrrrrggghhhhhhgggghhhhhhgggghhaaaaaaaaaaaaaaaaaaaaaaaaaaaaaahhh
+p ggghhhhhrrrrghhhheeeegghhhrrrrggghhhhhhhgggghhhhhhgggghaaaaaaaaaaaaaaaaaaaaaaaaaaaaaarhh
+p gggghhhhrrrrggghheeeegggghrrrrhgggghhhhhhgggghhhhhhgggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaarhh
+p hggggghhrrrrggggheeeegggggrrrrhggggghhhhhgggggghhhhgggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaargh
+p ggggggggrrrrgggggeeeegggggrrrrhggggggghhhggggggghhhgggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaargg
+p ggggggggrrrrgggggeeeegggggrrrrggggggggggggggggggggggggraaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p ggggggggrrrrgggggeeeegggggrrrrgggggggggggggggggggggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p ggggggggrrrrgggggeeeegggggrrrrgggggggggggggggggggggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p ggggggggrrrrgggggeeeegggggrrrrgggggggggggggggggggggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p gggggghhrrrrggggheeeegggggrrrrgggggghhgggggggghhhggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggh
+p gggghhhhrrrrgghhheeegggghhrrrrgggghhhhgggggghhhhhggggghaaaaaaaaaaaaaaaaaaaaaaaaaaaaaahhh
+p gghhhhhhrrrrhhhhheeegghhhhrrrrgghhhhhhgggghhhhhhggggghhaaaaaaaaaaaaaaaaaaaaaaaaaaaaaahhh
+p ghhhhhhgrrrrhhhhheeeghhhhhrrrrghhhhhhhggghhhhhhhggghhhhaaaaaaaaaaaaaaaaaaaaaaaaaaaaaahhh
+p hhhhhhggrrrrhhhhheeehhhhhhrrrrhhhhhhhggghhhhhhhgggghhhhaaaaaaaaaaaaaaaaaaaaaaaaaaaaaahhh
+p hhhhhhggrrrrhhhhgeeehhhhhhrrrrhhhhhhggggghhhhhggggghhhhaaaaaaaaaaaaaaaaaaaaaaaaaaaaaahhg
+p ghhhhggrrrrrhhhggeeeghhhhrrrrrghhhhgggggghhhhggggggghhhaaaaaaaaaaaaaaaaaaaaaaaaaaaaaahgg
+p gghhggrrrrrrhhggeeeeggghrrrrrrggghggggggggghhgggggggghhaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p ggggggrrrrrrggggeeeeggggrrrrrrgggggggggggggggggggggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p ggggggrrrrrrggggeeeeggggrrrrrrgggggggggggggggggggggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p ggggggrrrrrrggggeeeeggggrrrrrrgggggggggggggggggggggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p ggggggrrrrrrggggeeeeggggrrrrrrgggggggggggggggggggggggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggg
+p ggggggrrrrrrggggeeeeggggrrrrrrggggggghhhggggggghhhgggggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggh
+p hgggggrrrrrrggggheehhgggrrrrrrhgggggghhhhhggggghhhhhgggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggh
+p hhggggrrrrrrgggghhhhhhggrrrrrrhhhggghhhhhhhgggghhhhhhggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggh
+p hhggggrrrrrrrrgghhhhhhhgrrrrrrhhhggghhhhhhhggghhhhhhhggaaaaaaaaaaaaaaaaaaaaaaaaaaaaaargh
+p hhggggrrrrrrrrgghhhhhhgrrrrrrhhhgggghhhhhhgggghhhhhhhggghhhhhhhgggghhhhhhgggghhhhhhgrggh
+p hggggghhrrrrrrrrhhhhhgrrrrrrhhhggggghhhhhggggghhhhhggggghhhhhgggggghhhhhggggghhhhhgggggh
+p gggggghhrrrrrrrrhhhggrrrrrrhhggggggghhhggggggghhhhgggggghhhhggggggghhhggggggghhhgggggggh
+p ggggggggggrrrrrrrrrrrrrrrrrrgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggrrrrrrrrrrrrrrrgrggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggggrrrrrrrrrrrrgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggggrrrrrrrrrrrggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+# Talposten
+box -60 48 6 8 4 8
+box -54 45 5 1.3 1.2 3
+box -45 42 5 1.3 1.2 3
+box -49 31 5 1.3 1.2 3
+box -50 53 1.7 1.7 1.3 16
+box -46 51 1.7 1.7 1.3 16
+box -42 54 1.7 1.7 1.3 16
+box -59 66 3 3 1.8 4
+box -44 68 3.5 3 1.8 4
+# Aufstieg nach Norden
+box -57 20 3.2 3 1.9 4
+box -47 10 3.2 3 1.9 4
+box -59 -4 3.2 3 1.9 4
+box -49 -14 3.2 3 1.9 4
+box -58 -27 3.2 3 1.9 4
+box -49 22 4 1.3 1.2 3
+box -54 2 4 1.3 1.2 3
+box -50 -30 4 1.3 1.2 3
+# Nordkehre
+box -53 -46 5 1.3 1.2 3
+box -43 -44 5 1.3 1.2 3
+box -55 -60 3 3 2 4
+box -36 -56 3 3 2 4
+box -31 -73 1.3 5 1.2 3
+box -24 -65 3 3 1.9 4
+# Antennenfeld
+box -6 -88 5 5 2 11
+prop dish -6 -88 1
+box 20 -89 5 5 2 11
+prop dish 20 -89 -1
+box 12 -65 5 5 2 11
+prop dish 12 -65 2
+box -2 -68 1.3 5 1.2 3
+box 3 -81 1.3 5 1.2 3
+box 24 -76 6 5 3.6 8
+# Abstieg zum Silo
+box 38 -62 3 3 1.9 4
+box 50 -48 4 1.3 1.2 3
+box 57 -36 3 3 1.9 4
+box 46 -29 3 3 1.9 4
+box 54 -18 4 1.3 1.2 3
+box 43 -5 1.7 1.7 1.3 16
+box 47 -5 1.7 1.7 1.3 16
+box 57 -5 1.7 1.7 1.3 16
+box 61 -5 1.7 1.7 1.3 16
+box 45 4 5 1.3 1.2 3
+box 59 4 5 1.3 1.2 3
+# Bunker mit zwei Passagen und hoher Silokammer
+box 34.75 14 18.5 5 9 11
+box 27 52 3 76 9 11
+box 27 78 3 24 26 11
+box 69.25 14 18.5 5 9 11
+box 77 52 3 76 9 11
+box 77 78 3 24 26 11
+roof 52 39 53 53 2 7 7
+roof 52 78 53 25 2 7 26
+roof 52 66.5 47 1.5 17 11 9
+box 58 32 3 13 7 11
+box 44 37 3 12 7 11
+box 52 24 5 3 2 11
+box 36 49 5 3 2 11
+box 45 58 4 2 1.3 11
+box 60 59 4 2 1.3 11
+box 52 65 48 3 1.4 11
+box 52 89 53 4 26 11
+box 52 77 7 7 2 11
+prop morgenstern 52 77 0
+# Bäume auf dem Massiv, außer Reichweite
+box -84.0 -104.0 0.5 0.5 5 5
+box -49.2 -88.2 0.5 0.5 5 5
+box 3.0 39.5 0.5 0.5 5 5
+box -78.0 -25.0 0.5 0.5 5 5
+box -25.8 102.7 0.5 0.5 5 5
+box -8.4 6.6 0.5 0.5 5 5
+box 78.6 -57.9 0.5 0.5 5 5
+box -19.8 -26.3 0.5 0.5 5 5
+box -2.4 85.6 0.5 0.5 5 5
+box 15.0 -10.5 0.5 0.5 5 5
+box 67.2 -90.8 0.5 0.5 5 5
+box -83.4 21.1 0.5 0.5 5 5
+box -66.0 -75.0 0.5 0.5 5 5
+box -13.8 52.7 0.5 0.5 5 5
+box 3.6 -43.4 0.5 0.5 5 5
+box -77.4 100.1 0.5 0.5 5 5
+box -42.6 -92.1 0.5 0.5 5 5
+box -25.2 19.8 0.5 0.5 5 5
+box 9.6 35.6 0.5 0.5 5 5
+box -19.2 98.8 0.5 0.5 5 5
+box -82.8 -61.8 0.5 0.5 5 5
+box 4.2 81.7 0.5 0.5 5 5
+box 21.6 -14.4 0.5 0.5 5 5
+box 73.8 -94.7 0.5 0.5 5 5
+box -76.8 17.2 0.5 0.5 5 5
+box -59.4 -78.9 0.5 0.5 5 5
+box -7.2 48.8 0.5 0.5 5 5
+box 10.2 -47.3 0.5 0.5 5 5
+box 79.8 -15.7 0.5 0.5 5 5
+box -36.0 -96.0 0.5 0.5 5 5
+box -18.6 15.9 0.5 0.5 5 5
+box 16.2 31.7 0.5 0.5 5 5
+# Ziele
+spawn 0 -57 86 0
+spawn 0 -52 89 0
+spawn 0 -47 86 0
+obj 0 -50 38 10 Talposten
+guard 0 -57 37 180
+guard 0 -43 38 180
+guard 0 -50 41 180
+guard 0 -48 34 180
+botspawn 0 -55 -8
+botspawn 0 -52 -10
+obj 1 -46 -54 10 Nordkehre
+spawn 1 -46 -54 -90
+guard 1 -52 -49 180
+guard 1 -42 -48 180
+guard 1 -48 -56 180
+guard 1 -41 -57 180
+botspawn 1 -15 -78
+botspawn 1 -15 -73
+obj 2 8 -76 12 Antennenfeld
+spawn 2 8 -76 -90
+guard 2 1 -79 90
+guard 2 2 -72 90
+guard 2 8 -82 90
+guard 2 14 -76 90
+botspawn 2 48 -44
+botspawn 2 53 -44
+obj 3 52 9 9 Bunkertor
+spawn 3 52 9 180
+guard 3 48 7 0
+guard 3 56 7 0
+guard 3 48 10 0
+guard 3 56 10 0
+botspawn 3 38 36
+botspawn 3 34 36
+obj 4 52 54 9 Leitstand
+spawn 4 52 54 180
+guard 4 48 56 0
+guard 4 56 56 0
+guard 4 52 51 0
+guard 4 57 51 0
+botspawn 4 72 61
+botspawn 4 68 61

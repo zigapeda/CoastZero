@@ -199,7 +199,10 @@ func on_event(e: Dictionary, game: Game) -> void:
 		Game.EV_REVIVE:
 			_world("zap", e.from, -9.0)
 		Game.EV_CAPTURE:
-			_local("heal", -12, 1.33)
+			if e.b == 0:
+				_local("heal", -12, 1.33)
+			else:
+				_local("hit", -15, 0.75)
 
 
 func update_player(game: Game) -> void:
