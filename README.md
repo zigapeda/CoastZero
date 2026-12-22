@@ -11,8 +11,8 @@ Modelle und Texte sind eigens erstellt. LAN-Spiel ohne Konto. Die Updatesuche nu
 
 Unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Archiv für
 macOS (Universal), Windows x64 oder Linux x64 herunterladen und vollständig entpacken.
-Der Host braucht zusätzlich das passende Server-Archiv (macOS und Linux jeweils
-x64 oder ARM64, Windows x64). Für einen Raspberry Pi ist ein 64-Bit-Linux erforderlich.
+Alle Release-Clients können ein Spiel hosten. Für den Dedicated-Betrieb gibt es Server-Archive
+für macOS und Linux (x64 und ARM64) sowie Windows x64. Für einen Raspberry Pi ist ein 64-Bit-Linux erforderlich.
 
 Die Lobby prüft bei jedem Start einer veröffentlichten Version das neueste stabile
 GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt das Paket
@@ -20,11 +20,21 @@ GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt das P
 GitHub-Metadaten. **Neu starten** aktiviert das Update, sonst gilt es beim nächsten Start.
 Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updates und mit dem
 ursprünglichen Spielpaket `-- --no-update` an die ausführbare Datei anhängen.
-Bei einem Engine-Wechsel das ganze Client-Archiv laden. Server separat aktualisieren.
+Bei einem Engine-Wechsel das ganze Client-Archiv laden. Dedicated Server separat aktualisieren.
 
 ## Spielen
 
-### Host (Mac)
+### Im Client hosten oder beitreten
+
+- **Hosten:** Map und Modus wählen, dann **Server starten & beitreten** anklicken. Der Server lauscht
+  auf UDP 47800. Kehrt der Host ins Menü zurück oder beendet das Spiel, endet die Sitzung für alle.
+- **LAN:** Einen gefundenen Server auswählen und **Auswahl beitreten** anklicken oder den Eintrag
+  doppelklicken. Die Suche läuft im lokalen IPv4-Netz auf UDP 47800. Für Dedicated Server auf einem
+  anderen Port lässt sich der Suchport ändern.
+- **Direkt beitreten:** Eine IP oder einen Hostnamen eingeben, bei Bedarf mit Port, etwa
+  `spielserver.local:47900`, und **Beitreten** anklicken.
+
+### Dedicated Server starten (Mac)
 
 ```sh
 # Im Projektverzeichnis ausführen
@@ -60,14 +70,12 @@ entfallen die Fragen. Die Clients übernehmen beides automatisch.
 `python tools/make_flusstal.py vorschau.png` und den Server neu bauen.
 **Eigene Map:** Textdatei nach `client/level/` legen und in `MAPS` in `server/src/level.rs` eintragen.
 
-### Gäste
+### Clients lokal weitergeben
 
 | System | Datei weitergeben (USB, AirDrop, Netzfreigabe) | Start |
 |---|---|---|
 | macOS | `build/macos/CoastZero.zip` | entpacken, `Coast Zero.app` öffnen |
 | Windows | `build/CoastZero-Windows.zip` | **ganz** entpacken (`.exe` und `.pck` zusammen), `.exe` starten |
-
-Dann die IP des Hosts eintragen, Name und Klasse wählen, **Beitreten**.
 
 | Linux x64 | `build/CoastZero-Linux.tar.gz` | entpacken und `./CoastZero.x86_64` starten |
 
@@ -157,6 +165,11 @@ Danach:
 ```sh
 tools/build.sh      # Server + Clients für macOS, Windows und Linux nach build/
 ```
+
+Ein lokaler Build enthält den Host-Server für die Architektur des Build-Rechners. Für
+plattformübergreifende Release-Pakete liefert die CI die nativen Server für Windows und
+Linux x64 sowie macOS Universal. Beim Start aus dem Quellprojekt verwendet der Client
+einen vorhandenen lokalen Cargo-Build des Servers.
 
 Aus dem Projekt starten, ohne Export:
 

@@ -1,6 +1,8 @@
-use std::io::{stdin, stdout, IsTerminal, Write};
+use std::io::{stdin, stdout, IsTerminal, Read, Write};
 use std::net::UdpSocket;
 use std::process::exit;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use coastzero_server::level::{Level, MAPS};
@@ -99,6 +101,7 @@ fn main() {
     let mut netsim = NetSim::default();
     let (mut bind, mut port, mut stats) = ("0.0.0.0".to_string(), 47800u16, 10u64);
     let (mut map, mut mode, mut vectors) = (None, None, false);
+    let mut hosted_ready = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         if a == "--help" || a == "-h" {
@@ -132,6 +135,7 @@ fn main() {
                     exit(2);
                 }
             }
+            "--hosted-ready" => hosted_ready = Some(value),
             "--port" => port = num(&a, &value),
             "--bind" => bind = value,
             "--bots" if value == "auto" => (cfg.auto_bots, cfg.bots) = (true, MAX_BOTS),
@@ -154,7 +158,7 @@ fn main() {
         movement_vectors(map.unwrap_or(MAPS[0].id));
         return;
     }
-    let terminal = stdin().is_terminal() && stdout().is_terminal();
+    let terminal = hosted_ready.is_none() && stdin().is_terminal() && stdout().is_terminal();
     let maps: Vec<(&'static str, &'static str)> = MAPS.iter().map(|m| (m.id, m.title)).collect();
     let choose = |given: Option<&'static str>, question: &str, options: &[(&'static str, &'static str)]| match given {
         Some(v) => v,
@@ -163,7 +167,11 @@ fn main() {
     };
     cfg.map = choose(map, "Welche Map?", &maps);
     cfg.free_order = choose(mode, "Welcher Modus?", &MODES) == "free";
-    let addr = format!("{bind}:{port}");
+    let addr = if bind.parse::<std::net::Ipv6Addr>().is_ok() {
+        format!("[{bind}]:{port}")
+    } else {
+        format!("{bind}:{port}")
+    };
     let bots = if cfg.auto_bots { "auto".to_string() } else { cfg.bots.to_string() };
     let summary = format!("Map {} · Modus {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Tickets {}", cfg.map, if cfg.free_order { "frei" } else { "Reihenfolge" }, cfg.max_players, cfg.difficulty, cfg.tickets);
     let mut server = match Server::bind(&addr, cfg, netsim) {
@@ -173,6 +181,22 @@ fn main() {
             exit(1);
         }
     };
+    if let Some(path) = hosted_ready {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let pipe_closed = Arc::clone(&stopped);
+        std::thread::spawn(move || {
+            // Der Client hält die Eingabe-Pipe offen, solange er hostet.
+            let _ = stdin().read(&mut [0]);
+            pipe_closed.store(true, Ordering::Relaxed);
+        });
+        if let Err(e) = std::fs::write(path, "ready") {
+            eprintln!("Kann Serverstart nicht bestätigen: {e}");
+            exit(1);
+        }
+        server.verbose = false;
+        server.run(|| stopped.load(Ordering::Relaxed));
+        return;
+    }
     println!("Coast Zero Server auf UDP {addr} · {summary}");
     match lan_ip() {
         Some(ip) => println!("Gäste verbinden sich mit: {ip}:{port}"),

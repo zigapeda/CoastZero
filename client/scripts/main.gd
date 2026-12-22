@@ -2,6 +2,8 @@ extends Node
 ## Startmenü, Kommandozeile und Wechsel zwischen Menü und Spiel.
 
 const Graphics = preload("res://scripts/graphics.gd")
+const LanBrowser = preload("res://scripts/lan_browser.gd")
+const HostedServer = preload("res://scripts/hosted_server.gd")
 const SETTINGS := "user://settings.cfg"
 
 var _options := {}
@@ -12,6 +14,9 @@ var _class: OptionButton
 var _sensitivity: HSlider
 var _message: Label
 var _game: Game
+var _browser: LanBrowser
+var _hosted := HostedServer.new()
+var _starting_host := false
 
 
 func _ready() -> void:
@@ -68,22 +73,29 @@ func _build_menu() -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(center)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 14)
+	center.add_child(layout)
+	var header := VBoxContainer.new()
+	layout.add_child(header)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 24)
+	layout.add_child(columns)
 	var column := VBoxContainer.new()
 	column.custom_minimum_size = Vector2(520, 0)
 	column.add_theme_constant_override("separation", 5)
-	center.add_child(column)
+	columns.add_child(column)
 
 	var title := Label.new()
 	title.text = "COAST ZERO"
 	title.add_theme_font_size_override("font_size", 44)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(title)
+	header.add_child(title)
 	var sub := Label.new()
 	sub.text = "LAN-Koop: gemeinsam von der Küste zur Höhenbatterie"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(sub)
+	header.add_child(sub)
 
-	_ip = _field(column, "Server (IP oder IP:Port)", config.get_value("net", "server", "127.0.0.1"))
 	_name = _field(column, "Name", config.get_value("player", "name", "Rekrut"))
 	_name.max_length = 16
 
@@ -105,26 +117,93 @@ func _build_menu() -> void:
 
 	column.add_child(Graphics.new())
 
-	var join := Button.new()
-	join.text = "Beitreten"
-	join.pressed.connect(func() -> void: _connect_to(_ip.text))
-	_ip.text_submitted.connect(func(t: String) -> void: _connect_to(t))
-	column.add_child(join)
 	var quit := Button.new()
 	quit.text = "Beenden"
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	column.add_child(quit)
 	column.add_child(preload("res://scripts/updates.gd").new())
 
+	_build_multiplayer(columns, config)
 	_message = Label.new()
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.add_theme_color_override("font_color", Color(1.0, 0.7, 0.5))
-	column.add_child(_message)
+	layout.add_child(_message)
 
 	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · C/Strg ducken\nLinksklick schießen · Rechts halten zum Zielen (Scharfschütze steht still)\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · F1–F4 Klasse\nE ein-/aussteigen · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
 	help.add_theme_font_size_override("font_size", 13)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(help)
+	layout.add_child(help)
+	if not _scripted() and not _options.has("connect"):
+		_browser.set_active(true)
+
+
+func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
+	var column := VBoxContainer.new()
+	column.custom_minimum_size.x = 490
+	column.add_theme_constant_override("separation", 6)
+	parent.add_child(column)
+	_browser = LanBrowser.new()
+	_browser.join_requested.connect(_connect_to)
+	column.add_child(_browser)
+
+	column.add_child(_label("Direkt beitreten"))
+	var direct := HBoxContainer.new()
+	column.add_child(direct)
+	_ip = LineEdit.new()
+	_ip.text = config.get_value("net", "server", "")
+	_ip.placeholder_text = "IP oder Hostname, optional mit Port"
+	_ip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	direct.add_child(_ip)
+	var join := Button.new()
+	join.text = "Beitreten"
+	join.pressed.connect(func() -> void: _connect_to(_ip.text))
+	_ip.text_submitted.connect(_connect_to)
+	direct.add_child(join)
+
+	column.add_child(_label("Eigenes Spiel hosten"))
+	var host_row := HBoxContainer.new()
+	column.add_child(host_row)
+	var map := OptionButton.new()
+	map.add_item("Küste")
+	map.add_item("Flusstal")
+	host_row.add_child(map)
+	var mode := OptionButton.new()
+	mode.add_item("Reihenfolge")
+	mode.add_item("Frei")
+	host_row.add_child(mode)
+	var host := Button.new()
+	host.text = "Server starten & beitreten"
+	host.pressed.connect(func() -> void:
+		host.disabled = true
+		await _start_host(["coast", "flusstal"][map.selected], ["ordered", "free"][mode.selected])
+		host.disabled = false)
+	host_row.add_child(host)
+
+
+func _start_host(map: String, mode: String) -> void:
+	if _game != null or _starting_host:
+		return
+	var port := LanBrowser.DEFAULT_PORT
+	var error := _hosted.start(map, mode, port)
+	if not error.is_empty():
+		_message.text = error
+		return
+
+	_starting_host = true
+	_message.text = "Lokaler Server startet …"
+	var deadline := Time.get_ticks_msec() + 10000
+	while _hosted.running() and not _hosted.is_ready() and Time.get_ticks_msec() < deadline:
+		await get_tree().create_timer(0.05).timeout
+	_starting_host = false
+	if _hosted.running() and _hosted.is_ready():
+		_connect_to("127.0.0.1", false)
+	else:
+		_hosted.stop()
+		_message.text = "Serverstart fehlgeschlagen. Prüfe, ob UDP-Port %d bereits belegt ist." % port
+
+
+func _exit_tree() -> void:
+	_hosted.stop()
 
 
 func _label(text: String) -> Label:
@@ -141,23 +220,32 @@ func _field(parent: Node, caption: String, value: String) -> LineEdit:
 	return edit
 
 
-func _connect_to(address: String) -> void:
-	if _game != null:
+func _connect_to(address: String, remember_address := true) -> void:
+	if _game != null or _starting_host:
 		return
-	var parts := address.strip_edges().split(":")
-	var host := parts[0]
-	var port := 47800
-	if parts.size() == 2 and parts[1].is_valid_int():
-		port = parts[1].to_int()
-	if host.is_empty() or parts.size() > 2 or port < 1 or port > 65535:
-		_message.text = "Bitte eine IP wie 192.168.1.20 oder 192.168.1.20:47800 eingeben."
+	address = address.strip_edges()
+	var host := address
+	var port_text := str(LanBrowser.DEFAULT_PORT)
+	if address.begins_with("["):
+		var close := address.find("]")
+		host = address.substr(1, close - 1) if close > 1 else ""
+		if close >= 0 and close + 1 < address.length():
+			port_text = address.substr(close + 2) if address[close + 1] == ":" else ""
+	elif address.count(":") == 1:
+		host = address.get_slice(":", 0)
+		port_text = address.get_slice(":", 1)
+	var port := port_text.to_int()
+	if host.is_empty() or (host.contains(":") and not host.is_valid_ip_address()) \
+			or not port_text.is_valid_int() or port < 1 or port > 65535:
+		_message.text = "Gib eine IP oder einen Hostnamen ein, etwa 192.168.1.20:47800."
 		return
 	var scripted := _options.has("autopilot")
 	if not _scripted():
 		var config := ConfigFile.new()
 		# Die Grafikeinstellungen stehen in derselben Datei.
 		config.load(SETTINGS)
-		config.set_value("net", "server", address.strip_edges())
+		if remember_address:
+			config.set_value("net", "server", address)
 		config.set_value("player", "name", _name.text)
 		config.set_value("player", "class", _class.selected)
 		config.set_value("player", "sensitivity", _sensitivity.value)
@@ -175,6 +263,7 @@ func _connect_to(address: String) -> void:
 		_game.autopilot.configure(_options)
 		_game.add_child(_game.autopilot)
 	_game.left.connect(_on_left)
+	_browser.set_active(false)
 	_menu.visible = false
 	add_child(_game)
 	if _options.has("input-test"):
@@ -189,7 +278,10 @@ func _connect_to(address: String) -> void:
 func _on_left(reason: String) -> void:
 	_game.queue_free()
 	_game = null
+	_hosted.stop()
 	_menu.visible = true
+	if not _scripted():
+		_browser.set_active(true)
 	_message.text = reason
 	if _options.has("autopilot") and not reason.is_empty():
 		print("CHECK FAIL Verbindung: ", reason)

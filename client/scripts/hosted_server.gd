@@ -1,0 +1,79 @@
+extends RefCounted
+
+var _process := {}
+var _ready_file := ""
+
+
+func start(map: String, mode: String, port: int) -> String:
+	var executable := _executable()
+	if executable.is_empty():
+		return "Serverdatei fehlt. Im Quellprojekt zuerst den Rust-Server bauen."
+	var instance := "user://host-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	_ready_file = instance + ".ready"
+	if executable.begins_with("res://"):
+		executable = _unpack(executable, instance + ".tmp")
+		if executable.is_empty():
+			stop()
+			return "Serverdatei kann nicht vorbereitet werden."
+
+	_process = OS.execute_with_pipe(executable, ["--map", map, "--mode", mode, "--port", str(port),
+		"--hosted-ready", ProjectSettings.globalize_path(_ready_file)], false)
+	if _process.is_empty():
+		stop()
+		return "Serverprozess konnte nicht gestartet werden."
+	return ""
+
+
+func running() -> bool:
+	return not _process.is_empty() and OS.is_process_running(_process.pid)
+
+
+func is_ready() -> bool:
+	return FileAccess.file_exists(_ready_file) and FileAccess.get_file_as_string(_ready_file) == "ready"
+
+
+func stop() -> void:
+	if running():
+		OS.kill(_process.pid)
+	_process.clear()
+	if not _ready_file.is_empty():
+		DirAccess.remove_absolute(_ready_file)
+		_ready_file = ""
+
+
+func _unpack(packed: String, temp: String) -> String:
+	# Fester Pfad pro Server-Version, damit Firewall-Freigaben wiederverwendbar sind.
+	var digest := FileAccess.get_sha256(packed)
+	if digest.is_empty():
+		return ""
+	var windows := OS.get_name() == "Windows"
+	var path := "user://coastzero-server-" + digest + (".exe" if windows else "")
+	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != digest:
+		var file := FileAccess.open(temp, FileAccess.WRITE)
+		if file == null:
+			return ""
+		var written := file.store_buffer(FileAccess.get_file_as_bytes(packed))
+		file.close()
+		var result := DirAccess.rename_absolute(temp, path) if written else FAILED
+		if result != OK:
+			DirAccess.remove_absolute(temp)
+			if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != digest:
+				return ""
+	if not windows and FileAccess.set_unix_permissions(
+			path, FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER | FileAccess.UNIX_EXECUTE_OWNER) != OK:
+		return ""
+	return ProjectSettings.globalize_path(path)
+
+
+func _executable() -> String:
+	var platform := OS.get_name().to_lower()
+	var packed := "res://host_bins/%s.bin" % platform
+	if FileAccess.file_exists(packed):
+		return packed
+	if OS.has_feature("editor"):
+		var name := "coastzero-server.exe" if platform == "windows" else "coastzero-server"
+		for dir in ["../server/target/release", "../server/target/debug", "../build/server"]:
+			var candidate := ProjectSettings.globalize_path("res://%s/%s" % [dir, name]).simplify_path()
+			if FileAccess.file_exists(candidate):
+				return candidate
+	return ""

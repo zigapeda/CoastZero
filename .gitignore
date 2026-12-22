@@ -3,3 +3,4 @@ server/target/
 client/.godot/
 build/
 *.log
+client/host_bins/

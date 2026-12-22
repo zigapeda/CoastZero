@@ -10,10 +10,13 @@ const MAX_OBJECTIVES := 5
 const HELLO := 1
 const INPUT := 2
 const BYE := 3
+const DISCOVER := 4
 const WELCOME := 10
 const REJECT := 11
 const SNAPSHOT := 12
 const ROSTER := 13
+const SERVER_INFO := 14
+const DISCOVER_BYTES := 32
 
 const ENTITY_BYTES := 13
 const VEHICLE_BYTES := 18
@@ -27,6 +30,8 @@ func open(host: String, port: int) -> bool:
 	var address := host
 	if not address.is_valid_ip_address():
 		address = IP.resolve_hostname(host, IP.TYPE_IPV4)
+		if address.is_empty():
+			address = IP.resolve_hostname(host, IP.TYPE_IPV6)
 	if address.is_empty():
 		return false
 	return peer.connect_to_host(address, port) == OK
@@ -42,6 +47,14 @@ static func _packet(kind: int) -> StreamPeerBuffer:
 	b.put_u8(VERSION)
 	b.put_u8(kind)
 	return b
+
+
+static func discovery_query(nonce: int) -> PackedByteArray:
+	var b := _packet(DISCOVER)
+	b.put_u32(nonce)
+	var data := b.data_array
+	data.resize(DISCOVER_BYTES)
+	return data
 
 
 func send_hello(nonce: int, cls: int, player_name: String) -> void:
@@ -137,6 +150,20 @@ static func parse(data: PackedByteArray) -> Dictionary:
 			if _left(b) < 5:
 				return {}
 			return {"kind": kind, "nonce": b.get_u32(), "reason": b.get_u8()}
+		SERVER_INFO:
+			if data.size() < 13 or data.size() > DISCOVER_BYTES:
+				return {}
+			var nonce := b.get_u32()
+			var players := b.get_u8()
+			var capacity := b.get_u8()
+			var mode := b.get_u8()
+			var length := b.get_u8()
+			if length != _left(b) or capacity < players or capacity < 1 or capacity > 16 or mode > 1:
+				return {}
+			var map: String = b.get_data(length)[1].get_string_from_ascii()
+			if not map.is_valid_identifier():
+				return {}
+			return {"kind": kind, "nonce": nonce, "players": players, "capacity": capacity, "free": mode == 1, "map": map}
 		ROSTER:
 			return _parse_roster(b)
 		SNAPSHOT:

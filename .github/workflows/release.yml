@@ -25,9 +25,9 @@ jobs:
           n='(0|[1-9][0-9]{0,8})'
           [[ "$GITHUB_REF_NAME" =~ ^v$n\.$n\.$n$ ]]
 
-  # Alle Clients entstehen unter Linux, auch der macOS-Client: So braucht ein Release
-  # keinen macOS-Runner. Den macOS-Server baut macos-server.yml unabhängig davon.
+  # Godot exportiert alle Clients unter Linux. Die nativen Server kommen von den jeweiligen Runnern.
   clients:
+    needs: [servers, macos-servers]
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -38,15 +38,23 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           sed -i "s/config\/version=\"0.0.0\"/config\/version=\"$version\"/" client/project.godot
           sed -i "s/=\"0.1.0\"/=\"$version\"/" client/export_presets.cfg
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: host-*
+          path: host-bins
+          merge-multiple: true
       - run: tools/setup.sh
       - run: tools/build.sh
         env:
           SKIP_SERVER: 1
+          HOST_BIN_DIR: host-bins
       - name: Show export logs
         if: failure()
         run: tail -n 50 build/*.log
       - name: Test update pack
         run: .tools/godot/godot --headless --path client --script res://tests/update_probe.gd
+      - name: Test hosting from the release pack
+        run: .tools/godot/godot --headless --path client --script res://tests/hosting_probe.gd -- "$PWD/build/CoastZero-4.8.pck"
       - name: Collect clients
         run: |
           mkdir dist
@@ -87,25 +95,69 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - if: matrix.label != 'Linux-arm64'
+        shell: bash
+        run: |
+          mkdir host
+          case "$RUNNER_OS" in
+            Windows) cp "server/target/$TARGET/release/coastzero-server.exe" host/windows.bin ;;
+            Linux) cp "server/target/$TARGET/release/coastzero-server" host/linux.bin ;;
+          esac
+      - if: matrix.label != 'Linux-arm64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-${{ matrix.label }}
+          path: host/
+          if-no-files-found: error
+          retention-days: 1
+
+  macos-servers:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build dedicated and universal servers
+        run: |
+          mkdir dist host
+          for pair in aarch64-apple-darwin:arm64 x86_64-apple-darwin:x64; do
+            target=${pair%%:*}
+            rustup target add "$target"
+            cargo build --locked --release --manifest-path server/Cargo.toml --bin coastzero-server --target "$target"
+            tar -czf "dist/CoastZero-Server-macOS-${pair##*:}.tar.gz" -C "server/target/$target/release" coastzero-server
+          done
+          lipo -create server/target/{aarch64,x86_64}-apple-darwin/release/coastzero-server -output host/macos.bin
+          codesign --force --sign - host/macos.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-macOS
+          path: host/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-macOS
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
   release:
-    needs: [test, clients, servers]
+    needs: [test, clients, servers, macos-servers]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: write
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: server-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: clients
+          path: dist
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes --notes "Die PCK-Datei ist für automatische Updates. Zum Spielen das Client-Archiv für dein System entpacken."
-      - name: Request macOS servers
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run macos-server.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
