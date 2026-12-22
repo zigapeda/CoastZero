@@ -7,10 +7,11 @@ const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood"
 ## Material ohne eigenen Quader: abgestelltes Flugzeug
 const PARKED_PLANE := 15
 const FENCE := 14
+## Panzersperre; ohne eigenen Quader gezeichnet
 const HEDGEHOG := 16
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
-	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34")}
+	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"), "r": Color("77736b")}
 const BORDER := 80.0
 
 var level: LevelData
@@ -134,10 +135,7 @@ func _blocks(scenery: Node3D) -> void:
 		var center := (lo + hi) / 2.0
 		var mat: int = b.material
 		if mat == HEDGEHOG:
-			var obstacle := Models.pivot(scenery, Vector3(center.x, level.height(center.x, center.z), center.z))
-			for arm in 3:
-				var beam := Models.box(obstacle, Vector3(size.x * 1.32, 0.22, 0.22), Vector3(0, 0.67, 0), "steel")
-				beam.rotation = Vector3(0.42, arm * TAU / 3.0, 0.66 if arm != 1 else -0.66)
+			_hedgehog(scenery, Vector3(center.x, level.height(center.x, center.z), center.z), Vector3(size.x, hi.y - level.height(center.x, center.z), size.z))
 			continue
 		if mat == FENCE:  # Gezeichnet wird er dünner als sein Kollisionsquader.
 			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
@@ -158,6 +156,21 @@ func _blocks(scenery: Node3D) -> void:
 			var mount := Models.pivot(scenery, Vector3(center.x, hi.y + 0.5, center.z))
 			Models.box(mount, Vector3(1.6, 1.0, 1.6), Vector3.ZERO, "steel")
 			Models.box(mount, Vector3(0.45, 0.45, 4.2), Vector3(0, 0.45, 2.2), "dark").rotation.x = -0.12
+
+
+## Tschechenigel: drei gekreuzte Träger, jeder reicht von Bodenecke zu Oberkante und
+## bleibt damit im Kollisionsquader.
+func _hedgehog(scenery: Node3D, foot: Vector3, size: Vector3) -> void:
+	const THICK := 0.2
+	var root := Models.pivot(scenery, foot + Vector3(0, size.y / 2.0, 0))
+	var reach := minf(size.x, size.z) / 2.0 - THICK
+	var rise := size.y / 2.0 - THICK / 2.0
+	for arm in 3:
+		var angle := arm * TAU / 3.0 + 0.3
+		var along := Vector3(cos(angle) * reach, rise, sin(angle) * reach)
+		var beam := Models.box(root, Vector3(THICK, THICK, along.length() * 2.0), Vector3.ZERO, "steel")
+		beam.basis = Basis.looking_at(along)
+	Models.box(root, Vector3(0.34, 0.34, 0.34), Vector3.ZERO, "dark")
 
 
 ## Gelände aus dem Höhenraster als ein Mesh; Bodenfarben als grob gerasterte Textur.
@@ -316,6 +329,23 @@ func _props(scenery: Node3D) -> void:
 				Models.box(at, Vector3(5.2, 0.35, 5.2), Vector3(0, 7.6, 0), "stone")
 				Models.box(at, Vector3(3.2, 0.35, 3.2), Vector3(0, 7.95, 0), "stone")
 				Models.box(at, Vector3(1.4, 2.6, 0.08), Vector3(0, 3.6, 2.25), flag)
+			"dish":
+				Models.cylinder(at, 2.4, 1.0, Vector3(0, 0.5, 0), "concrete")
+				Models.cylinder(at, 0.8, 8.0, Vector3(0, 4.0, 0), "steel")
+				var reflector := Models.pivot(at, Vector3(0, 8.0, 0))
+				reflector.rotation_degrees = Vector3(27, p.team * 26, -20)
+				for band in range(7):
+					var radius := 0.8 + band * 0.72
+					var rise := 0.075 * radius * radius
+					Models.cylinder(reflector, radius, 0.22, Vector3(0, rise, 0), "steel", 28)
+				Models.cylinder(reflector, 0.17, 4.0, Vector3(0, 2.0, 0), "dark")
+				Models.cylinder(reflector, 0.45, 0.7, Vector3(0, 4.0, 0), "plaster")
+			"morgenstern":
+				Models.cylinder(at, 3.2, 1.8, Vector3(0, 0.9, 0), "dark")
+				Models.cylinder(at, 2.2, 16.0, Vector3(0, 9.5, 0), "plaster", 24)
+				Models.cylinder(at, 2.24, 1.0, Vector3(0, 14.0, 0), "flag_theirs", 24)
+				var nose := Models.cylinder(at, 2.2, 5.3, Vector3(0, 20.15, 0), "steel", 24)
+				nose.mesh.top_radius = 0.12
 			"cap":  # Zinnenkranz auf den Brückentürmen
 				Models.box(at, Vector3(6.5, 0.6, 6.5), Vector3(0, 7.2, 0), "concrete")
 				Models.box(at, Vector3(4.0, 0.8, 4.0), Vector3(0, 7.9, 0), "stone")

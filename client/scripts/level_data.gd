@@ -6,7 +6,8 @@ extends RefCounted
 const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
-const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz"}
+const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal"}
+const MODE_TITLES := {"ordered": "Reihenfolge", "free": "Frei"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
 const SWIM_FEET := -1.3
@@ -39,6 +40,8 @@ var zmax := 100.0
 var waterline := 80.0
 var wade := 96.0
 var heights: Array[Vector2] = []
+## Steilere Hänge sind zu Fuß gesperrt (Höhenmeter je Meter).
+var climb := INF
 ## Höhenraster; leer bei Maps mit reinem z-Profil.
 var grid := PackedFloat32Array()
 var grid_origin := Vector2.ZERO
@@ -62,6 +65,17 @@ var hash_value := 0
 ## Plätze in der Basis, nur für die Einstiegskarte.
 var base_spots: Array[Vector2] = []
 var _buckets := {}
+
+
+static func supported_modes(map: String) -> PackedStringArray:
+	var file := FileAccess.open(DIR.path_join(map + ".txt"), FileAccess.READ)
+	if file == null:
+		return PackedStringArray()
+	while not file.eof_reached():
+		var line := file.get_line().strip_edges()
+		if line.begins_with("modes "):
+			return line.split(" ", false).slice(1)
+	return PackedStringArray(MODE_TITLES.keys())
 
 
 static func load_map(map: String) -> LevelData:
@@ -107,6 +121,8 @@ func parse(text: String) -> void:
 				zmax = p[4].to_float()
 			"waterline":
 				waterline = p[1].to_float()
+			"climb":
+				climb = p[1].to_float()
 			"wade":
 				wade = p[1].to_float()
 			"h":
@@ -210,7 +226,23 @@ func footing(x: float, z: float, feet: float) -> float:
 
 
 func too_deep(x: float, z: float) -> bool:
-	return z > wade or (has_grid() and height(x, z) < DEEP)
+	return z > wade or (has_grid() and (height(x, z) < DEEP or too_steep(x, z)))
+
+
+## Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map.
+func too_steep(x: float, z: float) -> bool:
+	if climb == INF:
+		return false
+	var fx := clampf((x - grid_origin.x) / grid_cell, 0.0, grid_nx - 1)
+	var fz := clampf((z - grid_origin.y) / grid_cell, 0.0, grid_nz - 1)
+	var ix := mini(int(fx), grid_nx - 2)
+	var iz := mini(int(fz), grid_nz - 2)
+	var at := iz * grid_nx + ix
+	var b := grid[at + 1]
+	var c := grid[at + grid_nx]
+	var lower := fx - ix + fz - iz <= 1.0
+	var corner := grid[at] if lower else grid[at + grid_nx + 1]
+	return Vector2(b - corner, c - corner).length() > climb * grid_cell
 
 
 func ground(x: float, z: float) -> float:
@@ -242,6 +274,8 @@ func ground(x: float, z: float) -> float:
 
 ## Liefert (x, z) nach achsweiser Verschiebung mit Quaderkollision.
 func slide(x: float, z: float, dx: float, dz: float, half: float) -> Vector2:
+	# Steiler Fels hält auf; wer schon darauf steht, kommt herunter.
+	var on_rock := too_steep(x, z)
 	var near: Array = _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), [])
 	var nx := x + dx
 	if dx != 0.0:
@@ -250,6 +284,8 @@ func slide(x: float, z: float, dx: float, dz: float, half: float) -> Vector2:
 			var hi: Vector3 = b.max
 			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN:
 				nx = lo.x - half if dx > 0.0 else hi.x + half
+	if not on_rock and too_steep(nx, z):
+		nx = x
 	var nz := z + dz
 	if dz != 0.0:
 		for b: Dictionary in near:
@@ -257,6 +293,8 @@ func slide(x: float, z: float, dx: float, dz: float, half: float) -> Vector2:
 			var hi: Vector3 = b.max
 			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and nz + half > lo.z + SKIN and nz - half < hi.z - SKIN:
 				nz = lo.z - half if dz > 0.0 else hi.z + half
+	if not on_rock and too_steep(nx, nz):
+		nz = z
 	return Vector2(nx, nz)
 
 

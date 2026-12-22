@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use coastzero_server::level::{Level, MAPS};
+use coastzero_server::level::{Level, MAPS, MODES};
 use coastzero_server::server::{NetSim, Server};
 use coastzero_server::sim::{Config, DT, MAX_BOTS, MAX_HUMANS};
 
 const HELP: &str = "Coast Zero – LAN-Server
 
-  --map NAME         Map: coast, flusstal oder flugplatz (ohne Angabe fragt der Server
+  --map NAME         Map: coast, flusstal, flugplatz oder silo (ohne Angabe fragt der Server
                      im Terminal nach, sonst coast)
   --mode NAME        ordered = Ziele nacheinander (Standard), free = Reihenfolge
                      frei, alle Ziele gleichzeitig offen (fragt ebenfalls nach)
@@ -66,11 +66,6 @@ fn movement_vectors(map: &str) {
         }
     }
 }
-
-const MODES: [(&str, &str); 2] = [
-    ("ordered", "Reihenfolge – Ziele nacheinander einnehmen"),
-    ("free", "Frei – alle Ziele offen, Reihenfolge egal"),
-];
 
 /// Fragt den Host im Terminal; Enter nimmt den ersten Eintrag.
 fn ask(question: &str, options: &[(&'static str, &'static str)]) -> &'static str {
@@ -184,7 +179,17 @@ fn main() {
         None => options[0].0,
     };
     cfg.map = choose(map, "Welche Map?", &maps);
-    cfg.free_order = choose(mode, "Welcher Modus?", &MODES) == "free";
+    let level = Level::named(cfg.map).expect("unbekannte Map");
+    let modes: Vec<_> = level.modes.iter()
+        .map(|id| *MODES.iter().find(|(mode, _)| mode == id).unwrap())
+        .collect();
+    if let Some(mode) = mode {
+        if !level.modes.contains(&mode) {
+            eprintln!("--mode: Map '{}' unterstützt '{mode}' nicht. Möglich: {}", cfg.map, level.modes.join(", "));
+            exit(2);
+        }
+    }
+    cfg.free_order = if modes.len() == 1 { modes[0].0 } else { choose(mode, "Welcher Modus?", &modes) } == "free";
     let addr = if bind.parse::<std::net::Ipv6Addr>().is_ok() {
         format!("[{bind}]:{port}")
     } else {

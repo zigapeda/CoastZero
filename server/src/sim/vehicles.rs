@@ -131,6 +131,10 @@ impl Vehicle {
     }
 
     fn seat_offset(&self, seat: usize) -> V3 {
+        if fixed_gun(self.kind) {
+            let back = if self.kind == KIND_FLAK { 0.9 } else { 1.25 };
+            return v3(self.turret_yaw.sin() * back, 0.37, self.turret_yaw.cos() * back);
+        }
         // (rechts, hoch, vorn) in Fahrzeugkoordinaten
         let (r, u, f) = match self.kind {
             KIND_BOAT => [(0.0, 0.6, -2.0), (-0.8, 0.5, 1.2), (0.8, 0.5, 1.2), (-0.8, 0.5, 0.0), (0.8, 0.5, 0.0), (0.0, 0.5, 1.8)][seat],
@@ -144,6 +148,10 @@ impl Vehicle {
 }
 
 impl World {
+    pub fn protected_occupant(&self, s: &Soldier) -> bool {
+        s.vehicle.is_some_and(|(k, _)| !fixed_gun(self.vehicles[k].kind))
+    }
+
     pub fn vehicle_team(&self, k: usize) -> Option<u8> {
         self.vehicles[k].seats.iter().flatten().find_map(|id| self.index_of(*id).map(|i| self.soldiers[i].team))
     }
@@ -195,8 +203,9 @@ impl World {
         let s = &self.soldiers[i];
         let v = &self.vehicles[k];
         let (id, pos) = (s.id, s.pos);
+        let reach = if v.kind == KIND_FLAK && s.bot.is_some() { FLAK_CREW_REACH } else { spec(v.kind).radius + ENTER_REACH };
         if s.vehicle.is_some() || !v.alive || (v.pos.y - pos.y).abs() >= 3.5
-            || v.pos.sub(pos).len_xz() > spec(v.kind).radius + ENTER_REACH
+            || v.pos.sub(pos).len_xz() > reach
             || self.vehicle_team(k).is_some_and(|team| team != s.team)
         {
             return false;
@@ -387,6 +396,9 @@ impl World {
             };
             let p = self.vehicles[k].pos.add(self.vehicles[k].seat_offset(seat));
             self.soldiers[i].pos = p;
+            if fixed_gun(self.vehicles[k].kind) {
+                self.soldiers[i].yaw = self.vehicles[k].turret_yaw;
+            }
         }
     }
 
@@ -571,10 +583,14 @@ impl World {
         }
     }
 
-    /// Bot, der gerade neben dieser Flak steht und sie bedienen kann.
-    fn flak_gunner(&self, k: usize) -> Option<u8> {
+    /// Nächster freier Bot, der die Flak bemannen kann.
+    fn flak_gunner(&self, k: usize) -> Option<usize> {
         let p = self.vehicles[k].pos;
-        self.soldiers.iter().find(|s| s.alive && s.bot.is_some() && s.pos.sub(p).len_xz() < FLAK_CREW_REACH).map(|s| s.id)
+        self.soldiers.iter().enumerate()
+            .filter(|(_, s)| s.alive && s.bot.is_some() && s.vehicle.is_none() && (s.pos.y - p.y).abs() < 3.5)
+            .map(|(i, s)| (s.pos.sub(p).len_xz(), i))
+            .filter(|(distance, _)| *distance < FLAK_CREW_REACH)
+            .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i)
     }
 
     /// Gehört dieser Wachposten zu einer Flak? Solche Bots laufen Luftzielen nicht hinterher.
@@ -584,24 +600,43 @@ impl World {
 
     fn step_flak(&mut self, k: usize) {
         let v = &self.vehicles[k];
-        if v.seats[0].is_some() {
+        let driver = v.seats[0].and_then(|id| self.index_of(id));
+        if driver.is_some_and(|i| self.soldiers[i].bot.is_none()) {
             let v = &mut self.vehicles[k];
             v.turret_yaw = turn_towards(v.turret_yaw, v.aim_yaw, 3.0 * DT);
             v.gun_pitch = v.aim_pitch.clamp(-0.12, 1.4);
             v.pitch = v.gun_pitch;
             return;
         }
-        let Some(gunner) = self.flak_gunner(k) else { return };
+        let Some(gunner) = driver.or_else(|| self.flak_gunner(k)) else { return };
         let muzzle = v.pos.add(v3(0.0, muzzle_height(KIND_FLAK), 0.0));
         let target = self
             .vehicles
             .iter()
-            .filter(|a| (a.kind == KIND_PLANE || a.kind == KIND_HELI) && a.alive && a.seats.iter().flatten().any(|id| self.index_of(*id).is_some_and(|i| self.soldiers[i].team == TEAM_PLAYERS)))
+            .enumerate()
+            .filter(|(i, a)| matches!(a.kind, KIND_PLANE | KIND_HELI) && a.alive && self.vehicle_team(*i) == Some(TEAM_PLAYERS))
+            .map(|(_, a)| a)
             .filter(|a| a.pos.y - self.level.height(a.pos.x, a.pos.z).max(0.0) > 3.0)
             .map(|a| (a.aim_point().sub(muzzle).len(), a.aim_point(), a.kind))
             .filter(|(d, p, _)| *d <= FLAK_RANGE && self.level.line_of_sight(muzzle, *p))
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((dist, point, kind)) = target else { return };
+        let Some((dist, point, kind)) = target else {
+            if let Some(i) = driver {
+                let bot = self.soldiers[i].bot.as_mut().unwrap();
+                bot.mode_t += DT;
+                if bot.mode_t > 4.0 && self.exit_vehicle(i) {
+                    let bot = self.soldiers[i].bot.as_mut().unwrap();
+                    bot.mode = bots::Mode::Return;
+                    bot.mode_t = 0.0;
+                }
+            }
+            return;
+        };
+        if driver.is_none() && !self.board_vehicle(gunner, k) {
+            return;
+        }
+        let gunner_id = self.soldiers[gunner].id;
+        self.soldiers[gunner].bot.as_mut().unwrap().mode_t = 0.0;
         let (yaw, pitch) = yaw_pitch_to(muzzle, point);
         let v = &mut self.vehicles[k];
         v.turret_yaw = turn_towards(v.turret_yaw, yaw, 1.6 * DT);
@@ -618,7 +653,7 @@ impl World {
         } * if kind == KIND_HELI { 0.5 } else { 1.0 };
         let dir = dir_from(yaw + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD), pitch + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD));
         // Die Granate zerlegt sich auf Höhe des Ziels, auch wenn sie danebengeht.
-        self.fire_as(Shot { shooter: gunner, team: TEAM_BOTS, origin: muzzle, dir, range: dist + 3.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: Damage::Flak }, SHOT_FLAK);
+        self.fire_as(Shot { shooter: gunner_id, team: TEAM_BOTS, origin: muzzle, dir, range: dist + 3.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: Damage::Flak }, SHOT_FLAK);
     }
 
     fn tank_mg(&mut self, k: usize) {

@@ -81,7 +81,7 @@ impl World {
         let mut best = self.level.raycast(shot.origin, shot.dir, shot.range);
         let mut target = Target::None;
         for (i, s) in self.soldiers.iter().enumerate() {
-            if !s.alive || s.team == shot.team || s.vehicle.is_some() {
+            if !s.alive || s.team == shot.team || self.protected_occupant(s) {
                 continue;
             }
             let p = self.rewound(i, shot.rewind);
@@ -198,7 +198,7 @@ impl World {
         let probe = center.add(v3(0.0, 0.3, 0.0));
         for i in 0..self.soldiers.len() {
             let s = &self.soldiers[i];
-            if !s.alive || s.team == team || s.vehicle.is_some() {
+            if !s.alive || s.team == team || self.protected_occupant(s) {
                 continue;
             }
             let chest = s.chest();

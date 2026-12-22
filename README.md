@@ -62,7 +62,7 @@ den gebauten Server in `build\server\` und Godot 4.8 in `.tools\godot\`.
 
 ### Map und Modus wählen
 
-Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal|flugplatz` und `--mode ordered|free`
+Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal|flugplatz|silo` und `--mode ordered|free`
 entfallen die Fragen. Die Clients übernehmen beides automatisch.
 
 | Modus | Regeln |
@@ -75,6 +75,7 @@ entfallen die Fragen. Die Clients übernehmen beides automatisch.
 | `coast` | A Strandkopf → B Westbunker → C Ostbunker |
 | `flusstal` | A Dorf → B Steinbrücke → C Burgruine → D Waldlager → E Depot. Der Fluss ist nur über drei Brücken passierbar |
 | `flugplatz` | A Flakstellung → D Lager → B Rollfeld → C Höhenposten. Je ein Hubschrauber steht am blauen und am roten Heliport. Die zwei Flugzeuge am Südende der Landebahn sind erst nach Einnahme von B nutzbar |
+| `silo` | A Talposten → B Nordkehre → C Antennenfeld → D Bunkertor → E Leitstand. Der Weg führt in einer Spirale um ein Felsmassiv hinauf; graue Steilhänge sind nicht begehbar. Nur `ordered` |
 
 **Flusstal oder Flugplatz ändern:** Werte in `tools/make_flusstal.py` bzw. `tools/make_flugplatz.py` anpassen
 (`CELL_M` ist der Maßstab), dann etwa `python tools/make_flugplatz.py vorschau.png` und den Server neu bauen.
@@ -85,8 +86,11 @@ Hubschrauber, an den Seiten liegen zwei Landungsboote. Sobald ein Startplatz fre
 Zwei Aufgänge führen vom Strand zu den begehbaren Bunkern. Hinter ihnen liegt der gegnerische
 Nachschubstützpunkt außerhalb der Einnahmeziele. Festgeschütze und Flak auf Schiffen und an Bunkern
 lassen sich mit E besetzen, mit der Maus richten und per Linksklick abfeuern.
+Die Bediener stationärer Geschütze stehen offen an der Lafette und können direkt getroffen werden.
 
 **Küste ändern:** `tools/make_coast.mjs` bearbeiten, `node tools/make_coast.mjs` ausführen und den Server neu bauen.
+
+**Silo ändern:** `tools/make_silo.mjs` bearbeiten, `node tools/make_silo.mjs` ausführen und den Server neu bauen.
 
 **Sounds ändern:** Die Aufnahmen in `client/sounds/` stammen von ElevenLabs. Zum Neuerzeugen
 `.env.example` als `.env` kopieren, dort den API-Schlüssel eintragen (die Datei bleibt lokal),
