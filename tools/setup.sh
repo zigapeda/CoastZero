@@ -5,9 +5,13 @@ set -eu
 cd "$(dirname "$0")/.."
 VERSION=4.8-stable
 BASE="https://github.com/godotengine/godot/releases/download/$VERSION"
-EDITOR="Godot_v${VERSION}_macos.arm64.zip"
 TEMPLATES="Godot_v${VERSION}_export_templates.tpz"
-[ "$(uname -m)" = "arm64" ] || EDITOR="Godot_v${VERSION}_macos.x86_64.zip"
+case "$(uname -s)-$(uname -m)" in
+Darwin-arm64) EDITOR="Godot_v${VERSION}_macos.arm64.zip" ;;
+Darwin-*) EDITOR="Godot_v${VERSION}_macos.x86_64.zip" ;;
+Linux-x86_64) EDITOR="Godot_v${VERSION}_linux.x86_64.zip" ;;
+*) echo "Nicht unterstützt: $(uname -s) $(uname -m)"; exit 1 ;;
+esac
 mkdir -p .tools/dl .tools/godot
 cd .tools/dl
 for f in SHA512-SUMS.txt "$EDITOR" "$TEMPLATES"; do
@@ -15,11 +19,17 @@ for f in SHA512-SUMS.txt "$EDITOR" "$TEMPLATES"; do
 done
 grep -E " ($EDITOR|$TEMPLATES)\$" SHA512-SUMS.txt | shasum -a 512 -c -
 cd ../godot
-[ -d Godot.app ] || unzip -q "../dl/$EDITOR"
+if [ "$(uname -s)" = Darwin ]; then
+	[ -d Godot.app ] || unzip -q "../dl/$EDITOR"
+	bin=Godot.app
+else
+	bin=godot
+	[ -x "$bin" ] || { unzip -q "../dl/$EDITOR"; mv "${EDITOR%.zip}" "$bin"; }
+fi
 # "Self-contained"-Modus: Vorlagen und Editor-Daten bleiben im Projekt.
 touch ._sc_
 dest=editor_data/export_templates/4.8.stable
 mkdir -p "$dest"
 unzip -ojq "../dl/$TEMPLATES" templates/version.txt templates/macos.zip templates/linux_release.x86_64 \
 	templates/windows_release_x86_64.exe templates/windows_debug_x86_64.exe -d "$dest"
-echo "Godot bereit: $PWD/Godot.app"
+echo "Godot bereit: $PWD/$bin"

@@ -1,20 +1,27 @@
 #!/bin/sh
-# Baut Server (macOS) und Clients (macOS universal, Windows und Linux x86_64) nach build/.
+# Baut Server (für diesen Rechner) und Clients (macOS universal, Windows und Linux x86_64) nach build/.
+# Läuft unter macOS und Linux. SKIP_SERVER=1 baut nur die Clients.
 set -eu
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-GODOT="${GODOT:-$ROOT/.tools/godot/Godot.app/Contents/MacOS/Godot}"
+if [ "$(uname -s)" = Darwin ]; then
+	GODOT="${GODOT:-$ROOT/.tools/godot/Godot.app/Contents/MacOS/Godot}"
+else
+	GODOT="${GODOT:-$ROOT/.tools/godot/godot}"
+fi
 command -v cargo >/dev/null 2>&1 || PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 
-cargo build --release --manifest-path server/Cargo.toml
 mkdir -p build/linux build/server build/macos build/windows
-cp server/target/release/coastzero-server server/target/release/coastzero-loadclient build/server/
+if [ -z "${SKIP_SERVER:-}" ]; then
+	cargo build --release --manifest-path server/Cargo.toml
+	cp server/target/release/coastzero-server server/target/release/coastzero-loadclient build/server/
+fi
 
 "$GODOT" --headless --path client --import >build/import.log 2>&1
 rm -rf build/macos/* build/windows/* build/linux/*
 "$GODOT" --headless --path client --export-release macOS "$ROOT/build/macos/CoastZero.zip" >build/export-macos.log 2>&1
 "$GODOT" --headless --path client --export-release Windows "$ROOT/build/windows/CoastZero.exe" >build/export-windows.log 2>&1
-(cd build/macos && ditto -x -k CoastZero.zip .)
+(cd build/macos && unzip -q CoastZero.zip)
 (cd build/windows && zip -qr ../CoastZero-Windows.zip .)
 grep -h "ERROR" build/export-macos.log build/export-windows.log && exit 1
 ls -lh build/server build/macos build/windows build/CoastZero-Windows.zip
