@@ -132,38 +132,56 @@ func _run() -> void:
 	await _wait(1.5)
 	_check(not game.hud.menu_open and int(game.me.ammo) == ammo, "kein hängendes Dauerfeuer nach dem Menü")
 
-	# Zum Boot links neben dem Startpunkt und mit E hinein.
-	game.yaw = 0.0
-	_key(KEY_S, true)
-	var waited := 0.0
-	while float(game.me.pos.z) < 86.0 and waited < 8.0:
-		await _wait(0.1)
-		waited += 0.1
-	_key(KEY_S, false)
-	_key(KEY_A, true)
-	waited = 0.0
-	while game.vehicle_in_reach() < 0 and waited < 8.0:
-		await _wait(0.1)
-		waited += 0.1
-	_key(KEY_A, false)
-	await _wait(0.3)
-	await _tap(KEY_E)
-	_check(bool(game.me.in_vehicle), "E steigt ein")
-	if game.me.in_vehicle:
+	if await _board_landing_boat():
 		var from: Vector3 = game.my_vehicle().pos
 		_key(KEY_S, true)
 		await _wait(2.0)
 		_key(KEY_S, false)
 		var to: Vector3 = game.my_vehicle().pos
 		_check(from.distance_to(to) > 3.0, "Tasten steuern das Boot (%.1f m)" % from.distance_to(to))
-		_key(KEY_W, true)
-		await _wait(3.0)
-		_key(KEY_W, false)
-		await _wait(1.0)
-		await _tap(KEY_E)
-		_check(not game.me.in_vehicle, "E steigt am Ufer aus")
+		await _land_at_beach()
 
 	_finish()
+
+
+func _board_landing_boat() -> bool:
+	var boat := -1
+	var nearest := INF
+	for id: int in game.latest.vehicles:
+		var v: Dictionary = game.latest.vehicles[id]
+		if v.type == 0 and v.alive and v.pos.distance_to(game.me.pos) < nearest:
+			nearest = v.pos.distance_to(game.me.pos)
+			boat = id
+	_check(boat >= 0, "Landungsboot am Träger verfügbar")
+	if boat < 0:
+		return false
+	var berth: Vector3 = game.latest.vehicles[boat].pos
+	_key(KEY_W, true)
+	var waited := 0.0
+	while game.vehicle_in_reach() != boat and waited < 8.0:
+		var to_berth: Vector3 = berth - game.me.pos
+		game.yaw = atan2(-to_berth.x, -to_berth.z)
+		await _wait(0.1)
+		waited += 0.1
+	_key(KEY_W, false)
+	await _wait(0.3)
+	await _tap(KEY_E)
+	_check(bool(game.me.in_vehicle), "E steigt ein")
+	return game.me.in_vehicle
+
+
+func _land_at_beach() -> bool:
+	_key(KEY_W, true)
+	var waited := 0.0
+	while game.my_vehicle().get("pos", game.me.pos).z > 74.0 and waited < 12.0:
+		await _wait(0.1)
+		waited += 0.1
+	_key(KEY_W, false)
+	await _wait(0.4)
+	await _tap(KEY_E)
+	var landed: bool = not game.me.in_vehicle and float(game.me.pos.z) < 92.0
+	_check(landed, "E steigt am Ufer aus")
+	return landed
 
 
 func _finish() -> void:

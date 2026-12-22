@@ -12,6 +12,8 @@ pub enum Phase {
 const AUTO_RESTART: f32 = 30.0;
 const RESTART_LOCK: f32 = 3.0;
 const EXTRA_TICKETS_PER_PLAYER: u32 = 10;
+const COUNTERATTACK_DELAY: f32 = 8.0;
+const RECAPTURE_SECS: f32 = 18.0;
 
 pub struct Round {
     pub id: u16,
@@ -25,6 +27,8 @@ pub struct Round {
     pub progress: [f32; MAX_OBJECTIVES],
     /// Bitmaske der umkämpften Ziele.
     pub contested: u8,
+    pub counter_target: Option<usize>,
+    pub counter_delay: f32,
     pub used_tickets: u32,
     pub base_tickets: u32,
     pub peak_humans: u32,
@@ -43,6 +47,8 @@ impl Round {
             done: [false; MAX_OBJECTIVES],
             free_order: cfg.free_order,
             contested: 0,
+            counter_target: None,
+            counter_delay: 0.0,
             used_tickets: 0,
             base_tickets: cfg.tickets,
             peak_humans: 0,
@@ -75,6 +81,9 @@ impl World {
         self.devices.clear();
         for k in 0..self.vehicles.len() {
             self.reset_vehicle(k);
+            if k >= self.level.vehicles.len() {
+                self.vehicles[k].wait_for_berth();
+            }
         }
         self.spawn_all_bots();
         for i in 0..self.soldiers.len() {
@@ -163,6 +172,9 @@ impl World {
 
         let mut captured = false;
         self.round.contested = 0;
+        if self.cfg.difficulty > 0 {
+            self.step_counterattack();
+        }
         for k in 0..self.level.objectives.len() {
             if self.round.is_open(k) && self.step_objective(k) {
                 captured = true;
@@ -203,6 +215,8 @@ impl World {
                 self.round.used_tickets += 1;
                 let spots = self.facing_front(spots);
                 self.spawn_at(i, spots);
+            } else {
+                self.soldiers[i].human.as_mut().unwrap().wanted_spawn = 0;
             }
         }
 
@@ -231,7 +245,42 @@ impl World {
         *p = 1.0;
         self.round.done[k] = true;
         self.round.stage += 1;
-        self.event(EV_CAPTURE, k as u8, 0, at, at);
+        if let Some(old) = self.round.counter_target {
+            self.round.progress[old] = 1.0;
+        }
+        self.round.counter_target = Some(k);
+        self.round.counter_delay = COUNTERATTACK_DELAY;
+        self.event(EV_CAPTURE, k as u8, TEAM_PLAYERS, at, at);
         true
+    }
+
+    fn step_counterattack(&mut self) {
+        self.round.counter_delay = (self.round.counter_delay - DT).max(0.0);
+        let Some(k) = self.round.counter_target else { return };
+        if self.round.counter_delay > 0.0 {
+            return;
+        }
+        let obj = &self.level.objectives[k];
+        let count = |team| self.soldiers.iter().filter(|s| s.team == team && self.on_objective(s, obj)).count() as i32;
+        let (players, defenders) = (count(TEAM_PLAYERS), count(TEAM_BOTS));
+        if defenders > 0 {
+            self.round.contested |= 1 << k;
+        }
+        let progress = &mut self.round.progress[k];
+        if defenders > players {
+            *progress = (*progress - DT * (defenders - players).min(2) as f32 / RECAPTURE_SECS).max(0.0);
+        } else if players > defenders || defenders == 0 {
+            *progress = (*progress + DT / RECAPTURE_SECS).min(1.0);
+        }
+        if *progress > 0.0 {
+            return;
+        }
+        let at = v3(obj.x, self.level.height(obj.x, obj.z), obj.z);
+        self.round.done[k] = false;
+        self.round.stage -= 1;
+        self.round.counter_target = self.round.done.iter().rposition(|done| *done);
+        self.round.counter_delay = COUNTERATTACK_DELAY;
+        self.event(EV_CAPTURE, k as u8, TEAM_BOTS, at, at);
+        self.reassign_bots();
     }
 }

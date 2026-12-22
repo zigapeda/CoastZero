@@ -95,17 +95,19 @@ impl World {
             w.pos(d.pos);
         }
 
-        // Ereignisse füllen nur den Restplatz; eigene zuerst, dann die neuesten.
+        // Ereignisse füllen den Restplatz. Zielwechsel haben Vorrang vor Kampfeffekten.
         let room = MAX_PACKET.saturating_sub(w.0.len() + 1) / EVENT_BYTES;
-        let mine = |e: &&Event| e.a == id || ((e.kind == EV_HIT || e.kind == EV_REVIVE) && e.b == id) || e.kind == EV_CAPTURE || e.kind == EV_EXPLOSION;
+        let mine = |e: &&Event| e.kind != EV_CAPTURE
+            && (e.a == id || ((e.kind == EV_HIT || e.kind == EV_REVIVE) && e.b == id) || e.kind == EV_EXPLOSION);
         let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;
         let chosen: Vec<&Event> = self
             .events
             .iter()
             .rev()
             .filter(recent)
-            .filter(mine)
-            .chain(self.events.iter().rev().filter(recent).filter(|e| !mine(e)))
+            .filter(|e| e.kind == EV_CAPTURE)
+            .chain(self.events.iter().rev().filter(recent).filter(mine))
+            .chain(self.events.iter().rev().filter(recent).filter(|e| e.kind != EV_CAPTURE && !mine(e)))
             .take(room.min(255))
             .collect();
         w.u8(chosen.len() as u8);

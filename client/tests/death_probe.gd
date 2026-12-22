@@ -33,7 +33,7 @@ func _run() -> void:
 			_shots = arg.substr(8)
 	await _wait(2.0)
 	_check(game.alive(), "am Leben")
-	if game.level.has_grid():
+	if not game.level.vehicle_homes.any(func(v: Dictionary) -> bool: return v.type == 0):
 		await _map_only()
 		return
 	var foe := -1
@@ -49,6 +49,17 @@ func _run() -> void:
 	await _wait(1.0)
 	_check(game.damage_numbers.is_empty(), "Zahlen verschwinden")
 
+	if not await _board_landing_boat() or not await _land_at_beach():
+		_finish()
+		return
+	game.yaw = -PI / 2.0 if game.me.pos.x < -6.0 else PI / 2.0
+	_key(KEY_W, true)
+	var waited := 0.0
+	while absf(game.me.pos.x + 6.0) > 1.0 and waited < 12.0:
+		await _wait(0.1)
+		waited += 0.1
+	_key(KEY_W, false)
+	game.yaw = 0.0
 	await _move_forward_until_down()
 	await _wait(0.5)
 	_check(not game.alive() and game.down() and not game.deploying() and game.me.down > 15.0, "liegt nach dem Ausfall am Boden")
@@ -81,7 +92,7 @@ func _run() -> void:
 		e.global_position = e.position
 		Input.parse_input_event(e)
 	await _wait(0.5)
-	_check(game.alive() and game.me.pos.z > 80.0, "Klick auf die Basis steigt dort ein")
+	_check(game.alive() and game.me.pos.z > 120.0, "Klick auf die Basis steigt auf dem Träger ein")
 	_check(game.camera.projection == Camera3D.PROJECTION_PERSPECTIVE and game.view.env.fog_enabled and game.spawn_choice == 0, "Karte ist wieder zu")
 	_finish()
 

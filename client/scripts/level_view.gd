@@ -2,7 +2,7 @@ class_name LevelView
 extends Node3D
 ## Sichtbares Level: Gelände, Wasser, Quader, Flaggen, Himmel.
 
-const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood", "canvas", "stone", "stone", "hull", "stone"]
+const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood", "canvas", "stone", "stone", "hull", "stone", "steel"]
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0")}
@@ -126,8 +126,14 @@ func _blocks(scenery: Node3D) -> void:
 		var size := hi - lo
 		var center := (lo + hi) / 2.0
 		var mat: int = b.material
+		if mat == 11:
+			var obstacle := Models.pivot(scenery, Vector3(center.x, level.height(center.x, center.z), center.z))
+			for arm in 3:
+				var beam := Models.box(obstacle, Vector3(size.x * 1.32, 0.22, 0.22), Vector3(0, 0.67, 0), "steel")
+				beam.rotation = Vector3(0.42, arm * TAU / 3.0, 0.66 if arm != 1 else -0.66)
+			continue
 		Models.box(scenery, size, center, BOX_COLORS[mat])
-		if mat >= 5 or level.has_grid():
+		if not b.overhead and (mat >= 5 or level.has_grid()):
 			_detail(scenery, mat, i, lo, hi)
 		if mat == 2:  # Haus: Dach und Fensterreihe
 			Models.box(scenery, Vector3(size.x + 0.7, 0.5, size.z + 0.7), Vector3(center.x, hi.y + 0.25, center.z), "roof")
@@ -237,6 +243,9 @@ func _decks(scenery: Node3D) -> void:
 		var stone := width > 10.0
 		var root := Models.pivot(scenery, Vector3(d.x, d.y, d.z))
 		root.rotation.y = -d.angle
+		if d.style in ["carrier", "warship"]:
+			_ship(root, length, width, d.style == "carrier")
+			continue
 		Models.box(root, Vector3(length, 0.6, width), Vector3(0, -0.3, 0), "stone" if stone else "wood")
 		var piers := maxi(2, int(length / 11.0))
 		for i in piers:
@@ -254,6 +263,31 @@ func _decks(scenery: Node3D) -> void:
 			Models.box(root, Vector3(length, 0.14, 0.14), Vector3(0, 1.0, side * (width / 2.0 - 0.1)), "wood")
 			for i in int(length / 4.0) + 1:
 				Models.box(root, Vector3(0.18, 1.1, 0.18), Vector3(-length / 2.0 + i * 4.0, 0.5, side * (width / 2.0 - 0.1)), "wood")
+
+
+func _ship(root: Node3D, length: float, width: float, carrier: bool) -> void:
+	Models.box(root, Vector3(length, 0.5, width), Vector3(0, -0.25, 0), "asphalt" if carrier else "steel")
+	Models.box(root, Vector3(length * 0.91, 2.0, width * 0.9), Vector3(0, -1.45, 0), "steel")
+	Models.box(root, Vector3(length * 0.83, 1.0, width * 0.75), Vector3(0, -2.72, 0), "enemy_dark")
+	Models.box(root, Vector3(length * 0.77, 1.8, width * 0.64), Vector3(0, -3.9, 0), "dark")
+	for side: float in [-1.0, 1.0]:
+		Models.box(root, Vector3(length - 2, 0.035, 0.16), Vector3(0, 0.02, side * (width / 2 - 0.85)), "white")
+		for i in int(length / 6):
+			Models.box(root, Vector3(0.36, 0.38, 0.42), Vector3(-length / 2 + 3 + i * 6, 0.19, side * (width / 2 - 0.37)), "dark")
+	if carrier:
+		for i in 12:
+			Models.box(root, Vector3(4.0, 0.035, 0.25), Vector3(-42 + i * 7.5, 0.02, 2), "white")
+		for x: float in [-42.0, 40.0]:
+			for i in 8:
+				Models.box(root, Vector3(1.6, 0.035, 0.26), Vector3(x, 0.02, -7.0 + i * 1.4), "white")
+		for side: float in [-1.0, 1.0]:
+			Models.box(root, Vector3(9.0, 0.04, 0.16), Vector3(27, 0.02, -8 + side * 4), "white")
+			Models.box(root, Vector3(0.16, 0.04, 8.0), Vector3(27 + side * 4.5, 0.02, -8), "white")
+			Models.box(root, Vector3(4.0, 0.04, 0.22), Vector3(27, 0.02, -8 + side * 1.8), "white")
+		Models.box(root, Vector3(0.22, 0.04, 3.6), Vector3(27, 0.02, -8), "white")
+	else:
+		for side: float in [-1.0, 1.0]:
+			Models.box(root, Vector3(17, 0.75, 0.17), Vector3(0, 0.37, side * (width / 2 - 0.3)), "steel")
 
 
 func _props(scenery: Node3D) -> void:

@@ -38,7 +38,7 @@ fn movement_vectors(map: &str) {
     let mut starts = vec![(30.0, 45.0), (-70.0, 45.0), (0.0, 94.0), (-22.0, -12.0), (10.0, 16.0), (-119.0, -30.0), (50.0, 62.0), (2.0, 34.0)];
     if l.grid.is_some() {
         // Sammelpunkte, Posten und Uferstellen, an denen das tiefe Wasser sperrt.
-        starts = l.spawns.iter().chain(&l.guards).step_by(6).map(|s| (s.x, s.z)).collect();
+        starts = l.spawns.iter().chain(&l.guards).step_by(4).map(|s| (s.x, s.z)).collect();
         for k in 1..12 {
             let z = l.zmin + (l.zmax - l.zmin) * k as f32 / 12.0;
             let shore = (0..(l.xmax - l.xmin) as i32).map(|i| l.xmin + i as f32).find(|x| (-1.1..-0.2).contains(&l.height(*x, z)));

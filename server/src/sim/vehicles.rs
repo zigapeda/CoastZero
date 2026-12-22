@@ -1,12 +1,18 @@
 //! Arcade-Fahrzeuge: Landungsboot, Panzer, Hubschrauber, Flugzeug. Rein serverseitig simuliert.
 
-use super::combat::Shot;
+use super::combat::{Shot, Target};
 use super::*;
 
 pub const KIND_BOAT: u8 = 0;
 pub const KIND_TANK: u8 = 1;
 pub const KIND_HELI: u8 = 2;
 pub const KIND_PLANE: u8 = 3;
+pub const KIND_CANNON: u8 = 4;
+pub const KIND_AA: u8 = 5;
+
+pub fn fixed_gun(kind: u8) -> bool {
+    matches!(kind, KIND_CANNON | KIND_AA)
+}
 
 pub const PLANE_TAKEOFF: f32 = 22.0;
 const PLANE_MAX: f32 = 38.0;
@@ -30,6 +36,8 @@ pub fn spec(kind: u8) -> Spec {
         KIND_BOAT => Spec { hp: 400.0, seats: 6, radius: 2.4, height: 1.8, interval: 0.16, damage: 14.0 },
         KIND_TANK => Spec { hp: 600.0, seats: 3, radius: 2.3, height: 2.6, interval: 2.5, damage: 140.0 },
         KIND_HELI => Spec { hp: 300.0, seats: 4, radius: 2.2, height: 2.6, interval: 0.1, damage: 16.0 },
+        KIND_CANNON => Spec { hp: 500.0, seats: 1, radius: 1.5, height: 2.0, interval: 2.5, damage: 155.0 },
+        KIND_AA => Spec { hp: 350.0, seats: 1, radius: 1.5, height: 2.0, interval: 0.12, damage: 28.0 },
         _ => Spec { hp: 250.0, seats: 1, radius: 2.4, height: 2.0, interval: 0.09, damage: 16.0 },
     }
 }
@@ -62,7 +70,7 @@ pub struct Vehicle {
 
 impl Vehicle {
     pub fn new(home: VehicleSpot, level: &Level) -> Vehicle {
-        let y = if home.kind == KIND_BOAT { level.height(home.x, home.z).max(0.0) } else { level.height(home.x, home.z) };
+        let y = if home.kind == KIND_BOAT { level.boat_height(home.x, home.z) } else { level.height(home.x, home.z) };
         Vehicle {
             kind: home.kind,
             home,
@@ -92,6 +100,11 @@ impl Vehicle {
         self.seats.iter().any(|s| s.is_some())
     }
 
+    pub fn wait_for_berth(&mut self) {
+        self.alive = false;
+        self.respawn_t = self.home.restock_secs;
+    }
+
     pub fn hit_box(&self) -> (V3, V3) {
         let s = spec(self.kind);
         let r = s.radius * 0.85;
@@ -116,6 +129,10 @@ impl Vehicle {
 }
 
 impl World {
+    pub fn vehicle_team(&self, k: usize) -> Option<u8> {
+        self.vehicles[k].seats.iter().flatten().find_map(|id| self.index_of(*id).map(|i| self.soldiers[i].team))
+    }
+
     pub fn vacate_seat(&mut self, i: usize) {
         if let Some((v, seat)) = self.soldiers[i].vehicle.take() {
             self.vehicles[v].seats[seat] = None;
@@ -146,19 +163,32 @@ impl World {
 
     fn enter_vehicle(&mut self, i: usize) {
         let pos = self.soldiers[i].pos;
-        let id = self.soldiers[i].id;
         let best = self
             .vehicles
             .iter()
             .enumerate()
-            .filter(|(_, v)| v.alive && (v.pos.y - pos.y).abs() < 3.5)
+            .filter(|(k, v)| v.alive && (v.pos.y - pos.y).abs() < 3.5
+                && self.vehicle_team(*k).is_none_or(|team| team == self.soldiers[i].team))
             .map(|(k, v)| ((v.pos.x - pos.x).hypot(v.pos.z - pos.z) - spec(v.kind).radius, k))
             .filter(|(d, _)| *d <= ENTER_REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, k)) = best else { return };
+        self.board_vehicle(i, k);
+    }
+
+    pub fn board_vehicle(&mut self, i: usize, k: usize) -> bool {
+        let s = &self.soldiers[i];
+        let v = &self.vehicles[k];
+        let (id, pos) = (s.id, s.pos);
+        if s.vehicle.is_some() || !v.alive || (v.pos.y - pos.y).abs() >= 3.5
+            || v.pos.sub(pos).len_xz() > spec(v.kind).radius + ENTER_REACH
+            || self.vehicle_team(k).is_some_and(|team| team != s.team)
+        {
+            return false;
+        }
         let Some(seat) = self.vehicles[k].seats.iter().position(|s| s.is_none()) else {
             self.event(EV_MESSAGE, id, MSG_SEAT_FULL, pos, pos);
-            return;
+            return false;
         };
         self.vehicles[k].seats[seat] = Some(id);
         self.vehicles[k].idle_t = 0.0;
@@ -169,6 +199,7 @@ impl World {
         self.soldiers[i].vehicle = Some((k, seat));
         self.soldiers[i].vy = 0.0;
         self.soldiers[i].crouching = false;
+        true
     }
 
     fn standable(&self, x: f32, z: f32) -> bool {
@@ -275,9 +306,23 @@ impl World {
         }
         for k in 0..self.vehicles.len() {
             if !self.vehicles[k].alive {
-                self.vehicles[k].respawn_t -= DT;
-                if self.vehicles[k].respawn_t <= 0.0 {
-                    self.reset_vehicle(k);
+                let home = self.vehicles[k].home;
+                let berth_y = if home.kind == KIND_BOAT {
+                    self.level.boat_height(home.x, home.z)
+                } else {
+                    self.level.height(home.x, home.z)
+                };
+                let blocked = home.restock_secs > 0.0 && self.vehicles.iter().any(|other| {
+                    other.alive && (other.pos.x - home.x).hypot(other.pos.z - home.z) < 8.0
+                        && (other.pos.y - berth_y).abs() < 5.0
+                });
+                if blocked {
+                    self.vehicles[k].respawn_t = home.restock_secs;
+                } else {
+                    self.vehicles[k].respawn_t -= DT;
+                    if self.vehicles[k].respawn_t <= 0.0 {
+                        self.reset_vehicle(k);
+                    }
                 }
                 continue;
             }
@@ -287,7 +332,15 @@ impl World {
                 KIND_BOAT => self.step_boat(k),
                 KIND_TANK => self.step_tank(k),
                 KIND_HELI => self.step_heli(k),
-                _ => self.step_plane(k),
+                KIND_PLANE => self.step_plane(k),
+                _ => {
+                    let v = &mut self.vehicles[k];
+                    if v.seats[0].is_some() {
+                        v.turret_yaw = turn_towards(v.turret_yaw, v.aim_yaw, 2.8 * DT);
+                        v.gun_pitch = if v.kind == KIND_AA { v.aim_pitch.clamp(-0.15, 1.3) } else { v.aim_pitch.clamp(-0.45, 0.35) };
+                        v.pitch = v.gun_pitch;
+                    }
+                }
             }
             if !self.vehicles[k].alive {
                 continue;
@@ -321,7 +374,11 @@ impl World {
         v.idle_t += DT;
         let limit = if v.kind == KIND_PLANE { 8.0 } else { 90.0 };
         if v.idle_t > limit {
-            self.reset_vehicle(k);
+            if v.home.restock_secs > 0.0 {
+                v.wait_for_berth();
+            } else {
+                self.reset_vehicle(k);
+            }
         }
     }
 
@@ -340,9 +397,10 @@ impl World {
         let l = &self.level;
         let x = (v.pos.x + dx).clamp(l.xmin + 3.0, l.xmax - 3.0);
         let z = (v.pos.z + dz).clamp(l.boatmin, l.zmax - 3.0);
-        let blocked = (dz < 0.0 && v.pos.z + dz < l.boatmin) || l.overlaps_block(x, z, 2.0);
-        let (x, z) = if blocked { (x, v.pos.z) } else { (x, z) };
-        let y = l.height(x, z).max(0.0);
+        let clear = |x, z| !l.overlaps_block(x, z, 2.0) && !l.boat_hits_deck(x, z);
+        let (x, z) = if clear(x, z) { (x, z) } else if clear(x, v.pos.z) { (x, v.pos.z) } else { (v.pos.x, v.pos.z) };
+        let blocked = (dz < 0.0 && v.pos.z + dz < l.boatmin) || (x - v.pos.x).hypot(z - v.pos.z) < 0.001;
+        let y = l.boat_height(x, z);
         let v = &mut self.vehicles[k];
         v.speed = if blocked { speed * 0.6 } else { speed };
         v.yaw = yaw;
@@ -367,14 +425,16 @@ impl World {
         let y = l.height(x, z);
         let has_driver = v.seats[0].is_some();
         let (aim_yaw, aim_pitch) = (v.aim_yaw, v.aim_pitch);
-        // Panzer überrollt Bots.
+        // Panzer treffen beim Überrollen nur die Gegenseite.
         let pos = v3(x, y, z);
         let driver = v.seats[0];
-        if speed.abs() > 3.0 {
+        if let Some(i) = driver.filter(|_| speed.abs() > 3.0).and_then(|id| self.index_of(id)) {
+            let (driver, team) = (self.soldiers[i].id, self.soldiers[i].team);
+            let dmg = if team == TEAM_BOTS { 200.0 * self.bot_vehicle_power() } else { 200.0 };
             for i in 0..self.soldiers.len() {
                 let s = &self.soldiers[i];
-                if s.alive && s.team == TEAM_BOTS && s.pos.sub(pos).len_xz() < 2.2 {
-                    self.damage_soldier(i, 200.0, driver.unwrap_or(0), pos, pos);
+                if dmg > 0.0 && s.alive && s.team != team && s.vehicle.is_none() && s.pos.sub(pos).len_xz() < 2.2 {
+                    self.damage_soldier(i, dmg, driver, pos, pos);
                 }
             }
         }
@@ -496,8 +556,10 @@ impl World {
         let origin = v.pos.add(v3(0.0, muzzle_height(KIND_TANK), 0.0));
         let spread = 0.008;
         let dir = dir_from(yaw + self.rng.range(-spread, spread), pitch + self.rng.range(-spread, spread));
-        self.fire(Shot { shooter: driver, team: TEAM_PLAYERS, origin, dir, range: 200.0, damage: MG_DAMAGE, rewind: 0.0, vehicle_damage: 0.0 });
         if let Some(i) = self.index_of(driver) {
+            let team = self.soldiers[i].team;
+            let power = if team == TEAM_BOTS { self.bot_vehicle_power() } else { 1.0 };
+            self.fire(Shot { shooter: driver, team, origin, dir, range: 200.0, damage: MG_DAMAGE * power, rewind: 0.0, vehicle_damage: 0.0 });
             self.soldiers[i].fired_t = 0.0;
         }
     }
@@ -509,35 +571,50 @@ impl World {
         let Some(driver) = v.seats[0] else { return };
         let s = spec(v.kind);
         let held = v.buttons & BTN_FIRE != 0;
-        let auto = v.kind != KIND_TANK;
+        let auto = !matches!(v.kind, KIND_TANK | KIND_CANNON);
         if v.cooldown > 0.0 || !(request || (auto && held)) {
             return;
         }
         v.cooldown = s.interval + v.cooldown.max(-DT);
         v.fire_request = 0.0;
         let (yaw, pitch) = match v.kind {
-            KIND_TANK => (v.turret_yaw, v.gun_pitch),
+            KIND_TANK | KIND_CANNON | KIND_AA => (v.turret_yaw, v.gun_pitch),
             KIND_PLANE => (v.yaw, v.pitch),
             _ => (v.aim_yaw, v.aim_pitch),
         };
         let origin = v.pos.add(v3(0.0, muzzle_height(v.kind), 0.0));
         let kind = v.kind;
         let dir = dir_from(yaw, pitch);
-        let shot = Shot { shooter: driver, team: TEAM_PLAYERS, origin, dir, range: 200.0, damage: s.damage, rewind: 0.0, vehicle_damage: 0.0 };
-        if kind == KIND_TANK {
-            let (_, dist) = self.trace(&shot);
+        let range = if fixed_gun(kind) { 310.0 } else { 200.0 };
+        let Some(i) = self.index_of(driver) else { return };
+        let team = self.soldiers[i].team;
+        let power = if team == TEAM_BOTS { self.bot_vehicle_power() } else { 1.0 };
+        let damage = s.damage * power;
+        let vehicle_damage = if fixed_gun(kind) || kind == KIND_TANK { damage } else { damage * 0.25 };
+        let shot = Shot { shooter: driver, team, origin, dir, range, damage, rewind: 0.0, vehicle_damage };
+        if matches!(kind, KIND_TANK | KIND_CANNON) {
+            let (target, dist) = self.trace(&shot);
             let end = origin.add(dir.scale(dist));
             self.event(EV_SHOT, driver, 1, origin, end);
+            if let Target::Vehicle(target) = target {
+                self.damage_vehicle(target, vehicle_damage);
+            }
             // Etwas vor die Wand setzen, damit die Explosion nicht im Quader liegt.
             let center = origin.add(dir.scale((dist - 0.3).max(0.0)));
-            self.explode(center, 5.0, s.damage, TEAM_PLAYERS, driver);
+            self.explode(center, 5.0, damage, team, driver);
         } else {
             let spread = 0.012;
             let dir = dir_from(yaw + self.rng.range(-spread, spread), pitch + self.rng.range(-spread, spread));
             self.fire(Shot { dir, ..shot });
         }
-        if let Some(i) = self.index_of(driver) {
-            self.soldiers[i].fired_t = 0.0;
+        self.soldiers[i].fired_t = 0.0;
+    }
+
+    fn bot_vehicle_power(&self) -> f32 {
+        match self.cfg.difficulty {
+            0 => 0.0,
+            1 => 0.28,
+            _ => 0.45,
         }
     }
 }
@@ -546,6 +623,7 @@ impl World {
 pub fn muzzle_height(kind: u8) -> f32 {
     match kind {
         KIND_TANK => 2.2,
+        KIND_CANNON | KIND_AA => 1.7,
         KIND_HELI => 0.4,
         KIND_PLANE => 1.0,
         _ => 2.0,

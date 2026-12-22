@@ -33,11 +33,15 @@ Hash zum WELCOME passt; fehlt sie, meldet er sich wieder ab.
 Ziele und Bitmaske der eroberten Ziele, deren Bit 7 die freie Reihenfolge anzeigt) → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
 Ladezeiten, Fahrzeug/Sitz, vertikale Geschwindigkeit f32, Ducken in Flag-Bit 2, Slot, dann je Ausrüstung Vorrat und Sekunden bis zum nächsten Stück, restliche Liegezeit) → Figuren (13 Byte, Position in 2-cm-Schritten, abschließendes u8: Bit 0 Ducken, Bit 1–2 Slot, Bit 3 vom Sensor erfasst, Bit 4 kann wiederbelebt werden) → Fahrzeuge (18 Byte) → Geräte
 (8 Byte: ID, Typ, Position; höchstens 20, Typen in `server/src/sim/gear.rs`) → Ereignisse (18 Byte, bei Treffern mit dem Schaden, Bit 7 für Kopftreffer).
+Bei gehaltenen Zielen steht der Fortschrittswert für die verbleibende Kontrolle. Im Zielereignis
+ist `a` der Zielindex und `b` die einnehmende Fraktion (0 Spieler, 1 Bots).
 
 **Vorhersage:** Der Client rechnet die Fußbewegung mit denselben Regeln wie der Server, setzt bei
 jedem Snapshot auf den Serverstand und spielt unbestätigte Kommandos neu ab. Andere Figuren und
 Fahrzeuge werden ca. 100 ms verzögert interpoliert. Für Handwaffen spult der Server Ziele auf den
 dargestellten Tick zurück (höchstens 8 Ticks). Fahrzeuge werden nicht vorhergesagt.
+Fahrzeugart 4 ist ein ortsfestes Geschütz, Fahrzeugart 5 eine ortsfeste Flak. Bei beiden
+trägt das Nickfeld die Rohrneigung. Drehwinkel des Unterbaus und Turmwinkel bleiben getrennt.
 
 **Vertrauen:** Für ein LAN unter Bekannten gedacht. Der Server begrenzt Bewegung, Kadenz, Kommandorate
 und Rückspulzeit; es gibt keine Verschlüsselung oder Anmeldung. Nicht ins Internet freigeben.

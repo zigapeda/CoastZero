@@ -1,6 +1,7 @@
 //! Verteidiger-Bots: Wache → Alarm/Gefecht → Suche → Rückkehr.
 
 use super::combat::Shot;
+use super::vehicles::{fixed_gun, muzzle_height, KIND_HELI, KIND_TANK};
 use super::*;
 
 const VIEW_RANGE: f32 = 65.0;
@@ -45,6 +46,7 @@ pub struct Bot {
     pub stuck_pos: V3,
     pub rocket: bool,
     pub rocket_cd: f32,
+    vehicle_retry: f32,
 }
 
 impl World {
@@ -140,6 +142,7 @@ impl World {
             stuck_pos: s.pos,
             rocket: k % 5 == 4,
             rocket_cd: 4.0,
+            vehicle_retry: 0.0,
         });
         s
     }
@@ -224,6 +227,9 @@ impl World {
         let b = s.bot.as_mut().unwrap();
         b.mode = Mode::Return;
         b.foe = None;
+        b.stuck_t = 0.0;
+        b.stuck_pos = s.pos;
+        b.vehicle_retry = 0.0;
     }
 
     /// Treffer: zum Schützen drehen, ihn suchen und Nachbarn warnen.
@@ -251,8 +257,8 @@ impl World {
                 (s.alive && s.vehicle.is_none()).then(|| s.chest())
             }
             Foe::Vehicle(v) => {
-                let v = &self.vehicles[v];
-                (v.alive && v.occupied()).then(|| v.aim_point())
+                let vehicle = &self.vehicles[v];
+                (vehicle.alive && self.vehicle_team(v) == Some(TEAM_PLAYERS)).then(|| vehicle.aim_point())
             }
         }
     }
@@ -264,7 +270,9 @@ impl World {
         let b = s.bot.as_ref().unwrap();
         let alert = b.mode != Mode::Guard;
         let mut found: Vec<(f32, Foe, V3)> = vec![];
-        let sheltered = |o: &Soldier| o.fired_t > 3.0 && self.near_rally(o.pos, SPAWN_SHELTER);
+        let sheltered = |o: &Soldier| o.fired_t > 3.0 && self.level.spawns.iter().any(|p| {
+            p.stage == 0 && (p.x - o.pos.x).hypot(p.z - o.pos.z) < SPAWN_SHELTER
+        });
         for o in &self.soldiers {
             if o.team != TEAM_PLAYERS || !o.alive || o.vehicle.is_some() || sheltered(o) {
                 continue;
@@ -281,7 +289,7 @@ impl World {
             found.push((d, Foe::Soldier(o.id), p));
         }
         for (k, v) in self.vehicles.iter().enumerate() {
-            if !v.alive || !v.occupied() {
+            if !v.alive || !v.occupied() || self.vehicle_team(k) != Some(TEAM_PLAYERS) {
                 continue;
             }
             let p = v.aim_point();
@@ -315,7 +323,9 @@ impl World {
             return;
         }
         let id = self.soldiers[i].id;
-        self.soldiers[i].bot.as_mut().unwrap().rocket_cd -= DT;
+        let b = self.soldiers[i].bot.as_mut().unwrap();
+        b.rocket_cd -= DT;
+        b.vehicle_retry -= DT;
         if (self.tick + id as u32) % SENSE_EVERY == 0 {
             let seen = self.sense(i);
             let diff = self.cfg.difficulty;
@@ -336,10 +346,26 @@ impl World {
                 b.unseen_t += SENSE_EVERY as f32 * DT;
             }
         }
-        match self.soldiers[i].bot.as_ref().unwrap().mode {
+        if let Some((vehicle, 0)) = self.soldiers[i].vehicle {
+            self.bot_drive(i, vehicle);
+            return;
+        }
+        let mode = self.soldiers[i].bot.as_ref().unwrap().mode;
+        if matches!(mode, Mode::Guard | Mode::Return) && self.bot_seek_vehicle(i) {
+            return;
+        }
+        match mode {
             Mode::Guard => {
+                let (guard, post) = self.bot_destination(i);
+                if self.cfg.difficulty > 0 && matches!((id - FIRST_BOT_ID) % 4, 1 | 3)
+                    && self.soldiers[i].pos.sub(v3(post.0, 0.0, post.1)).len_xz() > 0.8
+                {
+                    self.soldiers[i].bot.as_mut().unwrap().mode = Mode::Return;
+                    self.bot_return(i);
+                    return;
+                }
                 let phase = self.tick as f32 * DT * 0.5 + id as f32;
-                let facing = self.level.guards[self.soldiers[i].bot.as_ref().unwrap().guard].yaw;
+                let facing = self.level.guards[guard].yaw;
                 let s = &mut self.soldiers[i];
                 s.yaw = turn_towards(s.yaw, facing + phase.sin() * 0.9, 1.5 * DT);
                 s.pitch = 0.0;
@@ -348,6 +374,141 @@ impl World {
             Mode::Search => self.bot_search(i),
             Mode::Return => self.bot_return(i),
         }
+    }
+
+    fn bot_raid_stage(&self, id: u8) -> Option<usize> {
+        let k = id - FIRST_BOT_ID;
+        if self.cfg.difficulty == 0 || self.round.counter_delay > 4.0 || k % 4 != 1 {
+            return None;
+        }
+        self.round.counter_target
+    }
+
+    fn bot_destination(&self, i: usize) -> (usize, (f32, f32)) {
+        let s = &self.soldiers[i];
+        let b = s.bot.as_ref().unwrap();
+        let k = (s.id - FIRST_BOT_ID) as usize;
+        if let Some(stage) = self.bot_raid_stage(s.id) {
+            let obj = &self.level.objectives[stage];
+            let posts: Vec<_> = self.level.guards.iter().enumerate().filter(|(_, g)| {
+                g.stage == stage && (g.x - obj.x).hypot(g.z - obj.z) < obj.radius - 1.0
+            }).collect();
+            if let Some(&(guard, post)) = posts.get((k / 4) % posts.len().max(1)) {
+                return (guard, (post.x, post.z));
+            }
+        }
+        if self.cfg.difficulty > 0 && k % 4 == 3 {
+            let leg = (self.tick as usize + k * 31) / (14 * TICK_RATE as usize);
+            if leg % 2 == 1 {
+                let guard = self.guard_for(b.stage, k / 4 + 3 + leg / 2);
+                return (guard, self.nth_post(guard, 1));
+            }
+        }
+        (b.guard, b.post)
+    }
+
+    fn bot_seek_vehicle(&mut self, i: usize) -> bool {
+        let s = &self.soldiers[i];
+        let b = s.bot.as_ref().unwrap();
+        let k = (s.id - FIRST_BOT_ID) as usize;
+        let pilot = k % 8 == 6;
+        if self.cfg.difficulty == 0 || b.vehicle_retry > 0.0 || !(pilot || matches!(k % 6, 2 | 4)) || self.bot_raid_stage(s.id).is_some() {
+            return false;
+        }
+        let pos = s.pos;
+        let choice = self.vehicles.iter().enumerate().filter_map(|(id, v)| {
+            let distance = v.pos.sub(pos).len_xz();
+            let eligible = if pilot {
+                v.kind == KIND_HELI && distance < 56.0
+            } else if k % 6 == 2 {
+                v.kind == KIND_TANK && distance < 56.0
+            } else {
+                fixed_gun(v.kind) && distance < 24.0
+            };
+            if !v.home.defender || !v.alive || v.occupied() || !eligible || id >= self.level.vehicles.len()
+                || (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) > 3.0
+            {
+                return None;
+            }
+            self.nav.to_berth(id, pos.x, pos.z).map(|step| (distance, id, step))
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, id, (x, z))) = choice else { return false };
+        if self.board_vehicle(i, id) {
+            let b = self.soldiers[i].bot.as_mut().unwrap();
+            b.stuck_t = 0.0;
+            b.stuck_pos = self.vehicles[id].pos;
+        } else {
+            self.bot_walk(i, x, z);
+        }
+        true
+    }
+
+    fn bot_drive(&mut self, i: usize, k: usize) {
+        let s = &self.soldiers[i];
+        let b = s.bot.as_ref().unwrap();
+        let v = &self.vehicles[k];
+        let (pos, kind, yaw) = (v.pos, v.kind, v.yaw);
+        let stage = self.bot_raid_stage(s.id).unwrap_or(b.stage);
+        let obj = &self.level.objectives[stage];
+        let distance = (pos.x - obj.x).hypot(pos.z - obj.z);
+        let origin = pos.add(v3(0.0, muzzle_height(kind), 0.0));
+        let target = b.foe.filter(|_| b.unseen_t == 0.0).and_then(|f| self.foe_point(f))
+            .filter(|p| self.level.line_of_sight(origin, *p) && !self.smoke_between(origin, *p));
+        let flight_heading = yaw_pitch_to(pos, v3(obj.x, pos.y, obj.z)).0;
+        let heading = if kind == KIND_HELI { flight_heading } else { v.turret_yaw };
+        let (aim, pitch) = target.map_or((heading, 0.0), |p| yaw_pitch_to(origin, p));
+        let turret = if kind == KIND_HELI { yaw } else { v.turret_yaw };
+        let aligned = wrap_angle(aim - turret).abs() < 0.13;
+        let in_arc = match kind {
+            vehicles::KIND_CANNON => (-0.45..=0.35).contains(&pitch),
+            vehicles::KIND_AA => (-0.15..=1.3).contains(&pitch),
+            KIND_TANK => (-0.2..=0.45).contains(&pitch),
+            _ => true,
+        };
+        let armed = v.cooldown <= 0.0 && target.is_some() && aligned && in_arc && b.reaction <= 0.0 && b.pause <= 0.0;
+        let advancing = kind == KIND_TANK && distance > obj.radius * 0.6
+            && target.is_none_or(|p| p.sub(pos).len_xz() > 22.0);
+        let route = if advancing { self.nav.drive_to(stage, pos.x, pos.z) } else { None };
+        let controls = if kind == KIND_HELI {
+            let direction = dir_from(aim, 0.0);
+            let ahead = pos.add(direction.scale(15.0));
+            let floor = self.level.height(pos.x, pos.z).max(self.level.height(ahead.x, ahead.z)).max(0.0);
+            let height = pos.y - floor;
+            let lift = if height < 11.0 { BTN_UP } else if height > 15.0 { BTN_DOWN } else { 0 };
+            let approach = target.map_or(distance > 15.0, |p| p.sub(pos).len_xz() > 25.0);
+            lift | if approach && height > 7.0 && wrap_angle(aim - yaw).abs() < 0.36 { BTN_FWD } else { 0 }
+        } else {
+            route.map_or(0, |(x, z)| {
+                let turn = wrap_angle(yaw_pitch_to(pos, v3(x, pos.y, z)).0 - yaw);
+                let steer = if turn > 0.09 { BTN_LEFT } else if turn < -0.09 { BTN_RIGHT } else { 0 };
+                steer | if turn.abs() < 0.72 { BTN_FWD } else { 0 }
+            })
+        };
+
+        let b = self.soldiers[i].bot.as_mut().unwrap();
+        b.reaction -= DT;
+        b.pause -= DT;
+        if armed {
+            b.pause = 0.7;
+        }
+        if !advancing || pos.sub(b.stuck_pos).len_xz() > 2.0 {
+            b.stuck_t = 0.0;
+            b.stuck_pos = pos;
+        } else {
+            b.stuck_t += DT;
+        }
+        let abandon = b.stuck_t > 5.0 || (fixed_gun(kind) && distance > 37.0 && target.is_none());
+        if abandon && self.exit_vehicle(i) {
+            let b = self.soldiers[i].bot.as_mut().unwrap();
+            b.vehicle_retry = 18.0;
+            b.mode = Mode::Return;
+            b.stuck_t = 0.0;
+            return;
+        }
+        self.drive_input(k, controls, aim, pitch, armed);
+        let s = &mut self.soldiers[i];
+        s.yaw = aim;
+        s.pitch = pitch;
     }
 
     fn bot_combat(&mut self, i: usize) {
@@ -371,6 +532,15 @@ impl World {
         let eye = pos.add(v3(0.0, EYE, 0.0));
         let (ty, tp) = yaw_pitch_to(eye, point);
         let yaw = turn_towards(yaw, ty, 5.0 * DT);
+        let cycle = self.tick + id as u32 * 7;
+        if self.cfg.difficulty > 0 && id % 2 == 1 && b.reaction <= 0.0 && b.pause > 0.24 && cycle % 54 < 13 {
+            let side = if (cycle / 54) % 2 == 0 { 1.0 } else { -1.0 };
+            let step = BOT_SPEED * DT * side;
+            let (x, z) = self.level.slide(pos.x, pos.z, ty.cos() * step, -ty.sin() * step, BODY_HALF);
+            if !self.level.too_deep(x, z) {
+                self.soldiers[i].pos = v3(x, self.level.height(x, z), z);
+            }
+        }
         let s = &mut self.soldiers[i];
         s.yaw = yaw;
         s.pitch = tp;
@@ -454,7 +624,7 @@ impl World {
     fn bot_search(&mut self, i: usize) {
         let s = &self.soldiers[i];
         let b = s.bot.as_ref().unwrap();
-        let spot = self.level.guards[b.guard];
+        let spot = self.level.guards[self.bot_destination(i).0];
         let (target, t) = (b.last_known, b.mode_t);
         let leashed = (s.pos.x - spot.x).hypot(s.pos.z - spot.z) > LEASH;
         let arrived = if leashed || t > 7.0 {
@@ -474,9 +644,8 @@ impl World {
 
     fn bot_return(&mut self, i: usize) {
         let s = &self.soldiers[i];
-        let guard = s.bot.as_ref().unwrap().guard;
+        let (guard, post) = self.bot_destination(i);
         let spot = self.level.guards[guard];
-        let post = s.bot.as_ref().unwrap().post;
         let pos = s.pos;
         let direct = (spot.x - pos.x).hypot(spot.z - pos.z) < 2.5;
         let (x, z) = if direct { post } else { self.nav.next_step(guard, pos.x, pos.z) };

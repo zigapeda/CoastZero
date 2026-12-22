@@ -296,7 +296,12 @@ impl World {
         let level = Level::named(cfg.map).expect("unbekannte Map");
         let nav = Nav::build(&level);
         let rng = Rng::new(cfg.seed);
-        let vehicles = level.vehicles.iter().map(|s| vehicles::Vehicle::new(*s, &level)).collect();
+        let mut vehicles: Vec<_> = level.vehicles.iter().map(|s| vehicles::Vehicle::new(*s, &level)).collect();
+        vehicles.extend(level.vehicles.iter().filter(|s| s.restock_secs > 0.0).map(|s| {
+            let mut spare = vehicles::Vehicle::new(*s, &level);
+            spare.wait_for_berth();
+            spare
+        }));
         let round = round::Round::new(&cfg, 0, level.objectives.len());
         let mut w = World {
             cfg,
