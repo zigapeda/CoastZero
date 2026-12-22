@@ -23,7 +23,13 @@ System automatisch und vergleicht seine SHA-256-Prüfsumme mit den GitHub-Metada
 einmalig das vollständige Client-Archiv. **Neu starten** aktiviert das Update, sonst gilt es beim nächsten Start.
 Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updates und mit dem
 ursprünglichen Spielpaket `-- --no-update` an die ausführbare Datei anhängen.
-Bei einem Engine-Wechsel das ganze Client-Archiv laden. Dedicated Server separat aktualisieren.
+Wenn für ein Release kein passendes PCK vorliegt, lädt der Updater das vollständige Client-Archiv.
+Er prüft die Prüfsumme und entpackt das Archiv im Installationsordner oder neben der macOS-App.
+**Aktualisieren und neu starten** beendet den Client, tauscht die Spieldateien und startet die neue
+Version. Bestätigt sie ihren Start nicht, wird die bisherige Version wiederhergestellt.
+Die Sicherung eines erfolgreichen Updates liegt im versteckten Ordner `.coastzero-update-…/backup`.
+Bei einem schreibgeschützten Installationsordner kann das Archiv weiterhin manuell geladen werden.
+Dedicated Server separat aktualisieren.
 
 ## Spielen
 
