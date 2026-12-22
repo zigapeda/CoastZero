@@ -86,6 +86,9 @@ func _ready() -> void:
 				["shot", "21_luftbild"], ["leave"],
 				["assault", 0], ["shot", "22_dorf"], ["assault", 1], ["shot", "23_bruecke"], ["assault", 2], ["shot", "24_burgruine"],
 				["assault", 3], ["shot", "25_waldlager"], ["assault", 4], ["shot", "26_depot"], ["phase", 1], ["restart"]]
+		"silo":
+			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_talposten"], ["assault", 1], ["shot", "42_nordkehre"],
+				["assault", 2], ["shot", "43_antennenfeld"], ["assault", 3], ["shot", "44_bunkertor"], ["assault", 4], ["shot", "45_leitstand"], ["phase", 1], ["restart"]]
 		"frei":
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]

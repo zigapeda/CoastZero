@@ -164,19 +164,27 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 	var host_row := HBoxContainer.new()
 	column.add_child(host_row)
 	var map := OptionButton.new()
-	map.add_item("Küste")
-	map.add_item("Flusstal")
+	for title: String in LevelData.TITLES.values():
+		map.add_item(title)
 	host_row.add_child(map)
 	var mode := OptionButton.new()
-	mode.add_item("Reihenfolge")
-	mode.add_item("Frei")
 	host_row.add_child(mode)
 	var host := Button.new()
 	host.text = "Server starten & beitreten"
+	var update_modes := func(index: int) -> void:
+		mode.clear()
+		for mode_id in LevelData.supported_modes(LevelData.TITLES.keys()[index]):
+			if LevelData.MODE_TITLES.has(mode_id):
+				mode.add_item(LevelData.MODE_TITLES[mode_id])
+				mode.set_item_metadata(mode.item_count - 1, mode_id)
+		mode.disabled = mode.item_count <= 1
+		host.disabled = mode.item_count == 0
+	map.item_selected.connect(update_modes)
+	update_modes.call(map.selected)
 	host.pressed.connect(func() -> void:
 		host.disabled = true
-		await _start_host(["coast", "flusstal"][map.selected], ["ordered", "free"][mode.selected])
-		host.disabled = false)
+		await _start_host(LevelData.TITLES.keys()[map.selected], mode.get_item_metadata(mode.selected))
+		host.disabled = mode.item_count == 0)
 	host_row.add_child(host)
 
 

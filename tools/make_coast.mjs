@@ -128,7 +128,7 @@ lines.push('# Strand. Sperren bleiben zwischen den beiden Auffahrten befahrbar.'
 for (let i = 0; i < 32; i++) {
     const x = -139 + i * 9;
     if (Math.abs(x + 17) < 9 || Math.abs(x - 23) < 9) continue;
-    box(x, 60 + (i * 13 % 3) * 3, 2.1, 2.1, 1.4, 11);
+    box(x, 60 + (i * 13 % 3) * 3, 2.1, 2.1, 1.4, 16);
 }
 for (const [x, z] of [[-111, 32], [-78, 43], [-42, 46], [4, 50], [38, 44], [82, 45], [114, 35]]) {
     box(x, z, 7, 1.1, 1.05, 3);
