@@ -33,7 +33,7 @@ impl World {
         w.u8((me.reload_t.max(0.0) * 10.0).ceil() as u8);
         w.u8((me.ability_cd * 10.0).ceil() as u8);
         w.u8((me.respawn_t.max(0.0) * 10.0).ceil().min(255.0) as u8);
-        w.u8(me.alive as u8 | (me.vehicle.is_some() as u8) << 1);
+        w.u8(me.alive as u8 | (me.vehicle.is_some() as u8) << 1 | (me.crouching as u8) << 2);
         w.u8(me.vehicle.map(|v| v.0 as u8).unwrap_or(255));
         w.u8(me.vehicle.map(|v| v.1 as u8).unwrap_or(255));
         w.u8(me.class as u8);
@@ -44,6 +44,7 @@ impl World {
         };
         w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
 
+        w.f32(me.vy);
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);
@@ -60,6 +61,7 @@ impl World {
             w.pos(s.pos);
             w.angle(s.yaw);
             w.tilt(s.pitch);
+            w.u8(s.crouching as u8);
         }
 
         w.u8(self.vehicles.len() as u8);

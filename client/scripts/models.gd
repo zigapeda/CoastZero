@@ -127,8 +127,39 @@ static func pivot(parent: Node3D, at: Vector3, node_name := "") -> Node3D:
 	return n
 
 
+# Das Kameramodell bleibt bei gleichem Bildwinkel vor der nächsten Deckung.
+const VIEW_SCALE := 0.34
+const SIGHT_HEIGHT := 0.096
+
+
+static func gun_position(ads_blend: float, recoil: float) -> Vector3:
+	var hip := Vector3(0.2, -0.17, -0.42)
+	var aimed := Vector3(0, -SIGHT_HEIGHT, -0.38)
+	return (hip.lerp(aimed, ads_blend) + Vector3.BACK * recoil * 0.4) * VIEW_SCALE
+
+
+static func muzzle_offset(cls: int) -> Vector3:
+	match cls:
+		1: return Vector3(0, 0.02, -1.02) * VIEW_SCALE
+		2: return Vector3(0, 0.01, -0.38) * VIEW_SCALE
+		_: return Vector3(0, 0.02, -0.67) * VIEW_SCALE
+
+
+## Oberkanten der Kimme und Kornspitze liegen beim Anlegen auf der Kameraachse.
+static func _iron_sights(g: Node3D, short: bool) -> void:
+	var rear := pivot(g, Vector3(0, SIGHT_HEIGHT, 0.035))
+	box(rear, Vector3(0.052, 0.031, 0.04), Vector3(0, -0.027, 0), "dark")
+	for side: float in [-1.0, 1.0]:
+		box(rear, Vector3(0.018, 0.012, 0.014), Vector3(side * 0.014, -0.006, 0), "dark")
+		box(rear, Vector3(0.003, 0.003, 0.001), Vector3(side * 0.01, -0.004, 0.0075), "white", true)
+	var front := pivot(g, Vector3(0, SIGHT_HEIGHT, -0.33 if short else -0.59))
+	box(front, Vector3(0.027, 0.05, 0.025), Vector3(0, -0.047, 0), "dark")
+	box(front, Vector3(0.007, 0.023, 0.008), Vector3(0, -0.0115, 0), "dark")
+	box(front, Vector3(0.005, 0.007, 0.001), Vector3(0, -0.0035, 0.0045), "fire", true)
+
+
 ## Waffenmodell; Ursprung am Abzug.
-static func weapon(parent: Node3D, cls: int, at: Vector3) -> Node3D:
+static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false) -> Node3D:
 	var g := pivot(parent, at, "Weapon")
 	match cls:
 		1:  # Scharfschützengewehr: lang, mit Zielfernrohr
@@ -143,7 +174,13 @@ static func weapon(parent: Node3D, cls: int, at: Vector3) -> Node3D:
 			box(g, Vector3(0.08, 0.12, 0.55), Vector3(0, 0, -0.1), "dark")
 			box(g, Vector3(0.04, 0.04, 0.3), Vector3(0, 0.02, -0.52), "steel")
 			box(g, Vector3(0.05, 0.16, 0.1), Vector3(0, -0.11, -0.12), "steel")
-			box(g, Vector3(0.07, 0.1, 0.18), Vector3(0, -0.02, 0.26), "wood")
+			if not first_person:
+				box(g, Vector3(0.07, 0.1, 0.18), Vector3(0, -0.02, 0.26), "wood")
+	if first_person:
+		if cls != 1:
+			_iron_sights(g, cls == 2)
+		bake(g)
+		g.scale = Vector3.ONE * VIEW_SCALE
 	return g
 
 

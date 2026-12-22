@@ -26,6 +26,9 @@ pub const FIRST_BOT_ID: u8 = 32;
 pub const HISTORY: usize = 16;
 pub const MAX_REWIND_TICKS: f32 = 8.0;
 pub const EYE: f32 = 1.6;
+pub const CROUCH_DROP: f32 = 0.55;
+pub const STANCE_JUMP: u8 = 1;
+pub const STANCE_CROUCH: u8 = 2;
 /// So lange bleibt ein zu früher Klick vorgemerkt.
 pub const CLICK_BUFFER: f32 = 0.3;
 
@@ -92,6 +95,7 @@ pub struct Cmd {
     pub reload: u8,
     pub restart: u8,
     pub class: u8,
+    pub stance: u8,
 }
 
 #[derive(Default)]
@@ -116,6 +120,8 @@ pub struct Soldier {
     pub yaw: f32,
     pub pitch: f32,
     pub buttons: u8,
+    pub vy: f32,
+    pub crouching: bool,
     pub hp: f32,
     pub alive: bool,
     pub respawn_t: f32,
@@ -132,6 +138,44 @@ pub struct Soldier {
     pub history: [V3; HISTORY],
     pub human: Option<Human>,
     pub bot: Option<bots::Bot>,
+}
+
+impl Soldier {
+    fn move_on_foot(&mut self, level: &Level, stance: u8) {
+        let grounded = self.vy == 0.0 && self.pos.y <= level.height(self.pos.z) + 0.001;
+        let scoped = self.class == Class::Sniper && self.buttons & BTN_UP != 0;
+        self.crouching = stance & STANCE_CROUCH != 0;
+        if !scoped {
+            let (buttons, dt) = if self.crouching {
+                (self.buttons & !BTN_SPRINT, DT * 0.5)
+            } else {
+                (self.buttons, DT)
+            };
+            (self.pos.x, self.pos.z) = level.move_infantry(self.pos.x, self.pos.z, self.yaw, buttons, dt);
+        }
+        let floor = level.height(self.pos.z);
+        if grounded {
+            if scoped || stance & STANCE_JUMP == 0 {
+                self.pos.y = floor;
+                return;
+            }
+            self.vy = 5.5;
+        }
+        self.vy -= 15.0 * DT;
+        self.pos.y += self.vy * DT;
+        if self.pos.y <= floor {
+            self.pos.y = floor;
+            self.vy = 0.0;
+        }
+    }
+
+    fn stance_drop(&self) -> f32 {
+        if self.crouching { CROUCH_DROP } else { 0.0 }
+    }
+
+    fn chest(&self) -> V3 {
+        self.pos.add(v3(0.0, if self.crouching { 0.75 } else { 1.1 }, 0.0))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -248,6 +292,8 @@ impl World {
             yaw: 0.0,
             pitch: 0.0,
             buttons: 0,
+            vy: 0.0,
+            crouching: false,
             hp: 100.0,
             alive: false,
             respawn_t: 0.0,
@@ -401,10 +447,7 @@ impl World {
             self.toggle_vehicle(i);
         }
         if self.soldiers[i].vehicle.is_none() {
-            let s = &self.soldiers[i];
-            let (x, z) = self.level.move_infantry(s.pos.x, s.pos.z, s.yaw, s.buttons, DT);
-            let y = self.level.height(z);
-            self.soldiers[i].pos = v3(x, y, z);
+            self.soldiers[i].move_on_foot(&self.level, cmd.stance);
         }
         if ability {
             self.heal_pulse(i);
@@ -449,6 +492,8 @@ impl World {
         let want = s.human.as_ref().map(|h| Class::from_u8(h.wanted_class)).unwrap_or(s.class);
         s.class = want;
         s.pos = v3(spot.x, y, spot.z);
+        s.vy = 0.0;
+        s.crouching = false;
         s.yaw = spot.yaw;
         s.pitch = 0.0;
         s.hp = 100.0;

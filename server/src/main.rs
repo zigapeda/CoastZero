@@ -36,7 +36,7 @@ fn movement_vectors() {
         for i in 0..150 {
             if i % 15 == 0 {
                 seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                buttons = ((seed >> 33) & 0x1F) as u8;
+                buttons = ((seed >> 33) & 0x5F) as u8;
                 yaw = ((seed >> 41) % 628) as f32 / 100.0;
             }
             (x, z) = l.move_infantry(x, z, yaw, buttons, DT);

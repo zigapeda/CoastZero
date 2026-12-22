@@ -46,6 +46,45 @@ func _run() -> void:
 	await _wait(2.0)
 	_check(game.connected and game.alive(), "verbunden und am Leben")
 
+	var floor_y := game.level.height(game.me.pos.z)
+	_key(KEY_SPACE, true)
+	await _wait(0.3)
+	_check(game.me.pos.y > floor_y + 0.5 and game.camera.position.y > floor_y + 2.1, "Sprung auf Server und Client")
+	await _wait(0.65)
+	_key(KEY_SPACE, false)
+	_check(absf(game.me.pos.y - floor_y) < 0.01, "Landung ohne erneuten Sprung")
+	_key(KEY_C, true)
+	await _wait(0.3)
+	_check(game.me.crouching and game.camera.position.y < floor_y + 1.15, "C duckt die Figur")
+	_key(KEY_C, false)
+	await _wait(0.3)
+	_check(not game.me.crouching and game.camera.position.y > floor_y + 1.5, "Aufstehen")
+
+	_button(MOUSE_BUTTON_RIGHT, true)
+	await _wait(0.3)
+	var start: Vector3 = game.me.pos
+	_key(KEY_SHIFT, true)
+	_key(KEY_W, true)
+	if game.me.cls == 1:
+		_key(KEY_SPACE, true)
+	await _wait(0.45)
+	_key(KEY_SPACE, false)
+	_key(KEY_W, false)
+	_key(KEY_SHIFT, false)
+	await _wait(0.15)
+	var distance := start.distance_to(game.me.pos)
+	if game.me.cls == 1:
+		_check(distance < 0.01 and game.scoped, "Zielfernrohr sperrt Sprint und Sprung")
+	else:
+		_check(game.ads_blend == 1.0 and absf(game.camera.fov - 62.0) < 0.1, "Kimme und Korn mit Zoom")
+		_check(distance > 0.2 and distance < 1.6, "langsamer trotz Shift (%.2f m)" % distance)
+	_button(MOUSE_BUTTON_RIGHT, false)
+	await _wait(0.3)
+	_check(game.camera.fov == 78.0, "Zoom endet beim Loslassen")
+	if game.me.cls != 1:
+		_finish()
+		return
+
 	var yaw := game.yaw
 	var motion := InputEventMouseMotion.new()
 	motion.relative = Vector2(150, 0)
@@ -124,6 +163,10 @@ func _run() -> void:
 		await _tap(KEY_E)
 		_check(not game.me.in_vehicle, "E steigt am Ufer aus")
 
+	_finish()
+
+
+func _finish() -> void:
 	print("RESULT %s [eingabe] fehler=%d" % ["pass" if failed == 0 else "FAIL", failed])
 	game.disconnect_now()
 	get_tree().quit(0 if failed == 0 else 1)

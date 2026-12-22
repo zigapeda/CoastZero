@@ -13,6 +13,7 @@ pub struct Entity {
     pub id: u8,
     pub flags: u8,
     pub hp: u8,
+    pub crouching: bool,
     pub pos: V3,
 }
 
@@ -36,6 +37,8 @@ pub struct Snapshot {
     pub pos: V3,
     pub hp: u8,
     pub ammo: u8,
+    pub vy: f32,
+    pub crouching: bool,
     pub alive: bool,
     pub vehicle: u8,
     pub class: u8,
@@ -67,16 +70,20 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     r.u8()?;
     r.u8()?;
     r.u8()?;
-    s.alive = r.u8()? & 1 != 0;
+    let flags = r.u8()?;
+    s.alive = flags & 1 != 0;
+    s.crouching = flags & 4 != 0;
     s.vehicle = r.u8()?;
     r.u8()?;
     s.class = r.u8()?;
     r.u8()?; // Ladezeit
+    s.vy = r.f32()?;
     for _ in 0..r.u8()? {
         let (id, flags, hp, pos) = (r.u8()?, r.u8()?, r.u8()?, r.pos()?);
         r.u16()?;
         r.i8()?;
-        s.entities.push(Entity { id, flags, hp, pos });
+        let crouching = r.u8()? != 0;
+        s.entities.push(Entity { id, flags, hp, pos, crouching });
     }
     for _ in 0..r.u8()? {
         r.u8()?;

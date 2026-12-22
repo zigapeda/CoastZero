@@ -20,6 +20,6 @@ cd ../godot
 touch ._sc_
 dest=editor_data/export_templates/4.8.stable
 mkdir -p "$dest"
-unzip -ojq "../dl/$TEMPLATES" templates/version.txt templates/macos.zip \
+unzip -ojq "../dl/$TEMPLATES" templates/version.txt templates/macos.zip templates/linux_release.x86_64 \
 	templates/windows_release_x86_64.exe templates/windows_debug_x86_64.exe -d "$dest"
 echo "Godot bereit: $PWD/Godot.app"

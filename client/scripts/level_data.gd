@@ -133,6 +133,9 @@ func move_infantry(pos: Vector2, yaw: float, buttons: int, dt: float) -> Vector2
 	var length := sqrt(mx * mx + mz * mz)
 	if length == 0.0:
 		return pos
+	if (buttons & BTN_UP) != 0:
+		buttons &= ~BTN_SPRINT
+		dt *= 0.55
 	var speed := SPRINT if (buttons & BTN_SPRINT) != 0 and mz > 0.0 else WALK
 	if pos.y > waterline:
 		speed *= WADE_FACTOR

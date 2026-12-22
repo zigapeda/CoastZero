@@ -1,5 +1,5 @@
 //! Level laden, Geländehöhe, Kollision, Sichtlinien und die Bewegungsregeln der Infanterie.
-//! Die Bewegungsregeln sind in `client/scripts/movement.gd` identisch nachgebaut.
+//! Die Bewegungsregeln sind in `client/scripts/level_data.gd` identisch nachgebaut.
 
 use crate::math::{ray_aabb, v3, V3};
 
@@ -210,7 +210,7 @@ impl Level {
         if len == 0.0 {
             return (x, z);
         }
-        let mut speed = if buttons & BTN_SPRINT != 0 && mz > 0.0 { SPRINT_SPEED } else { WALK_SPEED };
+        let mut speed = if buttons & BTN_UP != 0 { WALK_SPEED * 0.55 } else if buttons & BTN_SPRINT != 0 && mz > 0.0 { SPRINT_SPEED } else { WALK_SPEED };
         if z > self.waterline {
             speed *= WADE_FACTOR;
         }

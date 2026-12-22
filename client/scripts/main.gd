@@ -88,13 +88,14 @@ func _build_menu() -> void:
 	quit.text = "Beenden"
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	column.add_child(quit)
+	column.add_child(preload("res://scripts/updates.gd").new())
 
 	_message = Label.new()
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.add_theme_color_override("font_color", Color(1.0, 0.7, 0.5))
 	column.add_child(_message)
 
-	var help := _label("WASD laufen · Shift sprinten · Maus zielen/schießen · rechte Taste zielen\nE ein-/aussteigen · F heilen · R nachladen · 1/2/3 Klasse · Tab Liste · Esc Menü")
+	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · C/Strg ducken\nLinksklick schießen · Rechts halten zum Zielen (Scharfschütze steht still)\nE ein-/aussteigen · F heilen · R nachladen · 1/2/3 Klasse · Tab Liste · Esc Menü")
 	help.add_theme_font_size_override("font_size", 13)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(help)

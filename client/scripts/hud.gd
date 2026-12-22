@@ -135,6 +135,9 @@ func paint(c: Control) -> void:
 func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 	if not me.alive or game.scoped:
 		return
+	var opacity := 1.0 if me.in_vehicle else 1.0 - smoothstep(0.0, 0.8, game.ads_blend)
+	if opacity <= 0.0:
+		return
 	var at := mid
 	if me.in_vehicle:
 		var ray := game.aim_ray()
@@ -146,7 +149,7 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 		at = p
 		c.draw_arc(at, 10.0, 0, TAU, 24, Color(1, 1, 1, 0.8), 1.5)
 	for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
-		c.draw_line(at + d * 4, at + d * 10, Color(1, 1, 1, 0.9), 2.0)
+		c.draw_line(at + d * 4, at + d * 10, Color(1, 1, 1, 0.9 * opacity), 2.0)
 
 
 ## Kurzer Balken, solange Scharfschützengewehr oder Kanone noch nicht schussbereit sind.
@@ -226,13 +229,14 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 ## Namen der Verbündeten und Richtung zum aktiven Ziel.
 func _markers(c: Control, size: Vector2) -> void:
 	var s := game.latest
+	var aiming := game.scoped or game.ads_blend > 0.5
 	for id: int in game.roster:
 		var e: Dictionary = s.entities.get(id, {})
 		if id == game.my_id or e.is_empty():
 			continue
 		var pos := game.soldier_position(id)
 		var p := _screen(c, pos + Vector3(0, 2.2, 0))
-		if p == Vector2.INF:
+		if p == Vector2.INF or (aiming and p.distance_to(size * 0.5) < 70.0):
 			continue
 		var letter: String = ["S", "SS", "✚"][clampi(e.cls, 0, 2)]
 		var color := Color(0.6, 0.85, 1.0) if e.hp > 45 else Color(1.0, 0.55, 0.45)
@@ -249,6 +253,8 @@ func _markers(c: Control, size: Vector2) -> void:
 		var local := game.camera.global_transform.affine_inverse() * world
 		p = Vector2(size.x * (0.8 if local.x > 0.0 else 0.2), size.y - 90)
 	p = p.clamp(Vector2(40, 80), size - Vector2(40, 90))
+	if aiming and p.distance_to(size * 0.5) < 70.0:
+		return
 	var meters := Vector2(o.x - game.camera.position.x, o.z - game.camera.position.z).length()
 	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 0), p + Vector2(0, 9), p + Vector2(-8, 0)]), Color(1.0, 0.85, 0.3, 0.9))
 	_text(c, p + Vector2(0, 26), "%s · %d m" % [["A", "B", "C"][s.stage], meters], 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)

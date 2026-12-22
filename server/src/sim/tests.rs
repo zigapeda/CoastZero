@@ -652,3 +652,66 @@ fn boat_helicopter_and_plane_guns_hit_bots_and_passengers_can_shoot() {
     guest.run(&mut w, 10);
     assert!(guest.me(&w).ammo < ammo, "Mitfahrer schießt selbst");
 }
+
+#[test]
+fn jump_lands_and_cannot_restart_midair() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let floor = p.me(&w).pos.y;
+    p.cmd.stance = STANCE_JUMP;
+    p.run(&mut w, 1);
+    assert_eq!(p.me(&w).vy, 5.0);
+    p.run(&mut w, 9);
+    assert!(p.me(&w).pos.y > floor + 0.9);
+    assert_eq!(p.me(&w).vy, 0.5);
+    p.cmd.stance = 0;
+    p.run(&mut w, 15);
+    assert_eq!(p.me(&w).pos.y, floor);
+    assert_eq!(p.me(&w).vy, 0.0);
+}
+
+#[test]
+fn aiming_and_crouching_override_sprint() {
+    for class in [Class::Rifle, Class::Medic, Class::Sniper] {
+        let mut w = world(quiet());
+        let mut p = Pilot::join(&mut w, "A", class);
+        let start = p.me(&w).pos;
+        let walk = start.z - w.level.move_infantry(start.x, start.z, 0.0, BTN_FWD, DT).1;
+        p.cmd.buttons = BTN_FWD | BTN_UP | BTN_SPRINT;
+        p.cmd.stance = STANCE_JUMP;
+        p.run(&mut w, 1);
+        assert!(weapon(class).spread_aim < weapon(class).spread_hip);
+        if class == Class::Sniper {
+            assert_eq!(start, p.me(&w).pos);
+        } else {
+            assert!((start.z - p.me(&w).pos.z - walk * 0.55).abs() < 0.0001);
+        }
+        let z = p.me(&w).pos.z;
+        p.cmd.buttons = BTN_FWD | BTN_SPRINT;
+        p.cmd.stance = STANCE_CROUCH;
+        p.run(&mut w, 1);
+        assert!((z - p.me(&w).pos.z - walk * 0.5).abs() < 0.0001);
+        let snap = crate::client::parse_snapshot(&w.snapshot_for(p.id).unwrap()).unwrap();
+        assert!(snap.crouching && snap.entities[0].crouching);
+        assert_eq!(snap.vy, p.me(&w).vy);
+    }
+}
+
+#[test]
+fn crouch_changes_shot_origin_and_hit_box() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Medic);
+    let pos = p.me(&w).pos;
+    let shot = combat::Shot {
+        shooter: FIRST_BOT_ID, team: TEAM_BOTS,
+        origin: pos.add(v3(0.0, EYE, 2.0)), dir: v3(0.0, 0.0, -1.0),
+        range: 3.0, damage: 10.0, rewind: 0.0, vehicle_damage: 0.0,
+    };
+    assert!(matches!(w.trace(&shot).0, combat::Target::Soldier(_)));
+    p.cmd.stance = STANCE_CROUCH;
+    p.cmd.shot += 1;
+    p.run(&mut w, 1);
+    assert!(matches!(w.trace(&shot).0, combat::Target::None));
+    let event = w.events.iter().find(|e| e.kind == EV_SHOT).unwrap();
+    assert!((event.from.y - pos.y - 1.05).abs() < 0.001);
+}

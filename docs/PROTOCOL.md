@@ -1,4 +1,4 @@
-# Protokoll (Version 1)
+# Protokoll (Version 2)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
@@ -15,9 +15,10 @@ Jedes Paket beginnt mit `u16 0x5A4B`, `u8 Version`, `u8 Typ`.
 | 12 SNAPSHOT | S→C | 30×/s, siehe unten |
 | 13 ROSTER | S→C | 1×/s: ID, Klasse, Abschüsse, Ausfälle, Name |
 
-**Kommando** (23 Byte, eines je 30-Hz-Schritt): Nummer u32, Tasten u8, yaw f32, pitch f32,
+**Kommando** (24 Byte, eines je 30-Hz-Schritt): Nummer u32, Tasten u8, yaw f32, pitch f32,
 dargestellter Server-Tick f32, dann Zähler für Schuss, Einsteigen, Fähigkeit, Nachladen,
-Neustart sowie die gewünschte Klasse (je u8).
+Neustart, gewünschte Klasse und Haltung (je u8). Haltung enthält den Sprungimpuls (Bit 0)
+und Ducken (Bit 1). Tastenbit 6 bedeutet zu Fuß Zielen, im Fahrzeug Steigen.
 
 **Keine Zuverlässigkeitsschicht nötig:** Kommandos werden viermal wiederholt. Einmal-Aktionen sind
 Zählerstände, auf deren *Änderung* der Server reagiert; das erste Kommando legt die Basis fest.
@@ -26,7 +27,7 @@ Meldung) tragen eine laufende ID, werden in drei Snapshots wiederholt und im Cli
 sie füllen nur den Restplatz bis 1400 Byte.
 
 **Snapshot:** Rundenkopf → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
-Ladezeiten, Fahrzeug/Sitz) → Figuren (12 Byte, Position in 2-cm-Schritten) → Fahrzeuge (18 Byte) →
+Ladezeiten, Fahrzeug/Sitz, vertikale Geschwindigkeit f32, Ducken in Flag-Bit 2) → Figuren (13 Byte, Position in 2-cm-Schritten, Ducken als abschließendes u8) → Fahrzeuge (18 Byte) →
 Ereignisse (17 Byte).
 
 **Vorhersage:** Der Client rechnet die Fußbewegung mit denselben Regeln wie der Server, setzt bei

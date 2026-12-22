@@ -162,6 +162,8 @@ impl World {
             self.vehicles[k].fire_request = 0.0;
         }
         self.soldiers[i].vehicle = Some((k, seat));
+        self.soldiers[i].vy = 0.0;
+        self.soldiers[i].crouching = false;
     }
 
     fn standable(&self, x: f32, z: f32) -> bool {

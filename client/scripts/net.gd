@@ -3,7 +3,7 @@ extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
 const MAGIC := 0x5A4B
-const VERSION := 1
+const VERSION := 2
 
 const HELLO := 1
 const INPUT := 2
@@ -13,7 +13,7 @@ const REJECT := 11
 const SNAPSHOT := 12
 const ROSTER := 13
 
-const ENTITY_BYTES := 12
+const ENTITY_BYTES := 13
 const VEHICLE_BYTES := 18
 const EVENT_BYTES := 17
 
@@ -64,7 +64,7 @@ func send_input(session: int, cmds: Array) -> void:
 		b.put_float(c.yaw)
 		b.put_float(c.pitch)
 		b.put_float(c.view_tick)
-		for key: String in ["shot", "use", "ability", "reload", "restart", "cls"]:
+		for key: String in ["shot", "use", "ability", "reload", "restart", "cls", "stance"]:
 			b.put_u8(int(c[key]) & 0xFF)
 	peer.put_packet(b.data_array)
 
@@ -153,8 +153,8 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (18) + Eigenzustand (25) + Zähler
-	if _left(b) < 45:
+	# Kopf (18) + Eigenzustand (30) + Zähler
+	if _left(b) < 50:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
@@ -181,10 +181,12 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	var flags := b.get_u8()
 	me.alive = (flags & 1) != 0
 	me.in_vehicle = (flags & 2) != 0
+	me.crouching = (flags & 4) != 0
 	me.vehicle = b.get_u8()
 	me.seat = b.get_u8()
 	me.cls = b.get_u8()
 	me.cooldown = b.get_u8() / 10.0
+	me.vy = b.get_float()
 	s.me = me
 
 	var entities := {}
@@ -201,7 +203,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		entities[id] = {
 			"alive": (f & 1) != 0, "bot": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
 			"alert": (f & 32) != 0, "seated": (f & 64) != 0, "rocket": (f & 128) != 0,
-			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch,
+			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "crouching": b.get_u8() != 0,
 		}
 	s.entities = entities
 

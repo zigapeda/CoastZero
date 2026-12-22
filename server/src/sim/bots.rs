@@ -210,7 +210,7 @@ impl World {
         match foe {
             Foe::Soldier(id) => {
                 let s = &self.soldiers[self.index_of(id)?];
-                (s.alive && s.vehicle.is_none()).then(|| s.pos.add(v3(0.0, 1.1, 0.0)))
+                (s.alive && s.vehicle.is_none()).then(|| s.chest())
             }
             Foe::Vehicle(v) => {
                 let v = &self.vehicles[v];
@@ -234,7 +234,7 @@ impl World {
             if o.team != TEAM_PLAYERS || !o.alive || o.vehicle.is_some() || sheltered(o) {
                 continue;
             }
-            let p = o.pos.add(v3(0.0, 1.1, 0.0));
+            let p = o.chest();
             let d = p.sub(eye).len();
             if d > VIEW_RANGE {
                 continue;

@@ -2,10 +2,25 @@
 
 LAN-Koop-Egoshooter (Prototyp): Alle Menschen sind ein Team und nehmen gegen Server-Bots drei
 Ziele ein – Dünenstellung, Fischerdorf Salzbrück, Höhenbatterie Möwenkopf. Szenario, Level,
-Modelle und Texte sind eigens erstellt. Kein Konto, keine Cloud.
+Modelle und Texte sind eigens erstellt. LAN-Spiel ohne Konto. Die Updatesuche nutzt GitHub.
 
 - **Server:** Rust, headless, autoritativ, ohne externe Crates (`server/`)
-- **Client:** Godot 4.8, Compatibility-Renderer, macOS und Windows (`client/`)
+- **Client:** Godot 4.8, Compatibility-Renderer, macOS, Windows und Linux (`client/`)
+
+## Downloads und Updates
+
+Unter [Releases](https://github.com/zigapeda/KuesteZero/releases) das Client-Archiv für
+macOS (Universal), Windows x64 oder Linux x64 herunterladen und vollständig entpacken.
+Der Host braucht zusätzlich das passende Server-Archiv (macOS und Linux jeweils
+x64 oder ARM64, Windows x64). Für einen Raspberry Pi ist ein 64-Bit-Linux erforderlich.
+
+Die Lobby prüft bei jedem Start einer veröffentlichten Version das neueste stabile
+GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt das Paket
+`KuesteZero-4.8.pck` automatisch und vergleicht seine SHA-256-Prüfsumme mit den
+GitHub-Metadaten. **Neu starten** aktiviert das Update, sonst gilt es beim nächsten Start.
+Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updates und mit dem
+ursprünglichen Spielpaket `-- --no-update` an die ausführbare Datei anhängen.
+Bei einem Engine-Wechsel das ganze Client-Archiv laden. Server separat aktualisieren.
 
 ## Spielen
 
@@ -32,6 +47,8 @@ open "build/macos/Kueste Zero.app"
 
 Dann die IP des Hosts eintragen, Name und Klasse wählen, **Beitreten**.
 
+| Linux x64 | `build/KuesteZero-Linux.tar.gz` | entpacken und `./KuesteZero.x86_64` starten |
+
 Die Builds sind nicht mit einem Entwicklerzertifikat signiert:
 
 - **macOS:** Beim ersten Start blockiert Gatekeeper. Systemeinstellungen → Datenschutz & Sicherheit →
@@ -48,8 +65,9 @@ Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level 
 | Taste | Wirkung |
 |---|---|
 | WASD, Shift | laufen, sprinten |
-| Maus, linke Taste | zielen, schießen |
-| rechte Taste | zielen (Scharfschütze: Zielfernrohr) |
+| Leertaste, C oder Strg halten | springen, ducken (halbes Tempo) |
+| Maus, linke Taste | umsehen, schießen |
+| rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Mit Zielfernrohr sind Laufen und Springen gesperrt. |
 | E | ein-/aussteigen (in der Luft: abspringen) |
 | F oder Q | Sanitäter: Teamheilung im Umkreis von 9 m |
 | R | nachladen |
@@ -93,7 +111,7 @@ tools/setup.sh                                 # Godot 4.8 + Export-Vorlagen nac
 Danach:
 
 ```sh
-tools/build.sh      # Server + macOS- und Windows-Client nach build/
+tools/build.sh      # Server + Clients für macOS, Windows und Linux nach build/
 ```
 
 Aus dem Projekt starten, ohne Export:
@@ -113,3 +131,22 @@ tools/measure_client.sh                        # Bildzeiten im Fenster bei 64 Fi
 
 Ergebnisse, Messwerte und offene Punkte: [docs/REPORT.md](docs/REPORT.md).
 Protokoll zwischen Client und Server: [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## GitHub Actions
+
+Pushes auf `main` und Pull Requests starten die Rust-Tests. Unter **Actions → Küste Zero → Run workflow**
+lassen sich alle Builds ohne Veröffentlichung testen. Die Actions-Artefakte bleiben einen Tag verfügbar.
+
+Für ein Release den gewünschten Commit auf GitHub bereitstellen und mit einer neuen,
+aufsteigenden Versionsnummer im Format `vMAJOR.MINOR.PATCH` markieren, zum Beispiel:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Der Tag-Push startet Tests, drei Client- und fünf Server-Builds. Erst wenn alle
+erfolgreich sind, veröffentlicht der Workflow die Archive und das gemeinsame
+Update-Paket. Nur der Release-Job hat Schreibrechte. Da die Clients Spielskripte
+aus Releases laden, den Zugriff auf Tags und Veröffentlichungen auf vertrauenswürdige
+Personen begrenzen. Die Prüfsumme ist keine unabhängige Signatur.

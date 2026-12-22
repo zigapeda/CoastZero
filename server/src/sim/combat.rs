@@ -45,7 +45,7 @@ impl World {
             }
             let p = self.rewound(i, shot.rewind);
             let min = v3(p.x - BODY_HALF, p.y, p.z - BODY_HALF);
-            let max = v3(p.x + BODY_HALF, p.y + 1.85, p.z + BODY_HALF);
+            let max = v3(p.x + BODY_HALF, p.y + 1.85 - s.stance_drop(), p.z + BODY_HALF);
             if let Some(t) = ray_aabb(shot.origin, shot.dir, min, max) {
                 if t < best {
                     best = t;
@@ -76,7 +76,7 @@ impl World {
         self.event(EV_SHOT, shot.shooter, 0, shot.origin, end);
         match target {
             Target::Soldier(i) => {
-                let head = end.y > self.rewound(i, shot.rewind).y + 1.5;
+                let head = end.y > self.rewound(i, shot.rewind).y + 1.5 - self.soldiers[i].stance_drop();
                 let dmg = shot.damage * if head { 1.6 } else { 1.0 };
                 self.damage_soldier(i, dmg, shot.shooter, shot.origin, end);
             }
@@ -128,7 +128,7 @@ impl World {
             if !s.alive || s.team == team || s.vehicle.is_some() {
                 continue;
             }
-            let chest = s.pos.add(v3(0.0, 1.0, 0.0));
+            let chest = s.chest();
             let d = chest.sub(center).len();
             if d > radius || !self.level.line_of_sight(probe, chest) {
                 continue;
@@ -155,7 +155,7 @@ impl World {
         let aiming = s.buttons & BTN_UP != 0;
         let spread = if aiming { w.spread_aim } else { w.spread_hip };
         let (yaw, pitch, pos, id, team) = (s.yaw, s.pitch, s.pos, s.id, s.team);
-        let origin = pos.add(v3(0.0, if s.vehicle.is_some() { 2.0 } else { EYE }, 0.0));
+        let origin = pos.add(v3(0.0, if s.vehicle.is_some() { 2.0 } else { EYE - s.stance_drop() }, 0.0));
         let yaw = yaw + self.rng.range(-spread, spread);
         let pitch = pitch + self.rng.range(-spread, spread);
         let rewind = (self.tick as f32 - view_tick).clamp(0.0, MAX_REWIND_TICKS);

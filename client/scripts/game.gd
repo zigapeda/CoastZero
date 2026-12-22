@@ -31,6 +31,7 @@ var autopilot: Autopilot = null
 ## Nur für den Eingabetest: ohne Fenster lässt sich die Maus nicht fangen.
 var force_captured := false
 
+var sound := preload("res://scripts/sound.gd").new()
 var net := Net.new()
 var level: LevelData
 var view: LevelView
@@ -54,6 +55,15 @@ var render_tick := 0.0
 var yaw := 0.0
 var pitch := 0.0
 var scoped := false
+var ads_blend := 0.0
+var _aiming := false
+var _jump_requested := false
+var _feet := 0.0
+var _prev_feet := 0.0
+var _vy := 0.0
+var _eye := EYE
+const JUMP := 1
+const CROUCH := 2
 var _fire_held := false
 var _aim_held := false
 var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0}
@@ -84,6 +94,7 @@ var stats := {"corrections": 0, "max_error": 0.0, "snapshots": 0, "shots_seen": 
 
 
 func _ready() -> void:
+	add_child(sound)
 	level = LevelData.load_default()
 	view = LevelView.new()
 	add_child(view)
@@ -91,14 +102,13 @@ func _ready() -> void:
 	view.set_stage(0)
 	camera = Camera3D.new()
 	camera.fov = 78.0
-	camera.near = 0.08
+	camera.near = 0.04
 	camera.far = 600.0
 	camera.position = Vector3(0, 30, 130)
 	camera.rotation.x = -0.25
 	add_child(camera)
 	camera.current = true
 	gun = Models.pivot(camera, Vector3(0.2, -0.17, -0.42))
-	gun.scale = Vector3.ONE * 0.55
 	gun.visible = false
 	hud = Hud.new()
 	hud.game = self
@@ -155,6 +165,7 @@ func _process(delta: float) -> void:
 	_update_soldiers(delta)
 	_update_vehicles(delta)
 	_update_camera(delta)
+	sound.update_player(self)
 	_update_effects(delta)
 	banner_t -= delta
 	hit_t -= delta
@@ -248,11 +259,14 @@ func _reconcile() -> void:
 			pitch = 0.0
 		_was_vehicle = vehicle_id
 	var replay := Vector2(server_pos.x, server_pos.z)
+	_feet = server_pos.y
+	_vy = me.vy
 	if predicting:
 		for c: Dictionary in _pending:
-			replay = level.move_infantry(replay, c.yaw, c.buttons, DT)
+			replay = _predict_step(replay, c)
 	if not predicting or not _was_predicting:
 		_pred = replay
+		_prev_feet = _feet
 		_prev_pred = replay
 		_smooth = Vector2.ZERO
 	else:
@@ -271,8 +285,33 @@ func _reconcile() -> void:
 	_was_predicting = predicting
 
 
+## Gleiche Reihenfolge wie auf dem Server, auch beim Wiederholen offener Eingaben.
+func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
+	var buttons: int = cmd.buttons
+	var aiming := (buttons & LevelData.BTN_UP) != 0
+	var locked: bool = aiming and me.cls == 1
+	var crouching: bool = (cmd.stance & CROUCH) != 0
+	var grounded := _vy == 0.0 and _feet <= level.height(pos.y) + 0.001
+	if not locked:
+		if crouching:
+			buttons &= ~LevelData.BTN_SPRINT
+		var speed := 0.5 if crouching else 1.0
+		pos = level.move_infantry(pos, cmd.yaw, buttons, DT * speed)
+		if grounded and (cmd.stance & JUMP) != 0:
+			_vy = 5.5
+			grounded = false
+	var ground := level.height(pos.y)
+	if not grounded:
+		_vy -= 15.0 * DT
+		_feet += _vy * DT
+	if grounded or _feet <= ground:
+		_feet = ground
+		_vy = 0.0
+	return pos
+
+
 func predicted_position() -> Vector3:
-	return Vector3(_pred.x, level.height(_pred.y), _pred.y)
+	return Vector3(_pred.x, _feet, _pred.y)
 
 
 # ---------------------------------------------------------------- Eingabe
@@ -301,6 +340,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).physical_keycode
 		match key:
+			KEY_SPACE:
+				_jump_requested = captured and alive() and not me.in_vehicle
 			KEY_ESCAPE:
 				hud.toggle_menu()
 			KEY_E:
@@ -372,10 +413,19 @@ func _physics_process(_delta: float) -> void:
 		buttons = autopilot.control(self)
 	else:
 		buttons = _keys()
-	scoped = alive() and not me.in_vehicle and me.cls == 1 and (buttons & LevelData.BTN_UP) != 0
+	var on_foot: bool = playing() and alive() and not me.in_vehicle
+	_aiming = on_foot and (buttons & LevelData.BTN_UP) != 0
+	scoped = _aiming and me.cls == 1
+	var stance := 0
+	if on_foot and _captured() and autopilot == null:
+		if _jump_requested:
+			stance |= JUMP
+		if Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C):
+			stance |= CROUCH
+	_jump_requested = false
 	_seq += 1
 	var f32 := PackedFloat32Array([yaw, pitch])
-	var cmd := {"seq": _seq, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class}
+	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class}
 	cmd.merge(_counters)
 	_history.append(cmd)
 	while _history.size() > 4:
@@ -386,7 +436,8 @@ func _physics_process(_delta: float) -> void:
 		_pending.pop_front()
 	_prev_pred = _pred
 	if _was_predicting:
-		_pred = level.move_infantry(_pred, cmd.yaw, buttons, DT)
+		_prev_feet = _feet
+		_pred = _predict_step(_pred, cmd)
 
 
 # ---------------------------------------------------------------- Darstellung
@@ -451,6 +502,7 @@ func _update_soldiers(delta: float) -> void:
 		node.position = pos
 		node.rotation.y = lerp_angle(a.yaw, b.yaw, t)
 		var body: Node3D = node.get_node("Body")
+		body.scale.y = move_toward(body.scale.y, 0.70 if b.crouching and b.alive else 1.0, delta * 3.0)
 		body.rotation.x = 0.0 if b.alive else PI / 2.0
 		body.position.y = 0.0 if b.alive else 0.2
 		rec.mark.visible = b.alive and b.alert
@@ -535,6 +587,10 @@ func _update_camera(delta: float) -> void:
 	var mine: Dictionary = latest.entities.get(my_id, {})
 	var v := my_vehicle()
 	var fov := 78.0
+	if me.in_vehicle or not me.alive or me.cls == 1:
+		ads_blend = 0.0
+	else:
+		ads_blend = move_toward(ads_blend, 1.0 if _aiming else 0.0, delta * 6.0)
 	gun.visible = false
 	if not v.is_empty():
 		var center := vehicle_position(me.vehicle)
@@ -545,13 +601,14 @@ func _update_camera(delta: float) -> void:
 		camera.rotation = Vector3(pitch, yaw, 0)
 	elif me.alive:
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth
-		camera.position = Vector3(p.x, level.height(p.y) + EYE, p.y)
+		var feet := lerpf(_prev_feet, _feet, Engine.get_physics_interpolation_fraction())
+		_eye = move_toward(_eye, 1.05 if me.crouching else EYE, delta * 5.0)
+		camera.position = Vector3(p.x, feet + _eye, p.y)
 		camera.rotation = Vector3(pitch + _recoil * 0.3, yaw, 0)
-		if scoped:
-			fov = 16.0
+		fov = 16.0 if scoped else lerpf(78.0, 62.0, ads_blend)
 		_show_gun(me.cls)
 		gun.visible = not scoped
-		gun.position = Vector3(0.2, -0.17, -0.42 + _recoil * 0.4)
+		gun.position = Models.gun_position(ads_blend, _recoil)
 	else:
 		# Gefallen: Blick von schräg oben auf die eigene Position
 		var pos: Vector3 = mine.get("pos", me.pos)
@@ -566,18 +623,19 @@ func _show_gun(cls: int) -> void:
 	for c in gun.get_children():
 		gun.remove_child(c)
 		c.queue_free()
-	Models.weapon(gun, cls, Vector3.ZERO)
+	Models.weapon(gun, cls, Vector3.ZERO, true)
 	gun.set_meta("cls", cls)
 
 
 func _on_event(e: Dictionary) -> void:
+	sound.on_event(e, self)
 	match e.type:
 		EV_SHOT:
 			stats.shots_seen += 1
 			var from: Vector3 = e.from
 			var heavy: bool = e.b == 1
 			if e.a == my_id and not me.in_vehicle:
-				from = camera.global_transform * Vector3(0.2, -0.16, -0.9)
+				from = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls))
 				_recoil = 0.12 if me.cls == 1 else 0.035
 			_tracer(from, e.to, heavy)
 		EV_HIT:

@@ -1,0 +1,101 @@
+name: Küste Zero
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --manifest-path server/Cargo.toml
+      - name: Validate release tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          n='(0|[1-9][0-9]{0,8})'
+          [[ "$GITHUB_REF_NAME" =~ ^v$n\.$n\.$n$ ]]
+
+  clients:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set client version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          sed -i '' "s/config\/version=\"0.0.0\"/config\/version=\"$version\"/" client/project.godot
+          sed -i '' "s/=\"0.1.0\"/=\"$version\"/" client/export_presets.cfg
+      - run: tools/setup.sh
+      - run: tools/build.sh
+      - name: Test update pack
+        run: .tools/godot/Godot.app/Contents/MacOS/Godot --headless --path client --script res://tests/update_probe.gd
+      - name: Collect clients
+        run: |
+          mkdir dist
+          cp build/macos/KuesteZero.zip dist/KuesteZero-macOS.zip
+          cp build/KuesteZero-{Windows.zip,Linux.tar.gz,4.8.pck} dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clients
+          path: dist/
+          retention-days: 1
+
+  servers:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    strategy:
+      matrix:
+        include:
+          - {os: macos-latest, target: aarch64-apple-darwin, label: macOS-arm64}
+          - {os: macos-latest, target: x86_64-apple-darwin, label: macOS-x64}
+          - {os: windows-latest, target: x86_64-pc-windows-msvc, label: Windows-x64}
+          - {os: ubuntu-latest, target: x86_64-unknown-linux-gnu, label: Linux-x64}
+          - {os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, label: Linux-arm64}
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      PACKAGE: KuesteZero-Server-${{ matrix.label }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add "$TARGET"
+      - run: cargo build --locked --release --manifest-path server/Cargo.toml --bin kz-server --target "$TARGET"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive "server/target/$env:TARGET/release/kz-server.exe" "$env:PACKAGE.zip"
+      - if: runner.os != 'Windows'
+        run: tar -czf "$PACKAGE.tar.gz" -C "server/target/$TARGET/release" kz-server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.label }}
+          path: KuesteZero-Server-*
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: [clients, servers]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --notes "Die PCK-Datei ist für automatische Updates. Zum Spielen das Client-Archiv für dein System entpacken."

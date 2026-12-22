@@ -72,6 +72,11 @@ run() {
 	input)
 		# Tastatur- und Mausereignisse statt Autopilot: der Weg eines Menschen.
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
+		for cls in rifle medic; do
+			start_server input --bots 8 --difficulty 0
+			godot -- --connect="127.0.0.1:$PORT" --class="$cls" --name=Mensch --input-test=1 >"$OUT/input-$cls.log" 2>&1 || status=1
+			stop_server; show "$OUT/input-$cls.log"
+		done
 		start_server input --bots 8 --difficulty 0
 		godot -- --connect="127.0.0.1:$PORT" --class=sniper --name=Mensch --input-test=1 >"$OUT/input.log" 2>&1 || status=1
 		stop_server; show "$OUT/input.log" ;;
