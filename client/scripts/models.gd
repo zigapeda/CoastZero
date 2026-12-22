@@ -291,7 +291,7 @@ static func device(kind: int) -> Node3D:
 
 
 ## Figur mit klar unterscheidbarer Silhouette je Team und Klasse.
-static func soldier(bot: bool, cls: int, rocket: bool, slot := 0) -> Node3D:
+static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true) -> Node3D:
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO, "Body")
 	var cloth := "enemy" if bot else "ally"
@@ -327,7 +327,8 @@ static func soldier(bot: bool, cls: int, rocket: bool, slot := 0) -> Node3D:
 			_:
 				box(body, Vector3(0.38, 0.18, 0.4), Vector3(0, 1.84, 0), "ally")
 				box(body, Vector3(0.36, 0.36, 0.16), Vector3(0, 1.2, 0.24), "wood")
-	weapon(body, cls, Vector3(0.18, 1.2, -0.28), false, slot)
+	if armed:
+		weapon(body, cls, Vector3(0.18, 1.2, -0.28), false, slot)
 	bake(body, ["LegL", "LegR"])
 	return root
 
@@ -374,18 +375,31 @@ static func vehicle(kind: int) -> Node3D:
 			var tail := pivot(body, Vector3(0.3, 1.6, 4.6), "TailRotor")
 			box(tail, Vector3(0.05, 1.5, 0.14), Vector3.ZERO, "dark")
 			box(body, Vector3(0.12, 0.12, 0.9), Vector3(0, 0.4, -2.6), "dark")
-		4, 5:
+		5, 6:
 			cylinder(body, 1.4, 0.35, Vector3(0, 0.18, 0), "dark", 10)
 			cylinder(body, 0.9, 0.95, Vector3(0, 0.65, 0), "steel", 10)
 			var turret := pivot(body, Vector3(0, 1.05, 0), "Turret")
+			box(turret, Vector3(0.9, 0.14, 1.2), Vector3(0, -0.75, 1.25), "dark")
 			box(turret, Vector3(1.8, 0.65, 1.55), Vector3(0, 0.3, 0.18), "hull")
 			var gun := pivot(turret, Vector3(0, 0.65, 0), "Gun")
-			if kind == 4:
+			if kind == 5:
 				box(gun, Vector3(0.35, 0.35, 3.7), Vector3(0, 0, -1.85), "steel")
 				box(gun, Vector3(0.52, 0.52, 0.45), Vector3(0, 0, -3.55), "dark")
 			else:
 				for side: float in [-0.38, 0.38]:
 					box(gun, Vector3(0.2, 0.2, 2.8), Vector3(side, 0, -1.4), "steel")
+		4:  # Flak: Zwillingsgeschütz auf drehbarer Lafette
+			cylinder(body, 0.8, 0.25, Vector3(0, 0.12, 0), "steel", 10)
+			var mount := pivot(body, Vector3(0, 0.25, 0), "Turret")
+			for side in [-1.0, 1.0]:
+				box(mount, Vector3(0.16, 0.8, 0.7), Vector3(0.62 * side, 0.4, 0), "hull")
+			box(mount, Vector3(0.7, 0.12, 0.7), Vector3(0, 0.06, 0.7), "dark")
+			var guns := pivot(mount, Vector3(0, 0.65, 0), "Gun")
+			box(guns, Vector3(1.0, 0.42, 0.9), Vector3.ZERO, "hull")
+			for side in [-0.32, 0.32]:
+				box(guns, Vector3(0.14, 0.14, 2.8), Vector3(side, 0.05, -1.7), "dark")
+				box(guns, Vector3(0.2, 0.2, 0.35), Vector3(side, 0.05, -3.0), "steel")
+				box(guns, Vector3(0.18, 0.4, 0.3), Vector3(side, 0.35, 0.1), "steel")
 		_:  # Flugzeug: Doppeldecker-Silhouette
 			box(body, Vector3(0.9, 0.9, 4.6), Vector3(0, 1.1, 0.2), "hull")
 			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 0.95, -0.4), "sandbag")

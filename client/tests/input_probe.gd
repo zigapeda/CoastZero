@@ -133,6 +133,19 @@ func _run() -> void:
 	_check(not game.hud.menu_open and int(game.me.ammo) == ammo, "kein hängendes Dauerfeuer nach dem Menü")
 
 	if await _board_landing_boat():
+		# Kurz als Flugzeug ausgeben: dort ist die Maus senkrecht umgekehrt.
+		var kind: int = game.my_vehicle().type
+		var pull := InputEventMouseMotion.new()
+		pull.screen_relative = Vector2(0, 40)
+		var turned: Array[float] = []
+		for as_type: int in [kind, 3]:
+			game.my_vehicle().type = as_type
+			game.pitch = 0.0
+			game._unhandled_input(pull)
+			turned.append(game.pitch)
+		game.my_vehicle().type = kind
+		game.pitch = 0.0
+		_check(turned[0] < 0.0 and turned[1] > 0.0, "Maus zurückziehen hebt nur im Flugzeug die Nase")
 		var from: Vector3 = game.my_vehicle().pos
 		_key(KEY_S, true)
 		await _wait(2.0)

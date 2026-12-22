@@ -14,6 +14,7 @@ pub struct MapInfo {
 pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "coast", title: "Küste – Trägerverband und Festung Möwenkopf", text: include_str!("../../client/level/coast.txt") },
     MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", text: include_str!("../../client/level/flusstal.txt") },
+    MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", text: include_str!("../../client/level/flugplatz.txt") },
     MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", text: include_str!("../../client/level/silo.txt") },
 ];
 
@@ -76,6 +77,8 @@ pub struct VehicleSpot {
     pub yaw: f32,
     pub restock_secs: f32,
     pub defender: bool,
+    /// Erst nutzbar, wenn dieses Ziel erobert ist.
+    pub needs: Option<usize>,
 }
 
 /// Höhenraster: `values[iz * nx + ix]`, zwischen den Punkten in zwei Dreiecken je Zelle interpoliert.
@@ -250,10 +253,11 @@ impl Level {
                     let yaw = if p.len() > 4 { num(4)?.to_radians() } else { std::f32::consts::PI };
                     l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, z: num(3)?, yaw })
                 }
-                "vehicle" | "botvehicle" => l.vehicles.push(VehicleSpot {
+                "vehicle" | "botvehicle" | "reservevehicle" => l.vehicles.push(VehicleSpot {
                     kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians(),
-                    restock_secs: if p.len() > 5 { num(5)? } else { 0.0 },
+                    restock_secs: if p[0] == "reservevehicle" { num(5)? } else { 0.0 },
                     defender: p[0] == "botvehicle",
+                    needs: if p[0] == "vehicle" && p.len() > 5 { Some(num(5)? as usize) } else { None },
                 }),
                 // Nur Optik bzw. Anzeige im Client
                 "strip" | "labels" | "paint" | "p" | "prop" => {}
@@ -271,6 +275,9 @@ impl Level {
         }
         if l.objectives.is_empty() || l.objectives.len() > MAX_OBJECTIVES {
             return Err(format!("1 bis {MAX_OBJECTIVES} Ziele nötig"));
+        }
+        if l.vehicles.iter().any(|v| v.needs.is_some_and(|k| k >= l.objectives.len())) {
+            return Err("Fahrzeug hängt an einem unbekannten Ziel".into());
         }
         for stage in 0..l.objectives.len() {
             if [&l.spawns, &l.bot_spawns, &l.guards].iter().any(|list| !list.iter().any(|s| s.stage == stage)) {
@@ -492,7 +499,7 @@ mod tests {
                 assert!(!l.too_deep(s.x, s.z), "{}: Punkt im Wasser: {} {}", m.id, s.x, s.z);
             }
             for v in &l.vehicles {
-                assert!(!l.overlaps_block(v.x, v.z, 2.4), "{}: Fahrzeug in Quader: {} {}", m.id, v.x, v.z);
+                assert!((v.kind == crate::sim::vehicles::KIND_FLAK) == l.overlaps_block(v.x, v.z, 2.4), "{}: Fahrzeug in Quader: {} {}", m.id, v.x, v.z);
             }
         }
         assert_eq!(Level::builtin().objectives.len(), 3);

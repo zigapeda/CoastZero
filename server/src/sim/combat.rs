@@ -45,7 +45,7 @@ impl World {
         let mut best = self.level.raycast(shot.origin, shot.dir, shot.range);
         let mut target = Target::None;
         for (i, s) in self.soldiers.iter().enumerate() {
-            if !s.alive || s.team == shot.team || s.vehicle.is_some() {
+            if !s.alive || s.team == shot.team || self.protected_occupant(s) {
                 continue;
             }
             let p = self.rewound(i, shot.rewind);
@@ -78,9 +78,14 @@ impl World {
     }
 
     pub fn fire(&mut self, shot: Shot) {
+        self.fire_as(shot, 0);
+    }
+
+    /// `style` sagt dem Client, wie der Schuss aussieht (0 Kugel, 2 Flak).
+    pub fn fire_as(&mut self, shot: Shot, style: u8) {
         let (target, dist) = self.trace(&shot);
         let end = shot.origin.add(shot.dir.scale(dist));
-        self.event(EV_SHOT, shot.shooter, 0, shot.origin, end);
+        self.event(EV_SHOT, shot.shooter, style, shot.origin, end);
         match target {
             Target::Soldier(i) => {
                 let head = end.y > self.rewound(i, shot.rewind).y + 1.5 - self.soldiers[i].stance_drop();
@@ -142,7 +147,7 @@ impl World {
         let probe = center.add(v3(0.0, 0.3, 0.0));
         for i in 0..self.soldiers.len() {
             let s = &self.soldiers[i];
-            if !s.alive || s.team == team || s.vehicle.is_some() {
+            if !s.alive || s.team == team || self.protected_occupant(s) {
                 continue;
             }
             let chest = s.chest();

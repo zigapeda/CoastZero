@@ -540,7 +540,7 @@ fn head_shots_deal_more_damage_and_are_reported() {
 
 #[test]
 fn ordered_mode_offers_the_base_and_captured_objectives() {
-    for map in ["coast", "flusstal"] {
+    for map in MAPS.iter().map(|m| m.id) {
         let mut w = world(Config { capture_secs: 1.0, map, ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let ids = |w: &World| w.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>();
@@ -991,22 +991,214 @@ fn aiming_and_crouching_override_sprint() {
 }
 
 #[test]
-fn flusstal_can_be_won_and_every_objective_adds_a_spawn() {
-    let mut w = world(Config { capture_secs: 1.0, map: "flusstal", ..quiet() });
-    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    let n = w.level.objectives.len();
-    assert_eq!(n, 5);
-    for k in 0..n {
-        assert_eq!((w.round.stage, w.rally_groups().len()), (k, k + 1));
-        stand_on_objective(&mut w, &mut p, k);
-        p.run(&mut w, 40);
+fn grid_maps_can_be_won_and_every_objective_adds_a_spawn() {
+    for map in ["flusstal", "flugplatz"] {
+        let mut w = world(Config { capture_secs: 1.0, map, ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let n = w.level.objectives.len();
+        assert_eq!(n, if map == "flusstal" { 5 } else { 4 });
+        for k in 0..n {
+            assert_eq!((w.round.stage, w.rally_groups().len()), (k, k + 1), "{map}");
+            stand_on_objective(&mut w, &mut p, k);
+            p.run(&mut w, 40);
+        }
+        assert_eq!(w.round.phase, round::Phase::Won, "{map}");
     }
-    assert_eq!(w.round.phase, round::Phase::Won);
+}
+
+/// Jeder Posten, Sammel- und Nachschubpunkt hängt zusammen, auch durch Tore und Hallen.
+#[test]
+fn every_post_on_the_airfield_is_reachable_from_the_base() {
+    let w = world(Config { map: "flugplatz", ..quiet() });
+    let l = &w.level;
+    let base = l.spawns.iter().find(|s| s.stage == 0).unwrap();
+    for g in 0..l.guards.len() {
+        for from in l.bot_spawns.iter().chain([base]) {
+            let (mut x, mut z) = (from.x, from.z);
+            for _ in 0..600 {
+                (x, z) = w.nav.next_step(g, x, z);
+            }
+            assert!((x - l.guards[g].x).hypot(z - l.guards[g].z) < 3.0, "Posten {g} von {} {}", from.x, from.z);
+        }
+    }
+}
+
+#[test]
+fn airfield_planes_unlock_with_their_objective_and_take_off() {
+    let w = world(Config { map: "flugplatz", ..quiet() });
+    let planes: Vec<usize> = (0..w.vehicles.len()).filter(|k| w.vehicles[*k].kind == vehicles::KIND_PLANE).collect();
+    assert_eq!(planes.len(), 2);
+    for k in planes {
+        let mut w = world(Config { map: "flugplatz", ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let home = w.vehicles[k].home;
+        p.place(&mut w, home.x, home.z);
+        p.cmd.use_ += 1;
+        p.run(&mut w, 1);
+        assert!(p.me(&w).vehicle.is_none(), "vor dem Rollfeld gesperrt");
+        assert!(w.events.iter().any(|e| e.kind == EV_MESSAGE && e.b == MSG_LOCKED));
+        w.round.done[home.needs.unwrap()] = true;
+        p.cmd.use_ += 1;
+        p.cmd.yaw = home.yaw;
+        p.cmd.pitch = 0.3;
+        p.cmd.buttons = BTN_FWD;
+        p.run(&mut w, 150);
+        let v = &w.vehicles[k];
+        assert!(v.alive && v.occupied() && v.pos.y > home_height(&w, k) + 12.0, "{:?}", v.pos);
+    }
+}
+
+#[test]
+fn both_airfield_helicopters_are_free_from_the_start() {
+    let mut w = world(Config { map: "flugplatz", ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let helis: Vec<VehicleSpot> = w.vehicles.iter().filter(|v| v.kind == vehicles::KIND_HELI).map(|v| v.home).collect();
+    assert_eq!(helis.len(), 2);
+    for heli in helis {
+        p.place(&mut w, heli.x + 3.0, heli.z);
+        for inside in [true, false] {
+            p.cmd.use_ += 1;
+            p.run(&mut w, 1);
+            assert_eq!(p.me(&w).vehicle.is_some(), inside);
+        }
+    }
+}
+
+/// Fliegt ein besetztes Flugzeug fest über einen Ort und liefert den Schaden nach `ticks`.
+fn hover_damage(w: &mut World, p: &mut Pilot, k: usize, at: V3, ticks: usize) -> f32 {
+    let full = w.vehicles[k].hp;
+    for _ in 0..ticks {
+        w.vehicles[k].pos = at;
+        w.vehicles[k].speed = 30.0;
+        p.run(w, 1);
+        if !w.vehicles[k].alive {
+            return full;
+        }
+    }
+    full - w.vehicles[k].hp
+}
+
+#[test]
+fn flak_crews_board_before_shooting_at_aircraft() {
+    for manned in [true, false] {
+        let mut w = world(Config { map: "flugplatz", ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        w.round.done[2] = true;
+        let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+        let gun = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_FLAK).unwrap();
+        let at = w.vehicles[gun].pos;
+        if manned {
+            let guard = w.level.guards.iter().find(|g| w.mans_flak(**g) && (g.x - at.x).hypot(g.z - at.z) < 5.0).copied().unwrap();
+            let i = add_bot_at(&mut w, guard.x, guard.z);
+            // Nur die Flak zählt, nicht das Gewehr des Schützen.
+            w.soldiers[i].bot.as_mut().unwrap().rocket_cd = 1e6;
+        }
+        let dealt = hover_damage(&mut w, &mut p, k, at.add(v3(30.0, 30.0, 30.0)), 90);
+        let bursts = w.events.iter().filter(|e| e.kind == EV_SHOT && e.b == 2).count();
+        assert_eq!(bursts > 0, manned, "{bursts} Schüsse");
+        assert_eq!(dealt > 60.0, manned, "Schaden {dealt}");
+        assert_eq!(w.vehicle_team(gun) == Some(TEAM_BOTS), manned);
+    }
+}
+
+#[test]
+fn ordinary_rifle_fire_can_disable_an_emplacement_by_hitting_its_gunner() {
+    for (map, kind) in [("coast", vehicles::KIND_CANNON), ("coast", vehicles::KIND_AA), ("flugplatz", vehicles::KIND_FLAK)] {
+        let mut w = world(Config { map, ..quiet() });
+        let p = Pilot::join(&mut w, "A", Class::Rifle);
+        let gun = w.vehicles.iter().position(|v| v.kind == kind).unwrap();
+        let at = w.vehicles[gun].pos;
+        let gunner = add_bot_at(&mut w, at.x + 2.0, at.z);
+        assert!(w.board_vehicle(gunner, gun));
+        w.step_vehicles();
+        let head = w.soldiers[gunner].pos.add(v3(0.0, 1.65, 0.0));
+        let from = (0..16).map(|k| head.add(v3((k as f32 * 0.4).cos() * 7.0, 0.0, (k as f32 * 0.4).sin() * 7.0)))
+            .find(|at| w.level.line_of_sight(*at, head)).unwrap();
+        let shot = combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin: from, dir: head.sub(from).norm(),
+            range: 10.0, damage: 100.0, rewind: 0.0, vehicle_damage: 0.0 };
+        assert!(matches!(w.trace(&shot).0, combat::Target::Soldier(i) if i == gunner));
+        w.fire(shot);
+        assert!(!w.soldiers[gunner].alive && w.soldiers[gunner].vehicle.is_none());
+        assert!(w.vehicles[gun].alive && !w.vehicles[gun].occupied());
+    }
+}
+
+#[test]
+fn a_player_can_man_the_flak_and_hit_bots() {
+    let mut w = world(Config { map: "flugplatz", ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_FLAK);
+    let muzzle = w.vehicles[k].pos.add(v3(0.0, vehicles::muzzle_height(vehicles::KIND_FLAK), 0.0));
+    // Freies Schussfeld suchen
+    let (x, z) = (0..64)
+        .map(|i| (i as f32 * 0.4, 8.0 + (i % 7) as f32))
+        .map(|(a, r)| (muzzle.x + a.cos() * r, muzzle.z + a.sin() * r))
+        .find(|(x, z)| !w.level.overlaps_block(*x, *z, 1.0) && w.level.line_of_sight(muzzle, v3(*x, w.level.height(*x, *z) + 1.2, *z)) && yaw_pitch_to(muzzle, v3(*x, w.level.height(*x, *z) + 1.2, *z)).1 > -0.12)
+        .unwrap();
+    let bot = add_bot_at(&mut w, x, z);
+    w.cfg.difficulty = 0;
+    let (yaw, pitch) = yaw_pitch_to(muzzle, w.soldiers[bot].chest());
+    p.cmd.yaw = yaw;
+    p.cmd.pitch = pitch;
+    p.cmd.buttons = BTN_FIRE;
+    p.run(&mut w, 90);
+    assert_eq!(p.me(&w).kills, 1);
+    p.cmd.buttons = 0;
+    p.cmd.use_ += 1;
+    p.run(&mut w, 1);
+    assert!(p.me(&w).vehicle.is_none() && p.me(&w).alive);
+}
+
+/// Zehn Gewehrschützen dürfen ein startendes Flugzeug nicht vor dem Abheben zerlegen.
+#[test]
+fn a_plane_survives_rifle_fire_during_takeoff() {
+    let mut w = world(Config { bots: 10, difficulty: 2, ..Config::default() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+    let at = w.vehicles[k].pos;
+    for (n, i) in (0..w.soldiers.len()).filter(|i| w.soldiers[*i].bot.is_some()).collect::<Vec<_>>().into_iter().enumerate() {
+        let (x, z) = (at.x + 12.0, at.z - 9.0 + n as f32 * 2.0);
+        let y = w.level.height(x, z);
+        w.soldiers[i].pos = v3(x, y, z);
+        w.soldiers[i].bot.as_mut().unwrap().rocket = false;
+    }
+    p.run(&mut w, 30 * 8);
+    let hp = w.vehicles[k].hp;
+    assert!(w.vehicles[k].alive && hp > 450.0 && hp < 700.0, "noch {hp}");
+}
+
+fn home_height(w: &World, k: usize) -> f32 {
+    w.level.height(w.vehicles[k].home.x, w.vehicles[k].home.z)
 }
 
 #[test]
 fn flusstal_bots_reach_their_posts_and_stay_out_of_the_river() {
-    let mut w = world(Config { bots: 20, difficulty: 0, map: "flusstal", ..Config::default() });
+    bots_reach_their_posts("flusstal");
+}
+
+#[test]
+fn airfield_bots_reach_their_posts() {
+    bots_reach_their_posts("flugplatz");
+}
+
+/// Voll besetzt an allen Zielen zugleich: niemand bleibt an Zäunen oder Hallen hängen.
+#[test]
+fn a_full_airfield_garrison_reaches_every_post() {
+    let mut w = world(Config { bots: MAX_BOTS, ..free("flugplatz") });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let total = w.soldiers.iter().filter(|s| s.bot.is_some()).count();
+    for i in 0..w.soldiers.len() {
+        if w.soldiers[i].bot.is_some() {
+            w.kill(i, 0);
+        }
+    }
+    p.run(&mut w, 30 * 130);
+    let guarding = w.soldiers.iter().filter(|s| s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Guard) && s.alive).count();
+    assert!(total >= 40 && guarding + 2 >= total, "nur {guarding} von {total} auf Posten");
+}
+
+fn bots_reach_their_posts(map: &'static str) {
+    let mut w = world(Config { bots: 20, difficulty: 0, map, ..Config::default() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     for i in 0..w.soldiers.len() {
         if w.soldiers[i].bot.is_some() {

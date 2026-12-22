@@ -266,7 +266,7 @@ impl World {
         match foe {
             Foe::Soldier(id) => {
                 let s = &self.soldiers[self.index_of(id)?];
-                (s.alive && s.vehicle.is_none()).then(|| s.chest())
+                (s.alive && !self.protected_occupant(s)).then(|| s.chest())
             }
             Foe::Vehicle(v) => {
                 let vehicle = &self.vehicles[v];
@@ -286,7 +286,7 @@ impl World {
             p.stage == 0 && (p.x - o.pos.x).hypot(p.z - o.pos.z) < SPAWN_SHELTER
         });
         for o in &self.soldiers {
-            if o.team != TEAM_PLAYERS || !o.alive || o.vehicle.is_some() || sheltered(o) {
+            if o.team != TEAM_PLAYERS || !o.alive || self.protected_occupant(o) || sheltered(o) {
                 continue;
             }
             let p = o.chest();
@@ -359,7 +359,9 @@ impl World {
             }
         }
         if let Some((vehicle, 0)) = self.soldiers[i].vehicle {
-            self.bot_drive(i, vehicle);
+            if self.vehicles[vehicle].kind != vehicles::KIND_FLAK {
+                self.bot_drive(i, vehicle);
+            }
             return;
         }
         let mode = self.soldiers[i].bot.as_ref().unwrap().mode;
@@ -585,9 +587,8 @@ impl World {
             1 => 7.0,
             _ => 11.0,
         };
-        // Gegen gepanzerte Fahrzeuge richtet das Gewehr nichts aus.
         let vehicle_damage = match foe {
-            Foe::Vehicle(v) if self.vehicles[v].kind != vehicles::KIND_TANK && diff > 0 => 4.0,
+            Foe::Vehicle(v) if diff > 0 => vehicles::rifle_damage(self.vehicles[v].kind),
             Foe::Vehicle(_) => 0.001,
             _ => 0.0,
         };
@@ -639,7 +640,9 @@ impl World {
         let spot = self.level.guards[self.bot_destination(i).0];
         let (target, t) = (b.last_known, b.mode_t);
         let leashed = (s.pos.x - spot.x).hypot(s.pos.z - spot.z) > LEASH;
-        let arrived = if leashed || t > 7.0 {
+        // Flakschützen bleiben am Geschütz, statt einem Flugzeug nachzulaufen.
+        let gunner = matches!(b.foe, Some(Foe::Vehicle(_))) && self.mans_flak(spot);
+        let arrived = if leashed || gunner || t > 7.0 {
             true
         } else if t > 0.8 {
             self.bot_walk(i, target.x, target.z)

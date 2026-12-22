@@ -62,7 +62,7 @@ den gebauten Server in `build\server\` und Godot 4.8 in `.tools\godot\`.
 
 ### Map und Modus wählen
 
-Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal` und `--mode ordered|free`
+Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal|flugplatz|silo` und `--mode ordered|free`
 entfallen die Fragen. Die Clients übernehmen beides automatisch.
 
 | Modus | Regeln |
@@ -74,9 +74,11 @@ entfallen die Fragen. Die Clients übernehmen beides automatisch.
 |---|---|
 | `coast` | A Strandkopf → B Westbunker → C Ostbunker |
 | `flusstal` | A Dorf → B Steinbrücke → C Burgruine → D Waldlager → E Depot. Der Fluss ist nur über drei Brücken passierbar |
+| `flugplatz` | A Flakstellung → D Lager → B Rollfeld → C Höhenposten. Je ein Hubschrauber steht am blauen und am roten Heliport. Die zwei Flugzeuge am Südende der Landebahn sind erst nach Einnahme von B nutzbar |
+| `silo` | A Talposten → B Nordkehre → C Antennenfeld → D Bunkertor → E Leitstand. Der Weg führt in einer Spirale um ein Felsmassiv hinauf; graue Steilhänge sind nicht begehbar. Nur `ordered` |
 
-**Flusstal ändern:** Werte in `tools/make_flusstal.py` anpassen (`CELL_M` ist der Maßstab), dann
-`python tools/make_flusstal.py vorschau.png` und den Server neu bauen.
+**Flusstal oder Flugplatz ändern:** Werte in `tools/make_flusstal.py` bzw. `tools/make_flugplatz.py` anpassen
+(`CELL_M` ist der Maßstab), dann etwa `python tools/make_flugplatz.py vorschau.png` und den Server neu bauen.
 
 **Küste:** Die Angreifer starten auf dem Flugzeugträger. Auf dem Flugdeck stehen ein Flugzeug und ein
 Hubschrauber, an den Seiten liegen zwei Landungsboote. Sobald ein Startplatz frei ist, kann dort nach
@@ -84,14 +86,18 @@ Hubschrauber, an den Seiten liegen zwei Landungsboote. Sobald ein Startplatz fre
 Zwei Aufgänge führen vom Strand zu den begehbaren Bunkern. Hinter ihnen liegt der gegnerische
 Nachschubstützpunkt außerhalb der Einnahmeziele. Festgeschütze und Flak auf Schiffen und an Bunkern
 lassen sich mit E besetzen, mit der Maus richten und per Linksklick abfeuern.
+Die Bediener stationärer Geschütze stehen offen an der Lafette und können direkt getroffen werden.
 
 **Küste ändern:** `tools/make_coast.mjs` bearbeiten, `node tools/make_coast.mjs` ausführen und den Server neu bauen.
+
+**Silo ändern:** `tools/make_silo.mjs` bearbeiten, `node tools/make_silo.mjs` ausführen und den Server neu bauen.
 
 **Sounds ändern:** Die Aufnahmen in `client/sounds/` stammen von ElevenLabs. Zum Neuerzeugen
 `.env.example` als `.env` kopieren, dort den API-Schlüssel eintragen (die Datei bleibt lokal),
 die Beschreibung in `tools/make_sounds.py` anpassen und zum Beispiel
 `python tools/make_sounds.py --force rifle` ausführen. Das kostet Credits und braucht `numpy`.
-**Eigene Map:** Textdatei nach `client/level/` legen und in `MAPS` in `server/src/level.rs` eintragen.
+**Eigene Map:** Textdatei nach `client/level/` legen und in `MAPS` in `server/src/level.rs`
+sowie `TITLES` in `client/scripts/level_data.gd` eintragen.
 
 ### Clients lokal weitergeben
 
@@ -154,7 +160,9 @@ raucht ein Fahrzeug, unter 25 % Zustand brennt es sichtbar; Schaden entsteht dad
 Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken; im Panzer feuert
 die linke Maustaste die Kanone und die rechte das Turm-MG gegen Fußtruppen. **Hubschrauber** WASD fliegen,
 Leertaste steigen, C sinken. **Flugzeug** W halten (hebt am Ende der Anlaufstrecke selbst ab),
-dann mit der Maus lenken, S langsamer; landen kann es nicht, mit E springt man ab.
+dann mit der Maus lenken wie mit einem Steuerknüppel (zurückziehen steigt, vorschieben sinkt), S langsamer; landen kann es nicht, mit E springt man ab.
+**Flak** (Flugplatz) mit E bemannen, Maus richten, Schießen halten. Unbemannte Geschütze bedient ein
+danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber; ohne ihn schweigen sie.
 
 ### Regeln
 
