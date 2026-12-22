@@ -11,7 +11,7 @@ use coastzero_server::sim::{Config, DT, MAX_BOTS, MAX_HUMANS};
 
 const HELP: &str = "Coast Zero – LAN-Server
 
-  --map NAME         Map: coast oder flusstal (ohne Angabe fragt der Server
+  --map NAME         Map: coast, flusstal oder flugplatz (ohne Angabe fragt der Server
                      im Terminal nach, sonst coast)
   --mode NAME        ordered = Ziele nacheinander (Standard), free = Reihenfolge
                      frei, alle Ziele gleichzeitig offen (fragt ebenfalls nach)

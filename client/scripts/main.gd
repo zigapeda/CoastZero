@@ -164,8 +164,8 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 	var host_row := HBoxContainer.new()
 	column.add_child(host_row)
 	var map := OptionButton.new()
-	map.add_item("Küste")
-	map.add_item("Flusstal")
+	for title: String in LevelData.TITLES.values():
+		map.add_item(title)
 	host_row.add_child(map)
 	var mode := OptionButton.new()
 	mode.add_item("Reihenfolge")
@@ -175,7 +175,7 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 	host.text = "Server starten & beitreten"
 	host.pressed.connect(func() -> void:
 		host.disabled = true
-		await _start_host(["coast", "flusstal"][map.selected], ["ordered", "free"][mode.selected])
+		await _start_host(LevelData.TITLES.keys()[map.selected], ["ordered", "free"][mode.selected])
 		host.disabled = false)
 	host_row.add_child(host)
 

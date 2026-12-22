@@ -42,6 +42,8 @@ SOUNDS = {
     "pistol": (GUN.format("9 mm pistol gunshot"), 0.8, 0.6, "shot"),
     "mg": (GUN.format("heavy vehicle-mounted machine gun shot, deep and mechanical"), 0.8, 0.5, "shot"),
     "cannon": ("Single tank main gun firing, massive deep boom with pressure wave, outdoors, one shot, no music", 2.2, 2.0, "shot"),
+    "flak": (GUN.format("40 mm anti-aircraft autocannon shot, hard metallic crack with deep punch and heavy recoil clank"), 1.0, 0.7, "shot"),
+    "flakburst": ("Single anti-aircraft flak shell bursting high in the air, short dull airburst crack, distant, no debris, no music", 1.2, 0.9, "shot"),
     "reload": ("Reloading an assault rifle: magazine out, new magazine in, bolt released, close, dry, no gunshot", 1.6, 1.5, "shot"),
     "blast1": ("Single grenade explosion outdoors, deep punch with falling debris, no music", 2.2, 2.0, "shot"),
     "blast2": ("Single high explosive blast nearby, sharp crack and low rumble, dirt raining down, no music", 2.2, 2.0, "shot"),

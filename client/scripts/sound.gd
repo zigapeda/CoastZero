@@ -5,7 +5,7 @@ extends Node
 const RATE := 22050
 const SOUNDS := [
 	"step1", "step2", "step3", "step4", "splash1", "splash2", "land", "reload",
-	"rifle", "sniper", "smg", "carbine", "pistol", "mg", "cannon",
+	"rifle", "sniper", "smg", "carbine", "pistol", "mg", "cannon", "flak", "flakburst",
 	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap",
 ]
 const LOOPS := ["weld", "tank", "boat", "heli", "plane"]
@@ -169,6 +169,9 @@ func on_event(e: Dictionary, game: Game) -> void:
 			var key: String = GUNS[clampi(shooter.get("cls", 0), 0, 3)]
 			if e.b == 1:
 				key = "cannon"
+			elif e.b == 2:
+				key = "flak"
+				_world("flakburst", e.to, -7.0, _rng.randf_range(0.88, 1.12))
 			elif shooter.get("seated", false) or (mine and game.me.in_vehicle):
 				key = "mg"
 			elif shooter.get("slot", 0) == 1:
@@ -177,7 +180,7 @@ func on_event(e: Dictionary, game: Game) -> void:
 			if mine:
 				_local(key, -6 if key == "cannon" else -10, pitch)
 			else:
-				_world(key, e.from, -6.0 if key == "cannon" else -11.0, pitch)
+				_world(key, e.from, {"cannon": -6.0, "flak": -8.0}.get(key, -11.0), pitch)
 		Game.EV_EXPLOSION:
 			# Ohne Verursacher ist es ein zerstörtes Fahrzeug (destroy_vehicle im Server).
 			if e.a == 0:

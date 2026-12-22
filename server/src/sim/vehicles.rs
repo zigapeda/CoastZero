@@ -1,4 +1,4 @@
-//! Arcade-Fahrzeuge: Landungsboot, Panzer, Hubschrauber, Flugzeug. Rein serverseitig simuliert.
+//! Arcade-Fahrzeuge: Landungsboot, Panzer, Hubschrauber, Flugzeug und die feste Flak. Rein serverseitig simuliert.
 
 use super::combat::Shot;
 use super::*;
@@ -7,6 +7,8 @@ pub const KIND_BOAT: u8 = 0;
 pub const KIND_TANK: u8 = 1;
 pub const KIND_HELI: u8 = 2;
 pub const KIND_PLANE: u8 = 3;
+/// Festes Geschütz: Menschen steigen ein, sonst bedient es ein danebenstehender Bot gegen Luftziele.
+pub const KIND_FLAK: u8 = 4;
 
 pub const PLANE_TAKEOFF: f32 = 22.0;
 const PLANE_MAX: f32 = 38.0;
@@ -15,6 +17,14 @@ const ENTER_REACH: f32 = 2.2;
 /// Turm-MG des Panzers gegen Fußtruppen, unabhängig von der Kanone.
 const MG_INTERVAL: f32 = 0.1;
 const MG_DAMAGE: f32 = 18.0;
+/// Die Flak steht auf einem Betonsockel dieser Höhe.
+const FLAK_BASE: f32 = 1.0;
+const FLAK_RANGE: f32 = 130.0;
+const FLAK_CREW_REACH: f32 = 5.0;
+const FLAK_BOT_INTERVAL: f32 = 0.25;
+const FLAK_SPREAD: f32 = 0.03;
+/// Kennzeichen für Flakfeuer in `Event::b` von EV_SHOT.
+const SHOT_FLAK: u8 = 2;
 
 pub struct Spec {
     pub hp: f32,
@@ -30,7 +40,18 @@ pub fn spec(kind: u8) -> Spec {
         KIND_BOAT => Spec { hp: 400.0, seats: 6, radius: 2.4, height: 1.8, interval: 0.16, damage: 14.0 },
         KIND_TANK => Spec { hp: 600.0, seats: 3, radius: 2.3, height: 2.6, interval: 2.5, damage: 140.0 },
         KIND_HELI => Spec { hp: 300.0, seats: 4, radius: 2.2, height: 2.6, interval: 0.1, damage: 16.0 },
-        _ => Spec { hp: 250.0, seats: 1, radius: 2.4, height: 2.0, interval: 0.09, damage: 16.0 },
+        KIND_FLAK => Spec { hp: 500.0, seats: 1, radius: 1.4, height: 1.8, interval: 0.2, damage: 30.0 },
+        _ => Spec { hp: 700.0, seats: 1, radius: 2.4, height: 2.0, interval: 0.09, damage: 16.0 },
+    }
+}
+
+/// Schaden eines Gewehrtreffers der Bots: gegen den Panzer nichts, gegen Flugzeug und Flak wenig.
+pub fn rifle_damage(kind: u8) -> f32 {
+    match kind {
+        KIND_TANK => 0.001,
+        KIND_PLANE => 1.0,
+        KIND_FLAK => 1.5,
+        _ => 4.0,
     }
 }
 
@@ -62,7 +83,7 @@ pub struct Vehicle {
 
 impl Vehicle {
     pub fn new(home: VehicleSpot, level: &Level) -> Vehicle {
-        let y = if home.kind == KIND_BOAT { level.height(home.x, home.z).max(0.0) } else { level.height(home.x, home.z) };
+        let y = if home.kind == KIND_BOAT { level.height(home.x, home.z).max(0.0) } else { level.height(home.x, home.z) + if home.kind == KIND_FLAK { FLAK_BASE } else { 0.0 } };
         Vehicle {
             kind: home.kind,
             home,
@@ -156,6 +177,10 @@ impl World {
             .filter(|(d, _)| *d <= ENTER_REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, k)) = best else { return };
+        if self.vehicles[k].home.needs.is_some_and(|goal| !self.round.done[goal]) {
+            self.event(EV_MESSAGE, id, MSG_LOCKED, pos, pos);
+            return;
+        }
         let Some(seat) = self.vehicles[k].seats.iter().position(|s| s.is_none()) else {
             self.event(EV_MESSAGE, id, MSG_SEAT_FULL, pos, pos);
             return;
@@ -287,6 +312,7 @@ impl World {
                 KIND_BOAT => self.step_boat(k),
                 KIND_TANK => self.step_tank(k),
                 KIND_HELI => self.step_heli(k),
+                KIND_FLAK => self.step_flak(k),
                 _ => self.step_plane(k),
             }
             if !self.vehicles[k].alive {
@@ -485,6 +511,56 @@ impl World {
         }
     }
 
+    /// Bot, der gerade neben dieser Flak steht und sie bedienen kann.
+    fn flak_gunner(&self, k: usize) -> Option<u8> {
+        let p = self.vehicles[k].pos;
+        self.soldiers.iter().find(|s| s.alive && s.bot.is_some() && s.pos.sub(p).len_xz() < FLAK_CREW_REACH).map(|s| s.id)
+    }
+
+    /// Gehört dieser Wachposten zu einer Flak? Solche Bots laufen Luftzielen nicht hinterher.
+    pub fn mans_flak(&self, spot: Spot) -> bool {
+        self.vehicles.iter().any(|v| v.kind == KIND_FLAK && (v.pos.x - spot.x).hypot(v.pos.z - spot.z) < FLAK_CREW_REACH)
+    }
+
+    fn step_flak(&mut self, k: usize) {
+        let v = &self.vehicles[k];
+        if v.seats[0].is_some() {
+            let v = &mut self.vehicles[k];
+            v.turret_yaw = turn_towards(v.turret_yaw, v.aim_yaw, 3.0 * DT);
+            v.gun_pitch = v.aim_pitch.clamp(-0.12, 1.4);
+            v.pitch = v.gun_pitch;
+            return;
+        }
+        let Some(gunner) = self.flak_gunner(k) else { return };
+        let muzzle = v.pos.add(v3(0.0, muzzle_height(KIND_FLAK), 0.0));
+        let target = self
+            .vehicles
+            .iter()
+            .filter(|a| (a.kind == KIND_PLANE || a.kind == KIND_HELI) && a.alive && a.occupied())
+            .filter(|a| a.pos.y - self.level.height(a.pos.x, a.pos.z).max(0.0) > 3.0)
+            .map(|a| (a.aim_point().sub(muzzle).len(), a.aim_point(), a.kind))
+            .filter(|(d, p, _)| *d <= FLAK_RANGE && self.level.line_of_sight(muzzle, *p))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((dist, point, kind)) = target else { return };
+        let (yaw, pitch) = yaw_pitch_to(muzzle, point);
+        let v = &mut self.vehicles[k];
+        v.turret_yaw = turn_towards(v.turret_yaw, yaw, 1.6 * DT);
+        v.gun_pitch = approach(v.gun_pitch, pitch.clamp(-0.12, 1.4), 1.2 * DT);
+        v.pitch = v.gun_pitch;
+        if v.cooldown > 0.0 || wrap_angle(v.turret_yaw - yaw).abs() > 0.1 || (v.gun_pitch - pitch).abs() > 0.1 {
+            return;
+        }
+        v.cooldown = FLAK_BOT_INTERVAL + v.cooldown.max(-DT);
+        let damage = match self.cfg.difficulty {
+            0 => 0.001,
+            1 => 22.0,
+            _ => 35.0,
+        } * if kind == KIND_HELI { 0.5 } else { 1.0 };
+        let dir = dir_from(yaw + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD), pitch + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD));
+        // Die Granate zerlegt sich auf Höhe des Ziels, auch wenn sie danebengeht.
+        self.fire_as(Shot { shooter: gunner, team: TEAM_BOTS, origin: muzzle, dir, range: dist + 3.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage }, SHOT_FLAK);
+    }
+
     fn tank_mg(&mut self, k: usize) {
         let v = &mut self.vehicles[k];
         let Some(driver) = v.seats[0] else { return };
@@ -516,7 +592,7 @@ impl World {
         v.cooldown = s.interval + v.cooldown.max(-DT);
         v.fire_request = 0.0;
         let (yaw, pitch) = match v.kind {
-            KIND_TANK => (v.turret_yaw, v.gun_pitch),
+            KIND_TANK | KIND_FLAK => (v.turret_yaw, v.gun_pitch),
             KIND_PLANE => (v.yaw, v.pitch),
             _ => (v.aim_yaw, v.aim_pitch),
         };
@@ -534,7 +610,7 @@ impl World {
         } else {
             let spread = 0.012;
             let dir = dir_from(yaw + self.rng.range(-spread, spread), pitch + self.rng.range(-spread, spread));
-            self.fire(Shot { dir, ..shot });
+            self.fire_as(Shot { dir, ..shot }, if kind == KIND_FLAK { SHOT_FLAK } else { 0 });
         }
         if let Some(i) = self.index_of(driver) {
             self.soldiers[i].fired_t = 0.0;
@@ -548,6 +624,7 @@ pub fn muzzle_height(kind: u8) -> f32 {
         KIND_TANK => 2.2,
         KIND_HELI => 0.4,
         KIND_PLANE => 1.0,
+        KIND_FLAK => 0.9,
         _ => 2.0,
     }
 }
