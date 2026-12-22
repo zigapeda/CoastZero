@@ -651,25 +651,24 @@ func _update_soldiers(delta: float) -> void:
 			spot.modulate = Color(1.0, 0.3, 0.2)
 			spot.position = Vector3(0, 1.2, 0)
 			node.add_child(spot)
-			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "gunner": gunner, "phase": 0.0, "last": b.pos}
+			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "gunner": gunner, "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
 		node.visible = id != my_id and (not b.seated or gunner)
 		node.position = pos
 		node.rotation.y = lerp_angle(a.yaw, b.yaw, t)
-		var body: Node3D = node.get_node("Body")
-		body.scale.y = move_toward(body.scale.y, 0.70 if b.crouching and b.alive else 1.0, delta * 3.0)
+		var body: Models.SoldierRig = node.get_node("Body")
 		body.rotation.x = 0.0 if b.alive else PI / 2.0
 		body.position.y = 0.0 if b.alive else 0.2
 		rec.mark.visible = b.alive and b.alert
 		rec.spot.visible = b.alive and b.spotted
-		var speed: float = Vector2(pos.x - rec.last.x, pos.z - rec.last.z).length() / maxf(delta, 0.001)
+		var moved: Vector3 = (pos - rec.last) / maxf(delta, 0.001)
 		rec.last = pos
-		rec.phase += delta * minf(speed, 8.0) * 2.2
-		var swing: float = sin(rec.phase) * 0.6 if not gunner and speed > 0.4 and b.alive else 0.0
-		(body.get_node("LegL") as Node3D).rotation.x = swing
-		(body.get_node("LegR") as Node3D).rotation.x = -swing
+		if not b.alive or gunner or moved.length() > 30.0:
+			moved = Vector3.ZERO
+		if node.visible:
+			body.animate(delta, node.basis.inverse() * moved, b.crouching and b.alive)
 	for id: int in _soldiers.keys():
 		if not newer.entities.has(id):
 			_soldiers[id].node.queue_free()
