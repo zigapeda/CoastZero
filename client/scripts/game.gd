@@ -8,7 +8,11 @@ const DT := 1.0 / 30.0
 const EYE := 1.6
 ## Darstellungsverzug in Server-Ticks (ca. 100 ms).
 const INTERP_TICKS := 3.0
-const CLASS_NAMES := ["Schütze", "Scharfschütze", "Sanitäter"]
+const CLASS_NAMES := ["Schütze", "Scharfschütze", "Sanitäter", "Mechaniker"]
+const GUN_NAMES := ["Sturmgewehr", "Scharfschützengewehr", "Maschinenpistole", "Karabiner"]
+## Ausrüstung je Klasse (Slot 3 und 4) und ihr Vorrat; 0 = unbegrenzt. Gegenstück: server/src/sim/gear.rs
+const GADGET_NAMES := [["Splittergranate", "Munitionskiste"], ["Claymore", "Bewegungssensor"], ["Defibrillator", "Rauchgranate"], ["Schweißgerät", "Panzerfaust"]]
+const GADGET_MAX := [[2, 1], [2, 1], [0, 2], [0, 2]]
 const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug"]
 const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4]
 const VEHICLE_CAM := [11.0, 10.0, 12.0, 14.0]
@@ -21,6 +25,11 @@ const EV_EXPLOSION := 4
 const EV_HEAL := 5
 const EV_CAPTURE := 6
 const EV_MESSAGE := 7
+const EV_REVIVE := 8
+const EV_REPAIR := 9
+
+const DEV_CLOUD := 2
+const DEV_ROCKET := 3
 
 var host := "127.0.0.1"
 var port := 47800
@@ -55,6 +64,9 @@ var render_tick := 0.0
 var yaw := 0.0
 var pitch := 0.0
 var scoped := false
+## Gewählter Slot: 0 Hauptwaffe, 1 Pistole, 2 und 3 Ausrüstung.
+var slot := 0
+var _was_alive := false
 var ads_blend := 0.0
 var _aiming := false
 var _jump_requested := false
@@ -78,7 +90,11 @@ var _was_vehicle := 255
 
 var _soldiers := {}
 var _vehicles := {}
+var _vehicle_smoke := {}
+var _devices := {}
 var _effects: Array[Dictionary] = []
+## Zählt erzeugte Wolken; nur für den Ausrüstungstest.
+var _effects_seen := 0
 var _seen_events := {}
 var _recoil := 0.0
 var _tracer_mesh: BoxMesh
@@ -90,16 +106,11 @@ var banner_t := 0.0
 var hit_t := 0.0
 var damage_t := 0.0
 var damage_from := Vector3.ZERO
-var stats := {"corrections": 0, "max_error": 0.0, "snapshots": 0, "shots_seen": 0, "hits": 0, "kills": 0, "heals": 0, "deaths": 0, "captures": 0}
+var stats := {"corrections": 0, "max_error": 0.0, "snapshots": 0, "shots_seen": 0, "hits": 0, "kills": 0, "heals": 0, "deaths": 0, "captures": 0, "repairs": 0}
 
 
 func _ready() -> void:
 	add_child(sound)
-	level = LevelData.load_default()
-	view = LevelView.new()
-	add_child(view)
-	view.build(level)
-	view.set_stage(0)
 	camera = Camera3D.new()
 	camera.fov = 78.0
 	camera.near = 0.04
@@ -116,6 +127,18 @@ func _ready() -> void:
 	_nonce = randi()
 	if not net.open(host, port):
 		_leave.call_deferred("Adresse %s ist nicht erreichbar" % host)
+
+
+## Der Server bestimmt die Map; der Client erkennt sie am Hash.
+func _load_level(wanted: int) -> bool:
+	level = LevelData.load_by_hash(wanted)
+	if level == null:
+		return false
+	view = LevelView.new()
+	add_child(view)
+	view.build(level)
+	view.set_goals(0, 0)
+	return true
 
 
 func _leave(reason: String) -> void:
@@ -145,6 +168,15 @@ func playing() -> bool:
 	return not latest.is_empty() and latest.phase == 0
 
 
+func goal_done(i: int) -> bool:
+	return (latest.done & (1 << i)) != 0
+
+
+## Kann das Ziel gerade eingenommen werden?
+func goal_open(i: int) -> bool:
+	return latest.phase == 0 and not goal_done(i) and (latest.free or i == latest.stage)
+
+
 func alive() -> bool:
 	return not me.is_empty() and me.alive
 
@@ -164,6 +196,7 @@ func _process(delta: float) -> void:
 	_advance_clock(delta)
 	_update_soldiers(delta)
 	_update_vehicles(delta)
+	_update_devices(delta)
 	_update_camera(delta)
 	sound.update_player(self)
 	_update_effects(delta)
@@ -188,8 +221,10 @@ func _receive(delta: float) -> void:
 		match msg.kind:
 			Net.WELCOME:
 				if msg.nonce == _nonce and not connected:
-					if msg.level_hash != level.hash_value:
-						_leave("Level passt nicht zum Server – Client und Server aus demselben Stand bauen.")
+					if not _load_level(msg.level_hash):
+						# Abmelden, damit der Platz auf dem Server sofort frei wird.
+						net.send_bye(msg.session)
+						_leave("Die Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
 						return
 					connected = true
 					session = msg.session
@@ -220,7 +255,10 @@ func _on_snapshot(s: Dictionary) -> void:
 	snapshots.append(s)
 	while snapshots.size() > 30:
 		snapshots.pop_front()
-	view.set_stage(s.stage)
+	var open := 0
+	for i in level.objectives.size():
+		open |= int(goal_open(i)) << i
+	view.set_goals(s.done, open)
 	if first or new_round:
 		render_tick = s.tick - INTERP_TICKS
 		_smooth = Vector2.ZERO
@@ -232,8 +270,14 @@ func _on_snapshot(s: Dictionary) -> void:
 		if new_round:
 			feed.clear()
 			show_banner("Neue Runde")
+		elif s.free:
+			show_banner("Alle Ziele einnehmen – Reihenfolge frei")
 		else:
 			show_banner("Zum Ziel %s vorrücken" % level.objectives[0].name)
+	# Wiedereinstieg und Einsteigen beginnen mit der Hauptwaffe.
+	if (me.alive and not _was_alive) or (me.in_vehicle and slot > 1):
+		slot = 0
+	_was_alive = me.alive
 	_reconcile()
 	for e: Dictionary in s.events:
 		if not _seen_events.has(e.id):
@@ -289,9 +333,9 @@ func _reconcile() -> void:
 func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var buttons: int = cmd.buttons
 	var aiming := (buttons & LevelData.BTN_UP) != 0
-	var locked: bool = aiming and me.cls == 1
+	var locked: bool = aiming and me.cls == 1 and cmd.slot == 0
 	var crouching: bool = (cmd.stance & CROUCH) != 0
-	var grounded := _vy == 0.0 and _feet <= level.height(pos.y) + 0.001
+	var grounded := _vy == 0.0 and _feet <= level.height(pos.x, pos.y) + 0.001
 	if not locked:
 		if crouching:
 			buttons &= ~LevelData.BTN_SPRINT
@@ -300,7 +344,7 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 		if grounded and (cmd.stance & JUMP) != 0:
 			_vy = 5.5
 			grounded = false
-	var ground := level.height(pos.y)
+	var ground := level.height(pos.x, pos.y)
 	if not grounded:
 		_vy -= 15.0 * DT
 		_feet += _vy * DT
@@ -337,6 +381,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_counters.shot += 1
 		elif button.button_index == MOUSE_BUTTON_RIGHT:
 			_aim_held = button.pressed
+		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_UP:
+			select_slot(posmod(slot - 1, 4))
+		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			select_slot(posmod(slot + 1, 4))
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).physical_keycode
 		match key:
@@ -352,17 +400,21 @@ func _unhandled_input(event: InputEvent) -> void:
 				_counters.reload += 1
 			KEY_ENTER, KEY_KP_ENTER:
 				_counters.restart += 1
-			KEY_1:
-				_choose_class(0)
-			KEY_2:
-				_choose_class(1)
-			KEY_3:
-				_choose_class(2)
+			KEY_1, KEY_2, KEY_3, KEY_4:
+				select_slot(key - KEY_1)
+			KEY_F1, KEY_F2, KEY_F3, KEY_F4:
+				_choose_class(key - KEY_F1)
 
 
 func _choose_class(cls: int) -> void:
 	wanted_class = cls
 	show_banner("Klasse %s – gilt am Sammelpunkt oder beim Wiedereinstieg" % CLASS_NAMES[cls])
+
+
+func select_slot(to: int) -> void:
+	# Im Fahrzeug bleiben nur die Schusswaffen.
+	if alive() and (to < 2 or not me.in_vehicle):
+		slot = to
 
 
 func press(action: String) -> void:
@@ -399,7 +451,7 @@ func _keys() -> int:
 			b |= LevelData.BTN_UP
 		if Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C):
 			b |= LevelData.BTN_DOWN
-	elif _aim_held:
+	elif _aim_held and slot < 2:
 		b |= LevelData.BTN_UP
 	return b
 
@@ -415,7 +467,7 @@ func _physics_process(_delta: float) -> void:
 		buttons = _keys()
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
 	_aiming = on_foot and (buttons & LevelData.BTN_UP) != 0
-	scoped = _aiming and me.cls == 1
+	scoped = _aiming and me.cls == 1 and slot == 0
 	var stance := 0
 	if on_foot and _captured() and autopilot == null:
 		if _jump_requested:
@@ -425,7 +477,7 @@ func _physics_process(_delta: float) -> void:
 	_jump_requested = false
 	_seq += 1
 	var f32 := PackedFloat32Array([yaw, pitch])
-	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class}
+	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot}
 	cmd.merge(_counters)
 	_history.append(cmd)
 	while _history.size() > 4:
@@ -480,10 +532,10 @@ func _update_soldiers(delta: float) -> void:
 		var b: Dictionary = newer.entities[id]
 		var a: Dictionary = older.entities.get(id, b)
 		var rec: Dictionary = _soldiers.get(id, {})
-		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket:
+		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket or rec.slot != b.slot:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.soldier(b.bot, b.cls, b.rocket)
+			var node := Models.soldier(b.bot, b.cls, b.rocket, b.slot)
 			add_child(node)
 			var mark := Label3D.new()
 			mark.text = "!"
@@ -494,7 +546,17 @@ func _update_soldiers(delta: float) -> void:
 			mark.outline_size = 16
 			mark.position = Vector3(0, 2.35, 0)
 			node.add_child(mark)
-			rec = {"node": node, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "phase": 0.0, "last": b.pos}
+			var spot := Label3D.new()
+			spot.text = "◆"
+			spot.font_size = 64
+			spot.pixel_size = 0.01
+			spot.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			spot.no_depth_test = true
+			spot.fixed_size = false
+			spot.modulate = Color(1.0, 0.3, 0.2)
+			spot.position = Vector3(0, 1.2, 0)
+			node.add_child(spot)
+			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "phase": 0.0, "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
@@ -506,6 +568,7 @@ func _update_soldiers(delta: float) -> void:
 		body.rotation.x = 0.0 if b.alive else PI / 2.0
 		body.position.y = 0.0 if b.alive else 0.2
 		rec.mark.visible = b.alive and b.alert
+		rec.spot.visible = b.alive and b.spotted
 		var speed: float = Vector2(pos.x - rec.last.x, pos.z - rec.last.z).length() / maxf(delta, 0.001)
 		rec.last = pos
 		rec.phase += delta * minf(speed, 8.0) * 2.2
@@ -539,6 +602,7 @@ func _update_vehicles(delta: float) -> void:
 		node.visible = b.alive
 		node.position = _lerp_pos(a.pos, b.pos, t)
 		node.rotation = Vector3(lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
+		_smoke_vehicle(id, b, delta)
 		var body: Node3D = node.get_node("Body")
 		match b.type:
 			1:
@@ -553,6 +617,53 @@ func _update_vehicles(delta: float) -> void:
 			3:
 				if b.driver != 0:
 					(body.get_node("Prop") as Node3D).rotate_z(delta * 35.0)
+
+
+## Ab halber Kraft raucht ein Fahrzeug, unter einem Viertel dichter, dunkel und mit Flammen.
+func _smoke_vehicle(id: int, v: Dictionary, delta: float) -> void:
+	if not v.alive or v.hp > 50:
+		return
+	_vehicle_smoke[id] = float(_vehicle_smoke.get(id, 0.0)) - delta
+	if _vehicle_smoke[id] > 0.0:
+		return
+	var critical: bool = v.hp <= 25
+	_vehicle_smoke[id] = 0.14 if critical else 0.3
+	var node: Node3D = _vehicles[id]
+	var at := node.global_transform * Vector3(randf_range(-0.4, 0.4), 1.7, 1.3)
+	_burst(at, 1.5 if critical else 0.9, "soot" if critical else "haze", 2.0, 1.8)
+	if critical:
+		_burst(at, 0.45, "fire", 0.35, 1.5)
+
+
+func _update_devices(_delta: float) -> void:
+	var br := _bracket()
+	var older: Dictionary = br[0].devices
+	var newer: Dictionary = br[1].devices
+	for id: int in newer:
+		var b: Dictionary = newer[id]
+		var rec: Dictionary = _devices.get(id, {})
+		if rec.is_empty() or rec.type != b.type:
+			if not rec.is_empty():
+				rec.node.queue_free()
+			var node := Models.device(b.type)
+			add_child(node)
+			node.position = b.pos
+			rec = {"node": node, "type": b.type}
+			_devices[id] = rec
+		var node: Node3D = rec.node
+		var a: Dictionary = older.get(id, b)
+		var to: Vector3 = _lerp_pos(a.pos, b.pos, br[2])
+		if b.type == DEV_ROCKET and node.position.distance_to(to) > 0.05:
+			var way := to - node.position
+			node.look_at_from_position(to, to + way, Vector3.RIGHT if absf(way.normalized().y) > 0.99 else Vector3.UP)
+			_burst(to, 0.35, "haze", 0.5)
+		node.position = to
+		if b.type == DEV_CLOUD:
+			node.scale = Vector3.ONE * move_toward(node.scale.x, 1.0, _delta * 0.8)
+	for id: int in _devices.keys():
+		if not newer.has(id):
+			_devices[id].node.queue_free()
+			_devices.erase(id)
 
 
 func vehicle_position(id: int) -> Vector3:
@@ -587,7 +698,7 @@ func _update_camera(delta: float) -> void:
 	var mine: Dictionary = latest.entities.get(my_id, {})
 	var v := my_vehicle()
 	var fov := 78.0
-	if me.in_vehicle or not me.alive or me.cls == 1:
+	if me.in_vehicle or not me.alive or slot > 1 or (me.cls == 1 and slot == 0):
 		ads_blend = 0.0
 	else:
 		ads_blend = move_toward(ads_blend, 1.0 if _aiming else 0.0, delta * 6.0)
@@ -596,7 +707,7 @@ func _update_camera(delta: float) -> void:
 		var center := vehicle_position(me.vehicle)
 		var dir := dir_from(yaw, pitch)
 		var at: Vector3 = center + Vector3(0, 3.6, 0) - dir * float(VEHICLE_CAM[v.type])
-		at.y = maxf(at.y, maxf(level.height(at.z), 0.0) + 1.0)
+		at.y = maxf(at.y, maxf(level.height(at.x, at.z), 0.0) + 1.0)
 		camera.position = at
 		camera.rotation = Vector3(pitch, yaw, 0)
 	elif me.alive:
@@ -606,8 +717,9 @@ func _update_camera(delta: float) -> void:
 		camera.position = Vector3(p.x, feet + _eye, p.y)
 		camera.rotation = Vector3(pitch + _recoil * 0.3, yaw, 0)
 		fov = 16.0 if scoped else lerpf(78.0, 62.0, ads_blend)
-		_show_gun(me.cls)
-		gun.visible = not scoped
+		_show_gun(me.cls, slot)
+		var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0
+		gun.visible = not scoped and not empty
 		gun.position = Models.gun_position(ads_blend, _recoil)
 	else:
 		# Gefallen: Blick von schräg oben auf die eigene Position
@@ -617,14 +729,15 @@ func _update_camera(delta: float) -> void:
 	camera.fov = fov
 
 
-func _show_gun(cls: int) -> void:
-	if gun.get_child_count() > 0 and gun.get_meta("cls", -1) == cls:
+func _show_gun(cls: int, at_slot: int) -> void:
+	var key := cls * 4 + at_slot
+	if gun.get_child_count() > 0 and gun.get_meta("key", -1) == key:
 		return
 	for c in gun.get_children():
 		gun.remove_child(c)
 		c.queue_free()
-	Models.weapon(gun, cls, Vector3.ZERO, true)
-	gun.set_meta("cls", cls)
+	Models.weapon(gun, cls, Vector3.ZERO, true, at_slot)
+	gun.set_meta("key", key)
 
 
 func _on_event(e: Dictionary) -> void:
@@ -635,8 +748,8 @@ func _on_event(e: Dictionary) -> void:
 			var from: Vector3 = e.from
 			var heavy: bool = e.b == 1
 			if e.a == my_id and not me.in_vehicle:
-				from = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls))
-				_recoil = 0.12 if me.cls == 1 else 0.035
+				from = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls, slot))
+				_recoil = 0.12 if me.cls == 1 and slot == 0 else 0.035
 			_tracer(from, e.to, heavy)
 		EV_HIT:
 			if e.b == my_id:
@@ -660,10 +773,25 @@ func _on_event(e: Dictionary) -> void:
 		EV_HEAL:
 			stats.heals += 1
 			_burst(e.from + Vector3(0, 0.5, 0), 9.0, "heal", 0.6)
+		EV_REVIVE:
+			_burst(e.from + Vector3(0, 0.6, 0), 1.6, "heal", 0.5)
+			feed.append({"text": "%s belebt %s wieder" % [display_name(e.a), display_name(e.b)], "at": Time.get_ticks_msec()})
+			if e.b == my_id:
+				show_banner("Wiederbelebt von %s" % display_name(e.a))
+		EV_REPAIR:
+			stats.repairs += 1
+			var tip: Vector3 = e.from.lerp(e.to, 0.45)
+			if e.a == my_id:
+				tip = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls, slot))
+			for i in 3:
+				_burst(tip + Vector3(randf_range(-0.12, 0.12), randf_range(-0.1, 0.12), randf_range(-0.12, 0.12)), 0.06, "tracer", 0.18)
 		EV_CAPTURE:
 			stats.captures += 1
 			var idx: int = e.a
-			if idx + 1 < level.objectives.size():
+			var left_over := level.objectives.size() - int(latest.stage)
+			if latest.free:
+				show_banner("%s eingenommen – %s" % [level.objectives[idx].name, "alle Ziele erobert" if left_over == 0 else "noch %d offen" % left_over])
+			elif idx + 1 < level.objectives.size():
 				show_banner("%s eingenommen – weiter zu %s" % [level.objectives[idx].name, level.objectives[idx + 1].name])
 			else:
 				show_banner("%s eingenommen" % level.objectives[idx].name)
@@ -707,7 +835,8 @@ func _tracer(from: Vector3, to: Vector3, heavy: bool) -> void:
 	_effects.append({"node": mi, "t": 0.0, "life": 0.18 if heavy else 0.07, "size": 0.0})
 
 
-func _burst(at: Vector3, radius: float, color: String, life: float) -> void:
+func _burst(at: Vector3, radius: float, color: String, life: float, rise := 0.0) -> void:
+	_effects_seen += 1
 	var mesh := SphereMesh.new()
 	mesh.radius = 1.0
 	mesh.height = 2.0
@@ -721,10 +850,10 @@ func _burst(at: Vector3, radius: float, color: String, life: float) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.position = at
-	mi.scale = Vector3.ONE * 0.1
+	mi.scale = Vector3.ONE * minf(0.1, radius)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-	_effects.append({"node": mi, "t": 0.0, "life": life, "size": radius, "alpha": mat.albedo_color.a})
+	_effects.append({"node": mi, "t": 0.0, "life": life, "size": radius, "alpha": mat.albedo_color.a, "rise": rise})
 
 
 func _update_effects(delta: float) -> void:
@@ -737,7 +866,8 @@ func _update_effects(delta: float) -> void:
 			_effects.remove_at(i)
 		elif fx.size > 0.0:
 			var k: float = fx.t / fx.life
-			node.scale = Vector3.ONE * maxf(0.1, fx.size * sqrt(k))
+			node.scale = Vector3.ONE * maxf(minf(0.1, fx.size), fx.size * sqrt(k))
+			node.position.y += fx.rise * delta
 			var mat: StandardMaterial3D = (node.mesh as PrimitiveMesh).material
 			mat.albedo_color.a = fx.alpha * (1.0 - k)
 

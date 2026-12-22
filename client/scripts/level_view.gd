@@ -2,7 +2,11 @@ class_name LevelView
 extends Node3D
 ## Sichtbares Level: Gelände, Wasser, Quader, Flaggen, Himmel.
 
-const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder"]
+const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood", "canvas", "stone", "stone", "hull", "stone"]
+## Bodenfarben der Raster-Maps
+const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
+	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0")}
+const BORDER := 80.0
 
 var level: LevelData
 var flags: Array[Dictionary] = []
@@ -13,7 +17,12 @@ func build(data: LevelData) -> void:
 	_environment()
 	var scenery := Node3D.new()
 	add_child(scenery)
-	_terrain()
+	if level.has_grid():
+		_grid_terrain()
+		_decks(scenery)
+		_props(scenery)
+	else:
+		_terrain()
 	_blocks(scenery)
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	Models.bake(scenery)
@@ -21,7 +30,7 @@ func build(data: LevelData) -> void:
 		var x: float = o.x
 		var z: float = o.z
 		var radius: float = o.radius
-		flags.append(Models.flag(self, Vector3(x, level.height(z), z), radius))
+		flags.append(Models.flag(self, Vector3(x, level.height(x, z), z), radius))
 
 
 func _environment() -> void:
@@ -53,11 +62,11 @@ func _strip(z0: float, z1: float, color: String) -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var x0 := level.xmin - 60.0
 	var x1 := level.xmax + 60.0
-	var a := Vector3(x0, level.height(z0), z0)
-	var b := Vector3(x1, level.height(z0), z0)
-	var c := Vector3(x1, level.height(z1), z1)
-	var d := Vector3(x0, level.height(z1), z1)
-	var normal := Vector3(0, z1 - z0, -(level.height(z1) - level.height(z0))).normalized()
+	var a := Vector3(x0, level.height(0.0, z0), z0)
+	var b := Vector3(x1, level.height(0.0, z0), z0)
+	var c := Vector3(x1, level.height(0.0, z1), z1)
+	var d := Vector3(x0, level.height(0.0, z1), z1)
+	var normal := Vector3(0, z1 - z0, -(level.height(0.0, z1) - level.height(0.0, z0))).normalized()
 	for v: Vector3 in [a, b, c, a, c, d]:
 		st.set_normal(normal)
 		st.add_vertex(v)
@@ -97,14 +106,14 @@ func _terrain() -> void:
 		var x1: float = s.x2
 		var z: float = s.z
 		var width: float = s.width
-		Models.box(self, Vector3(x1 - x0, 0.1, width), Vector3((x0 + x1) / 2.0, level.height(z), z), "asphalt")
+		Models.box(self, Vector3(x1 - x0, 0.1, width), Vector3((x0 + x1) / 2.0, level.height(x0, z), z), "asphalt")
 		for i in 8:
-			Models.box(self, Vector3(3.0, 0.12, 0.3), Vector3(x0 + 4.0 + i * 9.0, level.height(z) + 0.01, z), "white")
+			Models.box(self, Vector3(3.0, 0.12, 0.3), Vector3(x0 + 4.0 + i * 9.0, level.height(x0, z) + 0.01, z), "white")
 	# Kartenrand als Pfosten
 	for i in 25:
 		var z := lerpf(level.zmin, level.waterline, i / 24.0)
 		for x: float in [level.xmin, level.xmax]:
-			Models.box(self, Vector3(0.3, 2.0, 0.3), Vector3(x, level.height(z) + 1.0, z), "roof")
+			Models.box(self, Vector3(0.3, 2.0, 0.3), Vector3(x, level.height(x, z) + 1.0, z), "roof")
 
 
 func _blocks(scenery: Node3D) -> void:
@@ -116,26 +125,213 @@ func _blocks(scenery: Node3D) -> void:
 		var center := (lo + hi) / 2.0
 		var mat: int = b.material
 		Models.box(scenery, size, center, BOX_COLORS[mat])
+		if mat >= 5 or level.has_grid():
+			_detail(scenery, mat, i, lo, hi)
 		if mat == 2:  # Haus: Dach und Fensterreihe
 			Models.box(scenery, Vector3(size.x + 0.7, 0.5, size.z + 0.7), Vector3(center.x, hi.y + 0.25, center.z), "roof")
 			Models.box(scenery, Vector3(size.x * 0.6, 0.35, size.z * 0.6), Vector3(center.x, hi.y + 0.65, center.z), "roof")
-			var win_y := level.height(center.z) + 2.0
+			var win_y := level.height(center.x, center.z) + 2.0
 			for dx: float in [-0.25, 0.25]:
 				for face: float in [-1.0, 1.0]:
 					Models.box(scenery, Vector3(1.0, 1.1, 0.06), Vector3(center.x + dx * size.x, win_y, center.z + face * (size.z / 2.0 + 0.02)), "dark")
-			Models.box(scenery, Vector3(0.06, 2.0, 1.2), Vector3(hi.x + 0.02, level.height(center.z) + 1.0, center.z), "wood")
-		elif mat == 0 and size.x >= 4.0 and size.z >= 4.0 and center.z < -100.0:
+			Models.box(scenery, Vector3(0.06, 2.0, 1.2), Vector3(hi.x + 0.02, level.height(center.x, center.z) + 1.0, center.z), "wood")
+		elif not level.has_grid() and mat == 0 and size.x >= 4.0 and size.z >= 4.0 and center.z < -100.0:
 			# Geschützstellung: Sockel mit schrägem Rohr in Richtung Meer
 			var mount := Models.pivot(scenery, Vector3(center.x, hi.y + 0.5, center.z))
 			Models.box(mount, Vector3(1.6, 1.0, 1.6), Vector3.ZERO, "steel")
 			Models.box(mount, Vector3(0.45, 0.45, 4.2), Vector3(0, 0.45, 2.2), "dark").rotation.x = -0.12
 
 
-func set_stage(stage: int) -> void:
+## Gelände aus dem Höhenraster als ein Mesh; Bodenfarben als grob gerasterte Textur.
+func _grid_terrain() -> void:
+	var xs := PackedFloat32Array([level.xmin - BORDER])
+	var zs := PackedFloat32Array([level.zmin - BORDER])
+	for i in level.grid_nx:
+		xs.append(level.grid_origin.x + i * level.grid_cell)
+	for i in level.grid_nz:
+		zs.append(level.grid_origin.y + i * level.grid_cell)
+	xs.append(level.xmax + BORDER)
+	zs.append(level.zmax + BORDER)
+	var extent := Vector2(level.xmax - level.xmin, level.zmax - level.zmin)
+	var points := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	for z in zs:
+		for x in xs:
+			points.append(Vector3(x, level.ground(x, z), z))
+			uvs.append(Vector2((x - level.xmin) / extent.x, (z - level.zmin) / extent.y))
+	# Eigene Ecken je Dreieck: kantige Schattierung, passend zu den Blockmodellen.
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tex := PackedVector2Array()
+	var row := xs.size()
+	for j in zs.size() - 1:
+		for i in row - 1:
+			var a := j * row + i
+			for t: Array in [[a, a + 1, a + row], [a + 1, a + row + 1, a + row]]:
+				var normal := (points[t[2]] - points[t[0]]).cross(points[t[1]] - points[t[0]]).normalized()
+				for v: int in t:
+					vertices.append(points[v])
+					normals.append(normal)
+					tex.append(uvs[v])
+	var data := []
+	data.resize(Mesh.ARRAY_MAX)
+	data[Mesh.ARRAY_VERTEX] = vertices
+	data[Mesh.ARRAY_NORMAL] = normals
+	data[Mesh.ARRAY_TEX_UV] = tex
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = ImageTexture.create_from_image(_paint_image())
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	mat.texture_repeat = false
+	mat.roughness = 1.0
+	mesh.surface_set_material(0, mat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	add_child(mi)
+
+	var water := PlaneMesh.new()
+	water.size = extent + Vector2.ONE * BORDER * 2.0
+	water.material = Models.material("water")
+	var river := MeshInstance3D.new()
+	river.mesh = water
+	river.position = Vector3((level.xmin + level.xmax) / 2.0, 0, (level.zmin + level.zmax) / 2.0)
+	river.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(river)
+	# Kartenrand als Pfosten
+	for i in 33:
+		var t := i / 32.0
+		var x := lerpf(level.xmin, level.xmax, t)
+		var z := lerpf(level.zmin, level.zmax, t)
+		for at: Vector2 in [Vector2(x, level.zmin), Vector2(x, level.zmax), Vector2(level.xmin, z), Vector2(level.xmax, z)]:
+			var y := level.ground(at.x, at.y)
+			if y > 0.0:
+				Models.box(self, Vector3(0.3, 2.0, 0.3), Vector3(at.x, y + 1.0, at.y), "roof")
+
+
+func _paint_image() -> Image:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1944
+	var bytes := PackedByteArray()
+	var palette := {}
+	for key: String in PAINT:
+		palette[key.unicode_at(0)] = PAINT[key]
+	for code in level.paint:
+		var color: Color = palette[code]
+		var shade := rng.randf_range(0.93, 1.07)
+		bytes.append(int(minf(color.r * shade, 1.0) * 255.0))
+		bytes.append(int(minf(color.g * shade, 1.0) * 255.0))
+		bytes.append(int(minf(color.b * shade, 1.0) * 255.0))
+	var image := Image.create_from_data(level.paint_size.x, level.paint_size.y, false, Image.FORMAT_RGB8, bytes)
+	image.generate_mipmaps()
+	return image
+
+
+## Brücken: Fahrbahn, bei Holz mit Bohlen und Geländer, dazu Pfeiler bis zum Flussbett.
+func _decks(scenery: Node3D) -> void:
+	for d in level.decks:
+		var length: float = d.half_len * 2.0
+		var width: float = d.half_width * 2.0
+		var stone := width > 10.0
+		var root := Models.pivot(scenery, Vector3(d.x, d.y, d.z))
+		root.rotation.y = -d.angle
+		Models.box(root, Vector3(length, 0.6, width), Vector3(0, -0.3, 0), "stone" if stone else "wood")
+		var piers := maxi(2, int(length / 11.0))
+		for i in piers:
+			var u := lerpf(-0.34, 0.34, i / float(piers - 1)) * length
+			for side: float in [-1.0, 1.0]:
+				var size := Vector3(2.2, 7.5, width * 0.5) if stone else Vector3(0.6, 7.5, 0.6)
+				Models.box(root, size, Vector3(u, -0.3 - size.y / 2.0, side * (width / 2.0 - size.z / 2.0 - 0.1)), "stone" if stone else "wood")
+		if stone:
+			continue
+		for i in int(length / 1.4):
+			Models.box(root, Vector3(0.9, 0.06, width - 0.3), Vector3(-length / 2.0 + 0.7 + i * 1.4, 0.0, 0), "sandbag" if i % 3 == 0 else "wood")
+		if width < 5.0:
+			continue
+		for side: float in [-1.0, 1.0]:
+			Models.box(root, Vector3(length, 0.14, 0.14), Vector3(0, 1.0, side * (width / 2.0 - 0.1)), "wood")
+			for i in int(length / 4.0) + 1:
+				Models.box(root, Vector3(0.18, 1.1, 0.18), Vector3(-length / 2.0 + i * 4.0, 0.5, side * (width / 2.0 - 0.1)), "wood")
+
+
+func _props(scenery: Node3D) -> void:
+	for p in level.props:
+		var y := level.height(p.x, p.z)
+		var at := Models.pivot(scenery, Vector3(p.x, y, p.z))
+		var flag := "flag_ours" if p.team == 0 else "flag_theirs"
+		match p.kind:
+			"tower":
+				Models.box(at, Vector3(4.4, 0.3, 4.4), Vector3(0, 5.0, 0), "wood")
+				for side: float in [-1.0, 1.0]:
+					Models.box(at, Vector3(4.4, 1.0, 0.15), Vector3(0, 5.6, side * 2.1), "wood")
+					Models.box(at, Vector3(0.15, 1.0, 4.4), Vector3(side * 2.1, 5.6, 0), "wood")
+					for other: float in [-1.0, 1.0]:
+						Models.box(at, Vector3(0.25, 2.4, 0.25), Vector3(side * 1.9, 6.3, other * 1.9), "wood")
+				Models.box(at, Vector3(5.2, 0.35, 5.2), Vector3(0, 7.6, 0), "stone")
+				Models.box(at, Vector3(3.2, 0.35, 3.2), Vector3(0, 7.95, 0), "stone")
+				Models.box(at, Vector3(1.4, 2.6, 0.08), Vector3(0, 3.6, 2.25), flag)
+			"cap":  # Zinnenkranz auf den Brückentürmen
+				Models.box(at, Vector3(6.5, 0.6, 6.5), Vector3(0, 7.2, 0), "concrete")
+				Models.box(at, Vector3(4.0, 0.8, 4.0), Vector3(0, 7.9, 0), "stone")
+			"mast", "mast_roof":
+				var foot := 6.0 if p.kind == "mast_roof" else 0.0
+				Models.box(at, Vector3(0.5, 9.0, 0.5), Vector3(0, foot + 4.5, 0), "steel")
+				for i in 3:
+					Models.box(at, Vector3(2.4 - i * 0.6, 0.15, 0.15), Vector3(0, foot + 5.0 + i * 1.6, 0), "steel")
+
+
+## Aufbauten, die nur zur Optik gehören; die Kollision ist immer der Quader.
+func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) -> void:
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	var floor_y := level.height(c.x, c.z)
+	match mat:
+		0:  # Bunker: umlaufende Brüstung und Sehschlitze
+			Models.box(scenery, Vector3(size.x + 1.0, 0.7, size.z + 1.0), Vector3(c.x, hi.y - 0.2, c.z), "stone")
+			for side: float in [-1.0, 1.0]:
+				Models.box(scenery, Vector3(size.x * 0.6, 0.6, 0.1), Vector3(c.x, floor_y + 2.0, c.z + side * (size.z / 2.0 + 0.02)), "dark")
+				Models.box(scenery, Vector3(0.1, 0.6, size.z * 0.6), Vector3(c.x + side * (size.x / 2.0 + 0.02), floor_y + 2.0, c.z), "dark")
+		5:  # Baum: Krone in Blöcken, Größe wechselt mit der Nummer
+			var r := 4.6 + (index * 7 % 5) * 0.35
+			var leaf := "leaf" if index % 3 != 0 else "leaf_dark"
+			Models.box(scenery, Vector3(r, 3.4, r), Vector3(c.x, floor_y + 5.0, c.z), leaf)
+			Models.box(scenery, Vector3(r * 0.65, 1.5, r * 0.65), Vector3(c.x + 0.3, floor_y + 7.3, c.z - 0.2), "leaf")
+			Models.box(scenery, Vector3(r * 1.2, 2.0, r * 0.7), Vector3(c.x, floor_y + 4.6, c.z + 0.2), "leaf_dark")
+		6:  # Zelt: abgestufter First
+			Models.box(scenery, Vector3(size.x * 0.7, 0.6, size.z + 0.2), Vector3(c.x, hi.y + 0.3, c.z), "hull")
+			Models.box(scenery, Vector3(size.x * 0.35, 0.5, size.z + 0.3), Vector3(c.x, hi.y + 0.8, c.z), "canvas")
+			Models.box(scenery, Vector3(1.8, 2.0, 0.1), Vector3(c.x, floor_y + 1.0, hi.z + 0.02), "dark")
+		8:  # Baracke: Wellblechdach, Tor, Fenster
+			var along_x := size.x >= size.z
+			for i in 3:
+				var k := 1.0 - i * 0.3
+				var roof := Vector3(size.x + 0.8, 0.55, (size.z + 0.8) * k) if along_x else Vector3((size.x + 0.8) * k, 0.55, size.z + 0.8)
+				Models.box(scenery, roof, Vector3(c.x, hi.y + 0.25 + i * 0.5, c.z), "steel" if i % 2 == 0 else "concrete")
+			Models.box(scenery, Vector3(0.1, 3.0, 3.2) if along_x else Vector3(3.2, 3.0, 0.1), Vector3(hi.x + 0.02, floor_y + 1.5, c.z) if along_x else Vector3(c.x, floor_y + 1.5, hi.z + 0.02), "dark")
+			for i in 4:
+				var t := (i - 1.5) * 0.22
+				for side: float in [-1.0, 1.0]:
+					if along_x:
+						Models.box(scenery, Vector3(1.4, 0.9, 0.08), Vector3(c.x + t * size.x, floor_y + 2.6, c.z + side * (size.z / 2.0 + 0.02)), "dark")
+					else:
+						Models.box(scenery, Vector3(0.08, 0.9, 1.4), Vector3(c.x + side * (size.x / 2.0 + 0.02), floor_y + 2.6, c.z + t * size.z), "dark")
+		9:  # Lastwagen: Fahrerhaus und Räder
+			var along := Vector3(1, 0, 0) if size.x >= size.z else Vector3(0, 0, 1)
+			var across := Vector3(along.z, 0, along.x)
+			var span := maxf(size.x, size.z)
+			var wide := minf(size.x, size.z)
+			Models.box(scenery, along * 0.1 + across * wide * 0.8 + Vector3(0, 0.6, 0), Vector3(c.x, floor_y + 1.7, c.z) + along * (span / 2.0 + 0.02), "glass")
+			for u: float in [-0.32, 0.32]:
+				for side: float in [-1.0, 1.0]:
+					Models.box(scenery, along * 0.9 + across * 0.3 + Vector3(0, 0.9, 0), Vector3(c.x, floor_y + 0.45, c.z) + along * u * span + across * side * (wide / 2.0 + 0.05), "dark")
+
+
+## Bitmasken der eroberten und der gerade offenen Ziele.
+func set_goals(done: int, open: int) -> void:
 	for i in flags.size():
-		var color := "flag_ours" if i < stage else "flag_theirs"
+		var color := "flag_ours" if done & (1 << i) else "flag_theirs"
 		var cloth: MeshInstance3D = flags[i].cloth
 		cloth.material_override = Models.material(color)
 		var ring: MeshInstance3D = flags[i].ring
 		ring.material_override = Models.material(color, true)
-		ring.visible = i == stage or i < stage
+		ring.visible = ((done | open) & (1 << i)) != 0

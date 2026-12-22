@@ -76,6 +76,17 @@ func _ready() -> void:
 			_steps = [["join", 2], ["walk", 6.0, 44.0], ["get_hurt", 4.0, 31.0], ["walk", 20.0, 45.0], ["be_healed"]]
 		"defeat":
 			_steps = [["join", 1], ["walk", 10.0, 24.0], ["phase", 2], ["shot", "09_niederlage"], ["restart"]]
+		"flusstal":
+			_steps = [["join", 1], ["shot", "20_basis"], ["board", 1],
+				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"], ["board", 2],
+				["drive", {"buttons": UP, "secs": 5.0, "yaw": -0.7, "min_alt": 15.0, "name": "Hubschrauber steigt"}],
+				["drive", {"buttons": FWD, "secs": 3.0, "yaw": -0.7, "pitch": -0.35, "min_move": 20.0, "name": "Hubschrauber fliegt"}],
+				["shot", "21_luftbild"], ["leave"],
+				["assault", 0], ["shot", "22_dorf"], ["assault", 1], ["shot", "23_bruecke"], ["assault", 2], ["shot", "24_burgruine"],
+				["assault", 3], ["shot", "25_waldlager"], ["assault", 4], ["shot", "26_depot"], ["phase", 1], ["restart"]]
+		"frei":
+			# Freie Reihenfolge: kreuz und quer statt A bis E
+			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
 		"idle":
 			_steps = [["join", 1], ["idle", 600.0]]
 		"perf":
@@ -113,6 +124,9 @@ func _build_grid() -> void:
 	for x in w:
 		for z in h:
 			var p := _astar.get_point_position(Vector2i(x, z))
+			if level.too_deep(p.x, p.y):
+				_astar.set_point_solid(Vector2i(x, z), true)
+				continue
 			for b in level.blocks:
 				var lo: Vector3 = b.min
 				var hi: Vector3 = b.max
@@ -206,7 +220,7 @@ func _move_vehicle_done(step: Dictionary) -> bool:
 		return false
 	var from: Vector3 = _data.from
 	var moved := Vector2(v.pos.x - from.x, v.pos.z - from.z).length()
-	var alt: float = v.pos.y - maxf(0.0, _game.level.height(v.pos.z))
+	var alt: float = v.pos.y - maxf(0.0, _game.level.height(v.pos.x, v.pos.z))
 	var ok := moved >= float(step.get("min_move", 0.0)) and alt >= float(step.get("min_alt", -100.0))
 	_check(ok, "%s: %.1f m gefahren, Höhe %.1f m" % [step.name, moved, alt])
 	return true
@@ -362,7 +376,7 @@ func _run_step(step: Array) -> bool:
 
 ## Zum Ziel vorrücken, sichtbare Bots bekämpfen, bis das Ziel eingenommen ist.
 func _assault(objective: int) -> bool:
-	if _game.latest.stage > objective or _game.latest.phase == 1:
+	if _game.goal_done(objective) or _game.latest.phase == 1:
 		_check(true, "Ziel %s eingenommen (gemeinsamer Stand: Stufe %d)" % [_game.level.objectives[objective].name, _game.latest.stage])
 		return true
 	var me := _game.me
@@ -383,7 +397,7 @@ func _assault(objective: int) -> bool:
 	_data.aimed = 0.0
 	if _walk_to(goal, 1.0):
 		# Ohne sichtbare Gegner im Ziel: verbliebene Bots aufsuchen, sonst halten.
-		if _game.latest.contested:
+		if _game.latest.contested & (1 << objective):
 			for id: int in _game.latest.entities:
 				var e: Dictionary = _game.latest.entities[id]
 				if e.bot and e.alive and Vector2(e.pos.x - o.x, e.pos.z - o.z).length() <= float(o.radius):

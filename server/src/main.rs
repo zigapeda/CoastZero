@@ -1,13 +1,18 @@
+use std::io::{stdin, stdout, IsTerminal, Write};
 use std::net::UdpSocket;
 use std::process::exit;
 use std::time::Duration;
 
-use coastzero_server::level::Level;
+use coastzero_server::level::{Level, MAPS};
 use coastzero_server::server::{NetSim, Server};
 use coastzero_server::sim::{Config, DT, MAX_BOTS, MAX_HUMANS};
 
 const HELP: &str = "Coast Zero – LAN-Server
 
+  --map NAME         Map: coast oder flusstal (ohne Angabe fragt der Server
+                     im Terminal nach, sonst coast)
+  --mode NAME        ordered = Ziele nacheinander (Standard), free = Reihenfolge
+                     frei, alle Ziele gleichzeitig offen (fragt ebenfalls nach)
   --port N           UDP-Port (Standard 47800)
   --bind IP          Lausch-Adresse (Standard 0.0.0.0)
   --bots N|auto      Verteidiger-Bots: feste Zahl 0..48 oder auto (Standard):
@@ -24,12 +29,21 @@ const HELP: &str = "Coast Zero – LAN-Server
 ";
 
 /// Referenzbahnen, gegen die der Godot-Client seine Vorhersage prüft.
-fn movement_vectors() {
-    let l = Level::builtin();
-    let starts = [(30.0, 45.0), (-70.0, 45.0), (0.0, 94.0), (-22.0, -12.0), (10.0, 16.0), (-119.0, -30.0), (50.0, 62.0), (2.0, 34.0)];
+fn movement_vectors(map: &str) {
+    let l = Level::named(map).unwrap();
+    let mut starts = vec![(30.0, 45.0), (-70.0, 45.0), (0.0, 94.0), (-22.0, -12.0), (10.0, 16.0), (-119.0, -30.0), (50.0, 62.0), (2.0, 34.0)];
+    if l.grid.is_some() {
+        // Sammelpunkte, Posten und Uferstellen, an denen das tiefe Wasser sperrt.
+        starts = l.spawns.iter().chain(&l.guards).step_by(6).map(|s| (s.x, s.z)).collect();
+        for k in 1..12 {
+            let z = l.zmin + (l.zmax - l.zmin) * k as f32 / 12.0;
+            let shore = (0..(l.xmax - l.xmin) as i32).map(|i| l.xmin + i as f32).find(|x| (-1.1..-0.2).contains(&l.height(*x, z)));
+            starts.extend(shore.map(|x| (x, z)));
+        }
+    }
     let mut seed = 7u64;
     for (k, (sx, sz)) in starts.iter().enumerate() {
-        let (mut x, mut z) = (*sx as f32, *sz as f32);
+        let (mut x, mut z): (f32, f32) = (*sx, *sz);
         println!("start {x} {z}");
         let mut buttons = 1u8;
         let mut yaw = k as f32 * 0.7;
@@ -45,6 +59,33 @@ fn movement_vectors() {
     }
 }
 
+const MODES: [(&str, &str); 2] = [
+    ("ordered", "Reihenfolge – Ziele nacheinander einnehmen"),
+    ("free", "Frei – alle Ziele offen, Reihenfolge egal"),
+];
+
+/// Fragt den Host im Terminal; Enter nimmt den ersten Eintrag.
+fn ask(question: &str, options: &[(&'static str, &'static str)]) -> &'static str {
+    println!("{question}");
+    for (i, o) in options.iter().enumerate() {
+        println!("  {}  {}", i + 1, o.1);
+    }
+    loop {
+        print!("Nummer [1]: ");
+        let _ = stdout().flush();
+        let mut line = String::new();
+        if stdin().read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+            return options[0].0;
+        }
+        let answer = line.trim();
+        let by_number = answer.parse::<usize>().ok().and_then(|n| options.get(n.wrapping_sub(1)));
+        if let Some(o) = by_number.or_else(|| options.iter().find(|o| o.0 == answer)) {
+            return o.0;
+        }
+        println!("Bitte 1 bis {} eingeben.", options.len());
+    }
+}
+
 fn lan_ip() -> Option<String> {
     // Es wird nichts gesendet; connect() wählt nur die passende Schnittstelle.
     let s = UdpSocket::bind("0.0.0.0:0").ok()?;
@@ -57,6 +98,7 @@ fn main() {
     let mut cfg = Config { auto_bots: true, bots: MAX_BOTS, ..Config::default() };
     let mut netsim = NetSim::default();
     let (mut bind, mut port, mut stats) = ("0.0.0.0".to_string(), 47800u16, 10u64);
+    let (mut map, mut mode, mut vectors) = (None, None, false);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         if a == "--help" || a == "-h" {
@@ -64,8 +106,8 @@ fn main() {
             return;
         }
         if a == "--movement-vectors" {
-            movement_vectors();
-            return;
+            vectors = true;
+            continue;
         }
         let value = args.next().unwrap_or_default();
         fn num<T: std::str::FromStr>(flag: &str, v: &str) -> T {
@@ -75,6 +117,21 @@ fn main() {
             })
         }
         match a.as_str() {
+            "--map" => {
+                map = MAPS.iter().find(|m| m.id == value).map(|m| m.id);
+                if map.is_none() {
+                    let known: Vec<&str> = MAPS.iter().map(|m| m.id).collect();
+                    eprintln!("--map: unbekannte Map '{value}', möglich: {}", known.join(", "));
+                    exit(2);
+                }
+            }
+            "--mode" => {
+                mode = MODES.iter().find(|m| m.0 == value).map(|m| m.0);
+                if mode.is_none() {
+                    eprintln!("--mode: unbekannter Modus '{value}', möglich: ordered, free");
+                    exit(2);
+                }
+            }
             "--port" => port = num(&a, &value),
             "--bind" => bind = value,
             "--bots" if value == "auto" => (cfg.auto_bots, cfg.bots) = (true, MAX_BOTS),
@@ -93,9 +150,22 @@ fn main() {
             }
         }
     }
+    if vectors {
+        movement_vectors(map.unwrap_or(MAPS[0].id));
+        return;
+    }
+    let terminal = stdin().is_terminal() && stdout().is_terminal();
+    let maps: Vec<(&'static str, &'static str)> = MAPS.iter().map(|m| (m.id, m.title)).collect();
+    let choose = |given: Option<&'static str>, question: &str, options: &[(&'static str, &'static str)]| match given {
+        Some(v) => v,
+        None if terminal => ask(question, options),
+        None => options[0].0,
+    };
+    cfg.map = choose(map, "Welche Map?", &maps);
+    cfg.free_order = choose(mode, "Welcher Modus?", &MODES) == "free";
     let addr = format!("{bind}:{port}");
     let bots = if cfg.auto_bots { "auto".to_string() } else { cfg.bots.to_string() };
-    let summary = format!("Bots {bots} · max. Spieler {} · Schwierigkeit {} · Tickets {}", cfg.max_players, cfg.difficulty, cfg.tickets);
+    let summary = format!("Map {} · Modus {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Tickets {}", cfg.map, if cfg.free_order { "frei" } else { "Reihenfolge" }, cfg.max_players, cfg.difficulty, cfg.tickets);
     let mut server = match Server::bind(&addr, cfg, netsim) {
         Ok(s) => s,
         Err(e) => {

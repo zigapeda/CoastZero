@@ -63,13 +63,39 @@ impl World {
         (stage, self.guard_for(stage, nth))
     }
 
+    /// Freie Reihenfolge: das offene Ziel mit den wenigsten Verteidigern, dort der leerste Posten.
+    fn assign_free(&self, skip: u8) -> (usize, usize, (f32, f32)) {
+        let others: Vec<&Bot> = self.soldiers.iter().filter(|s| s.id != skip).filter_map(|s| s.bot.as_ref()).collect();
+        let stage = (0..self.round.stages)
+            .filter(|k| self.round.is_open(*k))
+            .min_by_key(|k| others.iter().filter(|b| b.stage == *k).count())
+            .unwrap_or(self.round.stages - 1);
+        let guard = (0..self.level.guards.len())
+            .filter(|g| self.level.guards[*g].stage == stage)
+            .min_by_key(|g| others.iter().filter(|b| b.guard == *g).count())
+            .unwrap_or(0);
+        let taken = others.iter().filter(|b| b.guard == guard).count();
+        (stage, guard, self.nth_post(guard, taken))
+    }
+
+    fn placement(&self, k: usize) -> (usize, usize, (f32, f32)) {
+        if self.round.free_order {
+            return self.assign_free(FIRST_BOT_ID + k as u8);
+        }
+        let (stage, guard) = self.bot_assignment(k);
+        (stage, guard, self.post_for(k, guard))
+    }
+
     fn post_for(&self, k: usize, guard: usize) -> (f32, f32) {
+        self.nth_post(guard, (0..k).filter(|j| self.bot_assignment(*j).1 == guard).count())
+    }
+
+    fn nth_post(&self, guard: usize, taken: usize) -> (f32, f32) {
         let spot = self.level.guards[guard];
-        let taken = (0..k).filter(|j| self.bot_assignment(*j).1 == guard).count();
         let free: Vec<(f32, f32)> = POST_OFFSETS
             .iter()
             .map(|(dx, dz)| (spot.x + dx, spot.z + dz))
-            .filter(|(x, z)| !self.level.overlaps_block(*x, *z, BODY_HALF))
+            .filter(|(x, z)| !self.level.overlaps_block(*x, *z, BODY_HALF) && !self.level.too_deep(*x, *z))
             .collect();
         free.get(taken % free.len().max(1)).copied().unwrap_or((spot.x, spot.z))
     }
@@ -77,20 +103,26 @@ impl World {
     /// So viele Verteidiger soll die Runde gerade haben.
     pub fn target_bots(&self) -> usize {
         if self.cfg.auto_bots {
-            (8 + 3 * self.humans().saturating_sub(1)).min(self.cfg.bots)
+            let base = 8 + 3 * self.humans().saturating_sub(1);
+            // Bei freier Reihenfolge verteilen sie sich, also braucht jedes offene Ziel genug.
+            let spread = if self.round.free_order {
+                (0..self.round.stages).filter(|k| self.round.is_open(*k)).count() * (3 + self.humans().max(1))
+            } else {
+                0
+            };
+            base.max(spread).min(self.cfg.bots)
         } else {
             self.cfg.bots
         }
     }
 
     fn new_bot(&self, k: usize) -> Soldier {
-        let (stage, guard) = self.bot_assignment(k);
-        let post = self.post_for(k, guard);
+        let (stage, guard, post) = self.placement(k);
         let id = FIRST_BOT_ID + k as u8;
         let mut s = World::blank_soldier(id, TEAM_BOTS, Class::Rifle, format!("Garde {}", k + 1));
-        s.pos = v3(post.0, self.level.height(post.1), post.1);
+        s.pos = v3(post.0, self.level.height(post.0, post.1), post.1);
         s.history = [s.pos; HISTORY];
-        s.yaw = std::f32::consts::PI;
+        s.yaw = self.level.guards[guard].yaw;
         s.alive = true;
         s.bot = Some(Bot {
             stage,
@@ -114,7 +146,7 @@ impl World {
 
     pub fn spawn_all_bots(&mut self) {
         self.soldiers.retain(|s| s.bot.is_none());
-        self.reinforce_cd = [0.0; 3];
+        self.reinforce_cd = [0.0; MAX_OBJECTIVES];
         for k in 0..self.target_bots() {
             let bot = self.new_bot(k);
             self.soldiers.push(bot);
@@ -142,9 +174,12 @@ impl World {
             if self.soldiers[i].bot.is_none() {
                 continue;
             }
+            let stage = self.soldiers[i].bot.as_ref().unwrap().stage;
+            if self.round.free_order && self.round.is_open(stage) {
+                continue; // nur die Verteidiger gefallener Ziele ziehen um
+            }
             let k = (self.soldiers[i].id - FIRST_BOT_ID) as usize;
-            let (stage, guard) = self.bot_assignment(k);
-            let post = self.post_for(k, guard);
+            let (stage, guard, post) = self.placement(k);
             let b = self.soldiers[i].bot.as_mut().unwrap();
             b.stage = stage;
             b.guard = guard;
@@ -176,10 +211,13 @@ impl World {
         let spot = spots[self.rng.next_u64() as usize % spots.len()];
         // Mit mehr Menschen kommt der Nachschub schneller.
         self.reinforce_cd[stage] = 3.0 / (1.0 + self.humans().saturating_sub(1) as f32 / 3.0);
-        let y = self.level.height(spot.z);
-        let jitter = self.rng.range(-1.5, 1.5);
+        let mut x = spot.x + self.rng.range(-1.5, 1.5);
+        if self.level.overlaps_block(x, spot.z, BODY_HALF) || self.level.too_deep(x, spot.z) {
+            x = spot.x;
+        }
+        let y = self.level.height(x, spot.z);
         let s = &mut self.soldiers[i];
-        s.pos = v3(spot.x + jitter, y, spot.z);
+        s.pos = v3(x, y, spot.z);
         s.history = [s.pos; HISTORY];
         s.alive = true;
         s.hp = 100.0;
@@ -226,10 +264,7 @@ impl World {
         let b = s.bot.as_ref().unwrap();
         let alert = b.mode != Mode::Guard;
         let mut found: Vec<(f32, Foe, V3)> = vec![];
-        let stage = self.round.spawn_stage();
-        let sheltered = |o: &Soldier| {
-            o.fired_t > 3.0 && self.level.spawns.iter().any(|p| p.stage == stage && (p.x - o.pos.x).hypot(p.z - o.pos.z) < SPAWN_SHELTER)
-        };
+        let sheltered = |o: &Soldier| o.fired_t > 3.0 && self.near_rally(o.pos, SPAWN_SHELTER);
         for o in &self.soldiers {
             if o.team != TEAM_PLAYERS || !o.alive || o.vehicle.is_some() || sheltered(o) {
                 continue;
@@ -265,7 +300,7 @@ impl World {
             }
         }
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        found.into_iter().find(|(_, _, p)| self.level.line_of_sight(eye, *p)).map(|f| f.1)
+        found.into_iter().find(|(_, _, p)| self.level.line_of_sight(eye, *p) && !self.smoke_between(eye, *p)).map(|f| f.1)
     }
 
     pub fn run_bot(&mut self, i: usize) {
@@ -304,8 +339,9 @@ impl World {
         match self.soldiers[i].bot.as_ref().unwrap().mode {
             Mode::Guard => {
                 let phase = self.tick as f32 * DT * 0.5 + id as f32;
+                let facing = self.level.guards[self.soldiers[i].bot.as_ref().unwrap().guard].yaw;
                 let s = &mut self.soldiers[i];
-                s.yaw = turn_towards(s.yaw, std::f32::consts::PI + phase.sin() * 0.9, 1.5 * DT);
+                s.yaw = turn_towards(s.yaw, facing + phase.sin() * 0.9, 1.5 * DT);
                 s.pitch = 0.0;
             }
             Mode::Combat => self.bot_combat(i),
@@ -406,7 +442,7 @@ impl World {
         }
         let step = (BOT_SPEED * DT).min(d);
         let (nx, nz) = self.level.slide(s.pos.x, s.pos.z, dx / d * step, dz / d * step, BODY_HALF);
-        let y = self.level.height(nz);
+        let y = self.level.height(nx, nz);
         let want = (-dx).atan2(-dz);
         let s = &mut self.soldiers[i];
         s.pos = v3(nx, y, nz);
@@ -457,7 +493,7 @@ impl World {
             if pos.sub(b.stuck_pos).len_xz() < 0.5 {
                 // Festhänger: auf die Mitte der nächsten Gitterzelle setzen.
                 let (cx, cz) = self.nav.next_step(guard, pos.x, pos.z);
-                let y = self.level.height(cz);
+                let y = self.level.height(cx, cz);
                 s.pos = v3(cx, y, cz);
             }
             let b = s.bot.as_mut().unwrap();

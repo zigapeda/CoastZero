@@ -46,7 +46,7 @@ func _run() -> void:
 	await _wait(2.0)
 	_check(game.connected and game.alive(), "verbunden und am Leben")
 
-	var floor_y := game.level.height(game.me.pos.z)
+	var floor_y := game.level.height(game.me.pos.x, game.me.pos.z)
 	_key(KEY_SPACE, true)
 	await _wait(0.3)
 	_check(game.me.pos.y > floor_y + 0.5 and game.camera.position.y > floor_y + 2.1, "Sprung auf Server und Client")

@@ -215,10 +215,12 @@ impl Server {
             self.drop_player(p, "Zeitüberschreitung");
         }
         let phase = self.world.round.phase;
-        let stage = self.world.round.stage;
+        let done = self.world.round.done;
         self.world.step();
-        if self.world.round.stage > stage {
-            self.log(&format!("* Ziel {} eingenommen", self.world.level.objectives[stage].name));
+        for (k, o) in self.world.level.objectives.iter().enumerate() {
+            if self.world.round.done[k] && !done[k] {
+                self.log(&format!("* Ziel {} eingenommen", o.name));
+            }
         }
         if self.world.round.phase != phase {
             self.log(&format!("* Runde {}: {:?}", self.world.round.id, self.world.round.phase));

@@ -1,10 +1,10 @@
 extends SceneTree
 ## Vergleicht die Client-Bewegung mit den Bahnen des Rust-Servers.
-## Aufruf: Godot --headless --path client --script res://tests/movement_test.gd -- DATEI
+## Aufruf: Godot --headless --path client --script res://tests/movement_test.gd -- DATEI [MAP]
 
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
-	var level := LevelData.load_default()
+	var level := LevelData.load_map(args[1] if args.size() > 1 else LevelData.DEFAULT)
 	if args.is_empty() or level == null:
 		print("FAIL Aufruf: movement_test.gd -- VEKTORDATEI")
 		quit(2)

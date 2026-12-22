@@ -4,6 +4,7 @@ use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
+use crate::level::MAX_OBJECTIVES;
 use crate::math::V3;
 use crate::proto::*;
 use crate::sim::{Class, Cmd};
@@ -32,7 +33,7 @@ pub struct Snapshot {
     pub phase: u8,
     pub stage: u8,
     pub tickets: u16,
-    pub progress: [u8; 3],
+    pub progress: [u8; MAX_OBJECTIVES],
     pub ack: u32,
     pub pos: V3,
     pub hp: u8,
@@ -61,8 +62,11 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     r.u8()?; // Neustart in s
     r.u16()?; // Restzeit
     s.tickets = r.u16()?;
-    s.progress = [r.u8()?, r.u8()?, r.u8()?];
+    for p in &mut s.progress {
+        *p = r.u8()?;
+    }
     r.u8()?; // umkämpft
+    r.u8()?; // erobert, Modus
     s.ack = r.u32()?;
     s.pos = V3 { x: r.f32()?, y: r.f32()?, z: r.f32()? };
     s.hp = r.u8()?;
@@ -78,11 +82,14 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     s.class = r.u8()?;
     r.u8()?; // Ladezeit
     s.vy = r.f32()?;
+    for _ in 0..5 {
+        r.u8()?; // Slot und Ausrüstung
+    }
     for _ in 0..r.u8()? {
         let (id, flags, hp, pos) = (r.u8()?, r.u8()?, r.u8()?, r.pos()?);
         r.u16()?;
         r.i8()?;
-        let crouching = r.u8()? != 0;
+        let crouching = r.u8()? & 1 != 0;
         s.entities.push(Entity { id, flags, hp, pos, crouching });
     }
     for _ in 0..r.u8()? {
@@ -97,6 +104,10 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
         r.u16()?;
         let (driver, crew) = (r.u8()?, r.u8()?);
         s.vehicles.push(VehicleState { kind, pos, driver, crew });
+    }
+    for _ in 0..r.u8()? {
+        r.u16()?; // Gerät
+        r.pos()?;
     }
     for _ in 0..r.u8()? {
         r.u16()?;

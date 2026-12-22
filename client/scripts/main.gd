@@ -1,6 +1,7 @@
 extends Node
 ## Startmenü, Kommandozeile und Wechsel zwischen Menü und Spiel.
 
+const Graphics = preload("res://scripts/graphics.gd")
 const SETTINGS := "user://settings.cfg"
 
 var _options := {}
@@ -18,11 +19,33 @@ func _ready() -> void:
 		if arg.begins_with("--") and arg.contains("="):
 			var eq := arg.find("=")
 			_options[arg.substr(2, eq - 2)] = arg.substr(eq + 1)
+	# Testläufe behalten ihr Fenster und fassen die Einstellungen nicht an.
+	if _options.has("graphics-test"):
+		Graphics.path = "user://grafiktest.cfg"
+	elif not _scripted() and not _options.has("menu-shot"):
+		Graphics.restore()
 	_build_menu()
+	if _options.has("graphics-test"):
+		var probe: Node = load("res://tests/graphics_probe.gd").new()
+		probe.set("out", _options["graphics-test"])
+		add_child(probe)
 	if _options.has("menu-shot"):
 		_menu_shot.call_deferred(_options["menu-shot"])
 	elif _options.has("connect"):
 		_connect_to(_options.connect)
+
+
+func _scripted() -> bool:
+	return _options.has("autopilot") or _options.has("input-test")
+
+
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	if key.keycode == KEY_F11 or (key.alt_pressed and key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
+		get_viewport().set_input_as_handled()
+		Graphics.toggle_fullscreen()
 
 
 ## Nur für die Abnahme: Startmenü als Bild speichern und beenden.
@@ -47,12 +70,12 @@ func _build_menu() -> void:
 	_menu.add_child(center)
 	var column := VBoxContainer.new()
 	column.custom_minimum_size = Vector2(520, 0)
-	column.add_theme_constant_override("separation", 10)
+	column.add_theme_constant_override("separation", 5)
 	center.add_child(column)
 
 	var title := Label.new()
 	title.text = "COAST ZERO"
-	title.add_theme_font_size_override("font_size", 56)
+	title.add_theme_font_size_override("font_size", 44)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 	var sub := Label.new()
@@ -66,7 +89,8 @@ func _build_menu() -> void:
 
 	column.add_child(_label("Klasse"))
 	_class = OptionButton.new()
-	for entry: String in ["Schütze – Automatikgewehr", "Scharfschütze – Zielfernrohr", "Sanitäter – Teamheilung"]:
+	for entry: String in ["Schütze – Sturmgewehr, Granaten, Munitionskiste", "Scharfschütze – Zielfernrohr, Claymore, Sensor",
+			"Sanitäter – Teamheilung, Defibrillator, Rauch", "Mechaniker – Karabiner, Schweißgerät, Panzerfaust"]:
 		_class.add_item(entry)
 	_class.select(config.get_value("player", "class", 0))
 	column.add_child(_class)
@@ -78,6 +102,8 @@ func _build_menu() -> void:
 	_sensitivity.step = 0.0001
 	_sensitivity.value = config.get_value("player", "sensitivity", 0.0022)
 	column.add_child(_sensitivity)
+
+	column.add_child(Graphics.new())
 
 	var join := Button.new()
 	join.text = "Beitreten"
@@ -95,7 +121,7 @@ func _build_menu() -> void:
 	_message.add_theme_color_override("font_color", Color(1.0, 0.7, 0.5))
 	column.add_child(_message)
 
-	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · C/Strg ducken\nLinksklick schießen · Rechts halten zum Zielen (Scharfschütze steht still)\nE ein-/aussteigen · F heilen · R nachladen · 1/2/3 Klasse · Tab Liste · Esc Menü")
+	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · C/Strg ducken\nLinksklick schießen · Rechts halten zum Zielen (Scharfschütze steht still)\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · F1–F4 Klasse\nE ein-/aussteigen · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
 	help.add_theme_font_size_override("font_size", 13)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(help)
@@ -127,8 +153,10 @@ func _connect_to(address: String) -> void:
 		_message.text = "Bitte eine IP wie 192.168.1.20 oder 192.168.1.20:47800 eingeben."
 		return
 	var scripted := _options.has("autopilot")
-	if not scripted:
+	if not _scripted():
 		var config := ConfigFile.new()
+		# Die Grafikeinstellungen stehen in derselben Datei.
+		config.load(SETTINGS)
 		config.set_value("net", "server", address.strip_edges())
 		config.set_value("player", "name", _name.text)
 		config.set_value("player", "class", _class.selected)
@@ -139,7 +167,7 @@ func _connect_to(address: String) -> void:
 	_game.host = host
 	_game.port = port
 	_game.player_name = _options.get("name", _name.text)
-	var classes := {"rifle": 0, "sniper": 1, "medic": 2}
+	var classes := {"rifle": 0, "sniper": 1, "medic": 2, "engineer": 3}
 	_game.wanted_class = classes.get(_options.get("class", ""), _class.selected)
 	_game.sensitivity = _sensitivity.value
 	if scripted:
@@ -151,7 +179,7 @@ func _connect_to(address: String) -> void:
 	add_child(_game)
 	if _options.has("input-test"):
 		_game.force_captured = true
-		var probe: Node = load("res://tests/input_probe.gd").new()
+		var probe: Node = load("res://tests/gear_probe.gd" if _options["input-test"] == "gear" else "res://tests/input_probe.gd").new()
 		probe.set("game", _game)
 		_game.add_child(probe)
 	if not scripted:

@@ -109,6 +109,8 @@ func on_event(e: Dictionary, game: Game) -> void:
 			var pitch := _rng.randf_range(0.95, 1.05)
 			if e.b == 1:
 				pitch *= 0.52
+			elif shooter.get("slot", 0) == 1:
+				pitch *= 1.3
 			elif shooter.get("cls", 0) == 1:
 				pitch *= 0.72
 			if e.a == game.my_id:
@@ -122,7 +124,9 @@ func on_event(e: Dictionary, game: Game) -> void:
 				_local("step", -7, 0.68)
 			elif e.b == game.my_id:
 				_local("hit", -15)
-		Game.EV_HEAL:
+		Game.EV_REPAIR:
+			_world("hit", e.from, _rng.randf_range(0.5, 0.7))
+		Game.EV_HEAL, Game.EV_REVIVE:
 			_world("heal", e.from, 1.0)
 		Game.EV_CAPTURE:
 			_local("heal", -12, 1.33)
@@ -138,7 +142,7 @@ func update_player(game: Game) -> void:
 		_reloading = me.reload > 0
 		_local("bolt", -13, 0.77 if _reloading else 1.05)
 	var pos: Vector3 = me.pos
-	var air := pos.y > game.level.height(pos.z) + 0.04
+	var air := pos.y > game.level.height(pos.x, pos.z) + 0.04
 	if _last.distance_to(pos) > 3.0:
 		_stride = 0.0
 	elif air != _airborne:

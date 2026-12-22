@@ -17,7 +17,7 @@ fn main() {
     let addr = target.to_socket_addrs().expect("Adresse").next().expect("Adresse");
 
     let mut clients: Vec<Client> = (0..count)
-        .map(|i| Client::connect(addr, &format!("Last {}", i + 1), Class::from_u8(i as u8 % 3)).expect("Verbindung"))
+        .map(|i| Client::connect(addr, &format!("Last {}", i + 1), Class::from_u8(i as u8 % 4)).expect("Verbindung"))
         .collect();
     let mut rng = Rng::new(3);
     let step = Duration::from_secs_f32(1.0 / 30.0);
@@ -32,6 +32,7 @@ fn main() {
                 c.cmd.pitch = rng.range(-0.1, 0.15);
                 c.cmd.buttons = BTN_FWD | BTN_FIRE | if rng.unit() < 0.5 { BTN_SPRINT } else { 0 };
                 c.cmd.shot = c.cmd.shot.wrapping_add(1);
+                c.cmd.slot = (t / 90 % 4) as u8;
                 c.cmd.ability = c.cmd.ability.wrapping_add(1);
                 if rng.unit() < 0.05 {
                     c.cmd.use_ = c.cmd.use_.wrapping_add(1);

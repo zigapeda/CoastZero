@@ -58,7 +58,7 @@ pub struct Vehicle {
 
 impl Vehicle {
     pub fn new(home: VehicleSpot, level: &Level) -> Vehicle {
-        let y = if home.kind == KIND_BOAT { level.height(home.z).max(0.0) } else { level.height(home.z) };
+        let y = if home.kind == KIND_BOAT { level.height(home.x, home.z).max(0.0) } else { level.height(home.x, home.z) };
         Vehicle {
             kind: home.kind,
             home,
@@ -168,14 +168,14 @@ impl World {
 
     fn standable(&self, x: f32, z: f32) -> bool {
         let l = &self.level;
-        x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && z <= l.wade && !l.overlaps_block(x, z, BODY_HALF)
+        x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && !l.too_deep(x, z) && !l.overlaps_block(x, z, BODY_HALF)
     }
 
     /// Freier Platz neben dem Fahrzeug bzw. am Boden darunter (abstrahierter Fallschirm).
     pub fn exit_spot(&self, k: usize) -> Option<(f32, f32)> {
         let v = &self.vehicles[k];
         let r = spec(v.kind).radius + 0.8;
-        let airborne = v.pos.y - self.level.height(v.pos.z).max(0.0) > 2.5;
+        let airborne = v.pos.y - self.level.height(v.pos.x, v.pos.z).max(0.0) > 2.5;
         let (s, c) = (v.yaw.sin(), v.yaw.cos());
         let mut candidates = vec![];
         if airborne {
@@ -188,8 +188,18 @@ impl World {
             }
         }
         // Über Wasser darf es etwas weiter landeinwärts sein.
-        for back in [2.0, 6.0] {
-            candidates.push((v.pos.x, self.level.wade - back));
+        if self.level.grid.is_none() {
+            for back in [2.0, 6.0] {
+                candidates.push((v.pos.x, self.level.wade - back));
+            }
+        } else {
+            // Über dem Fluss: im Kreis nach dem nächsten Ufer suchen.
+            for ring in 1..=12 {
+                for k in 0..16 {
+                    let a = k as f32 * std::f32::consts::TAU / 16.0;
+                    candidates.push((v.pos.x + a.cos() * ring as f32 * 3.0, v.pos.z + a.sin() * ring as f32 * 3.0));
+                }
+            }
         }
         candidates
             .into_iter()
@@ -204,7 +214,7 @@ impl World {
             return false;
         };
         self.vacate_seat(i);
-        let y = self.level.height(z);
+        let y = self.level.height(x, z);
         let s = &mut self.soldiers[i];
         s.pos = v3(x, y, z);
         s.history = [s.pos; HISTORY];
@@ -229,8 +239,10 @@ impl World {
         for id in crew {
             let Some(i) = self.index_of(id) else { continue };
             self.vacate_seat(i);
-            let (x, z) = spot.unwrap_or((self.vehicles[k].pos.x, self.level.wade - 1.0));
-            let y = self.level.height(z);
+            let v = &self.vehicles[k];
+            // Ohne freien Platz: an der Küste ins flache Wasser, sonst neben den Startplatz.
+            let (x, z) = spot.unwrap_or(if self.level.grid.is_some() { (v.home.x, v.home.z) } else { (v.pos.x, self.level.wade - 1.0) });
+            let y = self.level.height(x, z);
             self.soldiers[i].pos = v3(x, y, z);
             self.soldiers[i].history = [self.soldiers[i].pos; HISTORY];
             self.damage_soldier(i, 40.0, 0, center, center);
@@ -323,7 +335,7 @@ impl World {
         let z = (v.pos.z + dz).clamp(l.boatmin, l.zmax - 3.0);
         let blocked = (dz < 0.0 && v.pos.z + dz < l.boatmin) || l.overlaps_block(x, z, 2.0);
         let (x, z) = if blocked { (x, v.pos.z) } else { (x, z) };
-        let y = l.height(z).max(0.0);
+        let y = l.height(x, z).max(0.0);
         let v = &mut self.vehicles[k];
         v.speed = if blocked { speed * 0.6 } else { speed };
         v.yaw = yaw;
@@ -341,9 +353,11 @@ impl World {
         let (mut x, mut z) = l.slide(v.pos.x, v.pos.z, dx, dz, 2.0);
         x = x.clamp(l.xmin + 2.5, l.xmax - 2.5);
         z = z.clamp(l.zmin + 2.5, l.tankmax);
-        let slope = (l.height(z - 2.0) - l.height(z + 2.0)) / 4.0;
-        let pitch = (slope * yaw.cos()).atan();
-        let y = l.height(z);
+        // Neigung aus der Geländehöhe vorn/hinten und rechts/links.
+        let (s, c) = (yaw.sin() * 1.5, yaw.cos() * 1.5);
+        let pitch = ((l.height(x - s, z - c) - l.height(x + s, z + c)) / 3.0).atan();
+        let roll = ((l.height(x + c, z - s) - l.height(x - c, z + s)) / 3.0).atan();
+        let y = l.height(x, z);
         let has_driver = v.seats[0].is_some();
         let (aim_yaw, aim_pitch) = (v.aim_yaw, v.aim_pitch);
         // Panzer überrollt Bots.
@@ -362,6 +376,7 @@ impl World {
         v.yaw = yaw;
         v.pos = pos;
         v.pitch = pitch;
+        v.roll = roll;
         if has_driver {
             v.turret_yaw = turn_towards(v.turret_yaw, aim_yaw, 2.2 * DT);
             v.gun_pitch = aim_pitch.clamp(-0.2, 0.45);
@@ -376,7 +391,7 @@ impl World {
         let side = bit(BTN_RIGHT) - bit(BTN_LEFT);
         let yaw = if piloted { turn_towards(v.yaw, v.aim_yaw, 2.2 * DT) } else { v.yaw };
         let l = &self.level;
-        let ground = l.height(v.pos.z).max(0.0);
+        let ground = l.height(v.pos.x, v.pos.z).max(0.0);
         let grounded = v.pos.y <= ground + 0.3;
         let (s, c) = (yaw.sin(), yaw.cos());
         let mut want = v3((-s * fwd + c * side) * 18.0, 0.0, (-c * fwd - s * side) * 18.0);
@@ -394,7 +409,7 @@ impl World {
             x = v.pos.x;
             z = v.pos.z;
         }
-        let floor = l.height(z).max(0.0);
+        let floor = l.height(x, z).max(0.0);
         let y = (v.pos.y + vy * DT).clamp(floor, CEILING);
         let v = &mut self.vehicles[k];
         v.vel = v3(vx, if y <= floor || y >= CEILING { 0.0 } else { vy }, vz);
@@ -409,7 +424,7 @@ impl World {
         let piloted = v.seats[0].is_some();
         let (gas, _) = Self::throttle(v.buttons);
         let l = &self.level;
-        let ground = l.height(v.pos.z).max(0.0);
+        let ground = l.height(v.pos.x, v.pos.z).max(0.0);
         let airborne = v.pos.y > ground + 0.4;
         let speed = if !piloted {
             approach(v.speed, 0.0, 12.0 * DT)
@@ -437,7 +452,7 @@ impl World {
         let mut x = v.pos.x - yaw.sin() * pitch.cos() * speed * DT;
         let mut z = v.pos.z - yaw.cos() * pitch.cos() * speed * DT;
         let mut y = v.pos.y + climb * DT;
-        let floor = l.height(z).max(0.0);
+        let floor = l.height(x, z).max(0.0);
         let hard_edge = x < l.xmin + 2.0 || x > l.xmax - 2.0 || z < l.zmin + 2.0 || z > l.zmax - 2.0;
         x = x.clamp(l.xmin + 2.0, l.xmax - 2.0);
         z = z.clamp(l.zmin + 2.0, l.zmax - 2.0);
