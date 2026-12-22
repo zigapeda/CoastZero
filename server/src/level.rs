@@ -225,6 +225,39 @@ impl Deck {
     }
 }
 
+/// Granattrichter im Gelände: runde Mulde mit aufgeworfenem Rand.
+#[derive(Clone, Debug)]
+pub struct Crater {
+    pub x: f32,
+    pub z: f32,
+    pub radius: f32,
+    pub depth: f32,
+}
+
+impl Crater {
+    /// So weit reicht der Trichter samt Rand.
+    pub fn reach(&self) -> f32 {
+        self.radius * 1.5
+    }
+
+    /// Höhe gegenüber dem ebenen Boden; der Client rechnet mit derselben Formel.
+    fn offset(&self, x: f32, z: f32) -> f32 {
+        let (dx, dz) = (x - self.x, z - self.z);
+        if dx.abs() >= self.reach() || dz.abs() >= self.reach() {
+            return 0.0;
+        }
+        let d = dx.hypot(dz) / self.radius;
+        let lip = self.depth * 0.2;
+        if d < 1.0 {
+            (self.depth + lip) * d * d - self.depth
+        } else if d < 1.5 {
+            lip * (3.0 - 2.0 * d) * (3.0 - 2.0 * d)
+        } else {
+            0.0
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Level {
     pub xmin: f32,
@@ -237,6 +270,7 @@ pub struct Level {
     pub boatmin: f32,
     pub heights: Vec<(f32, f32)>,
     pub grid: Option<Grid>,
+    pub craters: Vec<Crater>,
     /// Steilere Hänge sind zu Fuß und für Fahrzeuge gesperrt (Höhenmeter je Meter).
     pub climb: f32,
     pub decks: Vec<Deck>,
@@ -285,6 +319,7 @@ impl Level {
             boatmin: 77.0,
             heights: vec![],
             grid: None,
+            craters: vec![],
             climb: f32::INFINITY,
             decks: vec![],
             blocks: vec![],
@@ -351,6 +386,7 @@ impl Level {
                         g.values.push(num(i)? / 10.0);
                     }
                 }
+                "crater" => l.craters.push(Crater { x: num(1)?, z: num(2)?, radius: num(3)?, depth: num(4)? }),
                 "deck" => {
                     let a = num(5)?.to_radians();
                     l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)? });
@@ -496,8 +532,13 @@ impl Level {
         self.decks.iter().any(|d| d.contains(x, z, 1.5))
     }
 
-    /// Geländehöhe: aus dem Raster oder, ohne Raster, als Profil entlang z.
+    /// Geländehöhe samt Granattrichtern.
     fn ground(&self, x: f32, z: f32) -> f32 {
+        self.terrain(x, z) + self.craters.iter().map(|c| c.offset(x, z)).sum::<f32>()
+    }
+
+    /// Aus dem Raster oder, ohne Raster, als Profil entlang z.
+    fn terrain(&self, x: f32, z: f32) -> f32 {
         if let Some(g) = &self.grid {
             let fx = ((x - g.x0) / g.cell).clamp(0.0, (g.nx - 1) as f32);
             let fz = ((z - g.z0) / g.cell).clamp(0.0, (g.nz - 1) as f32);
@@ -744,6 +785,9 @@ impl Level {
                 starts.extend(river.map(|x| (x, z)));
             }
         }
+        for c in &l.craters {
+            starts.extend([(c.x, c.z), (c.x + c.radius, c.z), (c.x, c.z - c.reach())]);
+        }
         let mut starts: Vec<V3> = starts.into_iter().map(|(x, z)| v3(x, l.height(x, z), z)).collect();
         if !l.solids.boxes.is_empty() {
             // Alle Posten auf ihrer Etage und jede dritte Stufe oder Decke, auf der Platz ist.
@@ -862,6 +906,41 @@ mod tests {
             (x, z) = l.move_infantry(x, z, l.height(x, z), -std::f32::consts::FRAC_PI_2, BTN_FWD | BTN_SPRINT, 1.0 / 30.0);
         }
         assert!(x < -25.0 && l.height(x, z) < 6.0, "{x} {z}");
+    }
+
+    /// Trichter liegen frei auf der Straße, und man kommt überall hinein und wieder heraus.
+    #[test]
+    fn stadt_craters_are_open_and_walkable() {
+        let l = Level::named("stadt").unwrap();
+        assert!(l.craters.len() >= 10);
+        for (i, c) in l.craters.iter().enumerate() {
+            let flat = l.terrain(c.x, c.z);
+            assert!((l.height(c.x, c.z) - (flat - c.depth)).abs() < 0.001);
+            assert_eq!(l.height(c.x + c.reach(), c.z), flat);
+            let r = c.reach();
+            for b in &l.solids.boxes {
+                let near = b.min.x < c.x + r && b.max.x > c.x - r && b.min.z < c.z + r && b.max.z > c.z - r;
+                assert!(!near || b.min.y > flat + 2.0, "Trichter {i} liegt unter {b:?}");
+            }
+            for o in &l.craters[i + 1..] {
+                assert!((c.x - o.x).hypot(c.z - o.z) > r + o.reach());
+            }
+            for k in 0..8 {
+                let yaw = k as f32 * std::f32::consts::PI / 4.0;
+                let (mut pos, mut vy) = (v3(c.x + yaw.sin() * r, flat, c.z + yaw.cos() * r), 0.0);
+                let mut low = flat;
+                for _ in 0..90 {
+                    (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 0.5, false, false);
+                    low = low.min(pos.y);
+                    if (pos.x - c.x).hypot(pos.z - c.z) > r && pos.y == flat && low < flat {
+                        break;
+                    }
+                }
+                assert!(low < flat - c.depth * 0.8 && pos.y == flat, "Trichter {i}, Richtung {k}: {pos:?}");
+                let across = l.walk_clear(v3(c.x + yaw.sin() * r, flat, c.z + yaw.cos() * r), c.x - yaw.sin() * r, c.z - yaw.cos() * r);
+                assert!(across.is_some(), "Trichter {i}: kein Weg für Bots");
+            }
+        }
     }
 
     #[test]

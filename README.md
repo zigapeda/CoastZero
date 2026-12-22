@@ -80,6 +80,8 @@ entfallen die Fragen. Die Clients übernehmen beides automatisch.
 
 **Stadt ändern:** `tools/make_stadt.gd` anpassen, dann `godot --headless --path client --script ../tools/make_stadt.gd`
 und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (Aufruf steht in der Datei).
+**Trichter:** `crater x z radius tiefe` drückt eine runde Mulde mit aufgeworfenem Rand ins Gelände; man kann hineinlaufen.
+
 **Etagen:** `solid`-Quader haben Ober- und Unterseite; man kann auf, unter und über ihnen stehen. Stufen bis 45 cm
 gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge außer der MG-Stellung (Typ 7), Stürze richten keinen Schaden an.
 **Flusstal oder Flugplatz ändern:** Werte in `tools/make_flusstal.py` bzw. `tools/make_flugplatz.py` anpassen

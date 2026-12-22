@@ -58,6 +58,8 @@ var grid_origin := Vector2.ZERO
 var grid_cell := 1.0
 var grid_nx := 0
 var grid_nz := 0
+## Granattrichter: x, z, Radius, Tiefe
+var craters: Array[Vector4] = []
 ## {x, z, half_len, half_width, cos, sin, y, angle}
 var decks: Array[Dictionary] = []
 ## Bodenfarben, ein Byte je Feld
@@ -174,6 +176,8 @@ func parse(text: String) -> void:
 			"r":
 				for i in range(1, p.size()):
 					grid.append(p[i].to_float() / 10.0)
+			"crater":
+				craters.append(Vector4(p[1].to_float(), p[2].to_float(), p[3].to_float(), p[4].to_float()))
 			"paint":
 				paint_size = Vector2i(p[2].to_int(), p[3].to_int())
 			"p":
@@ -371,7 +375,24 @@ func too_steep(x: float, z: float) -> bool:
 	return Vector2(b - corner, c - corner).length() > climb * grid_cell
 
 
+## Geländehöhe samt Granattrichtern, dieselbe Formel wie Crater::offset im Server.
 func ground(x: float, z: float) -> float:
+	var y := terrain(x, z)
+	for c in craters:
+		var dx := x - c.x
+		var dz := z - c.y
+		if absf(dx) >= c.z * 1.5 or absf(dz) >= c.z * 1.5:
+			continue
+		var d := Vector2(dx, dz).length() / c.z
+		var lip := c.w * 0.2
+		if d < 1.0:
+			y += (c.w + lip) * d * d - c.w
+		elif d < 1.5:
+			y += lip * (3.0 - 2.0 * d) * (3.0 - 2.0 * d)
+	return y
+
+
+func terrain(x: float, z: float) -> float:
 	if has_grid():
 		var fx := clampf((x - grid_origin.x) / grid_cell, 0.0, grid_nx - 1)
 		var fz := clampf((z - grid_origin.y) / grid_cell, 0.0, grid_nz - 1)
