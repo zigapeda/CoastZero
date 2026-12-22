@@ -39,7 +39,7 @@ impl World {
         w.u8((me.reload_t.max(0.0) * 10.0).ceil() as u8);
         w.u8((me.ability_cd * 10.0).ceil() as u8);
         w.u8((me.respawn_t.max(0.0) * 10.0).ceil().min(255.0) as u8);
-        w.u8(me.alive as u8 | (me.vehicle.is_some() as u8) << 1 | (me.crouching as u8) << 2);
+        w.u8(me.alive as u8 | (me.vehicle.is_some() as u8) << 1 | (me.crouching as u8) << 2 | (me.chute as u8) << 3);
         w.u8(me.vehicle.map(|v| v.0 as u8).unwrap_or(255));
         w.u8(me.vehicle.map(|v| v.1 as u8).unwrap_or(255));
         w.u8(me.class as u8);
@@ -73,8 +73,8 @@ impl World {
             w.pos(s.pos);
             w.angle(s.yaw);
             w.tilt(s.pitch);
-            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden
-            w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3 | ((!s.alive && s.human.is_some() && s.down_t > 0.0) as u8) << 4);
+            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm
+            w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3 | ((!s.alive && s.human.is_some() && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5);
         }
 
         w.u8(self.vehicles.len() as u8);

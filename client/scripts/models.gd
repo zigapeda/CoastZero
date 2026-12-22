@@ -445,7 +445,8 @@ static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true)
 	if rocket:
 		var tube := cylinder(gear, 0.09, 1.1, Vector3(0.18, 1.35, 0.56), "hull")
 		tube.rotation.z = 0.5
-	box(gear, Vector3(0.4, 0.05, 0.4), Vector3(0, 1.82, 0.04), ["enemy" if bot else "ally", "hull", "medic", "tracer"][clampi(cls, 0, 3)])
+	# Bots schwimmen nicht; ihre Abdeckung darf mit der Ausrüstung verschmelzen.
+	box(gear if bot else body.helmet, Vector3(0.4, 0.05, 0.4), Vector3(0, 1.82, 0.04), ["enemy" if bot else "ally", "hull", "medic", "tracer"][clampi(cls, 0, 3)])
 	match cls:
 		1:  # Umhang
 			box(gear, Vector3(0.62, 0.85, 0.06), Vector3(0, 1.02, 0.41), "hull")
@@ -470,6 +471,31 @@ static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true)
 		body.hold(grip, WEAPON_AT + front)
 	else:
 		body.hold(Vector3(0.22, 1.1, -0.42), Vector3(-0.22, 1.1, -0.42))
+	return root
+
+
+## Fallschirm über einer Figur; der Ursprung liegt an ihren Füßen.
+static func parachute(enemy: bool) -> Node3D:
+	var root := Node3D.new()
+	for i in 7:
+		var a := (i - 3) * 0.3
+		var panel := box(root, Vector3(0.85, 0.1, 2.3 - absf(i - 3) * 0.28), Vector3(sin(a) * 2.6, 3.3 + cos(a) * 2.4, 0), ("enemy" if enemy else "canvas") if i % 2 == 0 else "white")
+		panel.rotation.z = -a
+	for x: float in [-1.0, 1.0]:
+		for z: float in [-1.0, 1.0]:
+			var from := Vector3(x * 0.24, 1.5, 0.1)
+			var way := Vector3(x * 2.0, 4.85, z * 0.7) - from
+			var line := box(root, Vector3(0.025, way.length(), 0.025), from + way / 2.0, "white")
+			line.quaternion = Quaternion(Vector3.UP, way.normalized())
+	bake(root)
+	return root
+
+
+## Eigener Arm beim Schwimmen, vom Ellbogen (Ursprung) nach vorn.
+static func swim_arm() -> Node3D:
+	var root := Node3D.new()
+	box(root, Vector3(0.12, 0.12, 1.1), Vector3(0, 0, 0.05), "hull")
+	box(root, Vector3(0.11, 0.07, 0.2), Vector3(0, 0, -0.58), "skin")
 	return root
 
 

@@ -17,7 +17,13 @@ pub fn fixed_gun(kind: u8) -> bool {
 }
 
 pub const PLANE_TAKEOFF: f32 = 22.0;
-const PLANE_MAX: f32 = 38.0;
+const PLANE_MAX: f32 = 34.0;
+/// Drehraten des Flugzeugs in rad/s: Es folgt der Maus träge.
+const PLANE_TURN: f32 = 0.95;
+const PLANE_TILT: f32 = 0.7;
+const PLANE_ROLL: f32 = 1.6;
+/// Ab dieser Höhe über Grund springt man mit dem Fallschirm ab.
+const CHUTE_MIN: f32 = 2.5;
 const CEILING: f32 = 60.0;
 const ENTER_REACH: f32 = 2.2;
 /// Turm-MG des Panzers gegen Fußtruppen, unabhängig von der Kanone.
@@ -237,6 +243,7 @@ impl World {
         }
         self.soldiers[i].vehicle = Some((k, seat));
         self.soldiers[i].vy = 0.0;
+        self.soldiers[i].chute = false;
         self.soldiers[i].crouching = false;
         true
     }
@@ -251,11 +258,47 @@ impl World {
         x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && z < l.zmax - 1.0 && l.height(x, z) < DEEP && !l.overlaps_block(x, z, BODY_HALF)
     }
 
-    /// Freier Platz neben dem Fahrzeug bzw. am Boden darunter (abstrahierter Fallschirm).
+    fn airborne(&self, k: usize) -> bool {
+        let p = self.vehicles[k].pos;
+        p.y - self.level.height(p.x, p.z).max(0.0) > CHUTE_MIN
+    }
+
+    /// Absprungstelle in der Luft: möglichst senkrecht unter dem Fahrzeug, nicht über Gebäuden oder Fels.
+    /// Bots können nicht schwimmen und brauchen festen Boden.
+    fn jump_spot(&self, k: usize, bot: bool) -> Option<V3> {
+        if !self.airborne(k) {
+            return None;
+        }
+        let p = self.vehicles[k].pos;
+        let l = &self.level;
+        let clear = |x: f32, z: f32| {
+            x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && z < l.zmax - 1.0
+                && !l.overlaps_block(x, z, BODY_HALF) && !l.too_steep(x, z) && l.height(x, z) < p.y - 0.5
+        };
+        let spot = if bot {
+            self.exit_spot(k)
+        } else {
+            (0..=12).flat_map(|ring| (0..16).map(move |n| (ring as f32 * 1.5, n as f32 * std::f32::consts::TAU / 16.0)))
+                .map(|(r, a)| (p.x + a.cos() * r, p.z + a.sin() * r))
+                .find(|(x, z)| clear(*x, *z))
+        };
+        spot.map(|(x, z)| v3(x, p.y, z))
+    }
+
+    /// Setzt den Ausgestiegenen ab; in der Luft öffnet sich der Fallschirm.
+    fn put_down(&mut self, i: usize, at: V3, chute: bool) {
+        let s = &mut self.soldiers[i];
+        s.pos = at;
+        s.vy = 0.0;
+        s.chute = chute;
+        s.history = [at; HISTORY];
+    }
+
+    /// Freier Platz neben dem Fahrzeug bzw. am Boden darunter.
     pub fn exit_spot(&self, k: usize) -> Option<(f32, f32)> {
         let v = &self.vehicles[k];
         let r = spec(v.kind).radius + 0.8;
-        let airborne = v.pos.y - self.level.height(v.pos.x, v.pos.z).max(0.0) > 2.5;
+        let airborne = self.airborne(k);
         let (s, c) = (v.yaw.sin(), v.yaw.cos());
         let mut candidates = vec![];
         if airborne {
@@ -289,6 +332,11 @@ impl World {
 
     pub fn exit_vehicle(&mut self, i: usize) -> bool {
         let Some((k, _)) = self.soldiers[i].vehicle else { return false };
+        if let Some(at) = self.jump_spot(k, self.soldiers[i].bot.is_some()) {
+            self.vacate_seat(i);
+            self.put_down(i, at, true);
+            return true;
+        }
         let Some((x, z)) = self.exit_spot(k) else {
             let (id, pos) = (self.soldiers[i].id, self.soldiers[i].pos);
             self.event(EV_MESSAGE, id, MSG_TOO_DEEP, pos, pos);
@@ -296,9 +344,7 @@ impl World {
         };
         self.vacate_seat(i);
         let y = self.level.height(x, z).max(SWIM_FEET);
-        let s = &mut self.soldiers[i];
-        s.pos = v3(x, y, z);
-        s.history = [s.pos; HISTORY];
+        self.put_down(i, v3(x, y, z), false);
         true
     }
 
@@ -320,12 +366,16 @@ impl World {
         for id in crew {
             let Some(i) = self.index_of(id) else { continue };
             self.vacate_seat(i);
+            if let Some(at) = self.jump_spot(k, self.soldiers[i].bot.is_some()) {
+                self.put_down(i, at, true);
+                self.damage_soldier(i, 40.0, 0, center, center);
+                continue;
+            }
             let v = &self.vehicles[k];
             // Ohne freien Platz: an der Küste ins flache Wasser, sonst neben den Startplatz.
             let (x, z) = spot.unwrap_or(if self.level.grid.is_some() { (v.home.x, v.home.z) } else { (v.pos.x, self.level.wade - 1.0) });
             let y = self.level.height(x, z).max(SWIM_FEET);
-            self.soldiers[i].pos = v3(x, y, z);
-            self.soldiers[i].history = [self.soldiers[i].pos; HISTORY];
+            self.put_down(i, v3(x, y, z), false);
             self.damage_soldier(i, 40.0, 0, center, center);
         }
         self.event(EV_EXPLOSION, 0, 0, center, center);
@@ -556,12 +606,12 @@ impl World {
         if piloted && airborne {
             let mut want = v.aim_yaw;
             // Am Kartenrand automatisch zur Mitte drehen.
-            let margin = 22.0;
+            let margin = 30.0;
             if v.pos.x < l.xmin + margin || v.pos.x > l.xmax - margin || v.pos.z < l.zmin + margin || v.pos.z > l.zmax - margin {
                 want = yaw_pitch_to(v.pos, v3((l.xmin + l.xmax) / 2.0, v.pos.y, (l.zmin + l.zmax) / 2.0)).0;
             }
-            yaw = turn_towards(yaw, want, 1.3 * DT);
-            pitch = v.aim_pitch.clamp(-0.55, 0.55);
+            yaw = turn_towards(yaw, want, PLANE_TURN * DT);
+            pitch = approach(v.pitch, v.aim_pitch.clamp(-0.55, 0.55), PLANE_TILT * DT);
         }
         let takeoff = piloted && !airborne && speed >= PLANE_TAKEOFF;
         let climb = if takeoff { 7.0 } else if airborne { if piloted { pitch.sin() * speed } else { -12.0 } } else { 0.0 };
@@ -582,7 +632,7 @@ impl World {
             y = floor + 0.5;
         }
         y = y.clamp(floor, CEILING);
-        let roll = if airborne { wrap_angle(v.aim_yaw - yaw).clamp(-0.7, 0.7) } else { 0.0 };
+        let roll = approach(v.roll, if airborne { wrap_angle(v.aim_yaw - yaw).clamp(-0.7, 0.7) } else { 0.0 }, PLANE_ROLL * DT);
         let v = &mut self.vehicles[k];
         v.speed = speed;
         v.yaw = yaw;

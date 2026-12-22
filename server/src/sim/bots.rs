@@ -261,6 +261,7 @@ impl World {
         s.pos = v3(x, y, spot.z);
         s.history = [s.pos; HISTORY];
         s.alive = true;
+        s.chute = false;
         s.hp = 100.0;
         s.down_t = 0.0;
         s.equip();

@@ -771,8 +771,23 @@ fn helicopter_climbs_flies_and_drops_its_pilot_safely() {
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
     let me = p.me(&w);
-    assert!(me.vehicle.is_none() && me.hp == 100.0);
-    assert_eq!(me.pos.y, w.level.height(me.pos.x, me.pos.z));
+    assert!(me.vehicle.is_none() && me.hp == 100.0 && me.chute);
+    let (top, from) = (me.pos.y, me.pos.z);
+    assert!(top > ground + 9.0, "springt in Flughöhe ab");
+    p.run(&mut w, 30);
+    let me = p.me(&w);
+    assert!(me.chute && me.vy >= -CHUTE_SINK - 0.01 && top - me.pos.y < CHUTE_SINK + 0.1, "sinkt gebremst");
+    assert!((me.pos.z - from).abs() > 3.0, "lässt sich lenken");
+    for _ in 0..600 {
+        if !p.me(&w).chute {
+            break;
+        }
+        p.run(&mut w, 1);
+    }
+    let me = p.me(&w);
+    assert!(!me.chute && me.hp == 100.0 && me.vy == 0.0);
+    assert_eq!(me.pos.y, w.level.floor_at(me.pos.x, me.pos.z, me.pos.y));
+    p.cmd.buttons = 0;
     for _ in 0..400 {
         p.run(&mut w, 1);
     }
@@ -1279,7 +1294,7 @@ fn bots_reach_their_posts(map: &str, back: bool) {
 }
 
 #[test]
-fn leaving_a_helicopter_over_the_river_lands_on_the_bank() {
+fn a_parachute_over_the_river_ends_in_the_water() {
     let mut w = world(Config { rotation: on("flusstal", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_HELI);
@@ -1289,8 +1304,66 @@ fn leaving_a_helicopter_over_the_river_lands_on_the_bank() {
     w.vehicles[k].pos = v3(x, 20.0, z);
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
+    assert!(p.me(&w).chute && p.me(&w).vehicle.is_none());
+    p.run(&mut w, 200);
     let me = p.me(&w);
-    assert!(me.vehicle.is_none() && !w.level.too_deep(me.pos.x, me.pos.z), "{:?}", me.pos);
+    assert!(!me.chute && me.swimming() && me.hp == 100.0, "{:?}", me.pos);
+}
+
+#[test]
+fn a_shot_down_crew_bails_out_and_the_dead_do_not_hang_in_the_air() {
+    for hp in [100.0, 10.0] {
+        let mut w = world(Config { rotation: on("flugplatz", false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_HELI);
+        w.vehicles[k].pos.y += 25.0;
+        let i = p.i(&w);
+        w.soldiers[i].hp = hp;
+        w.damage_vehicle(k, 10_000.0);
+        assert!(p.me(&w).chute && p.me(&w).pos.y > 20.0 && p.me(&w).alive == (hp > 40.0));
+        p.run(&mut w, 250);
+        let me = p.me(&w);
+        assert!(!me.chute && me.pos.y == w.level.floor_at(me.pos.x, me.pos.z, me.pos.y), "{:?}", me.pos);
+    }
+}
+
+#[test]
+fn a_bot_parachutes_onto_solid_ground_and_then_fights_on() {
+    let mut w = world(Config { rotation: on("flusstal", false), ..quiet() });
+    Pilot::join(&mut w, "A", Class::Rifle);
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_HELI).unwrap();
+    let home = w.vehicles[k].pos;
+    let i = add_bot_at(&mut w, home.x + 2.0, home.z);
+    assert!(w.board_vehicle(i, k));
+    let b = w.level.objectives[1].clone();
+    w.vehicles[k].pos = v3(b.x + 4.0, 20.0, b.z + 30.0);
+    assert!(w.exit_vehicle(i));
+    assert!(w.soldiers[i].chute);
+    for _ in 0..200 {
+        w.step();
+    }
+    let s = &w.soldiers[i];
+    assert!(!s.chute && !w.level.too_deep(s.pos.x, s.pos.z), "{:?}", s.pos);
+}
+
+#[test]
+fn the_plane_follows_the_mouse_gradually() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+    w.vehicles[k].pos = v3(0.0, 30.0, 0.0);
+    w.vehicles[k].speed = 28.0;
+    let yaw = w.vehicles[k].yaw;
+    p.cmd.yaw = yaw;
+    p.cmd.pitch = 0.0;
+    p.run(&mut w, 30);
+    (p.cmd.yaw, p.cmd.pitch) = (yaw + 1.2, 0.5);
+    p.run(&mut w, 10);
+    let v = &w.vehicles[k];
+    assert!(v.pitch > 0.1 && v.pitch < 0.3, "Nase {}", v.pitch);
+    assert!((0.15..0.4).contains(&wrap_angle(v.yaw - yaw)), "Kurs {}", wrap_angle(v.yaw - yaw));
+    p.run(&mut w, 50);
+    assert!((w.vehicles[k].pitch - 0.5).abs() < 0.01);
 }
 
 #[test]

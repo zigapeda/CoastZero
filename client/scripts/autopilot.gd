@@ -89,12 +89,12 @@ func _ready() -> void:
 		"flugplatz":
 			_steps = [["join", 1], ["shot", "40_basis"],
 				["board", 2],
-				["drive", {"buttons": UP, "secs": 4.0, "yaw": -1.57, "min_alt": 12.0, "name": "Hubschrauber steigt"}], ["leave"],
+				["drive", {"buttons": UP, "secs": 4.0, "yaw": -1.57, "min_alt": 12.0, "name": "Hubschrauber steigt"}], ["leave"], ["glide"],
 				["assault", 0], ["shot", "44_flak"], ["board", 4],
-				["drive", {"buttons": FIRE, "secs": 2.0, "yaw": 0.6, "pitch": 0.5, "name": "Flak feuert"}], ["shot", "48_flakschuetze"], ["leave"], ["assault", 1], ["shot", "45_lager"],
+				["drive", {"buttons": FIRE, "secs": 2.0, "yaw": 0.6, "pitch": 0.5, "name": "Flak feuert"}], ["shot", "48_flakschuetze"], ["leave"], ["assault", 1], ["overview", "62_karte"], ["shot", "45_lager"],
 				["assault", 2], ["shot", "46_rollfeld"], ["board", 3], ["shot", "41_startbahn"],
 				["drive", {"buttons": FWD, "secs": 5.0, "yaw": 0.0, "pitch": 0.3, "min_alt": 12.0, "min_move": 80.0, "name": "Flugzeug startet"}],
-				["shot", "42_luftbild"], ["leave"], ["assault", 3], ["shot", "47_hoehe"], ["phase", 1], ["restart"]]
+				["shot", "42_luftbild"], ["leave"], ["glide"], ["assault", 3], ["shot", "47_hoehe"], ["phase", 1], ["shot", "49_sieg"], ["restart"]]
 		"flug":
 			# Maus bis zum Anschlag: Die Kamera muss trotzdem hinter und über dem Flugzeug bleiben.
 			_steps = [["join", 1], ["board", 3],
@@ -137,7 +137,7 @@ func _ready() -> void:
 				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"],
 				["assault", 0], ["shot", "71_ostbunker"], ["assault", 1], ["assault", 2], ["phase", 1], ["shot", "72_sieg"], ["restart"],
 				["level", "flusstal", true], ["shot", "73_nordostbasis"], ["board", 2],
-				["drive", {"buttons": UP, "secs": 3.0, "yaw": 1.57, "min_alt": 8.0, "name": "Hubschrauber steigt"}], ["leave"],
+				["drive", {"buttons": UP, "secs": 3.0, "yaw": 1.57, "min_alt": 8.0, "name": "Hubschrauber steigt"}], ["leave"], ["glide"],
 				["assault", 0], ["shot", "74_depot"]]
 		"idle":
 			_steps = [["join", 1], ["idle", 600.0]]
@@ -408,6 +408,35 @@ func _run_step(step: Array) -> bool:
 				_game.press("use")
 				_cool = 0.8
 			return false
+		"overview":
+			if not _game.overview and not _data.has("photo"):
+				_game.toggle_overview()
+			if _t < 0.5:
+				return false
+			if not _data.has("photo"):
+				_data.photo = true
+				_check(_game.overview and _game.camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "Übersichtskarte offen")
+				_screenshot(step[1])
+			if _t < 0.8:
+				return false
+			_game.overview = false
+			return true
+		"glide":
+			# Mit dem Fallschirm nach vorn steuern, bis der Boden erreicht ist.
+			if not _data.has("top"):
+				_data.top = me.pos.y
+				_data.start = me.pos
+				_data.fixes = _game.stats.corrections
+				_check(_game.gliding(), "Fallschirm offen in %.0f m" % me.pos.y)
+			_data.buttons = FWD
+			if _game.gliding():
+				if _t > 0.8 and not _data.has("photo"):
+					_data.photo = true
+					_game.pitch = 1.0
+					_screenshot("61_fallschirm")
+				return false
+			_check(me.alive and _game.stats.corrections == _data.fixes and _data.start.distance_to(me.pos) > 5.0, "Gelandet nach %.1f s, Korrekturen %d" % [_t, _game.stats.corrections - int(_data.fixes)])
+			return true
 		"drive":
 			return _move_vehicle_done(step[1])
 		"camera":
