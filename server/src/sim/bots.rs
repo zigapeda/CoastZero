@@ -254,7 +254,7 @@ impl World {
         match foe {
             Foe::Soldier(id) => {
                 let s = &self.soldiers[self.index_of(id)?];
-                (s.alive && s.vehicle.is_none()).then(|| s.chest())
+                (s.alive && !self.protected_occupant(s)).then(|| s.chest())
             }
             Foe::Vehicle(v) => {
                 let vehicle = &self.vehicles[v];
@@ -274,7 +274,7 @@ impl World {
             p.stage == 0 && (p.x - o.pos.x).hypot(p.z - o.pos.z) < SPAWN_SHELTER
         });
         for o in &self.soldiers {
-            if o.team != TEAM_PLAYERS || !o.alive || o.vehicle.is_some() || sheltered(o) {
+            if o.team != TEAM_PLAYERS || !o.alive || self.protected_occupant(o) || sheltered(o) {
                 continue;
             }
             let p = o.chest();
@@ -347,7 +347,9 @@ impl World {
             }
         }
         if let Some((vehicle, 0)) = self.soldiers[i].vehicle {
-            self.bot_drive(i, vehicle);
+            if self.vehicles[vehicle].kind != vehicles::KIND_FLAK {
+                self.bot_drive(i, vehicle);
+            }
             return;
         }
         let mode = self.soldiers[i].bot.as_ref().unwrap().mode;

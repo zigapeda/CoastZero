@@ -1079,7 +1079,7 @@ fn hover_damage(w: &mut World, p: &mut Pilot, k: usize, at: V3, ticks: usize) ->
 }
 
 #[test]
-fn flak_crews_shoot_at_aircraft_only_while_a_bot_stands_by() {
+fn flak_crews_board_before_shooting_at_aircraft() {
     for manned in [true, false] {
         let mut w = world(Config { map: "flugplatz", ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
@@ -1097,6 +1097,29 @@ fn flak_crews_shoot_at_aircraft_only_while_a_bot_stands_by() {
         let bursts = w.events.iter().filter(|e| e.kind == EV_SHOT && e.b == 2).count();
         assert_eq!(bursts > 0, manned, "{bursts} Schüsse");
         assert_eq!(dealt > 60.0, manned, "Schaden {dealt}");
+        assert_eq!(w.vehicle_team(gun) == Some(TEAM_BOTS), manned);
+    }
+}
+
+#[test]
+fn ordinary_rifle_fire_can_disable_an_emplacement_by_hitting_its_gunner() {
+    for (map, kind) in [("coast", vehicles::KIND_CANNON), ("coast", vehicles::KIND_AA), ("flugplatz", vehicles::KIND_FLAK)] {
+        let mut w = world(Config { map, ..quiet() });
+        let p = Pilot::join(&mut w, "A", Class::Rifle);
+        let gun = w.vehicles.iter().position(|v| v.kind == kind).unwrap();
+        let at = w.vehicles[gun].pos;
+        let gunner = add_bot_at(&mut w, at.x + 2.0, at.z);
+        assert!(w.board_vehicle(gunner, gun));
+        w.step_vehicles();
+        let head = w.soldiers[gunner].pos.add(v3(0.0, 1.65, 0.0));
+        let from = (0..16).map(|k| head.add(v3((k as f32 * 0.4).cos() * 7.0, 0.0, (k as f32 * 0.4).sin() * 7.0)))
+            .find(|at| w.level.line_of_sight(*at, head)).unwrap();
+        let shot = combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin: from, dir: head.sub(from).norm(),
+            range: 10.0, damage: 100.0, rewind: 0.0, vehicle_damage: 0.0 };
+        assert!(matches!(w.trace(&shot).0, combat::Target::Soldier(i) if i == gunner));
+        w.fire(shot);
+        assert!(!w.soldiers[gunner].alive && w.soldiers[gunner].vehicle.is_none());
+        assert!(w.vehicles[gun].alive && !w.vehicles[gun].occupied());
     }
 }
 

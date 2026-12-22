@@ -601,14 +601,19 @@ func _update_soldiers(delta: float) -> void:
 	var older: Dictionary = br[0]
 	var newer: Dictionary = br[1]
 	var t: float = br[2]
+	var gunners := {}
+	for v: Dictionary in newer.vehicles.values():
+		if v.alive and v.type >= FLAK and v.driver != 0:
+			gunners[v.driver] = true
 	for id: int in newer.entities:
 		var b: Dictionary = newer.entities[id]
 		var a: Dictionary = older.entities.get(id, b)
+		var gunner := gunners.has(id)
 		var rec: Dictionary = _soldiers.get(id, {})
-		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket or rec.slot != b.slot:
+		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket or rec.slot != b.slot or rec.gunner != gunner:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.soldier(b.bot, b.cls, b.rocket, b.slot)
+			var node := Models.soldier(b.bot, b.cls, b.rocket, b.slot, not gunner)
 			add_child(node)
 			var mark := Label3D.new()
 			mark.text = "!"
@@ -629,11 +634,11 @@ func _update_soldiers(delta: float) -> void:
 			spot.modulate = Color(1.0, 0.3, 0.2)
 			spot.position = Vector3(0, 1.2, 0)
 			node.add_child(spot)
-			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "phase": 0.0, "last": b.pos}
+			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "gunner": gunner, "phase": 0.0, "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
-		node.visible = id != my_id and not b.seated
+		node.visible = id != my_id and (not b.seated or gunner)
 		node.position = pos
 		node.rotation.y = lerp_angle(a.yaw, b.yaw, t)
 		var body: Node3D = node.get_node("Body")
@@ -645,7 +650,7 @@ func _update_soldiers(delta: float) -> void:
 		var speed: float = Vector2(pos.x - rec.last.x, pos.z - rec.last.z).length() / maxf(delta, 0.001)
 		rec.last = pos
 		rec.phase += delta * minf(speed, 8.0) * 2.2
-		var swing: float = sin(rec.phase) * 0.6 if speed > 0.4 and b.alive else 0.0
+		var swing: float = sin(rec.phase) * 0.6 if not gunner and speed > 0.4 and b.alive else 0.0
 		(body.get_node("LegL") as Node3D).rotation.x = swing
 		(body.get_node("LegR") as Node3D).rotation.x = -swing
 	for id: int in _soldiers.keys():

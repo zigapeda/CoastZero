@@ -291,7 +291,7 @@ static func device(kind: int) -> Node3D:
 
 
 ## Figur mit klar unterscheidbarer Silhouette je Team und Klasse.
-static func soldier(bot: bool, cls: int, rocket: bool, slot := 0) -> Node3D:
+static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true) -> Node3D:
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO, "Body")
 	var cloth := "enemy" if bot else "ally"
@@ -327,7 +327,8 @@ static func soldier(bot: bool, cls: int, rocket: bool, slot := 0) -> Node3D:
 			_:
 				box(body, Vector3(0.38, 0.18, 0.4), Vector3(0, 1.84, 0), "ally")
 				box(body, Vector3(0.36, 0.36, 0.16), Vector3(0, 1.2, 0.24), "wood")
-	weapon(body, cls, Vector3(0.18, 1.2, -0.28), false, slot)
+	if armed:
+		weapon(body, cls, Vector3(0.18, 1.2, -0.28), false, slot)
 	bake(body, ["LegL", "LegR"])
 	return root
 
@@ -378,6 +379,7 @@ static func vehicle(kind: int) -> Node3D:
 			cylinder(body, 1.4, 0.35, Vector3(0, 0.18, 0), "dark", 10)
 			cylinder(body, 0.9, 0.95, Vector3(0, 0.65, 0), "steel", 10)
 			var turret := pivot(body, Vector3(0, 1.05, 0), "Turret")
+			box(turret, Vector3(0.9, 0.14, 1.2), Vector3(0, -0.75, 1.25), "dark")
 			box(turret, Vector3(1.8, 0.65, 1.55), Vector3(0, 0.3, 0.18), "hull")
 			var gun := pivot(turret, Vector3(0, 0.65, 0), "Gun")
 			if kind == 5:

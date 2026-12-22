@@ -85,6 +85,7 @@ Hubschrauber, an den Seiten liegen zwei Landungsboote. Sobald ein Startplatz fre
 Zwei Aufgänge führen vom Strand zu den begehbaren Bunkern. Hinter ihnen liegt der gegnerische
 Nachschubstützpunkt außerhalb der Einnahmeziele. Festgeschütze und Flak auf Schiffen und an Bunkern
 lassen sich mit E besetzen, mit der Maus richten und per Linksklick abfeuern.
+Die Bediener stationärer Geschütze stehen offen an der Lafette und können direkt getroffen werden.
 
 **Küste ändern:** `tools/make_coast.mjs` bearbeiten, `node tools/make_coast.mjs` ausführen und den Server neu bauen.
 
