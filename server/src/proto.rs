@@ -12,10 +12,13 @@ pub const MAX_PACKET: usize = 1400;
 pub const HELLO: u8 = 1;
 pub const INPUT: u8 = 2;
 pub const BYE: u8 = 3;
+pub const DISCOVER: u8 = 4;
 pub const WELCOME: u8 = 10;
 pub const REJECT: u8 = 11;
 pub const SNAPSHOT: u8 = 12;
 pub const ROSTER: u8 = 13;
+pub const SERVER_INFO: u8 = 14;
+pub const DISCOVER_BYTES: usize = 32;
 
 pub const REJECT_VERSION: u8 = 1;
 pub const REJECT_FULL: u8 = 2;

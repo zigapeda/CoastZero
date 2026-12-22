@@ -3,7 +3,8 @@ extends HBoxContainer
 const REPO := "zigapeda/CoastZero"
 const API := "https://api.github.com/repos/" + REPO + "/releases/latest"
 const RELEASES := "https://github.com/" + REPO + "/releases"
-const PACK := "CoastZero-4.8.pck"
+const PACK_DESKTOP := "CoastZero-4.8-Windows-Linux.pck"
+const PACK_MACOS := "CoastZero-4.8-macOS.pck"
 const INDEX := "user://update-4.8.cfg"
 const VERSION := "application/config/version"
 
@@ -11,6 +12,10 @@ var status := Label.new()
 var button := Button.new()
 var current := str(ProjectSettings.get_setting(VERSION))
 var pending := ""
+
+
+static func pack_name() -> String:
+	return PACK_MACOS if OS.get_name() == "macOS" else PACK_DESKTOP
 
 
 static func enabled() -> bool:
@@ -115,15 +120,16 @@ func _fetch() -> void:
 	if not newer(version, current):
 		status.text = "v" + current + " · Aktuell"
 		return
+	var pack := pack_name()
 	for asset in release.get("assets", []):
-		if asset.get("name") != PACK:
+		if asset.get("name") != pack:
 			continue
 		var digest := str(asset.get("digest", ""))
 		if not digest.begins_with("sha256:") or digest.length() != 71:
 			break
 		status.text = "Lade v" + version + " …"
 		var temp := INDEX + "." + str(OS.get_process_id()) + ".part"
-		var result := await _request(RELEASES + "/download/" + tag + "/" + PACK, 268435456, temp)
+		var result := await _request(RELEASES + "/download/" + tag + "/" + pack, 268435456, temp)
 		if result.is_empty() or not stage(temp, version, digest.substr(7)):
 			DirAccess.remove_absolute(temp)
 			status.text = "Update fehlgeschlagen · v" + current
@@ -132,9 +138,13 @@ func _fetch() -> void:
 		button.text = "Neu starten"
 		pending = "restart"
 		return
-	status.text = "v" + version + " verfügbar"
-	button.text = "Vollversion laden"
-	pending = "full"
+	if OS.get_name() == "macOS" and release.get("assets", []).any(
+			func(asset: Dictionary) -> bool: return asset.get("name") == PACK_DESKTOP):
+		status.text = "v" + version + " · macOS-Paket ausstehend"
+	else:
+		status.text = "v" + version + " verfügbar"
+		button.text = "Vollversion laden"
+		pending = "full"
 
 
 static func stage(temp: String, version: String, sha: String, index := INDEX) -> bool:

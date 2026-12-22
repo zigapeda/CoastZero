@@ -41,3 +41,15 @@ dargestellten Tick zurück (höchstens 8 Ticks). Fahrzeuge werden nicht vorherge
 
 **Vertrauen:** Für ein LAN unter Bekannten gedacht. Der Server begrenzt Bewegung, Kadenz, Kommandorate
 und Rückspulzeit; es gibt keine Verschlüsselung oder Anmeldung. Nicht ins Internet freigeben.
+
+
+## LAN-Suche
+
+Der Browser sendet per IPv4-Broadcast an den Spielport (Standard UDP 47800) und fragt
+zusätzlich die Loopback-Adresse ab. `DISCOVER` (Typ 4) trägt nach dem Protokollkopf eine
+`u32`-Nonce und 24 Auffüllbytes (32 Bytes insgesamt). Ein Server mit passender
+Protokollversion schickt `SERVER_INFO` (Typ 14) als Unicast an den Absender zurück.
+Die Nutzdaten enthalten die Nonce, menschliche Spielerzahl (`u8`), Kapazität (`u8`),
+Modus (`u8`, 0 = ordered, 1 = free) und die längenpräfixierte Map-Kennung. Der Browser
+verwendet IP und Port des Absenders als Beitrittsadresse. Die Antwort ist höchstens
+32 Bytes groß und die Abfrage belegt keinen Spielerplatz.

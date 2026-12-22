@@ -141,6 +141,18 @@ impl Server {
             return;
         }
         match kind {
+            DISCOVER if data.len() == DISCOVER_BYTES => {
+                let Some(nonce) = r.u32() else { return };
+                let mut reply = Writer::packet(SERVER_INFO);
+                reply.u32(nonce);
+                reply.u8(self.sessions.len() as u8);
+                reply.u8(self.world.cfg.max_players as u8);
+                reply.u8(u8::from(self.world.cfg.free_order));
+                reply.str(self.world.cfg.map);
+                if reply.0.len() <= DISCOVER_BYTES {
+                    self.send(addr, &reply.0);
+                }
+            }
             HELLO => {
                 let (Some(nonce), Some(class), Some(name)) = (r.u32(), r.u8(), r.str()) else { return };
                 if let Some(s) = self.sessions.iter().find(|s| s.addr == addr) {
@@ -235,7 +247,9 @@ impl Server {
                 self.send(addr, r);
             }
         }
-        self.stats.ticks_us.push(started.elapsed().as_micros() as u32);
+        if self.stats_every.is_some() {
+            self.stats.ticks_us.push(started.elapsed().as_micros() as u32);
+        }
     }
 
     fn report(&mut self, window: Duration) {

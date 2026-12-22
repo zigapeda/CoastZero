@@ -6,7 +6,7 @@ const Updates = preload("res://scripts/updates.gd")
 func _initialize() -> void:
 	var root_path := ProjectSettings.globalize_path("res://../build/").simplify_path() + "/"
 	var index := root_path + "test-update-" + str(OS.get_process_id())
-	var source := root_path + Updates.PACK
+	var source := root_path + Updates.pack_name()
 	var temp := index + ".part"
 	var version := "999999999.0.0"
 	ProjectSettings.set_setting(Updates.VERSION, "1.2.9")
