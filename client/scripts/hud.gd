@@ -123,7 +123,7 @@ func paint(c: Control) -> void:
 		c.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45))
 		var won: bool = s.phase == 1
 		_text(c, Vector2(mid.x, size.y * 0.38), "SIEG" if won else "NIEDERLAGE", 72, Color(0.6, 0.9, 1.0) if won else Color(1.0, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
-		_text(c, Vector2(mid.x, size.y * 0.38 + 44), "Die Küste ist genommen." if won else "Der Angriff ist gescheitert.", 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.38 + 44), "Alle Ziele sind genommen." if won else "Der Angriff ist gescheitert.", 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		_text(c, Vector2(mid.x, size.y * 0.38 + 84), "Enter – neue Runde (automatisch in %d s)" % s.restart_in, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		_scoreboard(c, Vector2(mid.x - 200, size.y * 0.38 + 130))
 	elif Input.is_physical_key_pressed(KEY_TAB):
@@ -176,15 +176,15 @@ func _scope(c: Control, size: Vector2) -> void:
 
 
 func _objectives(c: Control, size: Vector2, s: Dictionary) -> void:
-	var w := 190.0
-	var x := size.x / 2.0 - w * 1.5 - 10
+	var w := 190.0 if game.level.objectives.size() <= 3 else 150.0
+	var x := size.x / 2.0 - (w + 10) * game.level.objectives.size() / 2.0 + 5
 	for i in game.level.objectives.size():
-		var done: bool = i < s.stage
-		var active: bool = i == s.stage and s.phase == 0
+		var done := game.goal_done(i)
+		var active := game.goal_open(i)
 		var color := Color(0.55, 0.8, 1.0) if done else (Color.WHITE if active else Color(0.65, 0.65, 0.65))
-		_text(c, Vector2(x + w / 2.0, 22), "%s  %s" % [["A", "B", "C"][i], game.level.objectives[i].name], 16, color, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(x + w / 2.0, 22), "%s  %s" % [game.level.labels[i], game.level.objectives[i].name], 16, color, HORIZONTAL_ALIGNMENT_CENTER)
 		_bar(c, Rect2(x, 30, w, 8), 1.0 if done else s.progress[i], Color(0.25, 0.55, 0.85))
-		if active and s.contested:
+		if active and s.contested & (1 << i):
 			_text(c, Vector2(x + w / 2.0, 54), "umkämpft", 14, Color(1.0, 0.6, 0.3), HORIZONTAL_ALIGNMENT_CENTER)
 		x += w + 10
 	_text(c, Vector2(16, 26), "Nachschub %d" % s.tickets, 20)
@@ -218,7 +218,7 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 		return
 	var seat := "Fahrer" if me.seat == 0 else "Mitfahrer"
 	_text(c, Vector2(size.x - 16, y - 50), "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(c, Vector2(size.x - 16, y - 26), "Zustand %d %%  ·  Höhe %.0f m" % [v.hp, maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.z)))], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(c, Vector2(size.x - 16, y - 26), "Zustand %d %%  ·  Höhe %.0f m" % [v.hp, maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.x, v.pos.z)))], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	var help: String = ["W/S Fahrt · A/D Ruder · Maus zielen · E aussteigen", "W/S Fahrt · A/D drehen · Maus richtet Turm · E aussteigen",
 		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus lenkt · S langsamer · E abspringen"][v.type]
 	if me.seat != 0:
@@ -243,21 +243,28 @@ func _markers(c: Control, size: Vector2) -> void:
 		_text(c, p, "%s %s" % [letter, game.roster[id].name], 14, color, HORIZONTAL_ALIGNMENT_CENTER)
 		if not e.alive:
 			_text(c, p + Vector2(0, 16), "ausgefallen", 12, Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
-	if s.phase != 0 or s.stage >= game.level.objectives.size():
-		return
-	var o: Dictionary = game.level.objectives[s.stage]
-	var world := Vector3(o.x, game.level.height(o.z) + 7.0, o.z)
+	for i in game.level.objectives.size():
+		if game.goal_open(i):
+			_goal_marker(c, size, i)
+
+
+func _goal_marker(c: Control, size: Vector2, i: int) -> void:
+	var o: Dictionary = game.level.objectives[i]
+	var world := Vector3(o.x, game.level.height(o.x, o.z) + 7.0, o.z)
 	var p := _screen(c, world)
 	if p == Vector2.INF:
+		# Bei freier Reihenfolge wären es am Rand zu viele auf einmal.
+		if game.latest.free:
+			return
 		# Hinter der Kamera: am unteren Rand auf der richtigen Seite anzeigen.
 		var local := game.camera.global_transform.affine_inverse() * world
 		p = Vector2(size.x * (0.8 if local.x > 0.0 else 0.2), size.y - 90)
 	p = p.clamp(Vector2(40, 80), size - Vector2(40, 90))
-	if aiming and p.distance_to(size * 0.5) < 70.0:
+	if (game.scoped or game.ads_blend > 0.5) and p.distance_to(size * 0.5) < 70.0:
 		return
 	var meters := Vector2(o.x - game.camera.position.x, o.z - game.camera.position.z).length()
 	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 0), p + Vector2(0, 9), p + Vector2(-8, 0)]), Color(1.0, 0.85, 0.3, 0.9))
-	_text(c, p + Vector2(0, 26), "%s · %d m" % [["A", "B", "C"][s.stage], meters], 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, p + Vector2(0, 26), "%s · %d m" % [game.level.labels[i], meters], 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _scoreboard(c: Control, at: Vector2) -> void:

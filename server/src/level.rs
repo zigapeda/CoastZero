@@ -3,7 +3,23 @@
 
 use crate::math::{ray_aabb, v3, V3};
 
-pub const LEVEL_TEXT: &str = include_str!("../../client/level/coast.txt");
+/// Eine wählbare Map; die Dateien liegen beim Client und werden hier einkompiliert.
+pub struct MapInfo {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub text: &'static str,
+}
+
+/// Die erste Map ist der Standard. Neue Maps: Datei nach client/level/ legen und hier eintragen.
+pub const MAPS: &[MapInfo] = &[
+    MapInfo { id: "coast", title: "Küste – Strand, Salzbrück, Batterie Möwenkopf", text: include_str!("../../client/level/coast.txt") },
+    MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", text: include_str!("../../client/level/flusstal.txt") },
+];
+
+/// So viele Ziele passen in Rundenstatus und Snapshot.
+pub const MAX_OBJECTIVES: usize = 5;
+/// Tiefer kommt niemand zu Fuß oder mit dem Panzer (Maps mit Höhenraster, Wasserspiegel 0).
+const DEEP: f32 = -1.2;
 
 pub const WALK_SPEED: f32 = 5.0;
 pub const SPRINT_SPEED: f32 = 7.5;
@@ -52,6 +68,29 @@ pub struct VehicleSpot {
     pub yaw: f32,
 }
 
+/// Höhenraster: `values[iz * nx + ix]`, zwischen den Punkten in zwei Dreiecken je Zelle interpoliert.
+#[derive(Clone, Debug)]
+pub struct Grid {
+    pub x0: f32,
+    pub z0: f32,
+    pub cell: f32,
+    pub nx: usize,
+    pub nz: usize,
+    pub values: Vec<f32>,
+}
+
+/// Begehbare Brücke: Längsachse (cos, sin) in der x/z-Ebene, Oberkante `y`.
+#[derive(Clone, Copy, Debug)]
+pub struct Deck {
+    pub x: f32,
+    pub z: f32,
+    pub half_len: f32,
+    pub half_width: f32,
+    pub cos: f32,
+    pub sin: f32,
+    pub y: f32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Level {
     pub xmin: f32,
@@ -63,6 +102,8 @@ pub struct Level {
     pub tankmax: f32,
     pub boatmin: f32,
     pub heights: Vec<(f32, f32)>,
+    pub grid: Option<Grid>,
+    pub decks: Vec<Deck>,
     pub blocks: Vec<Block>,
     pub objectives: Vec<Objective>,
     pub spawns: Vec<Spot>,
@@ -84,7 +125,12 @@ pub fn text_hash(text: &str) -> u32 {
 
 impl Level {
     pub fn builtin() -> Level {
-        Level::parse(LEVEL_TEXT).expect("eingebautes Level ist ungültig")
+        Level::named(MAPS[0].id).expect("Standard-Map fehlt")
+    }
+
+    pub fn named(id: &str) -> Option<Level> {
+        let map = MAPS.iter().find(|m| m.id == id)?;
+        Some(Level::parse(map.text).expect("eingebautes Level ist ungültig"))
     }
 
     pub fn parse(text: &str) -> Result<Level, String> {
@@ -98,6 +144,8 @@ impl Level {
             tankmax: 86.0,
             boatmin: 77.0,
             heights: vec![],
+            grid: None,
+            decks: vec![],
             blocks: vec![],
             objectives: vec![],
             spawns: vec![],
@@ -130,6 +178,20 @@ impl Level {
                 "tankmax" => l.tankmax = num(1)?,
                 "boatmin" => l.boatmin = num(1)?,
                 "h" => l.heights.push((num(1)?, num(2)?)),
+                "grid" => {
+                    l.grid = Some(Grid { x0: num(1)?, z0: num(2)?, cell: num(3)?, nx: num(4)? as usize, nz: num(5)? as usize, values: vec![] })
+                }
+                // Eine Rasterzeile in Dezimetern
+                "r" => {
+                    let g = l.grid.as_mut().ok_or_else(|| format!("Zeile {}: r vor grid", n + 1))?;
+                    for i in 1..p.len() {
+                        g.values.push(num(i)? / 10.0);
+                    }
+                }
+                "deck" => {
+                    let a = num(5)?.to_radians();
+                    l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)? });
+                }
                 "box" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?)),
                 "obj" => l.objectives.push(Objective {
                     x: num(2)?,
@@ -139,18 +201,43 @@ impl Level {
                 }),
                 "spawn" => l.spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians() }),
                 "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, z: num(3)?, yaw: 0.0 }),
-                "guard" => l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, z: num(3)?, yaw: 0.0 }),
+                "guard" => {
+                    // Blickrichtung ist optional; ohne Angabe nach Süden.
+                    let yaw = if p.len() > 4 { num(4)?.to_radians() } else { std::f32::consts::PI };
+                    l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, z: num(3)?, yaw })
+                }
                 "vehicle" => l.vehicles.push(VehicleSpot { kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians() }),
-                "strip" => {}
+                // Nur Optik bzw. Anzeige im Client
+                "strip" | "labels" | "paint" | "p" | "prop" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
             }
         }
-        if l.heights.len() < 2 || l.objectives.is_empty() || l.spawns.is_empty() {
-            return Err("Level unvollständig".into());
+        if let Some(g) = &l.grid {
+            if g.nx < 2 || g.nz < 2 || g.values.len() != g.nx * g.nz {
+                return Err(format!("Höhenraster: {} Werte statt {}x{}", g.values.len(), g.nx, g.nz));
+            }
+            if l.vehicles.iter().any(|v| v.kind == 0) {
+                return Err("Landungsboote gehen nur auf Maps ohne Höhenraster".into());
+            }
+            l.wade = l.zmax - BODY_HALF;
+            l.tankmax = l.zmax - 2.5;
+        } else if l.heights.len() < 2 {
+            return Err("Gelände fehlt".into());
+        }
+        if l.objectives.is_empty() || l.objectives.len() > MAX_OBJECTIVES {
+            return Err(format!("1 bis {MAX_OBJECTIVES} Ziele nötig"));
+        }
+        for stage in 0..l.objectives.len() {
+            if [&l.spawns, &l.bot_spawns, &l.guards].iter().any(|list| !list.iter().any(|s| s.stage == stage)) {
+                return Err(format!("Ziel {stage}: spawn, botspawn oder guard fehlt"));
+            }
         }
         for (cx, cz, sx, sz, h) in boxes {
-            let base = l.height(cz);
-            let low = l.height(cz - sz / 2.0).min(l.height(cz + sz / 2.0));
+            let base = l.height(cx, cz);
+            let mut low = f32::MAX;
+            for (x, z) in [(cx - sx / 2.0, cz - sz / 2.0), (cx + sx / 2.0, cz - sz / 2.0), (cx - sx / 2.0, cz + sz / 2.0), (cx + sx / 2.0, cz + sz / 2.0)] {
+                low = low.min(l.height(x, z));
+            }
             l.blocks.push(Block {
                 min: v3(cx - sx / 2.0, low - 0.5, cz - sz / 2.0),
                 max: v3(cx + sx / 2.0, base + h, cz + sz / 2.0),
@@ -159,8 +246,37 @@ impl Level {
         Ok(l)
     }
 
-    /// Geländehöhe; hängt nur von z ab (stückweise linear).
-    pub fn height(&self, z: f32) -> f32 {
+    /// Begehbare Höhe: Gelände oder Brücke darüber.
+    pub fn height(&self, x: f32, z: f32) -> f32 {
+        let mut y = self.ground(x, z);
+        for d in &self.decks {
+            let (dx, dz) = (x - d.x, z - d.z);
+            if (dx * d.cos + dz * d.sin).abs() <= d.half_len && (dz * d.cos - dx * d.sin).abs() <= d.half_width {
+                y = y.max(d.y);
+            }
+        }
+        y
+    }
+
+    /// Geländehöhe: aus dem Raster oder, ohne Raster, als Profil entlang z.
+    fn ground(&self, x: f32, z: f32) -> f32 {
+        if let Some(g) = &self.grid {
+            let fx = ((x - g.x0) / g.cell).clamp(0.0, (g.nx - 1) as f32);
+            let fz = ((z - g.z0) / g.cell).clamp(0.0, (g.nz - 1) as f32);
+            let ix = (fx as usize).min(g.nx - 2);
+            let iz = (fz as usize).min(g.nz - 2);
+            let (tx, tz) = (fx - ix as f32, fz - iz as f32);
+            let at = |i: usize, j: usize| g.values[(iz + j) * g.nx + ix + i];
+            let (b, c) = (at(1, 0), at(0, 1));
+            // Dieselbe Diagonale wie im Mesh des Clients.
+            return if tx + tz <= 1.0 {
+                let a = at(0, 0);
+                a + (b - a) * tx + (c - a) * tz
+            } else {
+                let d = at(1, 1);
+                d + (c - d) * (1.0 - tx) + (b - d) * (1.0 - tz)
+            };
+        }
         let h = &self.heights;
         if z <= h[0].0 {
             return h[0].1;
@@ -174,8 +290,28 @@ impl Level {
         h[h.len() - 1].1
     }
 
+    pub fn too_deep(&self, x: f32, z: f32) -> bool {
+        z > self.wade || (self.grid.is_some() && self.height(x, z) < DEEP)
+    }
+
+    /// Personen zählen als Punkt (wie im Client), Fahrzeuge mit ihren vier Ecken.
+    pub fn footprint_deep(&self, x: f32, z: f32, half: f32) -> bool {
+        if half <= BODY_HALF {
+            return self.too_deep(x, z);
+        }
+        let r = half * 0.8;
+        [(-r, -r), (r, -r), (-r, r), (r, r)].iter().any(|(dx, dz)| self.too_deep(x + dx, z + dz))
+    }
+
+    fn wading(&self, x: f32, z: f32) -> bool {
+        if self.grid.is_some() { self.height(x, z) < 0.0 } else { z > self.waterline }
+    }
+
     /// Verschiebt einen quadratischen Grundriss (halbe Kante `half`) achsweise und blockiert an Quadern.
     pub fn slide(&self, x: f32, z: f32, dx: f32, dz: f32, half: f32) -> (f32, f32) {
+        // Tiefes Wasser sperrt nur Raster-Maps achsweise; wer schon drin ist, kommt heraus.
+        let guard = self.grid.is_some() && !self.footprint_deep(x, z, half);
+        let x_old = x;
         let mut x = x + dx;
         if dx != 0.0 {
             for b in &self.blocks {
@@ -184,6 +320,10 @@ impl Level {
                 }
             }
         }
+        if guard && self.footprint_deep(x, z, half) {
+            x = x_old;
+        }
+        let z_old = z;
         let mut z = z + dz;
         if dz != 0.0 {
             for b in &self.blocks {
@@ -191,6 +331,9 @@ impl Level {
                     z = if dz > 0.0 { b.min.z - half } else { b.max.z + half };
                 }
             }
+        }
+        if guard && self.footprint_deep(x, z, half) {
+            z = z_old;
         }
         (x, z)
     }
@@ -211,7 +354,7 @@ impl Level {
             return (x, z);
         }
         let mut speed = if buttons & BTN_UP != 0 { WALK_SPEED * 0.55 } else if buttons & BTN_SPRINT != 0 && mz > 0.0 { SPRINT_SPEED } else { WALK_SPEED };
-        if z > self.waterline {
+        if self.wading(x, z) {
             speed *= WADE_FACTOR;
         }
         let (s, c) = (yaw.sin(), yaw.cos());
@@ -241,12 +384,12 @@ impl Level {
         while t < best {
             let next = (t + step).min(best);
             let p = o.add(d.scale(next));
-            if p.y < self.height(p.z) {
+            if p.y < self.height(p.x, p.z) {
                 let (mut lo, mut hi) = (t, next);
                 for _ in 0..8 {
                     let mid = (lo + hi) * 0.5;
                     let q = o.add(d.scale(mid));
-                    if q.y < self.height(q.z) {
+                    if q.y < self.height(q.x, q.z) {
                         hi = mid;
                     } else {
                         lo = mid;
@@ -275,13 +418,44 @@ mod tests {
 
     #[test]
     fn level_parses_and_is_playable() {
-        let l = Level::builtin();
-        assert_eq!(l.objectives.len(), 3);
-        for s in l.spawns.iter().chain(&l.bot_spawns).chain(&l.guards) {
-            assert!(!l.overlaps_block(s.x, s.z, BODY_HALF), "Punkt in Quader: {} {}", s.x, s.z);
+        for m in MAPS {
+            let l = Level::named(m.id).unwrap();
+            for s in l.spawns.iter().chain(&l.bot_spawns).chain(&l.guards) {
+                assert!(!l.overlaps_block(s.x, s.z, BODY_HALF), "{}: Punkt in Quader: {} {}", m.id, s.x, s.z);
+                assert!(!l.too_deep(s.x, s.z), "{}: Punkt im Wasser: {} {}", m.id, s.x, s.z);
+            }
+            for v in &l.vehicles {
+                assert!(!l.overlaps_block(v.x, v.z, 2.4), "{}: Fahrzeug in Quader: {} {}", m.id, v.x, v.z);
+            }
         }
-        for v in &l.vehicles {
-            assert!(!l.overlaps_block(v.x, v.z, 2.4), "Fahrzeug in Quader: {} {}", v.x, v.z);
+        assert_eq!(Level::builtin().objectives.len(), 3);
+        assert!(Level::named("gibtsnicht").is_none());
+    }
+
+    #[test]
+    fn the_river_can_only_be_crossed_on_bridges() {
+        let l = Level::named("flusstal").unwrap();
+        let bridge = l.objectives[1].clone();
+        let run = |mut x: f32, mut z: f32| {
+            for _ in 0..900 {
+                (x, z) = l.move_infantry(x, z, -std::f32::consts::FRAC_PI_2, BTN_FWD, 1.0 / 30.0);
+            }
+            x
+        };
+        assert!(run(bridge.x - 40.0, bridge.z) > bridge.x + 40.0, "über die Brücke");
+        assert!(run(bridge.x - 40.0, bridge.z + 25.0) < bridge.x, "neben der Brücke hält der Fluss auf");
+    }
+
+    #[test]
+    fn grid_height_is_continuous_and_hits_its_points() {
+        let l = Level::named("flusstal").unwrap();
+        let g = l.grid.as_ref().unwrap();
+        for iz in (0..g.nz).step_by(7) {
+            for ix in (0..g.nx).step_by(7) {
+                let (x, z) = (g.x0 + ix as f32 * g.cell, g.z0 + iz as f32 * g.cell);
+                assert!((l.ground(x, z) - g.values[iz * g.nx + ix]).abs() < 0.01);
+                assert!((l.ground(x + 1.49, z + 1.5) - l.ground(x + 1.51, z + 1.5)).abs() < 0.1);
+            }
         }
     }
 

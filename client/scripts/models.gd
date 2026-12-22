@@ -9,6 +9,7 @@ const COLORS := {
 	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
+	"stone": Color("8b8a84"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
 	"smoke": Color("b9b6ae"), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 

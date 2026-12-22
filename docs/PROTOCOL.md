@@ -1,4 +1,4 @@
-# Protokoll (Version 2)
+# Protokoll (Version 3)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
@@ -26,7 +26,11 @@ Snapshots sind vollständig. Ereignisse (Leuchtspur, Treffer, Ausfall, Explosion
 Meldung) tragen eine laufende ID, werden in drei Snapshots wiederholt und im Client dedupliziert;
 sie füllen nur den Restplatz bis 1400 Byte.
 
-**Snapshot:** Rundenkopf → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
+**Map:** Der Server legt sie beim Start fest. Der Client sucht in `client/level/` die Datei, deren
+Hash zum WELCOME passt; fehlt sie, meldet er sich wieder ab.
+
+**Snapshot:** Rundenkopf (immer 5 Fortschrittswerte, auch bei weniger Zielen; dann Bitmaske der umkämpften
+Ziele und Bitmaske der eroberten Ziele, deren Bit 7 die freie Reihenfolge anzeigt) → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
 Ladezeiten, Fahrzeug/Sitz, vertikale Geschwindigkeit f32, Ducken in Flag-Bit 2) → Figuren (13 Byte, Position in 2-cm-Schritten, Ducken als abschließendes u8) → Fahrzeuge (18 Byte) →
 Ereignisse (17 Byte).
 

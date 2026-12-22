@@ -38,6 +38,28 @@ Er läuft, bis du Ctrl+C drückst. Dann auf demselben Mac den Client öffnen und
 open "build/macos/Coast Zero.app"
 ```
 
+Unter Windows: `tools\start-server.bat` doppelklicken, danach `tools\start-client.bat`. Beide erwarten
+den gebauten Server in `build\server\` und Godot 4.8 in `.tools\godot\`.
+
+### Map und Modus wählen
+
+Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal` und `--mode ordered|free`
+entfallen die Fragen. Die Clients übernehmen beides automatisch.
+
+| Modus | Regeln |
+|---|---|
+| `ordered` | Ziele nacheinander; Bots verteidigen das aktive und das nächste Ziel |
+| `free` | Alle Ziele gleichzeitig offen, gewonnen ist mit allen. Bots verteilen sich, Wiedereinstieg in der Basis oder am nächsten eroberten Ziel |
+
+| Map | Ziele |
+|---|---|
+| `coast` | Dünenstellung → Salzbrück → Batterie Möwenkopf |
+| `flusstal` | A Dorf → B Steinbrücke → C Burgruine → D Waldlager → E Depot. Der Fluss ist nur über drei Brücken passierbar |
+
+**Flusstal ändern:** Werte in `tools/make_flusstal.py` anpassen (`CELL_M` ist der Maßstab), dann
+`python tools/make_flusstal.py vorschau.png` und den Server neu bauen.
+**Eigene Map:** Textdatei nach `client/level/` legen und in `MAPS` in `server/src/level.rs` eintragen.
+
 ### Gäste
 
 | System | Datei weitergeben (USB, AirDrop, Netzfreigabe) | Start |

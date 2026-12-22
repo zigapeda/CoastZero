@@ -16,10 +16,15 @@ const EXTRA_TICKETS_PER_PLAYER: u32 = 10;
 pub struct Round {
     pub id: u16,
     pub phase: Phase,
-    /// Aktives Ziel; gleich der Zielanzahl nach dem Sieg.
+    /// Zahl der eroberten Ziele; bei fester Reihenfolge zugleich das aktive Ziel.
     pub stage: usize,
-    pub progress: [f32; 3],
-    pub contested: bool,
+    pub done: [bool; MAX_OBJECTIVES],
+    pub free_order: bool,
+    /// Zahl der Ziele auf dieser Map.
+    pub stages: usize,
+    pub progress: [f32; MAX_OBJECTIVES],
+    /// Bitmaske der umkämpften Ziele.
+    pub contested: u8,
     pub used_tickets: u32,
     pub base_tickets: u32,
     pub peak_humans: u32,
@@ -28,13 +33,16 @@ pub struct Round {
 }
 
 impl Round {
-    pub fn new(cfg: &Config, id: u16) -> Round {
+    pub fn new(cfg: &Config, id: u16, stages: usize) -> Round {
         Round {
             id,
             phase: Phase::Play,
             stage: 0,
-            progress: [0.0; 3],
-            contested: false,
+            stages,
+            progress: [0.0; MAX_OBJECTIVES],
+            done: [false; MAX_OBJECTIVES],
+            free_order: cfg.free_order,
+            contested: 0,
             used_tickets: 0,
             base_tickets: cfg.tickets,
             peak_humans: 0,
@@ -52,15 +60,20 @@ impl Round {
         (self.base_tickets + extra).saturating_sub(self.used_tickets)
     }
 
+    /// Kann das Ziel gerade eingenommen werden?
+    pub fn is_open(&self, k: usize) -> bool {
+        k < self.stages && !self.done[k] && (self.free_order || k == self.stage)
+    }
+
     pub fn spawn_stage(&self) -> usize {
-        self.stage.min(2)
+        self.stage.min(self.stages - 1)
     }
 }
 
 impl World {
     pub fn restart_round(&mut self) {
         let id = self.round.id.wrapping_add(1);
-        self.round = round::Round::new(&self.cfg, id);
+        self.round = round::Round::new(&self.cfg, id, self.level.objectives.len());
         self.round.peak_humans = self.humans() as u32;
         self.events.clear();
         for k in 0..self.vehicles.len() {
@@ -88,9 +101,52 @@ impl World {
         self.round.ended_t = 0.0;
     }
 
+    /// Sammelpunkte je Standort. Feste Reihenfolge: der Punkt vor dem aktiven Ziel.
+    /// Freie Reihenfolge: die Basis und jedes eroberte Ziel (dessen Posten sind geprüfte Plätze).
+    fn rally_groups(&self) -> Vec<Vec<Spot>> {
+        let at = |stage: usize| self.level.spawns.iter().copied().filter(|p| p.stage == stage).collect::<Vec<Spot>>();
+        if !self.round.free_order {
+            return vec![at(self.round.spawn_stage())];
+        }
+        let mut groups = vec![at(0)];
+        for (k, o) in self.level.objectives.iter().enumerate().filter(|(k, _)| self.round.done[*k]) {
+            let posts: Vec<Spot> = self.level.guards.iter().copied().filter(|g| g.stage == k).collect();
+            let inside: Vec<Spot> = posts.iter().copied().filter(|g| (g.x - o.x).hypot(g.z - o.z) <= o.radius).collect();
+            groups.push(if inside.is_empty() { posts } else { inside });
+        }
+        groups
+    }
+
+    pub fn near_rally(&self, pos: V3, r: f32) -> bool {
+        self.rally_groups().iter().flatten().any(|p| (p.x - pos.x).hypot(p.z - pos.z) < r)
+    }
+
+    /// Plätze für den Einstieg: der Standort, der dem Ort des Ausfalls am nächsten liegt.
+    pub fn rally_for(&self, i: usize) -> Vec<Spot> {
+        let mut groups = self.rally_groups();
+        let s = &self.soldiers[i];
+        // Wer neu dazukommt, hat noch keinen Ort und startet beim ersten offenen Ziel.
+        let first_open = (0..self.round.stages).find(|k| self.round.is_open(*k)).unwrap_or(0);
+        let o = &self.level.objectives[first_open];
+        let (x, z) = if s.pos == V3::default() { (o.x, o.z) } else { (s.pos.x, s.pos.z) };
+        let dist = |g: &Vec<Spot>| (g[0].x - x).hypot(g[0].z - z);
+        let best = (0..groups.len()).min_by(|a, b| dist(&groups[*a]).total_cmp(&dist(&groups[*b]))).unwrap_or(0);
+        let mut spots = groups.swap_remove(best);
+        if self.round.free_order {
+            // Blick zum nächsten offenen Ziel
+            for p in &mut spots {
+                let open = (0..self.round.stages).filter(|k| self.round.is_open(*k)).map(|k| &self.level.objectives[k]);
+                if let Some(o) = open.min_by(|a, b| (a.x - p.x).hypot(a.z - p.z).total_cmp(&(b.x - p.x).hypot(b.z - p.z))) {
+                    p.yaw = (p.x - o.x).atan2(p.z - o.z);
+                }
+            }
+        }
+        spots
+    }
+
     /// Zählt für die Einnahme: zu Fuß, im Boot oder Panzer, oder dicht über dem Boden.
     fn on_objective(&self, s: &Soldier, obj: &Objective) -> bool {
-        s.alive && (s.pos.x - obj.x).hypot(s.pos.z - obj.z) <= obj.radius && s.pos.y - self.level.height(s.pos.z) < 4.0
+        s.alive && (s.pos.x - obj.x).hypot(s.pos.z - obj.z) <= obj.radius && s.pos.y - self.level.height(s.pos.x, s.pos.z) < 4.0
     }
 
     pub fn step_round(&mut self) {
@@ -106,22 +162,18 @@ impl World {
         }
         self.round.time_left = (self.round.time_left - DT).max(0.0);
 
-        let obj = &self.level.objectives[self.round.stage];
-        let count = |team: u8| self.soldiers.iter().filter(|s| s.team == team && self.on_objective(s, obj)).count() as i32;
-        let (a, d) = (count(TEAM_PLAYERS), count(TEAM_BOTS));
-        let at = v3(obj.x, self.level.height(obj.z), obj.z);
-        self.round.contested = a > 0 && a <= d;
-        let p = &mut self.round.progress[self.round.stage];
-        if a > d {
-            *p += DT / self.cfg.capture_secs * (a - d).min(3) as f32;
-        } else if a == 0 {
-            *p = (*p - DT / 40.0).max(0.0);
+        let mut captured = false;
+        self.round.contested = 0;
+        for k in 0..self.level.objectives.len() {
+            if self.round.is_open(k) && self.step_objective(k) {
+                captured = true;
+                // Bei fester Reihenfolge erst im nächsten Schritt weiter.
+                if !self.round.free_order {
+                    break;
+                }
+            }
         }
-        if *p >= 1.0 {
-            *p = 1.0;
-            let done = self.round.stage as u8;
-            self.round.stage += 1;
-            self.event(EV_CAPTURE, done, 0, at, at);
+        if captured {
             if self.round.stage >= self.level.objectives.len() {
                 self.finish(Phase::Won);
                 return;
@@ -151,5 +203,28 @@ impl World {
         if self.round.time_left <= 0.0 || (!anyone_alive && self.round.tickets_left() == 0) {
             self.finish(Phase::Lost);
         }
+    }
+
+    /// Fortschritt eines offenen Ziels; true, wenn es gerade gefallen ist.
+    fn step_objective(&mut self, k: usize) -> bool {
+        let obj = &self.level.objectives[k];
+        let count = |team: u8| self.soldiers.iter().filter(|s| s.team == team && self.on_objective(s, obj)).count() as i32;
+        let (a, d) = (count(TEAM_PLAYERS), count(TEAM_BOTS));
+        let at = v3(obj.x, self.level.height(obj.x, obj.z), obj.z);
+        self.round.contested |= ((a > 0 && a <= d) as u8) << k;
+        let p = &mut self.round.progress[k];
+        if a > d {
+            *p += DT / self.cfg.capture_secs * (a - d).min(3) as f32;
+        } else if a == 0 {
+            *p = (*p - DT / 40.0).max(0.0);
+        }
+        if *p < 1.0 {
+            return false;
+        }
+        *p = 1.0;
+        self.round.done[k] = true;
+        self.round.stage += 1;
+        self.event(EV_CAPTURE, k as u8, 0, at, at);
+        true
     }
 }

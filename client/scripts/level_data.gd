@@ -1,9 +1,15 @@
 class_name LevelData
 extends RefCounted
-## Liest level/coast.txt (dieselbe Datei wie der Server) und bildet Kollision und
+## Liest eine Map aus level/ (dieselbe Datei wie der Server) und bildet Kollision und
 ## Infanteriebewegung exakt wie server/src/level.rs nach.
 
-const PATH := "res://level/coast.txt"
+const DIR := "res://level"
+const DEFAULT := "coast"
+## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
+const DEEP := -1.2
+## Kantenlänge der Suchfelder für Quader und ihr Rand.
+const BUCKET := 16.0
+const BUCKET_MARGIN := 1.0
 const WALK := 5.0
 const SPRINT := 7.5
 const WADE_FACTOR := 0.6
@@ -27,22 +33,46 @@ var zmax := 100.0
 var waterline := 80.0
 var wade := 96.0
 var heights: Array[Vector2] = []
+## Höhenraster; leer bei Maps mit reinem z-Profil.
+var grid := PackedFloat32Array()
+var grid_origin := Vector2.ZERO
+var grid_cell := 1.0
+var grid_nx := 0
+var grid_nz := 0
+## {x, z, half_len, half_width, cos, sin, y, angle}
+var decks: Array[Dictionary] = []
+## Bodenfarben, ein Byte je Feld
+var paint := PackedByteArray()
+var paint_size := Vector2i.ZERO
+## {kind: String, x, z, team}
+var props: Array[Dictionary] = []
+var labels := PackedStringArray(["A", "B", "C", "D", "E"])
 ## {min: Vector3, max: Vector3, material: int, top: float}
 var blocks: Array[Dictionary] = []
 var objectives: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
 var strips: Array[Dictionary] = []
 var hash_value := 0
+var _buckets := {}
 
 
-static func load_default() -> LevelData:
-	var level := LevelData.new()
-	var text := FileAccess.get_file_as_string(PATH)
+static func load_map(map: String) -> LevelData:
+	var path := DIR.path_join(map + ".txt")
+	var text := FileAccess.get_file_as_string(path)
 	if text.is_empty():
-		push_error("Level fehlt: " + PATH)
+		push_error("Level fehlt: " + path)
 		return null
+	var level := LevelData.new()
 	level.parse(text)
 	return level
+
+
+## Die Map, die der Server gerade spielt; null, wenn sie hier fehlt oder abweicht.
+static func load_by_hash(wanted: int) -> LevelData:
+	for file in DirAccess.get_files_at(DIR):
+		if file.ends_with(".txt") and text_hash(FileAccess.get_file_as_string(DIR.path_join(file))) == wanted:
+			return load_map(file.get_basename())
+	return null
 
 
 static func text_hash(text: String) -> int:
@@ -73,6 +103,26 @@ func parse(text: String) -> void:
 				wade = p[1].to_float()
 			"h":
 				heights.append(Vector2(p[1].to_float(), p[2].to_float()))
+			"grid":
+				grid_origin = Vector2(p[1].to_float(), p[2].to_float())
+				grid_cell = p[3].to_float()
+				grid_nx = p[4].to_int()
+				grid_nz = p[5].to_int()
+			"r":
+				for i in range(1, p.size()):
+					grid.append(p[i].to_float() / 10.0)
+			"paint":
+				paint_size = Vector2i(p[2].to_int(), p[3].to_int())
+			"p":
+				paint.append_array(p[1].to_ascii_buffer())
+			"deck":
+				var angle := deg_to_rad(p[5].to_float())
+				decks.append({"x": p[1].to_float(), "z": p[2].to_float(), "half_len": p[3].to_float() / 2.0, "half_width": p[4].to_float() / 2.0,
+					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle})
+			"prop":
+				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int()})
+			"labels":
+				labels = p.slice(1)
 			"box":
 				boxes.append(p)
 			"obj":
@@ -81,22 +131,76 @@ func parse(text: String) -> void:
 				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float()})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
+	if has_grid():
+		wade = zmax - HALF
 	for p in boxes:
 		var cx := p[1].to_float()
 		var cz := p[2].to_float()
 		var sx := p[3].to_float()
 		var sz := p[4].to_float()
 		var h := p[5].to_float()
-		var base := height(cz)
-		var low := minf(height(cz - sz / 2.0), height(cz + sz / 2.0))
+		var base := height(cx, cz)
+		var low := INF
+		for dx: float in [-sx / 2.0, sx / 2.0]:
+			for dz: float in [-sz / 2.0, sz / 2.0]:
+				low = minf(low, height(cx + dx, cz + dz))
 		blocks.append({
 			"min": Vector3(cx - sx / 2.0, low - 0.5, cz - sz / 2.0),
 			"max": Vector3(cx + sx / 2.0, base + h, cz + sz / 2.0),
 			"material": p[6].to_int(),
 		})
+	_fill_buckets()
 
 
-func height(z: float) -> float:
+func has_grid() -> bool:
+	return grid_nx > 0
+
+
+## Bewegung prüft nur die Quader der Umgebung; die Reihenfolge bleibt wie beim Server.
+func _fill_buckets() -> void:
+	for b in blocks:
+		var lo: Vector3 = b.min
+		var hi: Vector3 = b.max
+		for i in range(floori((lo.x - BUCKET_MARGIN) / BUCKET), floori((hi.x + BUCKET_MARGIN) / BUCKET) + 1):
+			for j in range(floori((lo.z - BUCKET_MARGIN) / BUCKET), floori((hi.z + BUCKET_MARGIN) / BUCKET) + 1):
+				var key := Vector2i(i, j)
+				if not _buckets.has(key):
+					_buckets[key] = []
+				_buckets[key].append(b)
+
+
+## Begehbare Höhe: Gelände oder Brücke darüber.
+func height(x: float, z: float) -> float:
+	var y := ground(x, z)
+	for d in decks:
+		var dx: float = x - d.x
+		var dz: float = z - d.z
+		if absf(dx * d.cos + dz * d.sin) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= d.half_width:
+			y = maxf(y, d.y)
+	return y
+
+
+func too_deep(x: float, z: float) -> bool:
+	return z > wade or (has_grid() and height(x, z) < DEEP)
+
+
+func ground(x: float, z: float) -> float:
+	if has_grid():
+		var fx := clampf((x - grid_origin.x) / grid_cell, 0.0, grid_nx - 1)
+		var fz := clampf((z - grid_origin.y) / grid_cell, 0.0, grid_nz - 1)
+		var ix := mini(int(fx), grid_nx - 2)
+		var iz := mini(int(fz), grid_nz - 2)
+		var tx := fx - ix
+		var tz := fz - iz
+		var at := iz * grid_nx + ix
+		var right := grid[at + 1]
+		var below := grid[at + grid_nx]
+		# Dieselbe Diagonale wie im Mesh und auf dem Server.
+		if tx + tz <= 1.0:
+			var a := grid[at]
+			return a + (right - a) * tx + (below - a) * tz
+		var d := grid[at + grid_nx + 1]
+		return d + (below - d) * (1.0 - tx) + (right - d) * (1.0 - tz)
 	if z <= heights[0].x:
 		return heights[0].y
 	for i in range(1, heights.size()):
@@ -109,20 +213,26 @@ func height(z: float) -> float:
 
 ## Liefert (x, z) nach achsweiser Verschiebung mit Quaderkollision.
 func slide(x: float, z: float, dx: float, dz: float, half: float) -> Vector2:
+	var near: Array = _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), [])
+	var guard := has_grid() and not too_deep(x, z)
 	var nx := x + dx
 	if dx != 0.0:
-		for b in blocks:
+		for b: Dictionary in near:
 			var lo: Vector3 = b.min
 			var hi: Vector3 = b.max
 			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN:
 				nx = lo.x - half if dx > 0.0 else hi.x + half
+	if guard and too_deep(nx, z):
+		nx = x
 	var nz := z + dz
 	if dz != 0.0:
-		for b in blocks:
+		for b: Dictionary in near:
 			var lo: Vector3 = b.min
 			var hi: Vector3 = b.max
 			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and nz + half > lo.z + SKIN and nz - half < hi.z - SKIN:
 				nz = lo.z - half if dz > 0.0 else hi.z + half
+	if guard and too_deep(nx, nz):
+		nz = z
 	return Vector2(nx, nz)
 
 
@@ -137,7 +247,7 @@ func move_infantry(pos: Vector2, yaw: float, buttons: int, dt: float) -> Vector2
 		buttons &= ~BTN_SPRINT
 		dt *= 0.55
 	var speed := SPRINT if (buttons & BTN_SPRINT) != 0 and mz > 0.0 else WALK
-	if pos.y > waterline:
+	if (height(pos.x, pos.y) < 0.0) if has_grid() else (pos.y > waterline):
 		speed *= WADE_FACTOR
 	var s := sin(yaw)
 	var c := cos(yaw)
@@ -156,6 +266,6 @@ func line_of_sight(a: Vector3, b: Vector3) -> bool:
 	var steps := int(a.distance_to(b) / 2.0) + 1
 	for i in range(1, steps):
 		var p := a.lerp(b, float(i) / steps)
-		if p.y < height(p.z):
+		if p.y < height(p.x, p.z):
 			return false
 	return true

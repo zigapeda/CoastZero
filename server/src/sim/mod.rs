@@ -46,6 +46,10 @@ pub struct Config {
     /// Sekunden, die eine einzelne Person zum Einnehmen braucht.
     pub capture_secs: f32,
     pub seed: u64,
+    /// Kennung aus `level::MAPS`.
+    pub map: &'static str,
+    /// Alle Ziele gleichzeitig offen statt eines nach dem anderen.
+    pub free_order: bool,
 }
 
 impl Default for Config {
@@ -59,6 +63,8 @@ impl Default for Config {
             time_limit_s: 20 * 60,
             capture_secs: 12.0,
             seed: 1944,
+            map: MAPS[0].id,
+            free_order: false,
         }
     }
 }
@@ -142,7 +148,7 @@ pub struct Soldier {
 
 impl Soldier {
     fn move_on_foot(&mut self, level: &Level, stance: u8) {
-        let grounded = self.vy == 0.0 && self.pos.y <= level.height(self.pos.z) + 0.001;
+        let grounded = self.vy == 0.0 && self.pos.y <= level.height(self.pos.x, self.pos.z) + 0.001;
         let scoped = self.class == Class::Sniper && self.buttons & BTN_UP != 0;
         self.crouching = stance & STANCE_CROUCH != 0;
         if !scoped {
@@ -153,7 +159,7 @@ impl Soldier {
             };
             (self.pos.x, self.pos.z) = level.move_infantry(self.pos.x, self.pos.z, self.yaw, buttons, dt);
         }
-        let floor = level.height(self.pos.z);
+        let floor = level.height(self.pos.x, self.pos.z);
         if grounded {
             if scoped || stance & STANCE_JUMP == 0 {
                 self.pos.y = floor;
@@ -238,18 +244,18 @@ pub struct World {
     /// Neustart erst am Ende des Schritts: er baut die Soldatenliste um.
     restart_pending: bool,
     /// Wartezeit bis zum nächsten Bot-Nachschub je Ziel.
-    pub reinforce_cd: [f32; 3],
+    pub reinforce_cd: [f32; MAX_OBJECTIVES],
 }
 
 impl World {
     pub fn new(mut cfg: Config) -> World {
         cfg.bots = cfg.bots.min(MAX_BOTS);
         cfg.max_players = cfg.max_players.clamp(1, MAX_HUMANS);
-        let level = Level::builtin();
+        let level = Level::named(cfg.map).expect("unbekannte Map");
         let nav = Nav::build(&level);
         let rng = Rng::new(cfg.seed);
         let vehicles = level.vehicles.iter().map(|s| vehicles::Vehicle::new(*s, &level)).collect();
-        let round = round::Round::new(&cfg, 0);
+        let round = round::Round::new(&cfg, 0, level.objectives.len());
         let mut w = World {
             cfg,
             level,
@@ -262,7 +268,7 @@ impl World {
             events: VecDeque::new(),
             next_event: 1,
             restart_pending: false,
-            reinforce_cd: [0.0; 3],
+            reinforce_cd: [0.0; MAX_OBJECTIVES],
         };
         w.spawn_all_bots();
         w
@@ -469,12 +475,7 @@ impl World {
         if want == s.class || s.vehicle.is_some() {
             return;
         }
-        let near_spawn = self
-            .level
-            .spawns
-            .iter()
-            .filter(|p| p.stage == self.round.spawn_stage())
-            .any(|p| (p.x - s.pos.x).hypot(p.z - s.pos.z) < 8.0);
+        let near_spawn = self.near_rally(s.pos, 8.0);
         if near_spawn {
             let s = &mut self.soldiers[i];
             s.class = want;
@@ -484,10 +485,9 @@ impl World {
     }
 
     pub fn spawn_human(&mut self, i: usize) {
-        let stage = self.round.spawn_stage();
-        let spots: Vec<Spot> = self.level.spawns.iter().copied().filter(|p| p.stage == stage).collect();
+        let spots = self.rally_for(i);
         let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];
-        let y = self.level.height(spot.z);
+        let y = self.level.height(spot.x, spot.z);
         let s = &mut self.soldiers[i];
         let want = s.human.as_ref().map(|h| Class::from_u8(h.wanted_class)).unwrap_or(s.class);
         s.class = want;

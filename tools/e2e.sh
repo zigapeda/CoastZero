@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [coop|heal|defeat|input|all]    Ergebnisse: build/test/
+# Aufruf: tools/e2e.sh [coop|heal|defeat|input|flusstal|frei|all]    Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
 # PACK=Pfad/zur/Datei.pck                prüft die Daten eines Exports (z. B. Windows).
 set -u
@@ -48,10 +48,12 @@ show() { grep -hE "^(CHECK|RESULT)|SCRIPT ERROR|^ERROR" "$@"; grep -hE "^\*|^[+-
 
 status=0
 # Zuerst: rechnet der Client die Bewegung wie der Server?
-"$SERVER" --movement-vectors >"$OUT/vectors.txt"
 if [ -z "${APP:-}${PACK:-}" ]; then
-	"$GODOT" --headless --path client --script res://tests/movement_test.gd -- "$OUT/vectors.txt" 2>&1 | grep -E "^(ok|FAIL)" || status=1
-	grep -q . "$OUT/vectors.txt" || status=1
+	for map in coast flusstal; do
+		"$SERVER" --map "$map" --movement-vectors >"$OUT/vectors-$map.txt"
+		"$GODOT" --headless --path client --script res://tests/movement_test.gd -- "$OUT/vectors-$map.txt" "$map" >"$OUT/movement-$map.log" 2>&1 || status=1
+		grep -E "^(ok|FAIL)" "$OUT/movement-$map.log" || status=1
+	done
 fi
 run() {
 	current="$1"
@@ -61,6 +63,14 @@ run() {
 		start_server coop --bots 8 --difficulty 0 --capture-secs 3
 		pair coop coop_a medic coop_b sniper || status=1
 		stop_server; show "$OUT/coop-a.log" "$OUT/coop-b.log" ;;
+	flusstal)
+		start_server flusstal --map flusstal --bots 8 --difficulty 0 --capture-secs 3
+		client flusstal-a flusstal rifle Anna || status=1
+		stop_server; show "$OUT/flusstal-a.log" ;;
+	frei)
+		start_server frei --map flusstal --mode free --bots 15 --difficulty 0 --capture-secs 3
+		client frei-a frei rifle Anna || status=1
+		stop_server; show "$OUT/frei-a.log" ;;
 	heal)
 		start_server heal --bots 3 --difficulty 1
 		pair heal heal_medic medic heal_rifle rifle || status=1
@@ -84,7 +94,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run defeat; run input ;;
+all) run coop; run heal; run defeat; run input; run flusstal; run frei ;;
 *) run "$1" ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

@@ -95,11 +95,6 @@ var stats := {"corrections": 0, "max_error": 0.0, "snapshots": 0, "shots_seen": 
 
 func _ready() -> void:
 	add_child(sound)
-	level = LevelData.load_default()
-	view = LevelView.new()
-	add_child(view)
-	view.build(level)
-	view.set_stage(0)
 	camera = Camera3D.new()
 	camera.fov = 78.0
 	camera.near = 0.04
@@ -116,6 +111,18 @@ func _ready() -> void:
 	_nonce = randi()
 	if not net.open(host, port):
 		_leave.call_deferred("Adresse %s ist nicht erreichbar" % host)
+
+
+## Der Server bestimmt die Map; der Client erkennt sie am Hash.
+func _load_level(wanted: int) -> bool:
+	level = LevelData.load_by_hash(wanted)
+	if level == null:
+		return false
+	view = LevelView.new()
+	add_child(view)
+	view.build(level)
+	view.set_goals(0, 0)
+	return true
 
 
 func _leave(reason: String) -> void:
@@ -143,6 +150,15 @@ func _notification(what: int) -> void:
 
 func playing() -> bool:
 	return not latest.is_empty() and latest.phase == 0
+
+
+func goal_done(i: int) -> bool:
+	return (latest.done & (1 << i)) != 0
+
+
+## Kann das Ziel gerade eingenommen werden?
+func goal_open(i: int) -> bool:
+	return latest.phase == 0 and not goal_done(i) and (latest.free or i == latest.stage)
 
 
 func alive() -> bool:
@@ -188,8 +204,10 @@ func _receive(delta: float) -> void:
 		match msg.kind:
 			Net.WELCOME:
 				if msg.nonce == _nonce and not connected:
-					if msg.level_hash != level.hash_value:
-						_leave("Level passt nicht zum Server – Client und Server aus demselben Stand bauen.")
+					if not _load_level(msg.level_hash):
+						# Abmelden, damit der Platz auf dem Server sofort frei wird.
+						net.send_bye(msg.session)
+						_leave("Die Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
 						return
 					connected = true
 					session = msg.session
@@ -220,7 +238,10 @@ func _on_snapshot(s: Dictionary) -> void:
 	snapshots.append(s)
 	while snapshots.size() > 30:
 		snapshots.pop_front()
-	view.set_stage(s.stage)
+	var open := 0
+	for i in level.objectives.size():
+		open |= int(goal_open(i)) << i
+	view.set_goals(s.done, open)
 	if first or new_round:
 		render_tick = s.tick - INTERP_TICKS
 		_smooth = Vector2.ZERO
@@ -232,6 +253,8 @@ func _on_snapshot(s: Dictionary) -> void:
 		if new_round:
 			feed.clear()
 			show_banner("Neue Runde")
+		elif s.free:
+			show_banner("Alle Ziele einnehmen – Reihenfolge frei")
 		else:
 			show_banner("Zum Ziel %s vorrücken" % level.objectives[0].name)
 	_reconcile()
@@ -291,7 +314,7 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var aiming := (buttons & LevelData.BTN_UP) != 0
 	var locked: bool = aiming and me.cls == 1
 	var crouching: bool = (cmd.stance & CROUCH) != 0
-	var grounded := _vy == 0.0 and _feet <= level.height(pos.y) + 0.001
+	var grounded := _vy == 0.0 and _feet <= level.height(pos.x, pos.y) + 0.001
 	if not locked:
 		if crouching:
 			buttons &= ~LevelData.BTN_SPRINT
@@ -300,7 +323,7 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 		if grounded and (cmd.stance & JUMP) != 0:
 			_vy = 5.5
 			grounded = false
-	var ground := level.height(pos.y)
+	var ground := level.height(pos.x, pos.y)
 	if not grounded:
 		_vy -= 15.0 * DT
 		_feet += _vy * DT
@@ -596,7 +619,7 @@ func _update_camera(delta: float) -> void:
 		var center := vehicle_position(me.vehicle)
 		var dir := dir_from(yaw, pitch)
 		var at: Vector3 = center + Vector3(0, 3.6, 0) - dir * float(VEHICLE_CAM[v.type])
-		at.y = maxf(at.y, maxf(level.height(at.z), 0.0) + 1.0)
+		at.y = maxf(at.y, maxf(level.height(at.x, at.z), 0.0) + 1.0)
 		camera.position = at
 		camera.rotation = Vector3(pitch, yaw, 0)
 	elif me.alive:
@@ -663,7 +686,10 @@ func _on_event(e: Dictionary) -> void:
 		EV_CAPTURE:
 			stats.captures += 1
 			var idx: int = e.a
-			if idx + 1 < level.objectives.size():
+			var left_over := level.objectives.size() - int(latest.stage)
+			if latest.free:
+				show_banner("%s eingenommen – %s" % [level.objectives[idx].name, "alle Ziele erobert" if left_over == 0 else "noch %d offen" % left_over])
+			elif idx + 1 < level.objectives.size():
 				show_banner("%s eingenommen – weiter zu %s" % [level.objectives[idx].name, level.objectives[idx + 1].name])
 			else:
 				show_banner("%s eingenommen" % level.objectives[idx].name)

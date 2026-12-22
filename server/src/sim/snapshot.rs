@@ -21,7 +21,9 @@ impl World {
         for p in r.progress {
             w.u8((p * 255.0) as u8);
         }
-        w.u8(r.contested as u8);
+        w.u8(r.contested);
+        // Bit 0..4: erobert, Bit 7: freie Reihenfolge
+        w.u8((0..MAX_OBJECTIVES).map(|k| (r.done[k] as u8) << k).sum::<u8>() | (r.free_order as u8) << 7);
 
         // Eigenzustand unquantisiert, damit der Client sauber nachrechnen kann.
         w.u32(h.ack_seq);

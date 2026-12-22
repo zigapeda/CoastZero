@@ -138,7 +138,7 @@ func update_player(game: Game) -> void:
 		_reloading = me.reload > 0
 		_local("bolt", -13, 0.77 if _reloading else 1.05)
 	var pos: Vector3 = me.pos
-	var air := pos.y > game.level.height(pos.z) + 0.04
+	var air := pos.y > game.level.height(pos.x, pos.z) + 0.04
 	if _last.distance_to(pos) > 3.0:
 		_stride = 0.0
 	elif air != _airborne:

@@ -3,7 +3,9 @@ extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
 const MAGIC := 0x5A43
-const VERSION := 2
+const VERSION := 3
+## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
+const MAX_OBJECTIVES := 5
 
 const HELLO := 1
 const INPUT := 2
@@ -118,9 +120,13 @@ static func parse(data: PackedByteArray) -> Dictionary:
 		return {}
 	var b := StreamPeerBuffer.new()
 	b.data_array = data
-	if b.get_u16() != MAGIC or b.get_u8() != VERSION:
+	if b.get_u16() != MAGIC:
 		return {}
+	var version := b.get_u8()
 	var kind := b.get_u8()
+	# Eine Ablehnung wegen falscher Version trägt die Version des Servers.
+	if version != VERSION and kind != REJECT:
+		return {}
 	match kind:
 		WELCOME:
 			if _left(b) < 14:
@@ -153,8 +159,8 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (18) + Eigenzustand (30) + Zähler
-	if _left(b) < 50:
+	# Kopf (15 + Fortschritt) + Eigenzustand (30) + drei Zähler
+	if _left(b) < 48 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
@@ -164,8 +170,13 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	s.restart_in = b.get_u8()
 	s.time_left = b.get_u16()
 	s.tickets = b.get_u16()
-	s.progress = [b.get_u8() / 255.0, b.get_u8() / 255.0, b.get_u8() / 255.0]
-	s.contested = b.get_u8() != 0
+	s.progress = []
+	for i in MAX_OBJECTIVES:
+		s.progress.append(b.get_u8() / 255.0)
+	s.contested = b.get_u8()  # Bitmaske
+	var goals := b.get_u8()
+	s.done = goals & 0x1F
+	s.free = (goals & 0x80) != 0
 
 	var me := {}
 	me.ack = b.get_u32()

@@ -41,7 +41,7 @@ impl Pilot {
     }
     fn place(&mut self, w: &mut World, x: f32, z: f32) {
         let i = self.i(w);
-        let y = w.level.height(z);
+        let y = w.level.height(x, z);
         w.soldiers[i].pos = v3(x, y, z);
         w.soldiers[i].history = [v3(x, y, z); HISTORY];
     }
@@ -57,7 +57,7 @@ fn add_bot_at(w: &mut World, x: f32, z: f32) -> usize {
     w.cfg.bots = 1;
     w.spawn_all_bots();
     let i = w.soldiers.iter().position(|s| s.bot.is_some()).unwrap();
-    let y = w.level.height(z);
+    let y = w.level.height(x, z);
     w.soldiers[i].pos = v3(x, y, z);
     w.soldiers[i].history = [v3(x, y, z); HISTORY];
     i
@@ -226,7 +226,7 @@ fn capturing_all_objectives_wins_and_restart_resets() {
     p.cmd.restart += 1;
     p.run(&mut w, 1);
     assert_eq!(w.round.id, id + 1);
-    assert_eq!((w.round.phase, w.round.stage, w.round.progress), (round::Phase::Play, 0, [0.0; 3]));
+    assert_eq!((w.round.phase, w.round.stage, w.round.progress), (round::Phase::Play, 0, [0.0; MAX_OBJECTIVES]));
     assert!(p.me(&w).alive && p.me(&w).pos.z > 80.0);
 }
 
@@ -363,7 +363,7 @@ fn bots_on_the_objective_contest_it() {
     let o = w.level.objectives[0].clone();
     add_bot_at(&mut w, o.x - 3.0, o.z);
     p.run(&mut w, 10);
-    assert!(w.round.contested);
+    assert_eq!(w.round.contested, 1);
     assert_eq!(w.round.progress[0], 0.0);
 }
 
@@ -526,11 +526,11 @@ fn helicopter_climbs_flies_and_drops_its_pilot_safely() {
     p.run(&mut w, 1);
     let me = p.me(&w);
     assert!(me.vehicle.is_none() && me.hp == 100.0);
-    assert_eq!(me.pos.y, w.level.height(me.pos.z));
+    assert_eq!(me.pos.y, w.level.height(me.pos.x, me.pos.z));
     for _ in 0..400 {
         p.run(&mut w, 1);
     }
-    assert!(w.vehicles[k].pos.y <= w.level.height(w.vehicles[k].pos.z) + 0.1, "sinkt ohne Pilot");
+    assert!(w.vehicles[k].pos.y <= w.level.height(w.vehicles[k].pos.x, w.vehicles[k].pos.z) + 0.1, "sinkt ohne Pilot");
 }
 
 #[test]
@@ -698,6 +698,84 @@ fn aiming_and_crouching_override_sprint() {
 }
 
 #[test]
+fn flusstal_can_be_won_and_uses_its_own_spawns() {
+    let mut w = world(Config { capture_secs: 1.0, map: "flusstal", ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let n = w.level.objectives.len();
+    assert_eq!(n, 5);
+    for k in 0..n {
+        assert_eq!((w.round.stage, w.round.spawn_stage()), (k, k));
+        stand_on_objective(&mut w, &mut p, k);
+        p.run(&mut w, 40);
+    }
+    assert_eq!(w.round.phase, round::Phase::Won);
+}
+
+#[test]
+fn flusstal_bots_reach_their_posts_and_stay_out_of_the_river() {
+    let mut w = world(Config { bots: 20, difficulty: 0, map: "flusstal", ..Config::default() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    for i in 0..w.soldiers.len() {
+        if w.soldiers[i].bot.is_some() {
+            w.kill(i, 0);
+        }
+    }
+    for _ in 0..30 * 130 {
+        p.run(&mut w, 1);
+        for s in w.soldiers.iter().filter(|s| s.bot.is_some() && s.alive) {
+            assert!(!w.level.too_deep(s.pos.x, s.pos.z), "Bot im Fluss: {:?}", s.pos);
+            assert!((s.pos.y - w.level.height(s.pos.x, s.pos.z)).abs() < 0.01, "Bot nicht am Boden: {:?}", s.pos);
+        }
+    }
+    let guarding = w.soldiers.iter().filter(|s| s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Guard) && s.alive).count();
+    assert!(guarding >= 18, "nur {guarding} von 20 auf Posten");
+}
+
+#[test]
+fn leaving_a_helicopter_over_the_river_lands_on_the_bank() {
+    let mut w = world(Config { map: "flusstal", ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_HELI);
+    let b = w.level.objectives[1].clone();
+    let (x, z) = (b.x + 4.0, b.z + 30.0);
+    assert!(w.level.too_deep(x, z), "Testpunkt liegt im Fluss");
+    w.vehicles[k].pos = v3(x, 20.0, z);
+    p.cmd.use_ += 1;
+    p.run(&mut w, 1);
+    let me = p.me(&w);
+    assert!(me.vehicle.is_none() && !w.level.too_deep(me.pos.x, me.pos.z), "{:?}", me.pos);
+}
+
+#[test]
+fn a_tank_crosses_every_flusstal_bridge_but_never_hangs_over_the_edge() {
+    for bridge in 0..3 {
+        let mut w = world(Config { map: "flusstal", ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+        let d = w.level.decks[bridge];
+        // Quer über den Rand hinaus: der Panzer bleibt auf der Fahrbahn.
+        for side in [-1.0f32, 1.0] {
+            w.vehicles[k].pos = v3(d.x, d.y, d.z);
+            w.vehicles[k].yaw = (d.sin * side).atan2(-d.cos * side);
+            p.cmd.buttons = BTN_FWD;
+            p.run(&mut w, 120);
+            let v = &w.vehicles[k];
+            assert!(!w.level.footprint_deep(v.pos.x, v.pos.z, 2.0), "Brücke {bridge}: {:?}", v.pos);
+            assert!(v.pitch.abs() < 0.6 && v.roll.abs() < 0.6, "Brücke {bridge}: Neigung {} {}", v.pitch, v.roll);
+        }
+        // Längs vom einen Ende zum anderen.
+        let run = d.half_len - 3.0;
+        w.vehicles[k].speed = 0.0;
+        w.vehicles[k].pos = v3(d.x - d.cos * run, d.y, d.z - d.sin * run);
+        w.vehicles[k].yaw = (-d.cos).atan2(-d.sin);
+        p.run(&mut w, 30 * 12);
+        let v = &w.vehicles[k];
+        let along = (v.pos.x - d.x) * d.cos + (v.pos.z - d.z) * d.sin;
+        assert!(along > run, "Brücke {bridge}: nur bis {along} von {run}");
+    }
+}
+
+#[test]
 fn crouch_changes_shot_origin_and_hit_box() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Medic);
@@ -714,4 +792,128 @@ fn crouch_changes_shot_origin_and_hit_box() {
     assert!(matches!(w.trace(&shot).0, combat::Target::None));
     let event = w.events.iter().find(|e| e.kind == EV_SHOT).unwrap();
     assert!((event.from.y - pos.y - 1.05).abs() < 0.001);
+}
+
+#[test]
+fn a_crew_shot_down_without_a_free_spot_returns_to_the_base() {
+    let mut w = world(Config { map: "flusstal", ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_HELI);
+    w.level.wade = -1000.0; // nirgends ein Platz zum Aussteigen
+    w.damage_vehicle(k, 10_000.0);
+    let home = w.vehicles[k].home;
+    assert!((p.me(&w).pos.x - home.x).hypot(p.me(&w).pos.z - home.z) < 0.1);
+}
+
+fn free(map: &'static str) -> Config {
+    Config { capture_secs: 1.0, map, free_order: true, difficulty: 0, ..Config::default() }
+}
+
+#[test]
+fn free_order_lets_any_objective_be_taken_and_needs_all_of_them() {
+    for map in MAPS {
+        let mut w = world(Config { bots: 0, ..free(map.id) });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let n = w.level.objectives.len();
+        for k in (0..n).rev() {
+            assert_eq!(w.round.phase, round::Phase::Play);
+            stand_on_objective(&mut w, &mut p, k);
+            p.run(&mut w, 40);
+            assert!(w.round.done[k], "{}: Ziel {k}", map.id);
+        }
+        assert_eq!(w.round.phase, round::Phase::Won);
+        w.restart_round();
+        assert_eq!((w.round.done, w.round.stage), ([false; MAX_OBJECTIVES], 0));
+    }
+}
+
+#[test]
+fn ordered_mode_ignores_later_objectives() {
+    let mut w = world(Config { capture_secs: 1.0, map: "flusstal", ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    stand_on_objective(&mut w, &mut p, 3);
+    p.run(&mut w, 60);
+    assert_eq!((w.round.stage, w.round.progress[3]), (0, 0.0));
+}
+
+#[test]
+fn free_order_respawns_at_the_closest_captured_objective() {
+    let mut w = world(Config { bots: 0, ..free("flusstal") });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let base = p.me(&w).pos;
+    let near = |w: &World, p: &Pilot, k: usize| {
+        let o = &w.level.objectives[k];
+        (p.me(w).pos.x - o.x).hypot(p.me(w).pos.z - o.z) <= o.radius
+    };
+    stand_on_objective(&mut w, &mut p, 3);
+    p.run(&mut w, 40);
+    for (die_at, expect) in [((base.x, base.z), None), ((w.level.objectives[4].x, w.level.objectives[4].z), Some(3))] {
+        p.place(&mut w, die_at.0, die_at.1);
+        let i = p.i(&w);
+        w.kill(i, 0);
+        p.run(&mut w, 30 * 7);
+        assert!(p.me(&w).alive);
+        assert!(!w.level.overlaps_block(p.me(&w).pos.x, p.me(&w).pos.z, BODY_HALF));
+        assert_eq!(near(&w, &p, 3), expect.is_some(), "{:?}", p.me(&w).pos);
+    }
+}
+
+#[test]
+fn free_order_spreads_bots_and_moves_only_the_defeated_garrison() {
+    let mut w = world(Config { auto_bots: true, bots: MAX_BOTS, ..free("flusstal") });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let count = |w: &World, k: usize| w.soldiers.iter().filter(|s| s.bot.as_ref().is_some_and(|b| b.stage == k)).count();
+    assert_eq!((0..5).map(|k| count(&w, k)).collect::<Vec<_>>(), vec![4; 5]);
+    let before: Vec<(u8, usize)> = w.soldiers.iter().filter_map(|s| s.bot.as_ref().map(|b| (s.id, b.guard))).collect();
+    for i in 0..w.soldiers.len() {
+        if w.soldiers[i].bot.as_ref().is_some_and(|b| b.stage == 2) {
+            w.kill(i, 0);
+        }
+    }
+    stand_on_objective(&mut w, &mut p, 2);
+    p.run(&mut w, 40);
+    assert!(w.round.done[2]);
+    assert_eq!(count(&w, 2), 0);
+    for (id, guard) in before {
+        if w.level.guards[guard].stage != 2 {
+            if let Some(i) = w.index_of(id) {
+                assert_eq!(w.soldiers[i].bot.as_ref().unwrap().guard, guard, "Garde {id} bleibt");
+            }
+        }
+    }
+    // Volle Besetzung: niemand steht im anderen.
+    let w = world(Config { bots: MAX_BOTS, ..free("flusstal") });
+    for (i, a) in w.soldiers.iter().enumerate() {
+        for b in &w.soldiers[i + 1..] {
+            assert!(a.pos.sub(b.pos).len_xz() > 0.7);
+        }
+    }
+}
+
+#[test]
+fn jumping_on_flusstal_follows_slopes_and_cannot_cross_the_river() {
+    let mut w = world(Config { map: "flusstal", ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let bridge = w.level.objectives[1].clone();
+    let ruin = w.level.objectives[2].clone();
+    // Springend den Burghügel hinauf und neben der Brücke auf den Fluss zu.
+    for (x, z, yaw) in [(ruin.x - 60.0, ruin.z, -1.57), (bridge.x - 40.0, bridge.z + 25.0, -1.57)] {
+        p.place(&mut w, x, z);
+        p.cmd.yaw = yaw;
+        p.cmd.buttons = BTN_FWD | BTN_SPRINT;
+        p.cmd.stance = STANCE_JUMP;
+        for _ in 0..240 {
+            p.run(&mut w, 1);
+            let pos = p.me(&w).pos;
+            let over = pos.y - w.level.height(pos.x, pos.z);
+            assert!((-0.001..4.0).contains(&over), "{pos:?} {over}");
+            assert!(!w.level.too_deep(pos.x, pos.z), "im Fluss: {pos:?}");
+        }
+        p.cmd.stance = 0;
+        p.cmd.buttons = 0;
+        p.run(&mut w, 60);
+        let pos = p.me(&w).pos;
+        assert!((pos.y - w.level.height(pos.x, pos.z)).abs() < 0.001 && p.me(&w).vy == 0.0);
+    }
+    assert!(p.me(&w).pos.x < bridge.x);
 }
