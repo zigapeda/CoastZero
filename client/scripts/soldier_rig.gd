@@ -10,6 +10,9 @@ const STRIDE := 0.3
 const LIFT := 0.14
 ## Abstand vom Handgelenk zur Handfläche.
 const PALM := 0.1
+## Beim Schwimmen kippt der Rumpf um diesen Punkt: Kopf und Trefferzone bleiben beisammen.
+const NECK := Vector3(0, 1.5, 0)
+enum Mode { FOOT, SWIM, CHUTE }
 
 const RECOLOR := "
 shader_type spatial;
@@ -30,6 +33,9 @@ static var _materials := {}
 
 ## Trägt Rumpf, Ausrüstung und Waffe; senkt sich beim Hinknien, die Füße bleiben stehen.
 var upper := Node3D.new()
+## Teile, die sich mit dem Kopf neigen.
+var helmet := Node3D.new()
+var _head := -1
 var _skeleton: Skeleton3D
 var _phase := 0.0
 var _gait := 0.0
@@ -37,6 +43,10 @@ var _crouch := 0.0
 ## Laufrichtung als Winkel, 0 = vorwärts.
 var _heading := 0.0
 var _legs: Array = []
+var _arms: Array = []
+var _mode := Mode.FOOT
+## 0 = tritt aufrecht Wasser, 1 = schwimmt flach
+var _lie := 0.0
 var _posed := false
 var _hands: Array = []
 
@@ -45,6 +55,7 @@ var _hands: Array = []
 func build(cloth: Variant = null) -> void:
 	name = "Body"
 	add_child(upper)
+	upper.add_child(helmet)
 	var model: Node3D = SCENE.instantiate()
 	model.scale = Vector3.ONE * SIZE
 	model.rotation.y = PI
@@ -52,8 +63,10 @@ func build(cloth: Variant = null) -> void:
 	_skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
 	var mesh: MeshInstance3D = _skeleton.find_children("*", "MeshInstance3D", true, false)[0]
 	mesh.material_override = _material(mesh, cloth)
+	_head = _bone("Head")
 	for side: String in ["Left", "Right"]:
 		_legs.append(_chain([side + "UpLeg", side + "Leg", side + "Foot"]))
+		_arms.append(_chain([side + "Arm", side + "ForeArm", side + "Hand"]))
 
 
 static func _material(mesh: MeshInstance3D, cloth: Variant) -> ShaderMaterial:
@@ -70,12 +83,15 @@ static func _material(mesh: MeshInstance3D, cloth: Variant) -> ShaderMaterial:
 	return _materials[cloth]
 
 
+## Godot ersetzt den Doppelpunkt im Knochennamen beim Import.
+func _bone(bone: String) -> int:
+	var id := _skeleton.find_bone("mixamorig_" + bone)
+	return id if id >= 0 else _skeleton.find_bone("mixamorig:" + bone)
+
+
 ## Knochen und Ruhelage einer Kette aus Ober-, Unterglied und Ende.
 func _chain(names: Array) -> Dictionary:
-	var ids := names.map(func(n: String) -> int:
-		# Godot ersetzt den Doppelpunkt im Knochennamen beim Import.
-		var id := _skeleton.find_bone("mixamorig_" + n)
-		return id if id >= 0 else _skeleton.find_bone("mixamorig:" + n))
+	var ids := names.map(_bone)
 	return {
 		"ids": ids,
 		"parent": _skeleton.get_bone_global_rest(_skeleton.get_bone_parent(ids[0])),
@@ -96,17 +112,29 @@ func _ready() -> void:
 	animate(0.0, Vector3.ZERO, false)
 	if _hands.is_empty():
 		return
-	for arm: Array in [["Right", _hands[0], Vector3(0.5, -1.0, 0.25)], ["Left", _hands[1], Vector3(-0.5, -1.0, 0.0)]]:
-		var chain := _chain([arm[0] + "Arm", arm[0] + "ForeArm", arm[0] + "Hand"])
-		var shoulder: Vector3 = (chain.parent * chain.rest[0]).origin
-		var palm := _to_model(arm[1])
-		_reach(chain, palm - (palm - shoulder).normalized() * PALM / SIZE, _to_model(arm[2]), false)
+	_grasp(_arms[1], _hands[0], Vector3(0.5, -1.0, 0.25))
+	_grasp(_arms[0], _hands[1], Vector3(-0.5, -1.0, 0.0))
+
+
+func _grasp(chain: Dictionary, at: Vector3, elbow: Vector3) -> void:
+	var shoulder: Vector3 = (chain.parent * chain.rest[0]).origin
+	var palm := _to_model(at)
+	_reach(chain, palm - (palm - shoulder).normalized() * PALM / SIZE, _to_model(elbow), false)
 
 
 ## Je Bild: `velocity` in Figurkoordinaten (vorn = -z).
-func animate(delta: float, velocity: Vector3, crouching: bool) -> void:
+func animate(delta: float, velocity: Vector3, crouching: bool, mode := Mode.FOOT) -> void:
 	velocity.y = 0.0
 	var speed := velocity.length()
+	if mode != _mode:
+		_mode = mode
+		_posed = false
+	if mode == Mode.SWIM:
+		_swim(delta, velocity, speed)
+		return
+	if mode == Mode.CHUTE:
+		_hang(delta)
+		return
 	var gait := clampf(speed / 3.0, 0.0, 1.0) if speed > 0.4 else 0.0
 	var crouch := 1.0 if crouching else 0.0
 	if _posed and gait == 0.0 and _gait == 0.0 and _crouch == crouch:
@@ -127,6 +155,63 @@ func animate(delta: float, velocity: Vector3, crouching: bool) -> void:
 		if i == 0:
 			step.z -= 0.25 * _crouch * (1.0 - _gait)
 		_reach(_legs[i], (_legs[i].end as Transform3D).origin + _to_model(step), Vector3(0, 0, 1), true)
+
+
+## Bewegungsablauf beim Brustschwimmen: [Anteil am Zug, Punkt] für die rechte Seite.
+## Flach im Wasser zeigt "oben" (y) der Figur nach vorn und -z nach unten.
+const ARM_PULL := [[0.0, Vector3(0.08, 1.95, -0.12)], [0.3, Vector3(0.62, 1.6, -0.2)], [0.48, Vector3(0.5, 1.15, -0.32)],
+	[0.62, Vector3(0.1, 1.2, -0.32)], [0.85, Vector3(0.08, 1.95, -0.12)], [1.0, Vector3(0.08, 1.95, -0.12)]]
+## Fuß gegenüber der gestreckten Lage: anziehen, nach außen treten, schließen.
+const LEG_KICK := [[0.0, Vector3(0.0, 0.02, 0.0)], [0.4, Vector3(0.0, 0.02, 0.0)], [0.66, Vector3(0.14, 0.42, 0.05)],
+	[0.78, Vector3(0.42, 0.24, 0.0)], [0.92, Vector3(0.0, 0.02, 0.0)], [1.0, Vector3(0.0, 0.02, 0.0)]]
+
+
+static func along(path: Array, t: float) -> Vector3:
+	for k in range(1, path.size()):
+		if t <= path[k][0]:
+			return (path[k - 1][1] as Vector3).lerp(path[k][1], smoothstep(path[k - 1][0], path[k][0], t))
+	return path[-1][1]
+
+
+## Brustschwimmen in Bewegungsrichtung, im Stand Wassertreten.
+func _swim(delta: float, velocity: Vector3, speed: float) -> void:
+	_lie = move_toward(_lie, 1.0 if speed > 0.4 else 0.0, delta * 2.5)
+	if speed > 0.4:
+		_heading = wrapf(lerp_angle(_heading, atan2(-velocity.x, -velocity.z), minf(1.0, delta * 8.0)), -PI, PI)
+	_phase = fmod(_phase + delta * lerpf(2.5, 3.0 + minf(speed, 5.0) * 0.8, _lie), TAU)
+	var t := _phase / TAU
+	# Beim Armzug hebt sich der Oberkörper.
+	var rise := smoothstep(0.2, 0.55, t) * (1.0 - smoothstep(0.6, 0.85, t))
+	var tilt := Basis(Vector3.UP, _heading * _lie) * Basis(Vector3.RIGHT, -lerpf(0.12, 1.32 - 0.2 * rise, _lie))
+	var bob := lerpf(sin(_phase * 2.0) * 0.03, 0.1 * rise - 0.14, _lie)
+	upper.transform = Transform3D(tilt, NECK + Vector3(0, bob, 0) - tilt * NECK)
+	_look_ahead(0.95 * _lie)
+	for i in 2:
+		var side := Vector3(-1.0 if i == 0 else 1.0, 1, 1)
+		var tread := Vector3(0.45 + 0.15 * sin(_phase), 1.05, -0.35)
+		_grasp(_arms[i], tread.lerp(along(ARM_PULL, t), _lie) * side, Vector3(1.0, -0.3, 0.5) * side)
+		var paddle := Vector3(0.05, 0.1, sin(_phase + i * PI) * 0.2)
+		var foot := paddle.lerp(along(LEG_KICK, t), _lie) * side
+		_reach(_legs[i], (_legs[i].end as Transform3D).origin + _to_model(foot), _to_model(Vector3(1.2 * _lie, 0, -1) * side), false)
+
+
+## Kopf in den Nacken, damit das Gesicht über Wasser nach vorn blickt.
+func _look_ahead(angle: float) -> void:
+	var rest := _skeleton.get_bone_global_rest(_head)
+	var neck := _skeleton.get_bone_global_rest(_skeleton.get_bone_parent(_head)).basis
+	_set_rotation(_head, neck, Basis(Vector3.RIGHT, -angle) * rest.basis)
+	var hinge := Vector3(-rest.origin.x, rest.origin.y, -rest.origin.z) * SIZE
+	var turn := Basis(Vector3.RIGHT, angle)
+	helmet.transform = Transform3D(turn, hinge - turn * hinge)
+
+
+## Am Fallschirm baumeln die Beine leicht angewinkelt.
+func _hang(delta: float) -> void:
+	_phase = fmod(_phase + delta * 1.5, TAU)
+	upper.position.y = 0.0
+	for i in 2:
+		var side := 1.0 if i == 0 else -1.0
+		_reach(_legs[i], (_legs[i].end as Transform3D).origin + _to_model(Vector3(0, 0.12, side * 0.08 + sin(_phase) * 0.07)), Vector3(0, 0, 1), true)
 
 
 static func _to_model(v: Vector3) -> Vector3:

@@ -3,7 +3,7 @@ extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
 const MAGIC := 0x5A43
-const VERSION := 7
+const VERSION := 8
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -226,6 +226,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	me.alive = (flags & 1) != 0
 	me.in_vehicle = (flags & 2) != 0
 	me.crouching = (flags & 4) != 0
+	me.chute = (flags & 8) != 0
 	me.vehicle = b.get_u8()
 	me.seat = b.get_u8()
 	me.cls = b.get_u8()
@@ -256,7 +257,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 			"alive": (f & 1) != 0, "bot": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
 			"alert": (f & 32) != 0, "seated": (f & 64) != 0, "rocket": (f & 128) != 0,
 			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "crouching": (extra & 1) != 0,
-			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0,
+			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0,
 		}
 	s.entities = entities
 

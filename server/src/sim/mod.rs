@@ -33,6 +33,8 @@ pub const STANCE_JUMP: u8 = 1;
 pub const STANCE_CROUCH: u8 = 2;
 /// So lange bleibt ein zu früher Klick vorgemerkt.
 pub const CLICK_BUFFER: f32 = 0.3;
+/// Sinkgeschwindigkeit am Fallschirm; Gegenstück: CHUTE_SINK in client/scripts/game.gd
+pub const CHUTE_SINK: f32 = 6.0;
 /// So lange liegt ein Gefallener und kann wiederbelebt werden.
 pub const DOWN_SECS: f32 = 20.0;
 /// Wartezeit bis zum Wiedereinstieg, sobald der Ausfall bestätigt oder die Liegezeit um ist.
@@ -144,6 +146,8 @@ pub struct Soldier {
     pub pitch: f32,
     pub buttons: u8,
     pub vy: f32,
+    /// Hängt am Fallschirm, bis Boden oder Wasser erreicht sind.
+    pub chute: bool,
     pub crouching: bool,
     pub hp: f32,
     pub alive: bool,
@@ -178,9 +182,19 @@ impl Soldier {
     fn move_on_foot(&mut self, level: &Level, stance: u8) {
         let swimming = self.swimming();
         let scoped = !swimming && self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
-        self.crouching = !swimming && stance & STANCE_CROUCH != 0;
+        self.crouching = !swimming && !self.chute && stance & STANCE_CROUCH != 0;
+        if self.chute {
+            return self.glide(level, self.buttons, scoped);
+        }
         let (buttons, pace) = if self.crouching { (self.buttons & !BTN_SPRINT, 0.5) } else { (self.buttons, 1.0) };
         (self.pos, self.vy) = level.step_foot(self.pos, self.vy, self.yaw, buttons, DT, pace, stance & STANCE_JUMP != 0, scoped);
+    }
+
+    /// Ein Schritt am Fallschirm: lenkbar im Gehtempo, bis Boden oder Wasser erreicht sind.
+    fn glide(&mut self, level: &Level, buttons: u8, scoped: bool) {
+        let vy = self.vy.max(GRAVITY * DT - CHUTE_SINK);
+        (self.pos, self.vy) = level.step_foot(self.pos, vy, self.yaw, buttons & !BTN_SPRINT, DT, 1.0, false, scoped);
+        self.chute = self.vy != 0.0;
     }
 
     /// Im tiefen Wasser: langsamer, ohne Waffen, Ducken und Springen.
@@ -367,6 +381,7 @@ impl World {
             pitch: 0.0,
             buttons: 0,
             vy: 0.0,
+            chute: false,
             crouching: false,
             hp: 100.0,
             alive: false,
@@ -469,7 +484,13 @@ impl World {
             }
         }
         for i in 0..self.soldiers.len() {
-            if self.soldiers[i].bot.is_some() {
+            let s = &mut self.soldiers[i];
+            let gliding = s.chute;
+            // Bots und Gefallene sinken ohne eigene Steuerung.
+            if gliding && (s.bot.is_some() || !s.alive) {
+                s.glide(&self.level, 0, false);
+            }
+            if s.bot.is_some() && !(gliding && s.alive) {
                 self.run_bot(i);
             }
         }
@@ -584,6 +605,7 @@ impl World {
         s.class = want;
         s.pos = v3(spot.x, spot.y, spot.z);
         s.vy = 0.0;
+        s.chute = false;
         s.crouching = false;
         s.yaw = spot.yaw;
         s.pitch = 0.0;

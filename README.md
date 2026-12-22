@@ -166,12 +166,13 @@ Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level 
 | Leertaste, C oder Strg halten | springen, ducken (halbes Tempo) |
 | Maus, linke Taste | umsehen, schießen |
 | rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Mit Zielfernrohr sind Laufen und Springen gesperrt. |
-| E | ein-/aussteigen (in der Luft: abspringen) |
+| E | ein-/aussteigen (in der Luft: mit dem Fallschirm abspringen, WASD lenkt) |
 | 1 / 2 / 3 / 4 oder Mausrad | Hauptwaffe / Pistole / Ausrüstung 1 / Ausrüstung 2 |
 | Leertaste halten (am Boden) | aufgeben und Einstiegspunkt wählen |
 | F oder Q | Sanitäter: Teamheilung im Umkreis von 9 m |
 | R | nachladen |
 | F1 / F2 / F3 / F4 | Schütze / Scharfschütze / Sanitäter / Mechaniker (am Sammelpunkt sofort, sonst beim Wiedereinstieg) |
+| M | Übersichtskarte öffnen und schließen |
 | Tab | Teamliste |
 | Enter | nach Rundenende neue Runde |
 | Esc | Menü |

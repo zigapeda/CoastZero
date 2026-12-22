@@ -239,6 +239,7 @@ impl World {
         s.pos = v3(x, y, spot.z);
         s.history = [s.pos; HISTORY];
         s.alive = true;
+        s.chute = false;
         s.hp = 100.0;
         let b = s.bot.as_mut().unwrap();
         b.mode = Mode::Return;

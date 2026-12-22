@@ -48,7 +48,7 @@ pub const STEP_UP: f32 = 0.45;
 /// Von höheren Kanten, etwa Brücken, fällt man, statt hinabzugleiten.
 const MAX_STEP_DOWN: f32 = 0.7;
 const JUMP_SPEED: f32 = 5.5;
-const GRAVITY: f32 = 15.0;
+pub const GRAVITY: f32 = 15.0;
 /// Suchfelder für `solid`-Quader; der Rand deckt Körper und einen Schritt ab.
 const BUCKET: f32 = 2.0;
 const BUCKET_MARGIN: f32 = 0.8;
@@ -579,7 +579,7 @@ impl Level {
     }
 
     /// Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map.
-    fn too_steep(&self, x: f32, z: f32) -> bool {
+    pub fn too_steep(&self, x: f32, z: f32) -> bool {
         let Some(g) = self.grid.as_ref().filter(|_| self.climb.is_finite()) else { return false };
         let fx = ((x - g.x0) / g.cell).clamp(0.0, (g.nx - 1) as f32);
         let fz = ((z - g.z0) / g.cell).clamp(0.0, (g.nz - 1) as f32);
