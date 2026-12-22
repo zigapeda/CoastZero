@@ -64,6 +64,7 @@ const AMMO_EVERY: f32 = 4.0;
 const SENSOR_RADIUS: f32 = 32.0;
 const CLAYMORE_TRIGGER: f32 = 2.6;
 const CLAYMORE_ARM: f32 = 1.5;
+const ROCKET_DAMAGE: f32 = 150.0;
 const REVIVE_REACH: f32 = 2.6;
 const REVIVE_HP: f32 = 60.0;
 const WELD_REACH: f32 = 2.2;
@@ -290,7 +291,7 @@ impl World {
                 if age < 2.4 {
                     return true;
                 }
-                self.explode(self.devices[n].pos, 6.5, 130.0, TEAM_PLAYERS, owner);
+                self.explode(self.devices[n].pos, 6.5, 130.0, TEAM_PLAYERS, owner, None);
                 false
             }
             DEV_SMOKE => {
@@ -307,16 +308,17 @@ impl World {
                 let vel = d.vel;
                 let len = vel.len() * DT;
                 let dir = vel.norm();
-                let shot = Shot { shooter: owner, team: TEAM_PLAYERS, origin: pos, dir, range: len, damage: 0.0, rewind: 0.0, vehicle_damage: 150.0 };
+                let shot = Shot { shooter: owner, team: TEAM_PLAYERS, origin: pos, dir, range: len, damage: 0.0, rewind: 0.0, vehicle_damage: ROCKET_DAMAGE * combat::SHELL_BASE, kind: combat::Damage::Shell };
                 let (target, dist) = self.trace(&shot);
                 let d = &mut self.devices[n];
                 d.vel.y -= 3.0 * DT;
                 if dist < len || age > 5.0 {
                     let center = pos.add(dir.scale((dist - 0.3).max(0.0)));
-                    if let combat::Target::Vehicle(v) = target {
-                        self.damage_vehicle(v, shot.vehicle_damage);
+                    let direct = if let combat::Target::Vehicle(v) = target { Some(v) } else { None };
+                    if let Some(v) = direct {
+                        self.hit_vehicle(v, shot.vehicle_damage, shot.kind, owner, center);
                     }
-                    self.explode(center, 5.0, 150.0, TEAM_PLAYERS, owner);
+                    self.explode(center, vehicles::SHELL_SPLASH, ROCKET_DAMAGE, TEAM_PLAYERS, owner, direct);
                     return false;
                 }
                 d.pos = pos.add(dir.scale(len));
@@ -348,7 +350,7 @@ impl World {
                 let near = age > CLAYMORE_ARM
                     && self.soldiers.iter().any(|s| s.alive && s.team == TEAM_BOTS && s.pos.sub(pos).len() < CLAYMORE_TRIGGER && self.level.line_of_sight(eye, s.chest()));
                 if near {
-                    self.explode(eye, 5.0, 150.0, TEAM_PLAYERS, owner);
+                    self.explode(eye, 5.0, 150.0, TEAM_PLAYERS, owner, None);
                 }
                 !near
             }

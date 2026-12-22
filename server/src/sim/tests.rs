@@ -531,7 +531,7 @@ fn head_shots_deal_more_damage_and_are_reported() {
         for (y, damage, value) in [(1.0, 26.0, 26), (1.7, 41.6, 42 | combat::HIT_HEAD)] {
             let before = w.soldiers[b].hp;
             let origin = feet.add(v3(0.0, y - drop, 5.0));
-            w.fire(combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin, dir: v3(0.0, 0.0, -1.0), range: 50.0, damage: 26.0, rewind: 0.0, vehicle_damage: 0.0 });
+            w.fire(combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin, dir: v3(0.0, 0.0, -1.0), range: 50.0, damage: 26.0, rewind: 0.0, vehicle_damage: 0.0, kind: combat::Damage::Bullet });
             assert!((before - w.soldiers[b].hp - damage).abs() < 0.001);
             assert_eq!(w.events.iter().rev().find(|e| e.kind == EV_HIT).unwrap().value, value);
         }
@@ -647,14 +647,56 @@ fn boat_stays_in_water_and_crew_disembarks_at_the_beach() {
 }
 
 #[test]
-fn leaving_a_boat_far_out_at_sea_is_refused() {
+fn leaving_a_boat_far_out_at_sea_means_swimming() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_BOAT);
     w.vehicles[k].pos = v3(0.0, 0.0, 130.0);
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
-    assert!(p.me(&w).vehicle.is_some());
+    assert!(p.me(&w).vehicle.is_none() && p.me(&w).swimming(), "{:?}", p.me(&w).pos);
+    // Keine Waffen im Wasser, langsame Fahrt, und an Land geht es normal weiter.
+    let ammo = p.me(&w).ammo;
+    let z = p.me(&w).pos.z;
+    p.cmd.shot += 1;
+    p.cmd.yaw = 0.0;
+    p.cmd.buttons = BTN_FWD | BTN_FIRE;
+    p.cmd.stance = STANCE_JUMP | STANCE_CROUCH;
+    p.run(&mut w, 30);
+    let me = p.me(&w);
+    assert!((z - me.pos.z - SWIM_SPEED).abs() < 0.1 && me.pos.y == SWIM_FEET && !me.crouching, "{:?}", me.pos);
+    assert_eq!(me.ammo, ammo);
+    p.cmd.stance = 0;
+    p.run(&mut w, 30 * 14);
+    assert!(!p.me(&w).swimming() && p.me(&w).ammo[0] < ammo[0]);
+}
+
+#[test]
+fn stepping_off_a_bridge_falls_into_the_river() {
+    let mut w = world(Config { map: "flusstal", ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let deck = w.level.decks.iter().find(|d| w.level.footing(d.x, d.z, -1.3) == SWIM_FEET && (0..12).all(|i| !w.level.overlaps_block(d.x - d.sin * i as f32, d.z + d.cos * i as f32, BODY_HALF))).expect("Brücke ohne Geländer");
+    let (x, z, top) = (deck.x, deck.z, deck.y);
+    let across = deck.sin.atan2(-deck.cos);
+    p.place(&mut w, x, z);
+    p.cmd.yaw = across;
+    p.cmd.buttons = BTN_FWD;
+    let mut airborne = 0;
+    for _ in 0..120 {
+        p.run(&mut w, 1);
+        let y = p.me(&w).pos.y;
+        airborne += (y < top - 0.2 && y > SWIM_FEET + 0.2) as u32;
+        if p.me(&w).swimming() {
+            break;
+        }
+    }
+    assert!(p.me(&w).swimming() && airborne >= 5, "{:?} {airborne}", p.me(&w).pos);
+    // Unter der Brücke hindurch zurück, ohne auf die Fahrbahn zu springen.
+    p.cmd.yaw = across + std::f32::consts::PI;
+    for _ in 0..60 {
+        p.run(&mut w, 1);
+        assert!(p.me(&w).swimming(), "{:?}", p.me(&w).pos);
+    }
 }
 
 #[test]
@@ -1116,7 +1158,7 @@ fn ordinary_rifle_fire_can_disable_an_emplacement_by_hitting_its_gunner() {
         let from = (0..16).map(|k| head.add(v3((k as f32 * 0.4).cos() * 7.0, 0.0, (k as f32 * 0.4).sin() * 7.0)))
             .find(|at| w.level.line_of_sight(*at, head)).unwrap();
         let shot = combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin: from, dir: head.sub(from).norm(),
-            range: 10.0, damage: 100.0, rewind: 0.0, vehicle_damage: 0.0 };
+            range: 10.0, damage: 100.0, rewind: 0.0, vehicle_damage: 0.0, kind: combat::Damage::Bullet };
         assert!(matches!(w.trace(&shot).0, combat::Target::Soldier(i) if i == gunner));
         w.fire(shot);
         assert!(!w.soldiers[gunner].alive && w.soldiers[gunner].vehicle.is_none());
@@ -1269,7 +1311,7 @@ fn crouch_changes_shot_origin_and_hit_box() {
     let shot = combat::Shot {
         shooter: FIRST_BOT_ID, team: TEAM_BOTS,
         origin: pos.add(v3(0.0, EYE, 2.0)), dir: v3(0.0, 0.0, -1.0),
-        range: 3.0, damage: 10.0, rewind: 0.0, vehicle_damage: 0.0,
+        range: 3.0, damage: 10.0, rewind: 0.0, vehicle_damage: 0.0, kind: combat::Damage::Bullet,
     };
     assert!(matches!(w.trace(&shot).0, combat::Target::Soldier(_)));
     p.cmd.stance = STANCE_CROUCH;
@@ -1379,7 +1421,7 @@ fn free_order_spreads_bots_and_moves_only_the_defeated_garrison() {
 }
 
 #[test]
-fn jumping_on_flusstal_follows_slopes_and_cannot_cross_the_river() {
+fn jumping_on_flusstal_follows_slopes_and_ends_in_the_river() {
     let mut w = world(Config { map: "flusstal", ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let bridge = w.level.objectives[1].clone();
@@ -1394,16 +1436,14 @@ fn jumping_on_flusstal_follows_slopes_and_cannot_cross_the_river() {
             p.run(&mut w, 1);
             let pos = p.me(&w).pos;
             let over = pos.y - w.level.height(pos.x, pos.z);
-            assert!((-0.001..4.0).contains(&over), "{pos:?} {over}");
-            assert!(!w.level.too_deep(pos.x, pos.z), "im Fluss: {pos:?}");
+            assert!((-0.001..4.5).contains(&over) && pos.y >= SWIM_FEET, "{pos:?} {over}");
         }
         p.cmd.stance = 0;
         p.cmd.buttons = 0;
         p.run(&mut w, 60);
         let pos = p.me(&w).pos;
-        assert!((pos.y - w.level.height(pos.x, pos.z)).abs() < 0.001 && p.me(&w).vy == 0.0);
+        assert!((pos.y - w.level.footing(pos.x, pos.z, pos.y)).abs() < 0.001 && p.me(&w).vy == 0.0);
     }
-    assert!(p.me(&w).pos.x < bridge.x);
 }
 
 /// Slot wählen, Waffe ziehen lassen und einmal auslösen.
@@ -1823,4 +1863,79 @@ fn stadt_bots_reach_the_square() {
 #[test]
 fn stadt_bots_reach_the_church() {
     stadt_bots_reach_their_posts(2);
+}
+
+/// Setzt einen harmlosen Bot ans Steuer, damit das Fahrzeug dem Gegner gehört.
+fn enemy_vehicle(w: &mut World, kind: u8) -> usize {
+    let k = w.vehicles.iter().position(|v| v.kind == kind && v.alive && !v.occupied()).unwrap();
+    let at = w.vehicles[k].pos;
+    let bot = add_bot_at(w, at.x, at.z);
+    w.soldiers[bot].pos = at;
+    w.vehicles[k].seats[0] = Some(w.soldiers[bot].id);
+    w.soldiers[bot].vehicle = Some((k, 0));
+    k
+}
+
+#[test]
+fn damage_types_favour_the_right_weapon_against_each_vehicle() {
+    use combat::Damage::*;
+    use vehicles::*;
+    let mut w = world(Config { map: "flugplatz", ..quiet() });
+    let p = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut loss = |kind: u8, base: f32, damage| {
+        let k = w.vehicles.iter().position(|v| v.kind == kind).unwrap();
+        w.vehicles[k].hp = spec(kind).hp;
+        let at = w.vehicles[k].aim_point();
+        w.hit_vehicle(k, base, damage, p.id, at);
+        let e = w.events.back().unwrap();
+        assert!(e.kind == EV_VEHICLE_HIT && e.a == k as u8 && e.b == p.id);
+        let lost = spec(kind).hp - w.vehicles[k].hp;
+        assert_eq!(e.value, lost.ceil() as u8);
+        lost
+    };
+    assert_eq!(loss(KIND_TANK, 100.0, Bullet), 0.0);
+    assert!(loss(KIND_PLANE, 100.0, Bullet) < loss(KIND_HELI, 100.0, Bullet));
+    assert!(loss(KIND_TANK, 100.0, Shell) > loss(KIND_TANK, 100.0, Blast));
+    assert!(loss(KIND_TANK, 100.0, Blast) > loss(KIND_TANK, 100.0, Flak));
+    for air in [KIND_PLANE, KIND_HELI] {
+        assert!(loss(air, 100.0, Flak) > 5.0 * loss(KIND_TANK, 100.0, Flak));
+    }
+}
+
+#[test]
+fn blasts_hurt_enemy_vehicles_once_and_spare_friendly_ones() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Engineer);
+    let own = board(&mut w, &mut p, vehicles::KIND_TANK);
+    let full = vehicles::spec(vehicles::KIND_TANK).hp;
+    let near = w.vehicles[own].pos.add(v3(3.0, 0.5, 0.0));
+    w.explode(near, 6.5, 130.0, TEAM_PLAYERS, p.id, None);
+    assert_eq!(w.vehicles[own].hp, full);
+    w.explode(near, 6.5, 130.0, TEAM_BOTS, FIRST_BOT_ID, None);
+    let after = w.vehicles[own].hp;
+    assert!(after < full - 30.0 && after > full - 66.0, "{after}");
+    w.explode(near, 6.5, 130.0, TEAM_BOTS, FIRST_BOT_ID, Some(own));
+    assert_eq!(w.vehicles[own].hp, after);
+}
+
+#[test]
+fn a_rocket_cripples_an_enemy_tank_while_rifle_fire_bounces_off() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Engineer);
+    let k = enemy_vehicle(&mut w, vehicles::KIND_TANK);
+    let full = w.vehicles[k].hp;
+    let at = w.vehicles[k].pos;
+    p.place(&mut w, at.x, at.z + 14.0);
+    let target = w.vehicles[k].aim_point();
+    p.aim(&w, target);
+    p.run(&mut w, 1);
+    p.cmd.shot += 1;
+    p.run(&mut w, 1);
+    assert!(w.events.iter().any(|e| e.kind == EV_VEHICLE_HIT && e.b == p.id && e.value == 0), "Abpraller wird gemeldet");
+    assert_eq!(w.vehicles[k].hp, full);
+    p.cmd.slot = 3;
+    p.run(&mut w, 20);
+    p.cmd.shot += 1;
+    p.run(&mut w, 40);
+    assert_eq!(w.vehicles[k].hp, full - 240.0);
 }

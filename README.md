@@ -174,6 +174,17 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 - Ein Ziel wird eingenommen, solange mehr Menschen als Bots im Kreis stehen. Eine Person braucht 12 s.
 - Ein Teil der Bots patrouilliert, greift gehaltene Ziele an oder besetzt Panzer, Hubschrauber und verfügbare Bunkergeschütze. Im Übungsmodus (`--difficulty 0`) bleiben Gegenangriffe und Bot-Fahrzeuge aus.
 - Bei einem Gegenangriff sinkt der Haltebalken, solange die Bots im Zielkreis in der Überzahl sind. Geht ein Ziel verloren, fällt auch sein Einstiegspunkt weg.
+- In der Leiste oben ist Blau euer Anteil und Rot der des Gegners; bei einem Gegenangriff pulsiert das Ziel rot.
+- In tiefem Wasser schwimmt man: langsamer, ohne Waffen. Bots und Panzer meiden es.
+- Waffen wirken auf Fahrzeuge je nach Art verschieden. Orange Zahlen zeigen den Schaden, „prallt ab“ heißt: falsche Waffe.
+
+  | Waffe | Soldaten | Fahrzeuge |
+  |---|---|---|
+  | Handwaffen, MGs | hoch | wenig, Panzer gar nicht |
+  | Splittergranate | hoch | mittel |
+  | Panzerfaust, Panzerkanone, Festgeschütz | nur nah am Einschlag | sehr hoch |
+  | Flak | mittel | hoch gegen Flugzeug und Hubschrauber, sonst wenig |
+
 - Kopftreffer richten den 1,6-fachen Schaden an und erscheinen als gelbe Zahl mit „Kopf“.
 - Wer ausfällt, bleibt 20 s am Boden und kann vom Sanitäter wiederbelebt werden. Leertaste halten gibt
   vorher auf. Danach öffnet sich die Karte: nach 6 s steigt man am gewählten Punkt ein, in der Basis oder an

@@ -10,6 +10,12 @@ const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugpl
 const MODE_TITLES := {"ordered": "Reihenfolge", "free": "Frei"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
+const SWIM_FEET := -1.3
+const UNDER_DECK := -0.6
+const SWIM_SPEED := 2.8
+const SWIM_SPRINT := 4.0
+## Von höheren Kanten, etwa Brücken, fällt man (wie im Server).
+const MAX_STEP_DOWN := 0.7
 ## Kantenlänge der Suchfelder für Quader und ihr Rand.
 const BUCKET := 16.0
 const BUCKET_MARGIN := 1.0
@@ -258,7 +264,7 @@ func _obstructs(k: int, feet: float) -> bool:
 
 ## Boden unter jemandem, dessen Füße auf Höhe `feet` sind.
 func floor_at(x: float, z: float, feet: float) -> float:
-	var y := height(x, z)
+	var y := footing(x, z, feet)
 	for k in _solids_near(x, z):
 		var top := solid_max[k].y
 		if top > y and top <= feet + STEP_UP and _overlaps(k, x, z, HALF):
@@ -278,6 +284,8 @@ func blocked(x: float, z: float, feet: float, half: float) -> bool:
 ## Liefert [Vector2(x, z), Fußhöhe, vy]; Gegenstück: step_foot in server/src/level.rs
 func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, dt: float, pace: float, jump: bool, frozen: bool) -> Array:
 	var grounded := vy == 0.0 and feet <= floor_at(pos.x, pos.y, feet) + 0.001
+	if feet < DEEP:
+		jump = false
 	var to := pos if frozen else move_infantry(pos, feet, yaw, buttons, dt * pace)
 	var ground_y := floor_at(to.x, to.y, feet)
 	if ground_y > feet and blocked(to.x, to.y, ground_y, HALF):
@@ -286,7 +294,7 @@ func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, d
 	if grounded:
 		if jump and not frozen:
 			vy = JUMP_SPEED
-		elif not has_floors() or feet - ground_y <= STEP_UP:
+		elif feet - ground_y <= (STEP_UP if has_floors() else MAX_STEP_DOWN):
 			return [to, ground_y, 0.0]
 	vy -= GRAVITY * dt
 	var y := feet + vy * dt
@@ -336,6 +344,11 @@ func height(x: float, z: float) -> float:
 		if absf(dx * d.cos + dz * d.sin) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= d.half_width:
 			y = maxf(y, d.y)
 	return y
+
+
+## Worauf Menschen stehen oder schwimmen, abhängig von ihrer jetzigen Fußhöhe.
+func footing(x: float, z: float, feet: float) -> float:
+	return maxf(ground(x, z) if feet < UNDER_DECK else height(x, z), SWIM_FEET)
 
 
 func too_deep(x: float, z: float) -> bool:
@@ -388,7 +401,8 @@ func ground(x: float, z: float) -> float:
 ## Liefert (x, z) nach achsweiser Verschiebung mit Quaderkollision.
 func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -> Vector2:
 	var near: Array = _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), [])
-	var guard := has_grid() and not too_deep(x, z)
+	# Steiler Fels hält auf; wer schon darauf steht, kommt herunter.
+	var on_rock := too_steep(x, z)
 	var solids := _solids_near(x, z)
 	var nx := x + dx
 	if dx != 0.0:
@@ -400,7 +414,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -
 		for k in solids:
 			if _obstructs(k, feet) and _overlaps(k, nx, z, half) and not _overlaps(k, x, z, half):
 				nx = solid_min[k].x - half if dx > 0.0 else solid_max[k].x + half
-	if guard and too_deep(nx, z):
+	if not on_rock and too_steep(nx, z):
 		nx = x
 	var nz := z + dz
 	if dz != 0.0:
@@ -412,7 +426,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -
 		for k in solids:
 			if _obstructs(k, feet) and _overlaps(k, nx, nz, half) and not _overlaps(k, nx, z, half):
 				nz = solid_min[k].z - half if dz > 0.0 else solid_max[k].z + half
-	if guard and too_deep(nx, nz):
+	if not on_rock and too_steep(nx, nz):
 		nz = z
 	return Vector2(nx, nz)
 
@@ -424,17 +438,20 @@ func move_infantry(pos: Vector2, feet: float, yaw: float, buttons: int, dt: floa
 	var length := sqrt(mx * mx + mz * mz)
 	if length == 0.0:
 		return pos
-	if (buttons & BTN_UP) != 0:
+	var swimming := feet < DEEP
+	if (buttons & BTN_UP) != 0 and not swimming:
 		buttons &= ~BTN_SPRINT
 		dt *= 0.55
 	var speed := SPRINT if (buttons & BTN_SPRINT) != 0 and mz > 0.0 else WALK
-	if (height(pos.x, pos.y) < 0.0) if has_grid() else (pos.y > waterline):
+	if swimming:
+		speed = SWIM_SPRINT if (buttons & BTN_SPRINT) != 0 and mz > 0.0 else SWIM_SPEED
+	elif (height(pos.x, pos.y) < 0.0) if has_grid() else (pos.y > waterline):
 		speed *= WADE_FACTOR
 	var s := sin(yaw)
 	var c := cos(yaw)
 	var step := speed * dt / length
 	var moved := slide(pos.x, pos.y, feet, (-s * mz + c * mx) * step, (-c * mz - s * mx) * step, HALF)
-	return Vector2(clampf(moved.x, xmin + HALF, xmax - HALF), clampf(moved.y, zmin + HALF, wade))
+	return Vector2(clampf(moved.x, xmin + HALF, xmax - HALF), clampf(moved.y, zmin + HALF, zmax - HALF))
 
 
 ## Freie Sicht zwischen zwei Punkten (nur Quader und Gelände).
