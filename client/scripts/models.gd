@@ -435,7 +435,7 @@ const ENGINEER_PACK := preload("res://models/rucksack_mechaniker.glb")
 const WEAPON_AT := Vector3(0.12, 1.2, -0.4)
 
 
-## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten an Helmabdeckung und Rückenlast.
+## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten an der Rückenlast; Schützen tragen keine.
 static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true) -> Node3D:
 	var root := Node3D.new()
 	var body := SoldierRig.new()
@@ -445,8 +445,6 @@ static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true)
 	if rocket:
 		var tube := cylinder(gear, 0.09, 1.1, Vector3(0.18, 1.35, 0.56), "hull")
 		tube.rotation.z = 0.5
-	# Bots schwimmen nicht; ihre Abdeckung darf mit der Ausrüstung verschmelzen.
-	box(gear if bot else body.helmet, Vector3(0.4, 0.05, 0.4), Vector3(0, 1.82, 0.04), ["enemy" if bot else "ally", "hull", "medic", "tracer"][clampi(cls, 0, 3)])
 	match cls:
 		1:  # Umhang
 			box(gear, Vector3(0.62, 0.85, 0.06), Vector3(0, 1.02, 0.41), "hull")

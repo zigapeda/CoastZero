@@ -5,6 +5,7 @@ const Graphics = preload("res://scripts/graphics.gd")
 const LanBrowser = preload("res://scripts/lan_browser.gd")
 const HostedServer = preload("res://scripts/hosted_server.gd")
 const HostMenu = preload("res://scripts/host_menu.gd")
+const Music = preload("res://scripts/music.gd")
 const SETTINGS := "user://settings.cfg"
 
 var _options := {}
@@ -14,6 +15,7 @@ var _name: LineEdit
 var _class: OptionButton
 var _sensitivity: HSlider
 var _message: Label
+var _music: Music
 var _game: Game
 var _browser: LanBrowser
 var _hosted := HostedServer.new()
@@ -67,15 +69,18 @@ func _build_menu() -> void:
 	config.load(SETTINGS)
 	_menu = CanvasLayer.new()
 	add_child(_menu)
-	var back := ColorRect.new()
-	back.color = Color("1f3038")
+	# Füllt jedes Bildformat; was übersteht, wird abgeschnitten.
+	var back := TextureRect.new()
+	back.texture = preload("res://images/menu.jpg")
+	back.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	back.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(back)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(center)
 	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 14)
+	layout.add_theme_constant_override("separation", 6)
 	center.add_child(layout)
 	var header := VBoxContainer.new()
 	layout.add_child(header)
@@ -85,16 +90,18 @@ func _build_menu() -> void:
 	var column := VBoxContainer.new()
 	column.custom_minimum_size = Vector2(520, 0)
 	column.add_theme_constant_override("separation", 5)
-	columns.add_child(column)
+	_panel(columns).add_child(column)
 
 	var title := Label.new()
 	title.text = "COAST ZERO"
 	title.add_theme_font_size_override("font_size", 44)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_outline(title, 10)
 	header.add_child(title)
 	var sub := Label.new()
 	sub.text = "LAN-Koop: gemeinsam von der Küste zur Höhenbatterie"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_outline(sub, 6)
 	header.add_child(sub)
 
 	_name = _field(column, "Name", config.get_value("player", "name", "Rekrut"))
@@ -116,6 +123,10 @@ func _build_menu() -> void:
 	_sensitivity.value = config.get_value("player", "sensitivity", 0.0022)
 	column.add_child(_sensitivity)
 
+	column.add_child(_label("Musik"))
+	_music = Music.new()
+	column.add_child(_music)
+
 	column.add_child(Graphics.new())
 
 	var quit := Button.new()
@@ -128,21 +139,24 @@ func _build_menu() -> void:
 	_message = Label.new()
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.add_theme_color_override("font_color", Color(1.0, 0.7, 0.5))
+	_outline(_message, 6)
 	layout.add_child(_message)
 
 	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · C/Strg ducken\nLinksklick schießen · Rechts halten zum Zielen (Scharfschütze steht still)\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · F1–F4 Klasse\nE ein-/aussteigen · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
 	help.add_theme_font_size_override("font_size", 13)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_outline(help, 6)
 	layout.add_child(help)
 	if not _scripted() and not _options.has("connect"):
 		_browser.set_active(true)
+		_music.play()
 
 
 func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 	var column := VBoxContainer.new()
 	column.custom_minimum_size.x = 490
 	column.add_theme_constant_override("separation", 6)
-	parent.add_child(column)
+	_panel(parent).add_child(column)
 	_browser = LanBrowser.new()
 	_browser.join_requested.connect(_connect_to)
 	column.add_child(_browser)
@@ -204,6 +218,23 @@ func _exit_tree() -> void:
 	_hosted.stop()
 
 
+## Halbdurchsichtige Fläche, damit die Felder vor dem Hintergrundbild lesbar bleiben.
+func _panel(parent: Node) -> PanelContainer:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.09, 0.11, 0.62)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(8)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", style)
+	parent.add_child(panel)
+	return panel
+
+
+func _outline(label: Label, size: int) -> void:
+	label.add_theme_constant_override("outline_size", size)
+	label.add_theme_color_override("font_outline_color", Color(0.03, 0.06, 0.08, 0.85))
+
+
 func _label(text: String) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -262,6 +293,7 @@ func _connect_to(address: String, remember_address := true) -> void:
 		_game.add_child(_game.autopilot)
 	_game.left.connect(_on_left)
 	_browser.set_active(false)
+	_music.fade_out()
 	_menu.visible = false
 	add_child(_game)
 	if _options.has("input-test"):
@@ -280,6 +312,7 @@ func _on_left(reason: String) -> void:
 	_menu.visible = true
 	if not _scripted():
 		_browser.set_active(true)
+		_music.play()
 	_message.text = reason
 	if _options.has("autopilot") and not reason.is_empty():
 		print("CHECK FAIL Verbindung: ", reason)

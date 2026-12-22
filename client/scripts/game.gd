@@ -226,10 +226,13 @@ func playing() -> bool:
 	return not latest.is_empty() and latest.phase == 0
 
 
-## Map und Startseite der nächsten Runde.
+## Map und Startseite der nächsten Runde; auf derselben Map als Seitenwechsel.
 func next_round_text() -> String:
 	var id: String = LevelData.TITLES.keys()[clampi(latest.next_map, 0, LevelData.TITLES.size() - 1)]
-	return "%s · Start: %s" % [LevelData.TITLES[id], LevelData.SIDES[id][int(latest.next_reversed)]]
+	var text := "%s · Start: %s" % [LevelData.TITLES[id], LevelData.SIDES[id][int(latest.next_reversed)]]
+	if id == level.id and latest.next_reversed != level.reversed:
+		return "Seitenwechsel – " + text
+	return text
 
 
 func goal_done(i: int) -> bool:
