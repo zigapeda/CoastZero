@@ -1,1 +1,9 @@
 - bots sollen verschiedene truppengattungen waehlen und ihr ganzes arsenal nutzen, also auch medics heilen, mechanics reparieren, granaten werfen etc.
+- schwimm animation
+- leute im geschuetz treffen
+- bot zu personen verhaeltniss
+- schwierigkeitsgrad
+- zweiter spawn auf kriegsschiff
+- siegerbildschirm sortiert nach punkten (abschuessen)
+- fallen aus dem hubschrauber/flugzeug mit fallschirm
+- steuerung im flugzeug ist zu schnell
