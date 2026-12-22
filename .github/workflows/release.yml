@@ -83,9 +83,9 @@ jobs:
       - run: cargo build --locked --release --manifest-path server/Cargo.toml --bin coastzero-server --target "$TARGET"
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive "server/target/$env:TARGET/release/coastzero-server.exe" "$env:PACKAGE.zip"
+        run: Compress-Archive "server/target/$env:TARGET/release/coastzero-server.exe", LICENSE "$env:PACKAGE.zip"
       - if: runner.os != 'Windows'
-        run: tar -czf "$PACKAGE.tar.gz" -C "server/target/$TARGET/release" coastzero-server
+        run: tar -czf "$PACKAGE.tar.gz" -C "server/target/$TARGET/release" coastzero-server -C "$PWD" LICENSE
       - uses: actions/upload-artifact@v4
         with:
           name: server-${{ matrix.label }}
@@ -122,7 +122,7 @@ jobs:
             target=${pair%%:*}
             rustup target add "$target"
             cargo build --locked --release --manifest-path server/Cargo.toml --bin coastzero-server --target "$target"
-            tar -czf "dist/CoastZero-Server-macOS-${pair##*:}.tar.gz" -C "server/target/$target/release" coastzero-server
+            tar -czf "dist/CoastZero-Server-macOS-${pair##*:}.tar.gz" -C "server/target/$target/release" coastzero-server -C "$PWD" LICENSE
           done
           lipo -create server/target/{aarch64,x86_64}-apple-darwin/release/coastzero-server -output host/macos.bin
           codesign --force --sign - host/macos.bin
