@@ -2,7 +2,7 @@ class_name Net
 extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
-const MAGIC := 0x5A4B
+const MAGIC := 0x5A43
 const VERSION := 2
 
 const HELLO := 1

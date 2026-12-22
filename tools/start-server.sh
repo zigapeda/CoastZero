@@ -3,7 +3,7 @@
 #   tools/start-server.sh --difficulty 2 --max-players 12
 set -eu
 cd "$(dirname "$0")/.."
-BIN=build/server/kz-server
-[ -x "$BIN" ] || BIN=server/target/release/kz-server
+BIN=build/server/coastzero-server
+[ -x "$BIN" ] || BIN=server/target/release/coastzero-server
 [ -x "$BIN" ] || { echo "Server fehlt – zuerst tools/build.sh ausführen."; exit 1; }
 exec caffeinate -i "$BIN" "$@"

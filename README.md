@@ -1,4 +1,4 @@
-# Küste Zero
+# Coast Zero
 
 LAN-Koop-Egoshooter (Prototyp): Alle Menschen sind ein Team und nehmen gegen Server-Bots drei
 Ziele ein – Dünenstellung, Fischerdorf Salzbrück, Höhenbatterie Möwenkopf. Szenario, Level,
@@ -9,14 +9,14 @@ Modelle und Texte sind eigens erstellt. LAN-Spiel ohne Konto. Die Updatesuche nu
 
 ## Downloads und Updates
 
-Unter [Releases](https://github.com/zigapeda/KuesteZero/releases) das Client-Archiv für
+Unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Archiv für
 macOS (Universal), Windows x64 oder Linux x64 herunterladen und vollständig entpacken.
 Der Host braucht zusätzlich das passende Server-Archiv (macOS und Linux jeweils
 x64 oder ARM64, Windows x64). Für einen Raspberry Pi ist ein 64-Bit-Linux erforderlich.
 
 Die Lobby prüft bei jedem Start einer veröffentlichten Version das neueste stabile
 GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt das Paket
-`KuesteZero-4.8.pck` automatisch und vergleicht seine SHA-256-Prüfsumme mit den
+`CoastZero-4.8.pck` automatisch und vergleicht seine SHA-256-Prüfsumme mit den
 GitHub-Metadaten. **Neu starten** aktiviert das Update, sonst gilt es beim nächsten Start.
 Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updates und mit dem
 ursprünglichen Spielpaket `-- --no-update` an die ausführbare Datei anhängen.
@@ -27,7 +27,7 @@ Bei einem Engine-Wechsel das ganze Client-Archiv laden. Server separat aktualisi
 ### Host (Mac)
 
 ```sh
-cd ~/workspace/KuesteZero
+# Im Projektverzeichnis ausführen
 tools/start-server.sh
 ```
 
@@ -35,27 +35,27 @@ Der Server nennt die Adresse für die Gäste, z. B. `Gäste verbinden sich mit: 
 Er läuft, bis du Ctrl+C drückst. Dann auf demselben Mac den Client öffnen und `127.0.0.1` eingeben:
 
 ```sh
-open "build/macos/Kueste Zero.app"
+open "build/macos/Coast Zero.app"
 ```
 
 ### Gäste
 
 | System | Datei weitergeben (USB, AirDrop, Netzfreigabe) | Start |
 |---|---|---|
-| macOS | `build/macos/KuesteZero.zip` | entpacken, `Kueste Zero.app` öffnen |
-| Windows | `build/KuesteZero-Windows.zip` | **ganz** entpacken (`.exe` und `.pck` zusammen), `.exe` starten |
+| macOS | `build/macos/CoastZero.zip` | entpacken, `Coast Zero.app` öffnen |
+| Windows | `build/CoastZero-Windows.zip` | **ganz** entpacken (`.exe` und `.pck` zusammen), `.exe` starten |
 
 Dann die IP des Hosts eintragen, Name und Klasse wählen, **Beitreten**.
 
-| Linux x64 | `build/KuesteZero-Linux.tar.gz` | entpacken und `./KuesteZero.x86_64` starten |
+| Linux x64 | `build/CoastZero-Linux.tar.gz` | entpacken und `./CoastZero.x86_64` starten |
 
 Die Builds sind nicht mit einem Entwicklerzertifikat signiert:
 
 - **macOS:** Beim ersten Start blockiert Gatekeeper. Systemeinstellungen → Datenschutz & Sicherheit →
-  „Trotzdem öffnen“ (oder `xattr -dr com.apple.quarantine "Kueste Zero.app"`). Fragt macOS nach dem
+  „Trotzdem öffnen“ (oder `xattr -dr com.apple.quarantine "Coast Zero.app"`). Fragt macOS nach dem
   Zugriff auf das lokale Netzwerk, **erlauben**.
 - **Windows:** SmartScreen → „Weitere Informationen“ → „Trotzdem ausführen“.
-- **Firewall am Host:** Ist die macOS-Firewall an, eingehende Verbindungen für `kz-server` erlauben
+- **Firewall am Host:** Ist die macOS-Firewall an, eingehende Verbindungen für `coastzero-server` erlauben
   (UDP 47800).
 
 Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level mit einer Meldung ab.
@@ -96,7 +96,7 @@ tools/start-server.sh --difficulty 0          # Bots richten keinen Schaden an (
 tools/start-server.sh --difficulty 2          # hart
 tools/start-server.sh --bots 30               # feste Botzahl (Standard: auto = 8, +3 je weiterer Person)
 tools/start-server.sh --max-players 16 --tickets 60 --time-limit 1800
-build/server/kz-server --help
+build/server/coastzero-server --help
 ```
 
 ## Bauen
@@ -134,7 +134,7 @@ Protokoll zwischen Client und Server: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## GitHub Actions
 
-Pushes auf `main` und Pull Requests starten die Rust-Tests. Unter **Actions → Küste Zero → Run workflow**
+Pushes auf `main` und Pull Requests starten die Rust-Tests. Unter **Actions → Coast Zero → Run workflow**
 lassen sich alle Builds ohne Veröffentlichung testen. Die Actions-Artefakte bleiben einen Tag verfügbar.
 
 Für ein Release den gewünschten Commit auf GitHub bereitstellen und mit einer neuen,

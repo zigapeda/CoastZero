@@ -51,7 +51,7 @@ func _build_menu() -> void:
 	center.add_child(column)
 
 	var title := Label.new()
-	title.text = "KÜSTE ZERO"
+	title.text = "COAST ZERO"
 	title.add_theme_font_size_override("font_size", 56)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)

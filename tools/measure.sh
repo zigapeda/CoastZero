@@ -10,11 +10,11 @@ mkdir -p "$OUT"
 for combo in "2 18" "8 32" "16 48"; do
 	set -- $combo
 	clients=$1; bots=$2
-	server/target/release/kz-server --bind 127.0.0.1 --port "$PORT" --bots "$bots" --max-players 16 \
+	server/target/release/coastzero-server --bind 127.0.0.1 --port "$PORT" --bots "$bots" --max-players 16 \
 		--tickets 100000 --time-limit 3600 --stats 10 >"$OUT/server-$clients-$bots.log" 2>&1 &
 	pid=$!
 	sleep 0.5
-	server/target/release/kz-loadclient 127.0.0.1:"$PORT" "$clients" "$SECS" >"$OUT/load-$clients-$bots.log" 2>&1 &
+	server/target/release/coastzero-loadclient 127.0.0.1:"$PORT" "$clients" "$SECS" >"$OUT/load-$clients-$bots.log" 2>&1 &
 	load=$!
 	: >"$OUT/ps-$clients-$bots.txt"
 	sleep 3

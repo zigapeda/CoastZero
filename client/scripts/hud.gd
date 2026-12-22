@@ -238,7 +238,7 @@ func _markers(c: Control, size: Vector2) -> void:
 		var p := _screen(c, pos + Vector3(0, 2.2, 0))
 		if p == Vector2.INF or (aiming and p.distance_to(size * 0.5) < 70.0):
 			continue
-		var letter: String = ["S", "SS", "✚"][clampi(e.cls, 0, 2)]
+		var letter: String = ["S", "SNP", "✚"][clampi(e.cls, 0, 2)]
 		var color := Color(0.6, 0.85, 1.0) if e.hp > 45 else Color(1.0, 0.55, 0.45)
 		_text(c, p, "%s %s" % [letter, game.roster[id].name], 14, color, HORIZONTAL_ALIGNMENT_CENTER)
 		if not e.alive:

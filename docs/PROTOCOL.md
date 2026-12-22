@@ -3,7 +3,7 @@
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
 
-Jedes Paket beginnt mit `u16 0x5A4B`, `u8 Version`, `u8 Typ`.
+Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 
 | Typ | Richtung | Inhalt |
 |---|---|---|

@@ -6,7 +6,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 GODOT="${GODOT:-$PWD/.tools/godot/Godot.app/Contents/MacOS/Godot}"
-SERVER="$PWD/server/target/release/kz-server"
+SERVER="$PWD/server/target/release/coastzero-server"
 OUT="${OUT:-$PWD/build/test}"
 PORT="${PORT:-47911}"
 mkdir -p "$OUT"

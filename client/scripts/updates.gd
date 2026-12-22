@@ -1,9 +1,9 @@
 extends HBoxContainer
 
-const REPO := "zigapeda/KuesteZero"
+const REPO := "zigapeda/CoastZero"
 const API := "https://api.github.com/repos/" + REPO + "/releases/latest"
 const RELEASES := "https://github.com/" + REPO + "/releases"
-const PACK := "KuesteZero-4.8.pck"
+const PACK := "CoastZero-4.8.pck"
 const INDEX := "user://update-4.8.cfg"
 const VERSION := "application/config/version"
 
@@ -91,7 +91,7 @@ func _request(url: String, limit: int, file := "") -> Dictionary:
 	http.body_size_limit = limit
 	http.download_file = file
 	http.accept_gzip = false
-	if http.request(url, ["User-Agent: KuesteZero"]) != OK:
+	if http.request(url, ["User-Agent: CoastZero"]) != OK:
 		http.queue_free()
 		return {}
 	var result: Array = await http.request_completed

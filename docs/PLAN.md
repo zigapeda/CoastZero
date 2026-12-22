@@ -1,4 +1,4 @@
-# Küste Zero – Architekturentwurf (Stand VOR Review 1; Abweichungen siehe REPORT.md)
+# Coast Zero – Architekturentwurf (Stand VOR Review 1; Abweichungen siehe REPORT.md)
 
 ## Ziel
 LAN-Koop-FPS-Prototyp: alle Menschen in einem Team gegen Server-Bots. Godot-4.8-Client

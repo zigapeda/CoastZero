@@ -1,4 +1,4 @@
-name: Küste Zero
+name: Coast Zero
 on:
   push:
     branches: [main]
@@ -44,8 +44,8 @@ jobs:
       - name: Collect clients
         run: |
           mkdir dist
-          cp build/macos/KuesteZero.zip dist/KuesteZero-macOS.zip
-          cp build/KuesteZero-{Windows.zip,Linux.tar.gz,4.8.pck} dist/
+          cp build/macos/CoastZero.zip dist/CoastZero-macOS.zip
+          cp build/CoastZero-{Windows.zip,Linux.tar.gz,4.8.pck} dist/
       - uses: actions/upload-artifact@v4
         with:
           name: clients
@@ -66,20 +66,20 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
-      PACKAGE: KuesteZero-Server-${{ matrix.label }}
+      PACKAGE: CoastZero-Server-${{ matrix.label }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup target add "$TARGET"
-      - run: cargo build --locked --release --manifest-path server/Cargo.toml --bin kz-server --target "$TARGET"
+      - run: cargo build --locked --release --manifest-path server/Cargo.toml --bin coastzero-server --target "$TARGET"
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive "server/target/$env:TARGET/release/kz-server.exe" "$env:PACKAGE.zip"
+        run: Compress-Archive "server/target/$env:TARGET/release/coastzero-server.exe" "$env:PACKAGE.zip"
       - if: runner.os != 'Windows'
-        run: tar -czf "$PACKAGE.tar.gz" -C "server/target/$TARGET/release" kz-server
+        run: tar -czf "$PACKAGE.tar.gz" -C "server/target/$TARGET/release" coastzero-server
       - uses: actions/upload-artifact@v4
         with:
           name: server-${{ matrix.label }}
-          path: KuesteZero-Server-*
+          path: CoastZero-Server-*
           if-no-files-found: error
           retention-days: 1
 

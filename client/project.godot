@@ -1,9 +1,9 @@
-; Küste Zero – Godot-4-Client
+; Coast Zero – Godot-4-Client
 config_version=5
 
 [application]
 
-config/name="Kueste Zero"
+config/name="Coast Zero"
 config/version="0.0.0"
 config/description="LAN-Koop-Egoshooter (Prototyp)"
 run/main_scene="res://main.tscn"

@@ -1,8 +1,8 @@
 [package]
-name = "kz-server"
+name = "coastzero-server"
 version = "0.1.0"
 edition = "2021"
-description = "Küste Zero – autoritativer LAN-Server (headless, ohne externe Crates)"
+description = "Coast Zero – autoritativer LAN-Server (headless, ohne externe Crates)"
 publish = false
 
 [dependencies]

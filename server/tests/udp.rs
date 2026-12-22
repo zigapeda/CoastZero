@@ -6,10 +6,10 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kz_server::client::Client;
-use kz_server::level::{Level, BTN_FWD};
-use kz_server::server::{NetSim, Server};
-use kz_server::sim::{Class, Config};
+use coastzero_server::client::Client;
+use coastzero_server::level::{Level, BTN_FWD};
+use coastzero_server::server::{NetSim, Server};
+use coastzero_server::sim::{Class, Config};
 
 struct Running {
     addr: SocketAddr,

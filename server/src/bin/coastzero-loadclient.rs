@@ -1,13 +1,13 @@
 //! Synthetische Last: N Protokoll-Clients, die herumlaufen, schießen und Fahrzeuge benutzen.
-//! Aufruf: kz-loadclient [IP:PORT] [ANZAHL] [SEKUNDEN]
+//! Aufruf: coastzero-loadclient [IP:PORT] [ANZAHL] [SEKUNDEN]
 
 use std::net::ToSocketAddrs;
 use std::time::{Duration, Instant};
 
-use kz_server::client::Client;
-use kz_server::level::{BTN_FIRE, BTN_FWD, BTN_SPRINT};
-use kz_server::math::Rng;
-use kz_server::sim::Class;
+use coastzero_server::client::Client;
+use coastzero_server::level::{BTN_FIRE, BTN_FWD, BTN_SPRINT};
+use coastzero_server::math::Rng;
+use coastzero_server::sim::Class;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

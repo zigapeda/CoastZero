@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "kz-server"
+name = "coastzero-server"
 version = "0.1.0"

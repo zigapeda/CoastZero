@@ -2,11 +2,11 @@ use std::net::UdpSocket;
 use std::process::exit;
 use std::time::Duration;
 
-use kz_server::level::Level;
-use kz_server::server::{NetSim, Server};
-use kz_server::sim::{Config, DT, MAX_BOTS, MAX_HUMANS};
+use coastzero_server::level::Level;
+use coastzero_server::server::{NetSim, Server};
+use coastzero_server::sim::{Config, DT, MAX_BOTS, MAX_HUMANS};
 
-const HELP: &str = "Küste Zero – LAN-Server
+const HELP: &str = "Coast Zero – LAN-Server
 
   --port N           UDP-Port (Standard 47800)
   --bind IP          Lausch-Adresse (Standard 0.0.0.0)
@@ -103,7 +103,7 @@ fn main() {
             exit(1);
         }
     };
-    println!("Küste Zero Server auf UDP {addr} · {summary}");
+    println!("Coast Zero Server auf UDP {addr} · {summary}");
     match lan_ip() {
         Some(ip) => println!("Gäste verbinden sich mit: {ip}:{port}"),
         None => println!("LAN-IP nicht ermittelt – siehe Systemeinstellungen → Netzwerk"),

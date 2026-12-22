@@ -1,4 +1,4 @@
-# Küste Zero – eigenes Level "Möwenkopf". Einzige Quelle für Server und Client.
+# Coast Zero – eigenes Level "Möwenkopf". Einzige Quelle für Server und Client.
 # Koordinaten: x nach Osten, z zum Meer (+z). yaw in Grad, 0 = landeinwärts (-z).
 # bounds xmin xmax zmin zmax
 bounds -120 120 -200 140
