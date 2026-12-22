@@ -111,7 +111,7 @@ run() {
 		pair heal heal_medic medic heal_rifle rifle || status=1
 		stop_server; show "$OUT/heal-a.log" "$OUT/heal-b.log" ;;
 	revive)
-		start_server revive --bots 3 --difficulty 1
+		start_server revive --bots 1 --difficulty 1
 		pair revive revive_medic medic revive_down rifle || status=1
 		stop_server; show "$OUT/revive-a.log" "$OUT/revive-b.log" ;;
 	death)
