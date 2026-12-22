@@ -297,7 +297,12 @@ func _damage_numbers(c: Control) -> void:
 		var fade: float = 1.0 - smoothstep(0.5, 0.9, n.t)
 		# Kopftreffer sind größer, gelb und beschriftet.
 		var tone := Color(1.0, 0.85, 0.3, fade) if n.head else Color(1.0, 1.0, 1.0, fade)
-		_text(c, p + Vector2(n.side + 22.0, -18.0 - n.t * 45.0), "%d Kopf" % n.value if n.head else str(n.value), 25 if n.head else 19, tone, HORIZONTAL_ALIGNMENT_CENTER)
+		var label := "%d Kopf" % n.value if n.head else str(n.value)
+		if n.get("vehicle", false):
+			# Orange für Fahrzeuge, grau, wenn die Panzerung hält.
+			tone = Color(1.0, 0.62, 0.25, fade) if n.value > 0 else Color(0.75, 0.75, 0.75, fade)
+			label = str(n.value) if n.value > 0 else "prallt ab"
+		_text(c, p + Vector2(n.side + 22.0, -18.0 - n.t * 45.0), label, 25 if n.head else 19, tone, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 const SPAWN_RADIUS := 15.0

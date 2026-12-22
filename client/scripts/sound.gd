@@ -192,6 +192,9 @@ func on_event(e: Dictionary, game: Game) -> void:
 				_local("land", -9, 0.8)
 			elif e.b == game.my_id:
 				_local("hit", -11 if e.head else -15, 1.45 if e.head else 1.0)
+		Game.EV_VEHICLE_HIT:
+			if e.b == game.my_id:
+				_local("hit", -15 if e.value > 0 else -20, 0.8 if e.value > 0 else 0.55)
 		Game.EV_REPAIR:
 			_loop("weld%d" % e.a, "weld", e.from, -12.0, 1.0, 0.4)
 		Game.EV_HEAL:

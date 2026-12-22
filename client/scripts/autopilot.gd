@@ -69,11 +69,11 @@ func _ready() -> void:
 				["phase", 1], ["restart"],
 			]
 		"heal_medic":
-			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 36.0], ["heal"], ["idle", 3.0]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["heal"], ["idle", 3.0]]
 		"heal_rifle":
-			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 7.0, 26.0], ["walk", 8.0, 36.0], ["be_healed"]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 7.0, 26.0], ["walk", 8.0, 55.0], ["be_healed"]]
 		"revive_medic":
-			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 36.0], ["revive"], ["idle", 2.0]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["revive"], ["idle", 2.0]]
 		"revive_down":
 			_steps = [["join", 2], ["board", 0], ["land"], ["fall", 7.0, 26.0], ["be_revived"], ["idle", 1.0]]
 		"defeat":
@@ -204,9 +204,11 @@ func _nearest_bot(range_m: float) -> int:
 	var eye := _game.predicted_position() + Vector3(0, Game.EYE, 0)
 	var best := -1
 	var best_d := range_m
+	# Fahrer sind mit Handwaffen nicht zu treffen.
+	var drivers: Array = _game.latest.vehicles.values().map(func(v: Dictionary) -> int: return v.driver)
 	for id: int in _game.latest.entities:
 		var e: Dictionary = _game.latest.entities[id]
-		if not e.bot or not e.alive:
+		if not e.bot or not e.alive or id in drivers:
 			continue
 		var p := _game.soldier_position(id) + Vector3(0, 1.1, 0)
 		var d := eye.distance_to(p)
@@ -465,6 +467,9 @@ func _run_step(step: Array) -> bool:
 		"be_healed":
 			# Die Heilung kann schon auf dem Rückweg angekommen sein.
 			_hurt_hp = mini(_hurt_hp, me.hp)
+			if _game.stats.deaths > 0:
+				_fail("vor der Heilung ausgefallen")
+				return true
 			if me.hp > _hurt_hp:
 				_check(true, "Teamheilung empfangen: %d → %d LP" % [_hurt_hp, me.hp])
 				return true

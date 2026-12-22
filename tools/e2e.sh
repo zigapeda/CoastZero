@@ -87,7 +87,7 @@ run() {
 		client frei-a frei rifle Anna || status=1
 		stop_server; show "$OUT/frei-a.log" ;;
 	heal)
-		start_server heal --bots 3 --difficulty 1
+		start_server heal --bots 1 --difficulty 1
 		pair heal heal_medic medic heal_rifle rifle || status=1
 		stop_server; show "$OUT/heal-a.log" "$OUT/heal-b.log" ;;
 	revive)

@@ -243,6 +243,8 @@ pub const EV_CAPTURE: u8 = 6;
 pub const EV_MESSAGE: u8 = 7;
 pub const EV_REVIVE: u8 = 8;
 pub const EV_REPAIR: u8 = 9;
+/// Treffer an einem Fahrzeug: a Fahrzeug, b Schütze, `value` der Schaden (0 = prallt ab).
+pub const EV_VEHICLE_HIT: u8 = 10;
 
 pub const MSG_TOO_DEEP: u8 = 1;
 pub const MSG_NO_TICKETS: u8 = 2;

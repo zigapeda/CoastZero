@@ -531,7 +531,7 @@ fn head_shots_deal_more_damage_and_are_reported() {
         for (y, damage, value) in [(1.0, 26.0, 26), (1.7, 41.6, 42 | combat::HIT_HEAD)] {
             let before = w.soldiers[b].hp;
             let origin = feet.add(v3(0.0, y - drop, 5.0));
-            w.fire(combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin, dir: v3(0.0, 0.0, -1.0), range: 50.0, damage: 26.0, rewind: 0.0, vehicle_damage: 0.0 });
+            w.fire(combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin, dir: v3(0.0, 0.0, -1.0), range: 50.0, damage: 26.0, rewind: 0.0, vehicle_damage: 0.0, kind: combat::Damage::Bullet });
             assert!((before - w.soldiers[b].hp - damage).abs() < 0.001);
             assert_eq!(w.events.iter().rev().find(|e| e.kind == EV_HIT).unwrap().value, value);
         }
@@ -1287,7 +1287,7 @@ fn crouch_changes_shot_origin_and_hit_box() {
     let shot = combat::Shot {
         shooter: FIRST_BOT_ID, team: TEAM_BOTS,
         origin: pos.add(v3(0.0, EYE, 2.0)), dir: v3(0.0, 0.0, -1.0),
-        range: 3.0, damage: 10.0, rewind: 0.0, vehicle_damage: 0.0,
+        range: 3.0, damage: 10.0, rewind: 0.0, vehicle_damage: 0.0, kind: combat::Damage::Bullet,
     };
     assert!(matches!(w.trace(&shot).0, combat::Target::Soldier(_)));
     p.cmd.stance = STANCE_CROUCH;
@@ -1600,4 +1600,79 @@ fn rockets_explode_on_impact_and_are_not_usable_from_a_seat() {
     p.cmd.shot += 1;
     p.run(&mut w, 5);
     assert_eq!(p.me(&w).charges[1], left);
+}
+
+/// Setzt einen harmlosen Bot ans Steuer, damit das Fahrzeug dem Gegner gehört.
+fn enemy_vehicle(w: &mut World, kind: u8) -> usize {
+    let k = w.vehicles.iter().position(|v| v.kind == kind && v.alive && !v.occupied()).unwrap();
+    let at = w.vehicles[k].pos;
+    let bot = add_bot_at(w, at.x, at.z);
+    w.soldiers[bot].pos = at;
+    w.vehicles[k].seats[0] = Some(w.soldiers[bot].id);
+    w.soldiers[bot].vehicle = Some((k, 0));
+    k
+}
+
+#[test]
+fn damage_types_favour_the_right_weapon_against_each_vehicle() {
+    use combat::Damage::*;
+    use vehicles::*;
+    let mut w = world(Config { map: "flugplatz", ..quiet() });
+    let p = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut loss = |kind: u8, base: f32, damage| {
+        let k = w.vehicles.iter().position(|v| v.kind == kind).unwrap();
+        w.vehicles[k].hp = spec(kind).hp;
+        let at = w.vehicles[k].aim_point();
+        w.hit_vehicle(k, base, damage, p.id, at);
+        let e = w.events.back().unwrap();
+        assert!(e.kind == EV_VEHICLE_HIT && e.a == k as u8 && e.b == p.id);
+        let lost = spec(kind).hp - w.vehicles[k].hp;
+        assert_eq!(e.value, lost.ceil() as u8);
+        lost
+    };
+    assert_eq!(loss(KIND_TANK, 100.0, Bullet), 0.0);
+    assert!(loss(KIND_PLANE, 100.0, Bullet) < loss(KIND_HELI, 100.0, Bullet));
+    assert!(loss(KIND_TANK, 100.0, Shell) > loss(KIND_TANK, 100.0, Blast));
+    assert!(loss(KIND_TANK, 100.0, Blast) > loss(KIND_TANK, 100.0, Flak));
+    for air in [KIND_PLANE, KIND_HELI] {
+        assert!(loss(air, 100.0, Flak) > 5.0 * loss(KIND_TANK, 100.0, Flak));
+    }
+}
+
+#[test]
+fn blasts_hurt_enemy_vehicles_once_and_spare_friendly_ones() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Engineer);
+    let own = board(&mut w, &mut p, vehicles::KIND_TANK);
+    let full = vehicles::spec(vehicles::KIND_TANK).hp;
+    let near = w.vehicles[own].pos.add(v3(3.0, 0.5, 0.0));
+    w.explode(near, 6.5, 130.0, TEAM_PLAYERS, p.id, None);
+    assert_eq!(w.vehicles[own].hp, full);
+    w.explode(near, 6.5, 130.0, TEAM_BOTS, FIRST_BOT_ID, None);
+    let after = w.vehicles[own].hp;
+    assert!(after < full - 30.0 && after > full - 66.0, "{after}");
+    w.explode(near, 6.5, 130.0, TEAM_BOTS, FIRST_BOT_ID, Some(own));
+    assert_eq!(w.vehicles[own].hp, after);
+}
+
+#[test]
+fn a_rocket_cripples_an_enemy_tank_while_rifle_fire_bounces_off() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Engineer);
+    let k = enemy_vehicle(&mut w, vehicles::KIND_TANK);
+    let full = w.vehicles[k].hp;
+    let at = w.vehicles[k].pos;
+    p.place(&mut w, at.x, at.z + 14.0);
+    let target = w.vehicles[k].aim_point();
+    p.aim(&w, target);
+    p.run(&mut w, 1);
+    p.cmd.shot += 1;
+    p.run(&mut w, 1);
+    assert!(w.events.iter().any(|e| e.kind == EV_VEHICLE_HIT && e.b == p.id && e.value == 0), "Abpraller wird gemeldet");
+    assert_eq!(w.vehicles[k].hp, full);
+    p.cmd.slot = 3;
+    p.run(&mut w, 20);
+    p.cmd.shot += 1;
+    p.run(&mut w, 40);
+    assert_eq!(w.vehicles[k].hp, full - 240.0);
 }

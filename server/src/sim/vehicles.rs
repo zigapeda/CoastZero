@@ -1,6 +1,6 @@
 //! Arcade-Fahrzeuge: Landungsboot, Panzer, Hubschrauber, Flugzeug und die feste Flak. Rein serverseitig simuliert.
 
-use super::combat::{Shot, Target};
+use super::combat::{Damage, Shot, Target, BULLET_BASE, SHELL_BASE};
 use super::*;
 
 pub const KIND_BOAT: u8 = 0;
@@ -29,6 +29,10 @@ const FLAK_RANGE: f32 = 130.0;
 const FLAK_CREW_REACH: f32 = 5.0;
 const FLAK_BOT_INTERVAL: f32 = 0.25;
 const FLAK_SPREAD: f32 = 0.03;
+/// Flak ist für Luftziele gebaut; Soldaten trifft nur dieser Anteil.
+const FLAK_VS_SOLDIER: f32 = 0.65;
+/// Panzerbrechende Einschläge wirken auf Soldaten nur aus der Nähe.
+pub const SHELL_SPLASH: f32 = 3.0;
 /// Kennzeichen für Flakfeuer in `Event::b` von EV_SHOT.
 const SHOT_FLAK: u8 = 2;
 
@@ -50,16 +54,6 @@ pub fn spec(kind: u8) -> Spec {
         KIND_AA => Spec { hp: 350.0, seats: 1, radius: 1.5, height: 2.0, interval: 0.12, damage: 28.0 },
         KIND_FLAK => Spec { hp: 500.0, seats: 1, radius: 1.4, height: 1.8, interval: 0.2, damage: 30.0 },
         _ => Spec { hp: 700.0, seats: 1, radius: 2.4, height: 2.0, interval: 0.09, damage: 16.0 },
-    }
-}
-
-/// Schaden eines Gewehrtreffers der Bots: gegen den Panzer nichts, gegen Flugzeug und Flak wenig.
-pub fn rifle_damage(kind: u8) -> f32 {
-    match kind {
-        KIND_TANK => 0.001,
-        KIND_PLANE => 1.0,
-        KIND_FLAK => 1.5,
-        _ => 4.0,
     }
 }
 
@@ -602,7 +596,7 @@ impl World {
         let target = self
             .vehicles
             .iter()
-            .filter(|a| (a.kind == KIND_PLANE || a.kind == KIND_HELI) && a.alive && a.occupied())
+            .filter(|a| (a.kind == KIND_PLANE || a.kind == KIND_HELI) && a.alive && a.seats.iter().flatten().any(|id| self.index_of(*id).is_some_and(|i| self.soldiers[i].team == TEAM_PLAYERS)))
             .filter(|a| a.pos.y - self.level.height(a.pos.x, a.pos.z).max(0.0) > 3.0)
             .map(|a| (a.aim_point().sub(muzzle).len(), a.aim_point(), a.kind))
             .filter(|(d, p, _)| *d <= FLAK_RANGE && self.level.line_of_sight(muzzle, *p))
@@ -624,7 +618,7 @@ impl World {
         } * if kind == KIND_HELI { 0.5 } else { 1.0 };
         let dir = dir_from(yaw + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD), pitch + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD));
         // Die Granate zerlegt sich auf Höhe des Ziels, auch wenn sie danebengeht.
-        self.fire_as(Shot { shooter: gunner, team: TEAM_BOTS, origin: muzzle, dir, range: dist + 3.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage }, SHOT_FLAK);
+        self.fire_as(Shot { shooter: gunner, team: TEAM_BOTS, origin: muzzle, dir, range: dist + 3.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: Damage::Flak }, SHOT_FLAK);
     }
 
     fn tank_mg(&mut self, k: usize) {
@@ -641,7 +635,7 @@ impl World {
         if let Some(i) = self.index_of(driver) {
             let team = self.soldiers[i].team;
             let power = if team == TEAM_BOTS { self.bot_vehicle_power() } else { 1.0 };
-            self.fire(Shot { shooter: driver, team, origin, dir, range: 200.0, damage: MG_DAMAGE * power, rewind: 0.0, vehicle_damage: 0.0 });
+            self.fire(Shot { shooter: driver, team, origin, dir, range: 200.0, damage: MG_DAMAGE * power, rewind: 0.0, vehicle_damage: MG_DAMAGE * power * BULLET_BASE, kind: Damage::Bullet });
             self.soldiers[i].fired_t = 0.0;
         }
     }
@@ -672,18 +666,23 @@ impl World {
         let team = self.soldiers[i].team;
         let power = if team == TEAM_BOTS { self.bot_vehicle_power() } else { 1.0 };
         let damage = s.damage * power;
-        let vehicle_damage = if fixed_gun(kind) || kind == KIND_TANK { damage } else { damage * 0.25 };
-        let shot = Shot { shooter: driver, team, origin, dir, range, damage, rewind: 0.0, vehicle_damage };
+        let (ammo, damage, vehicle_damage) = match kind {
+            KIND_TANK | KIND_CANNON => (Damage::Shell, damage, damage * SHELL_BASE),
+            KIND_FLAK | KIND_AA => (Damage::Flak, damage * FLAK_VS_SOLDIER, damage),
+            _ => (Damage::Bullet, damage, damage * BULLET_BASE),
+        };
+        let shot = Shot { shooter: driver, team, origin, dir, range, damage, rewind: 0.0, vehicle_damage, kind: ammo };
         if matches!(kind, KIND_TANK | KIND_CANNON) {
             let (target, dist) = self.trace(&shot);
             let end = origin.add(dir.scale(dist));
             self.event(EV_SHOT, driver, 1, origin, end);
-            if let Target::Vehicle(target) = target {
-                self.damage_vehicle(target, vehicle_damage);
+            let direct = if let Target::Vehicle(target) = target { Some(target) } else { None };
+            if let Some(target) = direct {
+                self.hit_vehicle(target, vehicle_damage, ammo, driver, end);
             }
             // Etwas vor die Wand setzen, damit die Explosion nicht im Quader liegt.
             let center = origin.add(dir.scale((dist - 0.3).max(0.0)));
-            self.explode(center, 5.0, damage, team, driver);
+            self.explode(center, SHELL_SPLASH, damage, team, driver, direct);
         } else {
             let spread = 0.012;
             let dir = dir_from(yaw + self.rng.range(-spread, spread), pitch + self.rng.range(-spread, spread));

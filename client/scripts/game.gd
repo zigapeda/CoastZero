@@ -30,6 +30,7 @@ const EV_CAPTURE := 6
 const EV_MESSAGE := 7
 const EV_REVIVE := 8
 const EV_REPAIR := 9
+const EV_VEHICLE_HIT := 10
 
 const DEV_CLOUD := 2
 const DEV_ROCKET := 3
@@ -941,6 +942,14 @@ func _on_event(e: Dictionary) -> void:
 			if e.a == my_id:
 				damage_t = 1.2
 				damage_from = e.from
+		EV_VEHICLE_HIT:
+			if e.b == my_id:
+				if e.value > 0:
+					hit_t = 0.22
+				stats.hits += 1
+				damage_numbers.append({"at": e.to, "value": e.value, "head": false, "vehicle": true, "t": 0.0, "side": randf_range(-26.0, 26.0)})
+				while damage_numbers.size() > 24:
+					damage_numbers.pop_front()
 		EV_DEATH:
 			if e.a == my_id:
 				stats.deaths += 1
