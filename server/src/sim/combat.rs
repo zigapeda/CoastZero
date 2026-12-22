@@ -76,9 +76,14 @@ impl World {
     }
 
     pub fn fire(&mut self, shot: Shot) {
+        self.fire_as(shot, 0);
+    }
+
+    /// `style` sagt dem Client, wie der Schuss aussieht (0 Kugel, 2 Flak).
+    pub fn fire_as(&mut self, shot: Shot, style: u8) {
         let (target, dist) = self.trace(&shot);
         let end = shot.origin.add(shot.dir.scale(dist));
-        self.event(EV_SHOT, shot.shooter, 0, shot.origin, end);
+        self.event(EV_SHOT, shot.shooter, style, shot.origin, end);
         match target {
             Target::Soldier(i) => {
                 let head = end.y > self.rewound(i, shot.rewind).y + 1.5 - self.soldiers[i].stance_drop();

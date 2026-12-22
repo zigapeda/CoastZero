@@ -23,7 +23,13 @@ System automatisch und vergleicht seine SHA-256-Prüfsumme mit den GitHub-Metada
 einmalig das vollständige Client-Archiv. **Neu starten** aktiviert das Update, sonst gilt es beim nächsten Start.
 Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updates und mit dem
 ursprünglichen Spielpaket `-- --no-update` an die ausführbare Datei anhängen.
-Bei einem Engine-Wechsel das ganze Client-Archiv laden. Dedicated Server separat aktualisieren.
+Wenn für ein Release kein passendes PCK vorliegt, lädt der Updater das vollständige Client-Archiv.
+Er prüft die Prüfsumme und entpackt das Archiv im Installationsordner oder neben der macOS-App.
+**Aktualisieren und neu starten** beendet den Client, tauscht die Spieldateien und startet die neue
+Version. Bestätigt sie ihren Start nicht, wird die bisherige Version wiederhergestellt.
+Die Sicherung eines erfolgreichen Updates liegt im versteckten Ordner `.coastzero-update-…/backup`.
+Bei einem schreibgeschützten Installationsordner kann das Archiv weiterhin manuell geladen werden.
+Dedicated Server separat aktualisieren.
 
 ## Spielen
 
@@ -56,7 +62,7 @@ den gebauten Server in `build\server\` und Godot 4.8 in `.tools\godot\`.
 
 ### Map und Modus wählen
 
-Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal|stadt` und `--mode ordered|free`
+Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal|flugplatz|stadt` und `--mode ordered|free`
 entfallen die Fragen. Die Clients übernehmen beides automatisch.
 
 | Modus | Regeln |
@@ -68,20 +74,22 @@ entfallen die Fragen. Die Clients übernehmen beides automatisch.
 |---|---|
 | `coast` | Dünenstellung → Salzbrück → Batterie Möwenkopf |
 | `flusstal` | A Dorf → B Steinbrücke → C Burgruine → D Waldlager → E Depot. Der Fluss ist nur über drei Brücken passierbar |
+| `flugplatz` | A Flakstellung → D Lager → B Rollfeld → C Höhenposten. Je ein Hubschrauber steht am blauen und am roten Heliport. Die zwei Flugzeuge am Südende der Landebahn sind erst nach Einnahme von B nutzbar |
 | `stadt` | A Südstraße → B Platz → C Nordhof. Häuserkampf in Ruinen mit bis zu vier begehbaren Etagen, ohne Fahrzeuge |
 
-**Flusstal ändern:** Werte in `tools/make_flusstal.py` anpassen (`CELL_M` ist der Maßstab), dann
-`python tools/make_flusstal.py vorschau.png` und den Server neu bauen.
 **Stadt ändern:** `tools/make_stadt.gd` anpassen, dann `godot --headless --path client --script ../tools/make_stadt.gd`
 und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (Aufruf steht in der Datei).
 **Etagen:** `solid`-Quader haben Ober- und Unterseite; man kann auf, unter und über ihnen stehen. Stufen bis 45 cm
 gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge, Stürze richten keinen Schaden an.
+**Flusstal oder Flugplatz ändern:** Werte in `tools/make_flusstal.py` bzw. `tools/make_flugplatz.py` anpassen
+(`CELL_M` ist der Maßstab), dann etwa `python tools/make_flugplatz.py vorschau.png` und den Server neu bauen.
 
 **Sounds ändern:** Die Aufnahmen in `client/sounds/` stammen von ElevenLabs. Zum Neuerzeugen
 `.env.example` als `.env` kopieren, dort den API-Schlüssel eintragen (die Datei bleibt lokal),
 die Beschreibung in `tools/make_sounds.py` anpassen und zum Beispiel
 `python tools/make_sounds.py --force rifle` ausführen. Das kostet Credits und braucht `numpy`.
-**Eigene Map:** Textdatei nach `client/level/` legen und in `MAPS` in `server/src/level.rs` eintragen.
+**Eigene Map:** Textdatei nach `client/level/` legen und in `MAPS` in `server/src/level.rs`
+sowie `TITLES` in `client/scripts/level_data.gd` eintragen.
 
 ### Clients lokal weitergeben
 
@@ -144,7 +152,9 @@ raucht ein Fahrzeug, unter 25 % Zustand brennt es sichtbar; Schaden entsteht dad
 Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken; im Panzer feuert
 die linke Maustaste die Kanone und die rechte das Turm-MG gegen Fußtruppen. **Hubschrauber** WASD fliegen,
 Leertaste steigen, C sinken. **Flugzeug** W halten (hebt am Ende der Anlaufstrecke selbst ab),
-dann mit der Maus lenken, S langsamer; landen kann es nicht, mit E springt man ab.
+dann mit der Maus lenken wie mit einem Steuerknüppel (zurückziehen steigt, vorschieben sinkt), S langsamer; landen kann es nicht, mit E springt man ab.
+**Flak** (Flugplatz) mit E bemannen, Maus richten, Schießen halten. Unbemannte Geschütze bedient ein
+danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber; ohne ihn schweigen sie.
 
 ### Regeln
 

@@ -216,6 +216,7 @@ pub const EV_REPAIR: u8 = 9;
 pub const MSG_TOO_DEEP: u8 = 1;
 pub const MSG_NO_TICKETS: u8 = 2;
 pub const MSG_SEAT_FULL: u8 = 3;
+pub const MSG_LOCKED: u8 = 4;
 
 pub struct Weapon {
     pub interval: f32,
