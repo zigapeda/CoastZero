@@ -425,46 +425,49 @@ static func device(kind: int) -> Node3D:
 	return root
 
 
-## Figur mit klar unterscheidbarer Silhouette je Team und Klasse.
+const SoldierRig := preload("res://scripts/soldier_rig.gd")
+const MEDIC_PACK := preload("res://models/rucksack_medic.glb")
+const ENGINEER_PACK := preload("res://models/rucksack_mechaniker.glb")
+const WEAPON_AT := Vector3(0.12, 1.2, -0.4)
+
+
+## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man an Helmabdeckung und Rückenlast.
 static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true) -> Node3D:
 	var root := Node3D.new()
-	var body := pivot(root, Vector3.ZERO, "Body")
-	var cloth := "enemy" if bot else "ally"
-	var trim := "enemy_dark" if bot else "ally_light"
-	for side in [-1.0, 1.0]:
-		var hip := pivot(body, Vector3(0.14 * side, 0.82, 0), "LegL" if side < 0 else "LegR")
-		box(hip, Vector3(0.2, 0.82, 0.24), Vector3(0, -0.41, 0), "dark" if bot else "hull")
-	box(body, Vector3(0.56, 0.66, 0.32), Vector3(0, 1.15, 0), cloth)
-	box(body, Vector3(0.14, 0.56, 0.18), Vector3(-0.36, 1.18, -0.05), trim)
-	box(body, Vector3(0.14, 0.56, 0.18), Vector3(0.36, 1.18, -0.05), trim)
-	box(body, Vector3(0.3, 0.3, 0.3), Vector3(0, 1.64, 0), "skin")
+	var body := SoldierRig.new()
+	root.add_child(body)
+	body.build(COLORS["enemy"] if bot else null)
+	var gear := pivot(body.upper, Vector3.ZERO, "Gear")
 	if bot:
-		# Gegner: breite, flache Schirmmütze
-		box(body, Vector3(0.5, 0.1, 0.5), Vector3(0, 1.82, 0), "enemy_dark")
-		box(body, Vector3(0.34, 0.12, 0.34), Vector3(0, 1.9, 0), "enemy_dark")
 		if rocket:
-			var tube := cylinder(body, 0.09, 1.1, Vector3(0.18, 1.45, 0.24), "hull")
+			var tube := cylinder(gear, 0.09, 1.1, Vector3(0.18, 1.35, 0.46), "hull")
 			tube.rotation.z = 0.5
 	else:
+		box(gear, Vector3(0.4, 0.05, 0.4), Vector3(0, 1.82, 0.04), ["ally", "hull", "medic", "tracer"][clampi(cls, 0, 3)])
 		match cls:
-			1:  # Kapuze und Umhang
-				box(body, Vector3(0.4, 0.26, 0.42), Vector3(0, 1.82, 0.04), "hull")
-				box(body, Vector3(0.66, 0.8, 0.08), Vector3(0, 1.1, 0.24), "hull")
-			2:  # großer Sanitätsrucksack mit weißem Plus auf Grün
-				box(body, Vector3(0.4, 0.14, 0.4), Vector3(0, 1.84, 0), "medic")
-				box(body, Vector3(0.46, 0.5, 0.26), Vector3(0, 1.18, 0.29), "medic")
-				box(body, Vector3(0.28, 0.09, 0.02), Vector3(0, 1.18, 0.43), "white")
-				box(body, Vector3(0.09, 0.28, 0.02), Vector3(0, 1.18, 0.43), "white")
-			3:  # Mechaniker: gelber Helm, Werkzeugtasche
-				box(body, Vector3(0.4, 0.18, 0.42), Vector3(0, 1.84, 0), "tracer")
-				box(body, Vector3(0.5, 0.26, 0.24), Vector3(0, 1.02, 0.28), "steel")
-				box(body, Vector3(0.08, 0.34, 0.08), Vector3(0.14, 1.28, 0.26), "enemy")
-			_:
-				box(body, Vector3(0.38, 0.18, 0.4), Vector3(0, 1.84, 0), "ally")
-				box(body, Vector3(0.36, 0.36, 0.16), Vector3(0, 1.2, 0.24), "wood")
+			1:  # Umhang
+				box(gear, Vector3(0.62, 0.85, 0.06), Vector3(0, 1.02, 0.41), "hull")
+			2, 3:
+				var pack: Node3D = (MEDIC_PACK if cls == 2 else ENGINEER_PACK).instantiate()
+				pack.scale = Vector3.ONE * 0.72
+				pack.position = Vector3(0, 0.76, 0.38)
+				body.upper.add_child(pack)
 	if armed:
-		weapon(body, cls, Vector3(0.18, 1.2, -0.28), false, slot)
-	bake(body, ["LegL", "LegR"])
+		weapon(gear, cls, WEAPON_AT, false, slot)
+	bake(gear)
+	var grip := WEAPON_AT + Vector3(0, -0.05, 0.04)
+	var front := Vector3(-0.02, -0.02, -0.26)
+	if slot == 1:
+		front = Vector3(-0.05, -0.05, 0.0)
+	elif cls == 2 and slot == 2:
+		grip += Vector3(0.12, 0.05, -0.12)
+		front = Vector3(-0.12, 0.0, -0.12)
+	elif slot > 1 and not (cls == 3 and slot == 3):
+		front = Vector3(-0.1, -0.06, -0.06)
+	if armed:
+		body.hold(grip, WEAPON_AT + front)
+	else:
+		body.hold(Vector3(0.22, 1.1, -0.42), Vector3(-0.22, 1.1, -0.42))
 	return root
 
 
