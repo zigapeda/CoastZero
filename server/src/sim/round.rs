@@ -64,10 +64,6 @@ impl Round {
     pub fn is_open(&self, k: usize) -> bool {
         k < self.stages && !self.done[k] && (self.free_order || k == self.stage)
     }
-
-    pub fn spawn_stage(&self) -> usize {
-        self.stage.min(self.stages - 1)
-    }
 }
 
 impl World {
@@ -102,29 +98,28 @@ impl World {
         self.round.ended_t = 0.0;
     }
 
-    /// Sammelpunkte je Standort. Feste Reihenfolge: der Punkt vor dem aktiven Ziel.
-    /// Freie Reihenfolge: die Basis und jedes eroberte Ziel (dessen Posten sind geprüfte Plätze).
-    fn rally_groups(&self) -> Vec<Vec<Spot>> {
-        let at = |stage: usize| self.level.spawns.iter().copied().filter(|p| p.stage == stage).collect::<Vec<Spot>>();
-        if !self.round.free_order {
-            return vec![at(self.round.spawn_stage())];
-        }
-        let mut groups = vec![at(0)];
+    /// Wählbare Standorte mit Kennung (siehe `SPAWN_BASE`): die Basis und je erobertem Ziel einer.
+    /// Am Ziel dienen dessen Posten als geprüfte Plätze; `spawn`-Zeilen der Map gelten nur für Stufe 0.
+    pub fn rally_groups(&self) -> Vec<(u8, Vec<Spot>)> {
+        let mut groups = vec![(SPAWN_BASE, self.level.spawns.iter().copied().filter(|p| p.stage == 0).collect::<Vec<Spot>>())];
         for (k, o) in self.level.objectives.iter().enumerate().filter(|(k, _)| self.round.done[*k]) {
             let posts: Vec<Spot> = self.level.guards.iter().copied().filter(|g| g.stage == k).collect();
             let inside: Vec<Spot> = posts.iter().copied().filter(|g| (g.x - o.x).hypot(g.z - o.z) <= o.radius).collect();
-            groups.push(if inside.is_empty() { posts } else { inside });
+            groups.push((k as u8 + SPAWN_BASE + 1, if inside.is_empty() { posts } else { inside }));
         }
         groups
     }
 
     pub fn near_rally(&self, pos: V3, r: f32) -> bool {
-        self.rally_groups().iter().flatten().any(|p| (p.x - pos.x).hypot(p.z - pos.z) < r)
+        self.rally_groups().iter().flat_map(|g| &g.1).any(|p| (p.x - pos.x).hypot(p.z - pos.z) < r)
     }
 
-    /// Plätze für den Einstieg: der Standort, der dem Ort des Ausfalls am nächsten liegt.
+    /// Plätze für Neuzugänge und den Rundenbeginn: möglichst weit vorn.
     pub fn rally_for(&self, i: usize) -> Vec<Spot> {
-        let mut groups = self.rally_groups();
+        let mut groups: Vec<Vec<Spot>> = self.rally_groups().into_iter().map(|g| g.1).collect();
+        if !self.round.free_order {
+            return self.facing_front(groups.pop().unwrap());
+        }
         let s = &self.soldiers[i];
         // Wer neu dazukommt, hat noch keinen Ort und startet beim ersten offenen Ziel.
         let first_open = (0..self.round.stages).find(|k| self.round.is_open(*k)).unwrap_or(0);
@@ -132,9 +127,12 @@ impl World {
         let (x, z) = if s.pos == V3::default() { (o.x, o.z) } else { (s.pos.x, s.pos.z) };
         let dist = |g: &Vec<Spot>| (g[0].x - x).hypot(g[0].z - z);
         let best = (0..groups.len()).min_by(|a, b| dist(&groups[*a]).total_cmp(&dist(&groups[*b]))).unwrap_or(0);
-        let mut spots = groups.swap_remove(best);
-        if self.round.free_order {
-            // Blick zum nächsten offenen Ziel
+        self.facing_front(groups.swap_remove(best))
+    }
+
+    /// Sobald ein Ziel erobert ist, blicken alle zum nächsten offenen; vorher gilt die Richtung der Basis.
+    fn facing_front(&self, mut spots: Vec<Spot>) -> Vec<Spot> {
+        if self.round.stage > 0 {
             for p in &mut spots {
                 let open = (0..self.round.stages).filter(|k| self.round.is_open(*k)).map(|k| &self.level.objectives[k]);
                 if let Some(o) = open.min_by(|a, b| (a.x - p.x).hypot(a.z - p.z).total_cmp(&(b.x - p.x).hypot(b.z - p.z))) {
@@ -187,16 +185,24 @@ impl World {
             if s.human.is_none() || s.alive {
                 continue;
             }
-            let before = s.respawn_t;
-            s.respawn_t -= DT;
-            if s.respawn_t <= 0.0 {
-                if self.round.tickets_left() > 0 {
-                    self.round.used_tickets += 1;
-                    self.spawn_human(i);
-                } else if before > 0.0 {
-                    let (id, pos) = (s.id, s.pos);
-                    self.event(EV_MESSAGE, id, MSG_NO_TICKETS, pos, pos);
-                }
+            // Ohne Nachschub steht die Zeit: Es bleibt nur die Wiederbelebung.
+            if self.round.tickets_left() == 0 {
+                continue;
+            }
+            if s.down_t > 0.0 {
+                s.down_t = (s.down_t - DT).max(0.0);
+                continue;
+            }
+            s.respawn_t = (s.respawn_t - DT).max(0.0);
+            let wanted = s.human.as_ref().unwrap().wanted_spawn;
+            if s.respawn_t > 0.0 || wanted == 0 {
+                continue;
+            }
+            // Erst einsteigen, wenn ein vorhandener Punkt gewählt ist.
+            if let Some((_, spots)) = self.rally_groups().into_iter().find(|g| g.0 == wanted) {
+                self.round.used_tickets += 1;
+                let spots = self.facing_front(spots);
+                self.spawn_at(i, spots);
             }
         }
 

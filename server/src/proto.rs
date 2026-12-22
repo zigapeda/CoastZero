@@ -5,7 +5,7 @@ use crate::math::V3;
 use crate::sim::Cmd;
 
 pub const MAGIC: u16 = 0x5A43; // "CZ"
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 5;
 /// Obergrenze je Datagramm, damit nichts fragmentiert.
 pub const MAX_PACKET: usize = 1400;
 
@@ -20,7 +20,7 @@ pub const ROSTER: u8 = 13;
 pub const REJECT_VERSION: u8 = 1;
 pub const REJECT_FULL: u8 = 2;
 
-pub const CMD_BYTES: usize = 25;
+pub const CMD_BYTES: usize = 27;
 pub const MAX_CMDS: usize = 4;
 
 pub struct Writer(pub Vec<u8>);
@@ -145,7 +145,7 @@ pub fn input(session: u32, cmds: &[Cmd]) -> Vec<u8> {
         w.f32(c.yaw);
         w.f32(c.pitch);
         w.f32(c.view_tick);
-        for v in [c.shot, c.use_, c.ability, c.reload, c.restart, c.class, c.stance, c.slot] {
+        for v in [c.shot, c.use_, c.ability, c.reload, c.restart, c.class, c.stance, c.slot, c.confirm, c.spawn] {
             w.u8(v);
         }
     }
@@ -167,6 +167,8 @@ pub fn read_cmd(r: &mut Reader) -> Option<Cmd> {
         class: r.u8()?,
         stance: r.u8()?,
         slot: r.u8()?,
+        confirm: r.u8()?,
+        spawn: r.u8()?,
     })
 }
 

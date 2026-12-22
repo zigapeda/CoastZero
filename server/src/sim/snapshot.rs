@@ -3,7 +3,7 @@
 use super::*;
 use crate::proto::{Writer, MAX_PACKET, ROSTER, SNAPSHOT};
 
-const EVENT_BYTES: usize = 17;
+const EVENT_BYTES: usize = 18;
 
 impl World {
     pub fn snapshot_for(&self, id: u8) -> Option<Vec<u8>> {
@@ -52,6 +52,7 @@ impl World {
             w.u8(me.charges[k]);
             w.u8(me.recharge[k].ceil().clamp(0.0, 255.0) as u8);
         }
+        w.u8((me.down_t * 10.0).ceil().min(255.0) as u8);
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);
@@ -68,8 +69,8 @@ impl World {
             w.pos(s.pos);
             w.angle(s.yaw);
             w.tilt(s.pitch);
-            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst
-            w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3);
+            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden
+            w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3 | ((!s.alive && s.down_t > 0.0) as u8) << 4);
         }
 
         w.u8(self.vehicles.len() as u8);
@@ -113,6 +114,7 @@ impl World {
             w.u8(e.kind);
             w.u8(e.a);
             w.u8(e.b);
+            w.u8(e.value);
             w.pos(e.from);
             w.pos(e.to);
         }

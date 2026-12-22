@@ -82,8 +82,8 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     s.class = r.u8()?;
     r.u8()?; // Ladezeit
     s.vy = r.f32()?;
-    for _ in 0..5 {
-        r.u8()?; // Slot und Ausrüstung
+    for _ in 0..6 {
+        r.u8()?; // Slot, Ausrüstung, Liegezeit
     }
     for _ in 0..r.u8()? {
         let (id, flags, hp, pos) = (r.u8()?, r.u8()?, r.u8()?, r.pos()?);
@@ -112,6 +112,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     for _ in 0..r.u8()? {
         r.u16()?;
         s.events.push(r.u8()?);
+        r.u8()?;
         r.u8()?;
         r.u8()?;
         r.pos()?;

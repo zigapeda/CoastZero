@@ -51,7 +51,7 @@ func _ready() -> void:
 func toggle_menu() -> void:
 	menu_open = not menu_open
 	_menu.visible = menu_open
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open else Input.MOUSE_MODE_CAPTURED
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open or game.deploying() else Input.MOUSE_MODE_CAPTURED
 
 
 func _process(_delta: float) -> void:
@@ -91,6 +91,11 @@ func paint(c: Control) -> void:
 		return
 	var s := game.latest
 	var me := game.me
+	if game.deploying():
+		_deploy(c, size, s, me)
+		_objectives(c, size, s)
+		_team(c)
+		return
 	if game.scoped:
 		_scope(c, size)
 	_markers(c, size)
@@ -103,9 +108,11 @@ func paint(c: Control) -> void:
 	_crosshair(c, mid, me)
 	_reload_ring(c, mid, me)
 
-	if game.hit_t > 0.0:
+	_damage_numbers(c)
+	if game.hit_t > 0.0 or game.kill_t > 0.0:
+		var tone := Color(1.0, 0.25, 0.2) if game.kill_t > 0.0 else Color.WHITE
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			c.draw_line(mid + d * 6, mid + d * 13, Color.WHITE, 2.0)
+			c.draw_line(mid + d * 6, mid + d * (16 if game.kill_t > 0.0 else 13), tone, 2.5)
 	if game.damage_t > 0.0 and me.alive:
 		var to := game.damage_from - game.camera.position
 		var angle := wrapf(atan2(-to.x, -to.z) - game.yaw, -PI, PI)
@@ -114,12 +121,20 @@ func paint(c: Control) -> void:
 
 	if game.banner_t > 0.0:
 		_text(c, Vector2(mid.x, size.y * 0.24), game.banner, 26, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	_revive_hint(c, size, me)
 	var reach := game.vehicle_in_reach()
 	if reach >= 0:
 		_text(c, Vector2(mid.x, size.y * 0.72), "E – %s besteigen" % Game.VEHICLE_NAMES[s.vehicles[reach].type], 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	if not me.alive and s.phase == 0:
-		var line := "Wiedereinstieg in %.0f s" % ceilf(me.respawn) if s.tickets > 0 else "Kein Nachschub – das Team muss ohne dich durchhalten"
-		_text(c, Vector2(mid.x, size.y * 0.42), "Ausgefallen", 40, Color(1.0, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+		var line := "Warte auf einen Sanitäter – noch %.0f s" % ceilf(me.down)
+		if s.tickets == 0:
+			line = "Kein Nachschub – nur ein Sanitäter kann dich zurückholen"
+		elif not _medic_alive():
+			line = "Kein Sanitäter im Einsatz – noch %.0f s" % ceilf(me.down)
+		if s.tickets > 0:
+			_text(c, Vector2(mid.x, size.y * 0.42 + 74), "Leertaste halten – aufgeben und Einstiegspunkt wählen", 20, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+			_bar(c, Rect2(mid.x - 120, size.y * 0.42 + 86, 240, 6), game.confirm_hold / Game.CONFIRM_SECS, Color(1.0, 0.85, 0.3))
+		_text(c, Vector2(mid.x, size.y * 0.42), "Am Boden", 40, Color(1.0, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
 		_text(c, Vector2(mid.x, size.y * 0.42 + 36), line, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	if s.phase != 0:
 		c.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45))
@@ -215,16 +230,90 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 		_text(c, Vector2(16, y + 14), "F – Teamheilung bereit" if ready else "Teamheilung in %.0f s" % ceilf(me.ability), 16, Color(0.5, 1.0, 0.6) if ready else Color(0.7, 0.7, 0.7))
 	var v := game.my_vehicle()
 	if v.is_empty():
-		_loadout(c, size, me)
+		if me.alive:
+			_loadout(c, size, me)
 		return
 	var seat := "Fahrer" if me.seat == 0 else "Mitfahrer"
 	_text(c, Vector2(size.x - 16, y - 50), "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(c, Vector2(size.x - 16, y - 26), "Zustand %d %%  ·  Höhe %.0f m" % [v.hp, maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.x, v.pos.z)))], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-	var help: String = ["W/S Fahrt · A/D Ruder · Maus zielen · E aussteigen", "W/S Fahrt · A/D drehen · Maus richtet Turm · E aussteigen",
+	var help: String = ["W/S Fahrt · A/D Ruder · Maus zielen · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
 		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus lenkt · S langsamer · E abspringen"][v.type]
 	if me.seat != 0:
 		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Maus zielen · Klick schießen · E aussteigen"
 	_text(c, Vector2(size.x - 16, y), help, 15, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+func _revive_hint(c: Control, size: Vector2, me: Dictionary) -> void:
+	if not me.alive or me.cls != 2 or me.in_vehicle:
+		return
+	for id: int in game.roster:
+		var e: Dictionary = game.latest.entities.get(id, {})
+		if e.is_empty() or e.alive or not (e.down or game.latest.tickets == 0) or e.pos.distance_to(me.pos) > 2.6:
+			continue
+		_text(c, Vector2(size.x / 2.0, size.y * 0.66), ("Klick – %s wiederbeleben" if game.slot == 2 else "3 – Defibrillator für %s ziehen") % game.roster[id].name, 22, Color(0.5, 1.0, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+		return
+
+
+func _medic_alive() -> bool:
+	for id: int in game.roster:
+		var e: Dictionary = game.latest.entities.get(id, {})
+		if id != game.my_id and not e.is_empty() and e.alive and e.cls == 2:
+			return true
+	return false
+
+
+## Schaden steigt am getroffenen Ort auf und verblasst.
+func _damage_numbers(c: Control) -> void:
+	for n: Dictionary in game.damage_numbers:
+		var p := _screen(c, n.at)
+		if p == Vector2.INF:
+			continue
+		var fade: float = 1.0 - smoothstep(0.5, 0.9, n.t)
+		# Kopftreffer sind größer, gelb und beschriftet.
+		var tone := Color(1.0, 0.85, 0.3, fade) if n.head else Color(1.0, 1.0, 1.0, fade)
+		_text(c, p + Vector2(n.side + 22.0, -18.0 - n.t * 45.0), "%d Kopf" % n.value if n.head else str(n.value), 25 if n.head else 19, tone, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+const SPAWN_RADIUS := 15.0
+
+
+## Einstiegskarte: Verbündete, offene Ziele und wählbare Punkte.
+func _deploy(c: Control, size: Vector2, s: Dictionary, me: Dictionary) -> void:
+	for i in game.level.objectives.size():
+		if not game.goal_open(i):
+			continue
+		var o: Dictionary = game.level.objectives[i]
+		var p := _screen(c, Vector3(o.x, 0, o.z))
+		c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 0), p + Vector2(0, 9), p + Vector2(-8, 0)]), Color(1.0, 0.45, 0.35))
+		_text(c, p + Vector2(0, 26), "%s %s" % [game.level.labels[i], o.name], 14, Color(1.0, 0.75, 0.65), HORIZONTAL_ALIGNMENT_CENTER)
+	for id: int in game.roster:
+		var e: Dictionary = s.entities.get(id, {})
+		if id == game.my_id or e.is_empty() or not (e.alive or e.down):
+			continue
+		var p := _screen(c, e.pos)
+		c.draw_circle(p, 5.0, Color(0.4, 0.75, 1.0) if e.alive else Color(1.0, 0.45, 0.4))
+		_text(c, p + Vector2(0, -8), game.roster[id].name, 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	var hover := spawn_at(c.get_local_mouse_position())
+	for point in game.spawn_points():
+		var p := _screen(c, point.pos)
+		var chosen: bool = point.id == game.spawn_choice
+		c.draw_circle(p, SPAWN_RADIUS + (3.0 if point.id == hover else 0.0), Color(1.0, 0.85, 0.3) if chosen else Color(0.2, 0.5, 0.85))
+		c.draw_arc(p, SPAWN_RADIUS + 3.0, 0, TAU, 32, Color.WHITE, 2.0, true)
+		_text(c, p + Vector2(0, 6), str(point.id), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, p + Vector2(0, 36), point.name, 17, Color(1.0, 0.92, 0.6) if chosen else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	var line := "Einstiegspunkt anklicken oder Zahl drücken"
+	if me.respawn > 0.0:
+		line = "Wiedereinstieg in %.0f s – %s" % [ceilf(me.respawn), "Einstiegspunkt wählen" if game.spawn_choice == 0 else "Punkt gewählt"]
+	_text(c, Vector2(size.x / 2.0, size.y - 50), line, 26, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2(size.x / 2.0, size.y - 22), "Klasse: %s · F1–F4 wechselt" % Game.CLASS_NAMES[clampi(game.wanted_class, 0, 3)], 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Kennung des Einstiegspunkts unter dem Zeiger, sonst 0.
+func spawn_at(at: Vector2) -> int:
+	for point in game.spawn_points():
+		if _screen(_canvas, point.pos).distance_to(at) <= SPAWN_RADIUS + 9.0:
+			return point.id
+	return 0
 
 
 ## Die vier Slots rechts unten; der gewählte ist hervorgehoben.
@@ -291,7 +380,7 @@ func _markers(c: Control, size: Vector2) -> void:
 		var color := Color(0.6, 0.85, 1.0) if e.hp > 45 else Color(1.0, 0.55, 0.45)
 		_text(c, p, "%s %s" % [letter, game.roster[id].name], 14, color, HORIZONTAL_ALIGNMENT_CENTER)
 		if not e.alive:
-			_text(c, p + Vector2(0, 16), "wiederbeleben" if game.me.cls == 2 else "ausgefallen", 12, Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+			_text(c, p + Vector2(0, 16), ("wiederbeleben" if game.me.cls == 2 else "am Boden") if e.down else "ausgefallen", 15 if e.down else 12, Color(0.5, 1.0, 0.6) if e.down and game.me.cls == 2 else Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
 	for i in game.level.objectives.size():
 		if game.goal_open(i):
 			_goal_marker(c, size, i)

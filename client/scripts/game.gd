@@ -67,6 +67,15 @@ var scoped := false
 ## Gewählter Slot: 0 Hauptwaffe, 1 Pistole, 2 und 3 Ausrüstung.
 var slot := 0
 var _was_alive := false
+## Gewählter Einstiegspunkt: 1 Basis, k + 2 erobertes Ziel k, 0 noch keiner.
+var spawn_choice := 0
+## Fortschritt beim Halten der Leertaste, um den Ausfall zu bestätigen.
+var confirm_hold := 0.0
+const CONFIRM_SECS := 0.5
+var _map_open := false
+## Schadenszahlen: Ort, Wert, Alter, seitlicher Versatz.
+var damage_numbers: Array[Dictionary] = []
+var kill_t := 0.0
 var ads_blend := 0.0
 var _aiming := false
 var _jump_requested := false
@@ -78,7 +87,7 @@ const JUMP := 1
 const CROUCH := 2
 var _fire_held := false
 var _aim_held := false
-var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0}
+var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0, "confirm": 0}
 var _seq := 0
 var _history: Array = []
 var _pending: Array = []
@@ -181,6 +190,35 @@ func alive() -> bool:
 	return not me.is_empty() and me.alive
 
 
+## Liegt am Boden und kann noch wiederbelebt werden.
+func down() -> bool:
+	return playing() and not me.alive and (me.down > 0.0 or latest.tickets == 0)
+
+
+## Wartet auf den Wiedereinstieg und sieht die Karte.
+func deploying() -> bool:
+	return connected and playing() and not me.alive and not down()
+
+
+## Wählbare Einstiegspunkte als {id, name, pos}; Gegenstück zu rally_groups auf dem Server.
+func spawn_points() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var base := level.base_center()
+	out.append({"id": 1, "name": "Basis", "pos": Vector3(base.x, level.height(base.x, base.y), base.y)})
+	for i in level.objectives.size():
+		if not goal_done(i):
+			continue
+		var o: Dictionary = level.objectives[i]
+		out.append({"id": i + 2, "name": "%s %s" % [level.labels[i], o.name], "pos": Vector3(o.x, level.height(o.x, o.z), o.z)})
+	return out
+
+
+func choose_spawn(id: int) -> void:
+	for p in spawn_points():
+		if p.id == id:
+			spawn_choice = id
+
+
 func my_vehicle() -> Dictionary:
 	if me.is_empty() or not me.in_vehicle or latest.is_empty():
 		return {}
@@ -197,12 +235,19 @@ func _process(delta: float) -> void:
 	_update_soldiers(delta)
 	_update_vehicles(delta)
 	_update_devices(delta)
+	_update_deploy(delta)
 	_update_camera(delta)
 	sound.update_player(self)
+	sound.update_loops(delta)
 	_update_effects(delta)
 	banner_t -= delta
 	hit_t -= delta
 	damage_t -= delta
+	kill_t -= delta
+	for i in range(damage_numbers.size() - 1, -1, -1):
+		damage_numbers[i].t += delta
+		if damage_numbers[i].t > 0.9:
+			damage_numbers.remove_at(i)
 	while not feed.is_empty() and Time.get_ticks_msec() - int(feed[0].at) > 6000:
 		feed.pop_front()
 
@@ -277,6 +322,9 @@ func _on_snapshot(s: Dictionary) -> void:
 	# Wiedereinstieg und Einsteigen beginnen mit der Hauptwaffe.
 	if (me.alive and not _was_alive) or (me.in_vehicle and slot > 1):
 		slot = 0
+	if me.alive and not _was_alive and s.entities.has(my_id):
+		yaw = s.entities[my_id].yaw
+		pitch = 0.0
 	_was_alive = me.alive
 	_reconcile()
 	for e: Dictionary in s.events:
@@ -373,7 +421,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var button := event as InputEventMouseButton
 		if not captured:
 			if button.pressed and button.button_index == MOUSE_BUTTON_LEFT and not hud.menu_open:
-				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				if deploying():
+					choose_spawn(hud.spawn_at(button.position))
+				else:
+					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
 		if button.button_index == MOUSE_BUTTON_LEFT:
 			_fire_held = button.pressed
@@ -401,7 +452,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ENTER, KEY_KP_ENTER:
 				_counters.restart += 1
 			KEY_1, KEY_2, KEY_3, KEY_4:
-				select_slot(key - KEY_1)
+				if deploying():
+					choose_spawn(key - KEY_1 + 1)
+				else:
+					select_slot(key - KEY_1)
+			KEY_5, KEY_6:
+				if deploying():
+					choose_spawn(key - KEY_1 + 1)
 			KEY_F1, KEY_F2, KEY_F3, KEY_F4:
 				_choose_class(key - KEY_F1)
 
@@ -422,6 +479,8 @@ func press(action: String) -> void:
 
 
 func _captured() -> bool:
+	if deploying():
+		return false
 	if force_captured:
 		return not hud.menu_open
 	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
@@ -447,7 +506,9 @@ func _keys() -> int:
 	if _fire_held:
 		b |= LevelData.BTN_FIRE
 	if not me.is_empty() and me.in_vehicle:
-		if Input.is_physical_key_pressed(KEY_SPACE):
+		# Im Panzer feuert dasselbe Bit das Turm-MG.
+		var tank: bool = my_vehicle().get("type", -1) == 1
+		if _aim_held if tank else Input.is_physical_key_pressed(KEY_SPACE):
 			b |= LevelData.BTN_UP
 		if Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C):
 			b |= LevelData.BTN_DOWN
@@ -477,7 +538,7 @@ func _physics_process(_delta: float) -> void:
 	_jump_requested = false
 	_seq += 1
 	var f32 := PackedFloat32Array([yaw, pitch])
-	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot}
+	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot, "spawn": spawn_choice}
 	cmd.merge(_counters)
 	_history.append(cmd)
 	while _history.size() > 4:
@@ -601,6 +662,9 @@ func _update_vehicles(delta: float) -> void:
 		var node: Node3D = _vehicles[id]
 		node.visible = b.alive
 		node.position = _lerp_pos(a.pos, b.pos, t)
+		if b.alive and b.driver != 0:
+			var span := maxf(0.001, float(newer.tick - older.tick) / 30.0)
+			sound.engine(id, b.type, node.position, a.pos.distance_to(b.pos) / span, me.in_vehicle and me.vehicle == id)
 		node.rotation = Vector3(lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
 		_smoke_vehicle(id, b, delta)
 		var body: Node3D = node.get_node("Body")
@@ -650,6 +714,7 @@ func _update_devices(_delta: float) -> void:
 			node.position = b.pos
 			rec = {"node": node, "type": b.type}
 			_devices[id] = rec
+			sound.on_device(b.type, b.pos)
 		var node: Node3D = rec.node
 		var a: Dictionary = older.get(id, b)
 		var to: Vector3 = _lerp_pos(a.pos, b.pos, br[2])
@@ -692,6 +757,37 @@ static func dir_from(y: float, p: float) -> Vector3:
 	return Vector3(-sin(y) * cos(p), sin(p), -cos(y) * cos(p))
 
 
+## Ausfall bestätigen, Karte öffnen und schließen, Maus freigeben.
+func _update_deploy(delta: float) -> void:
+	if me.alive:
+		spawn_choice = 0
+	var holding: bool = autopilot == null and down() and latest.tickets > 0 and not hud.menu_open and Input.is_physical_key_pressed(KEY_SPACE)
+	if not holding:
+		confirm_hold = 0.0
+	elif confirm_hold < CONFIRM_SECS:
+		confirm_hold += delta
+		if confirm_hold >= CONFIRM_SECS:
+			press("confirm")
+	if deploying() == _map_open:
+		return
+	_map_open = not _map_open
+	view.env.fog_enabled = not _map_open
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if _map_open else Camera3D.PROJECTION_PERSPECTIVE
+	if autopilot == null and not force_captured:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _map_open or hud.menu_open else Input.MOUSE_MODE_CAPTURED
+
+
+## Ganze Map senkrecht von oben, Norden (-z) oben.
+func _map_camera() -> void:
+	var window := get_viewport().get_visible_rect().size
+	var width := level.xmax - level.xmin
+	var depth := level.zmax - level.zmin
+	camera.size = maxf(depth * 1.25, width * 1.08 * window.y / window.x)
+	# Etwas nach unten gerückt, damit die Zielleiste oben nichts verdeckt.
+	camera.position = Vector3((level.xmin + level.xmax) / 2.0, 200.0, (level.zmin + level.zmax) / 2.0 - camera.size * 0.03)
+	camera.rotation = Vector3(-PI / 2.0, 0, 0)
+
+
 func _update_camera(delta: float) -> void:
 	_smooth *= exp(-delta * 12.0)
 	_recoil = move_toward(_recoil, 0.0, delta * 0.6)
@@ -703,6 +799,9 @@ func _update_camera(delta: float) -> void:
 	else:
 		ads_blend = move_toward(ads_blend, 1.0 if _aiming else 0.0, delta * 6.0)
 	gun.visible = false
+	if _map_open:
+		_map_camera()
+		return
 	if not v.is_empty():
 		var center := vehicle_position(me.vehicle)
 		var dir := dir_from(yaw, pitch)
@@ -753,8 +852,12 @@ func _on_event(e: Dictionary) -> void:
 			_tracer(from, e.to, heavy)
 		EV_HIT:
 			if e.b == my_id:
-				hit_t = 0.18
+				hit_t = 0.22
 				stats.hits += 1
+				if e.a != my_id:
+					damage_numbers.append({"at": e.to, "value": e.value, "head": e.head, "t": 0.0, "side": randf_range(-26.0, 26.0)})
+					while damage_numbers.size() > 24:
+						damage_numbers.pop_front()
 			if e.a == my_id:
 				damage_t = 1.2
 				damage_from = e.from
@@ -763,6 +866,7 @@ func _on_event(e: Dictionary) -> void:
 				stats.deaths += 1
 			if e.b == my_id:
 				stats.kills += 1
+				kill_t = 0.4
 			var text := "%s ▸ %s" % [display_name(e.b), display_name(e.a)] if e.b != 0 else "%s ausgefallen" % display_name(e.a)
 			feed.append({"text": text, "at": Time.get_ticks_msec()})
 			while feed.size() > 5:

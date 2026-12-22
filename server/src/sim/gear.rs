@@ -200,11 +200,13 @@ impl World {
     }
 
     fn revive_nearby(&mut self, medic: u8, team: u8, pos: V3) {
+        // Ohne Nachschub bleibt Hilfe jederzeit möglich, einen anderen Weg zurück gibt es nicht.
+        let last_hope = self.round.tickets_left() == 0;
         let found = self
             .soldiers
             .iter()
             .enumerate()
-            .filter(|(_, o)| o.human.is_some() && o.team == team && !o.alive)
+            .filter(|(_, o)| o.human.is_some() && o.team == team && !o.alive && (o.down_t > 0.0 || last_hope))
             .map(|(k, o)| (o.pos.sub(pos).len(), k))
             .filter(|(d, _)| *d <= REVIVE_REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0));
@@ -214,6 +216,7 @@ impl World {
         o.hp = REVIVE_HP;
         o.vy = 0.0;
         o.respawn_t = 0.0;
+        o.down_t = 0.0;
         o.reload_t = 0.0;
         o.history = [o.pos; HISTORY];
         let (id, at) = (o.id, o.pos);

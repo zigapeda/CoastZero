@@ -383,9 +383,110 @@ fn respawn_uses_a_shared_ticket() {
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let i = p.i(&w);
     w.damage_soldier(i, 500.0, 0, V3::default(), V3::default());
-    p.run(&mut w, 260);
+    // Liegen bleiben, dann Wartezeit, dann Wahl: ohne Wahl kein Einstieg.
+    p.run(&mut w, 30 * 19);
+    assert!(p.me(&w).down_t > 0.0 && p.me(&w).respawn_t == RESPAWN_SECS);
+    p.run(&mut w, 30 * 9);
+    assert!(!p.me(&w).alive && p.me(&w).respawn_t == 0.0);
+    // Ein nicht erobertes Ziel ist kein Einstiegspunkt.
+    p.cmd.spawn = SPAWN_BASE + 1;
+    p.run(&mut w, 5);
+    assert!(!p.me(&w).alive);
+    assert_eq!(w.round.tickets_left(), 5);
+    p.cmd.spawn = SPAWN_BASE;
+    p.run(&mut w, 2);
     assert!(p.me(&w).alive);
     assert_eq!(w.round.tickets_left(), 4);
+}
+
+#[test]
+fn confirming_death_starts_the_wait_and_ends_the_chance_of_revival() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut m = Pilot::join(&mut w, "M", Class::Medic);
+    let i = p.i(&w);
+    let at = m.me(&w).pos;
+    w.soldiers[i].pos = at;
+    w.kill(i, 0);
+    p.cmd.confirm += 1;
+    p.cmd.spawn = SPAWN_BASE;
+    p.run(&mut w, 2);
+    assert_eq!(p.me(&w).down_t, 0.0);
+    trigger(&mut m, &mut w, 2);
+    assert!(!p.me(&w).alive);
+    p.run(&mut w, 30 * 6);
+    assert!(p.me(&w).alive && w.round.used_tickets == 1);
+}
+
+#[test]
+fn without_tickets_the_fallen_can_always_be_revived() {
+    let mut w = world(Config { tickets: 0, ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut m = Pilot::join(&mut w, "M", Class::Medic);
+    let i = p.i(&w);
+    w.soldiers[i].pos = m.me(&w).pos;
+    w.kill(i, 0);
+    p.cmd.confirm += 1;
+    p.cmd.spawn = SPAWN_BASE;
+    p.run(&mut w, 30 * 40);
+    assert!(!p.me(&w).alive);
+    trigger(&mut m, &mut w, 2);
+    assert!(p.me(&w).alive);
+}
+
+#[test]
+fn hits_report_the_damage_that_was_dealt() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let i = p.i(&w);
+    let id = p.id;
+    w.damage_soldier(i, 26.0, 9, V3::default(), V3::default());
+    w.damage_soldier(i, 500.0, 9, V3::default(), V3::default());
+    let hits: Vec<u8> = w.events.iter().filter(|e| e.kind == EV_HIT && e.a == id).map(|e| e.value).collect();
+    assert_eq!(hits, vec![26, 74]);
+    p.run(&mut w, 1);
+}
+
+#[test]
+fn head_shots_deal_more_damage_and_are_reported() {
+    for crouching in [false, true] {
+        let mut w = world(quiet());
+        let p = Pilot::join(&mut w, "A", Class::Rifle);
+        let b = tough_bot(&mut w, 0.0, 40.0);
+        w.soldiers[b].crouching = crouching;
+        let feet = w.soldiers[b].pos;
+        let drop = if crouching { CROUCH_DROP } else { 0.0 };
+        for (y, damage, value) in [(1.0, 26.0, 26), (1.7, 41.6, 42 | combat::HIT_HEAD)] {
+            let before = w.soldiers[b].hp;
+            let origin = feet.add(v3(0.0, y - drop, 5.0));
+            w.fire(combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin, dir: v3(0.0, 0.0, -1.0), range: 50.0, damage: 26.0, rewind: 0.0, vehicle_damage: 0.0 });
+            assert!((before - w.soldiers[b].hp - damage).abs() < 0.001);
+            assert_eq!(w.events.iter().rev().find(|e| e.kind == EV_HIT).unwrap().value, value);
+        }
+    }
+}
+
+#[test]
+fn ordered_mode_offers_the_base_and_captured_objectives() {
+    for map in ["coast", "flusstal"] {
+        let mut w = world(Config { capture_secs: 1.0, map, ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let ids = |w: &World| w.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>();
+        assert_eq!(ids(&w), vec![1]);
+        let base = p.me(&w).pos;
+        stand_on_objective(&mut w, &mut p, 0);
+        p.run(&mut w, 40);
+        assert_eq!(ids(&w), vec![1, 2]);
+        for (choice, near_base) in [(1u8, true), (2, false)] {
+            let i = p.i(&w);
+            w.kill(i, 0);
+            p.cmd.confirm = p.cmd.confirm.wrapping_add(1);
+            p.cmd.spawn = choice;
+            p.run(&mut w, 30 * 7);
+            assert!(p.me(&w).alive);
+            assert_eq!(p.me(&w).pos.sub(base).len_xz() < 5.0, near_base, "{map} {choice}");
+        }
+    }
 }
 
 #[test]
@@ -510,6 +611,32 @@ fn tank_drives_and_its_cannon_kills_bots() {
 }
 
 #[test]
+fn the_tank_machine_gun_fires_while_the_cannon_reloads() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+    let at = w.vehicles[k].pos;
+    let bot = tough_bot(&mut w, at.x, at.z - 14.0);
+    let origin = at.add(v3(0.0, vehicles::muzzle_height(vehicles::KIND_TANK), 0.0));
+    (p.cmd.yaw, p.cmd.pitch) = yaw_pitch_to(origin, w.soldiers[bot].pos.add(v3(0.0, 1.0, 0.0)));
+    p.run(&mut w, 45);
+    p.cmd.shot += 1;
+    p.run(&mut w, 1);
+    let after_cannon = w.soldiers[bot].hp;
+    let ready = w.vehicles[k].cooldown;
+    assert!(after_cannon < 1000.0 && ready > 2.0);
+    p.cmd.buttons = BTN_UP;
+    p.run(&mut w, 30);
+    let mg = after_cannon - w.soldiers[bot].hp;
+    assert!((120.0..=290.0).contains(&mg), "{mg}");
+    assert!((ready - w.vehicles[k].cooldown - 1.0).abs() < 0.05, "Kanone lädt unabhängig weiter");
+    p.cmd.buttons = 0;
+    let hp = w.soldiers[bot].hp;
+    p.run(&mut w, 15);
+    assert_eq!(w.soldiers[bot].hp, hp);
+}
+
+#[test]
 fn helicopter_climbs_flies_and_drops_its_pilot_safely() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
@@ -616,6 +743,8 @@ fn a_busy_round_runs_without_panics() {
                 p.cmd.shot = p.cmd.shot.wrapping_add(1);
                 p.cmd.ability = p.cmd.ability.wrapping_add(1);
                 p.cmd.slot = (rng.next_u64() % 5) as u8;
+                p.cmd.confirm = p.cmd.confirm.wrapping_add(1);
+                p.cmd.spawn = (rng.next_u64() % 4) as u8;
                 if t % 200 == 0 {
                     p.cmd.use_ = p.cmd.use_.wrapping_add(1);
                 }
@@ -708,13 +837,13 @@ fn aiming_and_crouching_override_sprint() {
 }
 
 #[test]
-fn flusstal_can_be_won_and_uses_its_own_spawns() {
+fn flusstal_can_be_won_and_every_objective_adds_a_spawn() {
     let mut w = world(Config { capture_secs: 1.0, map: "flusstal", ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let n = w.level.objectives.len();
     assert_eq!(n, 5);
     for k in 0..n {
-        assert_eq!((w.round.stage, w.round.spawn_stage()), (k, k));
+        assert_eq!((w.round.stage, w.rally_groups().len()), (k, k + 1));
         stand_on_objective(&mut w, &mut p, k);
         p.run(&mut w, 40);
     }
@@ -847,7 +976,7 @@ fn ordered_mode_ignores_later_objectives() {
 }
 
 #[test]
-fn free_order_respawns_at_the_closest_captured_objective() {
+fn free_order_respawns_where_the_player_chooses() {
     let mut w = world(Config { bots: 0, ..free("flusstal") });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let base = p.me(&w).pos;
@@ -857,11 +986,13 @@ fn free_order_respawns_at_the_closest_captured_objective() {
     };
     stand_on_objective(&mut w, &mut p, 3);
     p.run(&mut w, 40);
-    for (die_at, expect) in [((base.x, base.z), None), ((w.level.objectives[4].x, w.level.objectives[4].z), Some(3))] {
+    for (die_at, choice, expect) in [((w.level.objectives[4].x, w.level.objectives[4].z), SPAWN_BASE, None), ((base.x, base.z), SPAWN_BASE + 4, Some(3))] {
         p.place(&mut w, die_at.0, die_at.1);
         let i = p.i(&w);
         w.kill(i, 0);
-        p.run(&mut w, 30 * 9);
+        p.cmd.confirm += 1;
+        p.cmd.spawn = choice;
+        p.run(&mut w, 30 * 7);
         assert!(p.me(&w).alive);
         assert!(!w.level.overlaps_block(p.me(&w).pos.x, p.me(&w).pos.z, BODY_HALF));
         assert_eq!(near(&w, &p, 3), expect.is_some(), "{:?}", p.me(&w).pos);

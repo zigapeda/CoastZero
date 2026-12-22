@@ -37,6 +37,8 @@ fn main() {
                 if rng.unit() < 0.05 {
                     c.cmd.use_ = c.cmd.use_.wrapping_add(1);
                 }
+                c.cmd.confirm = c.cmd.confirm.wrapping_add(1);
+                c.cmd.spawn = 1;
                 c.cmd.restart = c.cmd.restart.wrapping_add(1);
             }
             c.send();

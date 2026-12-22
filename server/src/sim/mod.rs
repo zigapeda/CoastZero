@@ -32,6 +32,12 @@ pub const STANCE_JUMP: u8 = 1;
 pub const STANCE_CROUCH: u8 = 2;
 /// So lange bleibt ein zu früher Klick vorgemerkt.
 pub const CLICK_BUFFER: f32 = 0.3;
+/// So lange liegt ein Gefallener und kann wiederbelebt werden.
+pub const DOWN_SECS: f32 = 20.0;
+/// Wartezeit bis zum Wiedereinstieg, sobald der Ausfall bestätigt oder die Liegezeit um ist.
+pub const RESPAWN_SECS: f32 = 6.0;
+/// `Cmd::spawn`: 1 = Basis, k + 2 = erobertes Ziel k, 0 = noch nichts gewählt.
+pub const SPAWN_BASE: u8 = 1;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -107,6 +113,10 @@ pub struct Cmd {
     pub stance: u8,
     /// Gewünschter Slot: 0 Hauptwaffe, 1 Pistole, 2 und 3 Ausrüstung.
     pub slot: u8,
+    /// Zähler: Ausfall bestätigen, nicht länger auf Hilfe warten.
+    pub confirm: u8,
+    /// Gewünschter Einstiegspunkt, siehe `SPAWN_BASE`.
+    pub spawn: u8,
 }
 
 #[derive(Default)]
@@ -115,9 +125,10 @@ pub struct Human {
     pub newest_seq: u32,
     pub ack_seq: u32,
     pub credit: f32,
-    /// Zählerstände (shot, use, ability, reload, restart); None bis zum ersten Kommando.
-    pub counters: Option<[u8; 5]>,
+    /// Zählerstände (shot, use, ability, reload, restart, confirm); None bis zum ersten Kommando.
+    pub counters: Option<[u8; 6]>,
     pub wanted_class: u8,
+    pub wanted_spawn: u8,
     /// Ticks in Folge mit mehr als einem wartenden Kommando.
     pub backlog: u32,
 }
@@ -136,6 +147,8 @@ pub struct Soldier {
     pub hp: f32,
     pub alive: bool,
     pub respawn_t: f32,
+    /// Restliche Liegezeit; nur bei Menschen.
+    pub down_t: f32,
     pub slot: u8,
     /// Magazine von Hauptwaffe und Pistole.
     pub ammo: [u16; 2],
@@ -205,6 +218,8 @@ pub struct Event {
     pub kind: u8,
     pub a: u8,
     pub b: u8,
+    /// Bei EV_HIT der Schaden, Bit 7 für Kopftreffer; sonst 0.
+    pub value: u8,
     pub from: V3,
     pub to: V3,
 }
@@ -312,7 +327,7 @@ impl World {
     }
 
     pub fn event(&mut self, kind: u8, a: u8, b: u8, from: V3, to: V3) {
-        let e = Event { id: self.next_event, tick: self.tick, kind, a, b, from, to };
+        let e = Event { id: self.next_event, tick: self.tick, kind, a, b, value: 0, from, to };
         self.next_event = self.next_event.wrapping_add(1);
         self.events.push_back(e);
     }
@@ -332,6 +347,7 @@ impl World {
             hp: 100.0,
             alive: false,
             respawn_t: 0.0,
+            down_t: 0.0,
             slot: 0,
             ammo: [weapon(class).magazine, gun(class, 1).magazine],
             charges: [0; 2],
@@ -469,10 +485,11 @@ impl World {
     }
 
     fn apply_cmd(&mut self, i: usize, cmd: Cmd) {
-        let now = [cmd.shot, cmd.use_, cmd.ability, cmd.reload, cmd.restart];
+        let now = [cmd.shot, cmd.use_, cmd.ability, cmd.reload, cmd.restart, cmd.confirm];
         let h = self.soldiers[i].human.as_mut().unwrap();
         h.ack_seq = cmd.seq;
         h.wanted_class = cmd.class;
+        h.wanted_spawn = cmd.spawn;
         let before = h.counters.unwrap_or(now);
         h.counters = Some(now);
         let edge = |k: usize| before[k] != now[k];
@@ -485,6 +502,9 @@ impl World {
         s.yaw = wrap_angle(cmd.yaw);
         s.pitch = cmd.pitch.clamp(-1.5, 1.5);
         s.buttons = cmd.buttons;
+        if !s.alive && edge(5) && self.round.tickets_left() > 0 {
+            s.down_t = 0.0;
+        }
         if !s.alive || !self.round.playing() {
             return;
         }
@@ -528,6 +548,10 @@ impl World {
 
     pub fn spawn_human(&mut self, i: usize) {
         let spots = self.rally_for(i);
+        self.spawn_at(i, spots);
+    }
+
+    pub fn spawn_at(&mut self, i: usize, spots: Vec<Spot>) {
         let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];
         let y = self.level.height(spot.x, spot.z);
         let s = &mut self.soldiers[i];
@@ -540,6 +564,8 @@ impl World {
         s.pitch = 0.0;
         s.hp = 100.0;
         s.alive = true;
+        s.down_t = 0.0;
+        s.respawn_t = 0.0;
         s.vehicle = None;
         s.equip();
         s.ability_cd = 0.0;
