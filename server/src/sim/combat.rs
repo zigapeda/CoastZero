@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// Kopftreffer richten so viel mehr Schaden an.
+pub const HEAD_FACTOR: f32 = 1.6;
+/// Kennzeichen für einen Kopftreffer in `Event::value`; die übrigen Bits sind der Schaden.
+pub const HIT_HEAD: u8 = 0x80;
+
 pub struct Shot {
     pub shooter: u8,
     pub team: u8,
@@ -77,8 +82,8 @@ impl World {
         match target {
             Target::Soldier(i) => {
                 let head = end.y > self.rewound(i, shot.rewind).y + 1.5 - self.soldiers[i].stance_drop();
-                let dmg = shot.damage * if head { 1.6 } else { 1.0 };
-                self.damage_soldier(i, dmg, shot.shooter, shot.origin, end);
+                let dmg = shot.damage * if head { HEAD_FACTOR } else { 1.0 };
+                self.hit_soldier(i, dmg, shot.shooter, shot.origin, end, head);
             }
             Target::Vehicle(v) => self.damage_vehicle(v, shot.vehicle_damage),
             Target::None => {}
@@ -86,14 +91,20 @@ impl World {
     }
 
     pub fn damage_soldier(&mut self, i: usize, dmg: f32, attacker: u8, from: V3, at: V3) {
+        self.hit_soldier(i, dmg, attacker, from, at, false);
+    }
+
+    fn hit_soldier(&mut self, i: usize, dmg: f32, attacker: u8, from: V3, at: V3, head: bool) {
         let s = &mut self.soldiers[i];
         if !s.alive || dmg <= 0.0 {
             return;
         }
+        let dealt = dmg.min(s.hp).ceil().clamp(1.0, 127.0) as u8 | if head { HIT_HEAD } else { 0 };
         s.hp -= dmg;
         let id = s.id;
         let dead = s.hp <= 0.0;
         self.event(EV_HIT, id, attacker, from, at);
+        self.events.back_mut().unwrap().value = dealt;
         // Auch ein tödlicher Treffer alarmiert die Nachbarn.
         if self.soldiers[i].bot.is_some() {
             self.alert_bot(i, from);
@@ -109,7 +120,8 @@ impl World {
         s.hp = 0.0;
         s.alive = false;
         s.deaths = s.deaths.saturating_add(1);
-        s.respawn_t = if s.bot.is_some() { 12.0 } else { 8.0 };
+        s.respawn_t = if s.bot.is_some() { 12.0 } else { RESPAWN_SECS };
+        s.down_t = if s.human.is_some() { DOWN_SECS } else { 0.0 };
         let (id, pos) = (s.id, s.pos);
         if let Some(a) = self.index_of(attacker) {
             if self.soldiers[a].team != self.soldiers[i].team {
@@ -117,6 +129,9 @@ impl World {
             }
         }
         self.event(EV_DEATH, id, attacker, pos, pos);
+        if self.soldiers[i].human.is_some() && self.round.tickets_left() == 0 {
+            self.event(EV_MESSAGE, id, MSG_NO_TICKETS, pos, pos);
+        }
     }
 
     /// Explosion mit Flächenschaden; Wände schirmen ab.

@@ -62,7 +62,7 @@ entfallen die Fragen. Die Clients übernehmen beides automatisch.
 | Modus | Regeln |
 |---|---|
 | `ordered` | Ziele nacheinander; Bots verteidigen das aktive und das nächste Ziel |
-| `free` | Alle Ziele gleichzeitig offen, gewonnen ist mit allen. Bots verteilen sich, Wiedereinstieg in der Basis oder am nächsten eroberten Ziel |
+| `free` | Alle Ziele gleichzeitig offen, gewonnen ist mit allen. Bots verteilen sich |
 
 | Map | Ziele |
 |---|---|
@@ -71,6 +71,11 @@ entfallen die Fragen. Die Clients übernehmen beides automatisch.
 
 **Flusstal ändern:** Werte in `tools/make_flusstal.py` anpassen (`CELL_M` ist der Maßstab), dann
 `python tools/make_flusstal.py vorschau.png` und den Server neu bauen.
+
+**Sounds ändern:** Die Aufnahmen in `client/sounds/` stammen von ElevenLabs. Zum Neuerzeugen
+`.env.example` als `.env` kopieren, dort den API-Schlüssel eintragen (die Datei bleibt lokal),
+die Beschreibung in `tools/make_sounds.py` anpassen und zum Beispiel
+`python tools/make_sounds.py --force rifle` ausführen. Das kostet Credits und braucht `numpy`.
 **Eigene Map:** Textdatei nach `client/level/` legen und in `MAPS` in `server/src/level.rs` eintragen.
 
 ### Clients lokal weitergeben
@@ -103,6 +108,7 @@ Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level 
 | rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Mit Zielfernrohr sind Laufen und Springen gesperrt. |
 | E | ein-/aussteigen (in der Luft: abspringen) |
 | 1 / 2 / 3 / 4 oder Mausrad | Hauptwaffe / Pistole / Ausrüstung 1 / Ausrüstung 2 |
+| Leertaste halten (am Boden) | aufgeben und Einstiegspunkt wählen |
 | F oder Q | Sanitäter: Teamheilung im Umkreis von 9 m |
 | R | nachladen |
 | F1 / F2 / F3 / F4 | Schütze / Scharfschütze / Sanitäter / Mechaniker (am Sammelpunkt sofort, sonst beim Wiedereinstieg) |
@@ -130,14 +136,18 @@ Alle tragen eine Pistole. Verbrauchte Ausrüstung füllt sich nach 25 bis 40 s j
 Mit gezogenem Schweißgerät zeigen Balken den Zustand der Fahrzeuge in der Nähe. Ab 50 % Schaden
 raucht ein Fahrzeug, unter 25 % Zustand brennt es sichtbar; Schaden entsteht dadurch nicht.
 
-Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken. **Hubschrauber** WASD fliegen,
+Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken; im Panzer feuert
+die linke Maustaste die Kanone und die rechte das Turm-MG gegen Fußtruppen. **Hubschrauber** WASD fliegen,
 Leertaste steigen, C sinken. **Flugzeug** W halten (hebt am Ende der Anlaufstrecke selbst ab),
 dann mit der Maus lenken, S langsamer; landen kann es nicht, mit E springt man ab.
 
 ### Regeln
 
 - Ein Ziel wird eingenommen, solange mehr Menschen als Bots im Kreis stehen; eine Person braucht 12 s.
-- Wer ausfällt, steigt nach 8 s wieder ein; bis dahin kann ein Sanitäter wiederbeleben.
+- Kopftreffer richten den 1,6-fachen Schaden an und erscheinen als gelbe Zahl mit „Kopf“.
+- Wer ausfällt, bleibt 20 s am Boden und kann vom Sanitäter wiederbelebt werden. Leertaste halten gibt
+  vorher auf. Danach öffnet sich die Karte: nach 6 s steigt man am gewählten Punkt ein, in der Basis oder an
+  einem eroberten Ziel (anklicken oder Zahlentaste). Ohne Nachschub hilft nur noch der Sanitäter.
 - Wiedereinstiege kosten gemeinsamen Nachschub (30, +10 je weiterer Person). Niederlage, wenn er
   aufgebraucht ist und niemand mehr steht, oder nach 20 Minuten.
 - Bots rücken nur nach, solange niemand nahe am Ziel ist. Wer im Umkreis des Sammelpunkts nicht

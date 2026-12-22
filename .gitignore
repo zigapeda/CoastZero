@@ -3,4 +3,9 @@ server/target/
 client/.godot/
 build/
 *.log
+
+# Zugangsdaten, niemals einchecken
+.env
+.env.*
+!.env.example
 client/host_bins/
