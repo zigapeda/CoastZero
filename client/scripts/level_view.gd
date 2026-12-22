@@ -10,7 +10,7 @@ const FENCE := 14
 ## Panzersperre aus einem `box`-Quader; ohne eigenen Quader gezeichnet
 const BOX_HEDGEHOG := 16
 ## Bauteile der Maps mit Etagen (`solid` und `deco`), Reihenfolge wie in tools/make_stadt.gd
-enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK}
+enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST}
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
@@ -23,6 +23,7 @@ var _batch: Models.Batch
 var _masonry: Models.Batch
 var _scars := RandomNumberGenerator.new()
 var _hedgehogs: Array[Transform3D] = []
+var _sacks: Array[Transform3D] = []
 
 
 func build(data: LevelData) -> void:
@@ -48,6 +49,7 @@ func build(data: LevelData) -> void:
 	_batch.commit(self)
 	_masonry.commit(self, Models.brick_material())
 	_place_hedgehogs()
+	_place_sacks()
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	Models.bake(scenery)
 	for o in level.objectives:
@@ -243,6 +245,8 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 				_batch.box(Vector3(size.x - inset, size.y / 3.0 - 0.03, size.z - inset), Vector3(c.x, lo.y + (k + 0.5) * size.y / 3.0, c.z), "sandbag" if k % 2 == 0 else "rubble")
 		WRECK:
 			_wreck(lo, hi)
+		NEST:
+			_nest(Vector3(c.x, lo.y, c.z), deg_to_rad(look.side.to_float()))
 		_:
 			# Lieber falsch gefärbt als eine unsichtbare Wand
 			_batch.box(size, c, "facade")
@@ -306,6 +310,42 @@ func _place_hedgehogs() -> void:
 		node.multimesh = many
 		add_child(node)
 		model.free()
+
+
+## MG-Stellung: Bogen aus drei Lagen Sandsäcken, vorn geschlossen und hinten offen. Das MG selbst
+## kommt als Geschütz vom Server; die Kollision steht als "c"-Quader in der Map.
+func _nest(at: Vector3, yaw: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(at.x * 8.0) + 1944
+	for layer in 3:
+		var reach := deg_to_rad([102.0, 96.0, 80.0][layer])
+		var count: int = [10, 9, 8][layer]
+		for i in count:
+			var a := yaw + lerpf(-reach, reach, (i + 0.5) / count) + rng.randf_range(-0.03, 0.03)
+			var r := 1.9 + rng.randf_range(-0.05, 0.05)
+			var spot := at + Vector3(-sin(a) * r, 0.15 + layer * 0.27, -cos(a) * r)
+			var turn := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), a + rng.randf_range(-0.12, 0.12), rng.randf_range(-0.07, 0.07)))
+			_sacks.append(Transform3D(turn * Basis.from_scale(Vector3(0.76, 0.34, 0.5)), spot))
+	# An den Enden sind ein paar Säcke heruntergerutscht.
+	for side: float in [-1.0, 1.0]:
+		var a := yaw + side * deg_to_rad(112.0)
+		_sacks.append(Transform3D(Basis.from_euler(Vector3(0.0, a + 1.2, 0.12 * side)) * Basis.from_scale(Vector3(0.76, 0.3, 0.5)), at + Vector3(-sin(a) * 2.2, 0.14, -cos(a) * 2.2)))
+
+
+func _place_sacks() -> void:
+	if _sacks.is_empty():
+		return
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.use_colors = true
+	many.mesh = Models.sack()
+	many.instance_count = _sacks.size()
+	for i in _sacks.size():
+		many.set_instance_transform(i, _sacks[i])
+		many.set_instance_color(i, (Models.COLORS.burlap as Color).darkened(0.16 * absf(sin(i * 2.7))))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = many
+	add_child(node)
 
 
 ## Ausgebranntes Fahrzeug: Wagenkasten, dunkles Fensterband, Dach und Räder.

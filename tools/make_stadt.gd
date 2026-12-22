@@ -26,7 +26,7 @@ const ZMIN := -50
 const ZMAX := 110
 
 ## Reihenfolge wie in level_view.gd
-enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK}
+enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST}
 
 const FLIP := {"n": "s", "s": "n", "o": "o", "w": "w", "x": "x", "c": "c", "": ""}
 
@@ -516,6 +516,20 @@ func base(team: int) -> void:
 	ground(-23, 85, 23, 107, "e")
 
 
+## MG-Stellung mit Blick nach Süden: Sandsackbogen (gezeichnet in level_view.gd), Kollision
+## aus kleinen Quadern und das Geschütz, das Bots und Spieler bemannen können.
+func mg_nest(x: float, z: float) -> void:
+	solid(x - 2.25, G, z - 2.25, x + 2.25, G + 0.875, z + 2.25, NEST, "180", "deco")
+	var placed := {}
+	for k in range(-11, 12):
+		var a := deg_to_rad(k * 9.0)
+		var at := Vector2(snappedf(x + sin(a) * 1.9, 0.125), snappedf(z + cos(a) * 1.9, 0.125))
+		if not placed.has(at):
+			placed[at] = true
+			solid(at.x - 0.25, G, at.y - 0.25, at.x + 0.25, G + 0.875, at.y + 0.25, SANDBAG, "c")
+	out.append("botvehicle 7 %s %s 180" % [num(x), num(z)])
+
+
 ## Kartengrenze quer über eine Straße: lückenlose Panzersperren, dahinter eine zweite Reihe.
 ## axis "x": Riegel läuft in x bei z = at; `away` (-1/1) zeigt aus der Karte hinaus.
 func border(axis: String, u0: float, u1: float, at: float, away: float) -> void:
@@ -645,18 +659,23 @@ func _init() -> void:
 			[-46, -41, 14], [40, 45, 14], [-66, -61, 80], [61, 66, 80]]:
 		solid(p[0], G, p[2], p[1], G + 1.0, p[2] + 1.0, SANDBAG)
 
+	# Je Einnahmepunkt eine MG-Stellung im Kreis, mit Schussfeld nach Süden
+	mg_nest(-74.0, 36.5)
+	mg_nest(3.5, 37.5)
+	mg_nest(74.0, 36.0)
+
 	# Posten: [x, z] am Boden oder [x, z, Etage]
 	var south := Vector2(0, 92)
 	spots("spawn", 0, [[-8, 91], [-5, 93], [-2, 91], [1, 93], [4, 91], [7, 93], [10, 91], [-10, 94]], Vector2(0, 30))
-	spots("spawn", 1, [[-74, 35], [-81, 33], [-67, 33], [-80, 25], [-68, 25], [-74, 23]], Vector2(0, 30))
+	spots("spawn", 1, [[-74, 33.5], [-81, 33], [-67, 33], [-80, 25], [-68, 25], [-74, 23]], Vector2(0, 30))
 	spots("spawn", 2, [[-3, 28], [0, 32], [3, 28], [-5, 31], [-2, 34], [2, 34], [5, 31], [-4, 37]], Vector2(74, 30))
 	for stage in 3:
 		spots("botspawn", stage, [[-10, -33], [0, -31], [10, -33]], Vector2.ZERO)
-	spots("guard", 0, [[-74, 35], [-79, 39.5, 1], [-68, 39.5, 1], [-81, 33], [-67, 33], [-37.5, 28.5, 1], [-74, 45], [-80, 25],
+	spots("guard", 0, [[-74, 33.5], [-79, 39.5, 1], [-68, 39.5, 1], [-81, 33], [-67, 33], [-37.5, 28.5, 1], [-74, 45], [-80, 25],
 		[-68, 25], [-74, 23], [-79, 39.5], [-37.5, 28.5, 2]], south)
 	spots("guard", 1, [[0, 26], [-1.5, 18.5, 2], [-6, 31], [6, 31], [-17.5, 38.5, 1], [17.5, 38.5, 1], [0.5, 53], [0, 22.5],
 		[0.5, 18.5, 1], [-13.5, 28.5, 1], [13.5, 34.5, 1], [3, 46], [17.5, 38.5, 2], [-17.5, 38.5, 2]], south)
-	spots("guard", 2, [[74, 34], [76, 50.5, 2], [69, 28], [79, 28], [68, 40, 1], [82, 40, 1], [76, 50.5, 3], [37.5, 34.5, 1],
+	spots("guard", 2, [[74, 33], [76, 50.5, 2], [69, 28], [79, 28], [68, 40, 1], [82, 40, 1], [76, 50.5, 3], [37.5, 34.5, 1],
 		[59, 48], [89, 48], [74, 22], [37.5, 34.5, 2]], south)
 
 	var head := PackedStringArray([

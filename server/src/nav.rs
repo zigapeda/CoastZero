@@ -4,7 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use crate::level::Level;
+use crate::level::{Level, STEP_UP};
 use crate::math::{v3, V3};
 
 const CELL: f32 = 2.0;
@@ -126,6 +126,7 @@ impl Nav {
         if !l.solids.boxes.is_empty() {
             let floors = Floors::build(l);
             nav.fields = l.guards.iter().map(|g| floors.field(v3(g.x, g.y, g.z))).collect();
+            nav.berths = l.vehicles.iter().map(|v| v.defender.then(|| floors.field(v3(v.x, l.height(v.x, v.z), v.z)))).collect();
             nav.floors = Some(floors);
             return nav;
         }
@@ -221,8 +222,21 @@ impl Nav {
         v3(x, p.y, z)
     }
 
-    pub fn to_berth(&self, vehicle: usize, x: f32, z: f32) -> Option<(f32, f32)> {
+    /// Führt von hier ein Weg weiter? In Fensteröffnungen etwa kann man stehen, aber kein Bot käme weg.
+    pub fn has_node(&self, p: V3) -> bool {
+        self.floors.as_ref().is_none_or(|f| {
+            let cell = f.cell((p.x - f.xmin).floor() as i32, (p.z - f.zmin).floor() as i32);
+            cell.is_some_and(|c| f.cells[c].iter().any(|n| (f.nodes[*n as usize].y - p.y).abs() < STEP_UP))
+        })
+    }
+
+    pub fn to_berth(&self, vehicle: usize, p: V3) -> Option<(f32, f32)> {
         let field = self.berths.get(vehicle)?.as_ref()?;
+        if let Some(floors) = &self.floors {
+            let step = floors.next_step(field, p);
+            return (field[floors.nearest(p)?] != UNREACHED).then_some((step.x, step.z));
+        }
+        let (x, z) = (p.x, p.z);
         self.reachable_or_adjacent(field, x, z).then(|| self.follow(field, x, z))
     }
 

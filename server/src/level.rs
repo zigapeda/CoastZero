@@ -414,8 +414,8 @@ impl Level {
                 overhead: clearance.is_some(),
             });
         }
-        if !solids.is_empty() && !l.vehicles.is_empty() {
-            return Err("Fahrzeuge kennen keine Etagen: vehicle und solid schließen sich aus".into());
+        if !solids.is_empty() && l.vehicles.iter().any(|v| v.kind != crate::sim::vehicles::KIND_MG) {
+            return Err("Fahrzeuge kennen keine Etagen: neben solid geht nur die MG-Stellung".into());
         }
         l.solids = Solids::new(solids);
         let on_floor = |s: &Spot| Spot { y: if s.y.is_nan() { l.height(s.x, s.z) } else { l.floor_at(s.x, s.z, s.y) }, ..*s };
@@ -801,7 +801,9 @@ mod tests {
                 assert!(!l.too_deep(s.x, s.z), "{}: Punkt im Wasser: {} {}", m.id, s.x, s.z);
             }
             for v in &l.vehicles {
-                assert!((v.kind == crate::sim::vehicles::KIND_FLAK) == l.overlaps_block(v.x, v.z, 2.4), "{}: Fahrzeug in Quader: {} {}", m.id, v.x, v.z);
+                // In der MG-Stellung muss der Schütze rundum Platz haben.
+                let room = if v.kind == crate::sim::vehicles::KIND_MG { 0.9 } else { 2.4 };
+                assert!((v.kind == crate::sim::vehicles::KIND_FLAK) == l.overlaps_block(v.x, v.z, room), "{}: Fahrzeug in Quader: {} {}", m.id, v.x, v.z);
             }
         }
         assert_eq!(Level::builtin().objectives.len(), 3);

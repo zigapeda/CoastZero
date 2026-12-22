@@ -448,7 +448,7 @@ impl World {
             {
                 return None;
             }
-            self.nav.to_berth(id, pos.x, pos.z).map(|step| (distance, id, step))
+            self.nav.to_berth(id, pos).map(|step| (distance, id, step))
         }).min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, id, (x, z))) = choice else { return false };
         if self.board_vehicle(i, id) {
@@ -456,7 +456,7 @@ impl World {
             b.stuck_t = 0.0;
             b.stuck_pos = self.vehicles[id].pos;
         } else {
-            self.bot_walk(i, x, z, 0.6);
+            self.bot_walk(i, x, z, if self.level.solids.boxes.is_empty() { 0.6 } else { 0.1 });
         }
         true
     }
@@ -480,6 +480,7 @@ impl World {
         let in_arc = match kind {
             vehicles::KIND_CANNON => (-0.45..=0.35).contains(&pitch),
             vehicles::KIND_AA => (-0.15..=1.3).contains(&pitch),
+            vehicles::KIND_MG => (vehicles::MG_ARC.0..=vehicles::MG_ARC.1).contains(&pitch),
             KIND_TANK => (-0.2..=0.45).contains(&pitch),
             _ => true,
         };
@@ -507,7 +508,16 @@ impl World {
         b.reaction -= DT;
         b.pause -= DT;
         if armed {
-            b.pause = 0.7;
+            if kind == vehicles::KIND_MG {
+                // Feuerstöße statt Einzelschüssen
+                if b.burst == 0 {
+                    b.burst = 8 + (self.rng.next_u64() % 6) as u8;
+                }
+                b.burst -= 1;
+                b.pause = if b.burst == 0 { self.rng.range(0.9, 1.8) } else { 0.0 };
+            } else {
+                b.pause = 0.7;
+            }
         }
         if !advancing || pos.sub(b.stuck_pos).len_xz() > 2.0 {
             b.stuck_t = 0.0;
@@ -523,6 +533,13 @@ impl World {
             b.stuck_t = 0.0;
             return;
         }
+        let (aim, pitch) = if kind == vehicles::KIND_MG {
+            let turret = self.vehicles[k].turret_yaw;
+            let shake = if armed { 0.03 } else { 0.0 };
+            (turn_towards(turret, aim, 2.5 * DT) + self.rng.range(-shake, shake), pitch + self.rng.range(-shake, shake))
+        } else {
+            (aim, pitch)
+        };
         self.drive_input(k, controls, aim, pitch, armed);
         let s = &mut self.soldiers[i];
         s.yaw = aim;
@@ -559,7 +576,7 @@ impl World {
             let floor = if self.level.solids.boxes.is_empty() {
                 (!self.level.too_deep(x, z)).then(|| self.level.height(x, z))
             } else {
-                self.level.walk_clear(pos, x, z)
+                self.level.walk_clear(pos, x, z).filter(|y| self.nav.has_node(v3(x, *y, z)))
             };
             if let Some(y) = floor {
                 self.soldiers[i].pos = v3(x, y, z);
@@ -661,7 +678,13 @@ impl World {
         let arrived = if leashed || gunner || t > 7.0 {
             true
         } else if t > 0.8 {
-            self.bot_walk(i, target.x, target.z, 0.6)
+            let from = s.pos;
+            let there = self.bot_walk(i, target.x, target.z, 0.6);
+            // Geradeaus ginge es auch in Fensteröffnungen, aus denen kein Weg zurückführt.
+            if self.nav.has_node(from) && !self.nav.has_node(self.soldiers[i].pos) {
+                self.soldiers[i].pos = from;
+            }
+            there
         } else {
             false
         };
