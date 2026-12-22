@@ -10,7 +10,7 @@ const FENCE := 14
 ## Panzersperre aus einem `box`-Quader; ohne eigenen Quader gezeichnet
 const BOX_HEDGEHOG := 16
 ## Bauteile der Maps mit Etagen (`solid` und `deco`), Reihenfolge wie in tools/make_stadt.gd
-enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST}
+enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST, POST}
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
@@ -245,6 +245,8 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 				_batch.box(Vector3(size.x - inset, size.y / 3.0 - 0.03, size.z - inset), Vector3(c.x, lo.y + (k + 0.5) * size.y / 3.0, c.z), "sandbag" if k % 2 == 0 else "rubble")
 		WRECK:
 			_wreck(lo, hi)
+		POST:
+			_batch.box(size, c, "wood")
 		NEST:
 			_nest(Vector3(c.x, lo.y, c.z), deg_to_rad(look.side.to_float()))
 		_:

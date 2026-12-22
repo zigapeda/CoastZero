@@ -26,7 +26,7 @@ const ZMIN := -50
 const ZMAX := 110
 
 ## Reihenfolge wie in level_view.gd
-enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST}
+enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST, POST}
 
 const FLIP := {"n": "s", "s": "n", "o": "o", "w": "w", "x": "x", "c": "c", "": ""}
 
@@ -511,6 +511,10 @@ func base(team: int) -> void:
 		box_at(side, [12.0, 13.5, 93.0, 94.5], 1.25, STALL)
 		box_at(side, [14.0, 15.5, 93.5, 95.0], 1.0, STALL)
 		box_at(side, [13.5, 18.5, 98.5, 103.5], 1.0, SANDBAG)
+		# Stelzen des Turms: vom Sandsacksockel bis unter die Plattform
+		for x: float in [14.375, 17.625]:
+			for pz: float in [99.375, 102.625]:
+				solid(side * x - 0.25, G + 1.0, pz - 0.25, side * x + 0.25, G + 4.875, pz + 0.25, POST)
 		var z := 101.0 if is_nan(mirror) else mirror - 101.0
 		out.append("prop tower %s %s %d" % [num(side * 16.0), num(z), team])
 	ground(-23, 85, 23, 107, "e")
