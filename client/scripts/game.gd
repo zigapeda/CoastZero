@@ -13,10 +13,13 @@ const GUN_NAMES := ["Sturmgewehr", "Scharfschützengewehr", "Maschinenpistole", 
 ## Ausrüstung je Klasse (Slot 3 und 4) und ihr Vorrat; 0 = unbegrenzt. Gegenstück: server/src/sim/gear.rs
 const GADGET_NAMES := [["Splittergranate", "Munitionskiste"], ["Claymore", "Bewegungssensor"], ["Defibrillator", "Rauchgranate"], ["Schweißgerät", "Panzerfaust"]]
 const GADGET_MAX := [[2, 1], [2, 1], [0, 2], [0, 2]]
-const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak"]
-const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4]
+const FLAK := 4
+const CANNON := 5
+const AA := 6
+const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak", "Festgeschütz", "Flak"]
+const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4, 1.5, 1.5]
 const VEHICLE_CAM := [11.0, 10.0, 12.0, 14.0, 3.2]
-const MUZZLE_HEIGHT := [2.0, 2.2, 0.4, 1.0, 0.9]
+const MUZZLE_HEIGHT := [2.0, 2.2, 0.4, 1.0, 0.9, 1.7, 1.7]
 
 const EV_SHOT := 1
 const EV_HIT := 2
@@ -687,17 +690,19 @@ func _update_vehicles(delta: float) -> void:
 		var node: Node3D = _vehicles[id]
 		node.visible = b.alive
 		node.position = _lerp_pos(a.pos, b.pos, t)
-		if b.alive and b.driver != 0 and b.type != 4:
+		if b.alive and b.driver != 0 and b.type < FLAK:
 			var span := maxf(0.001, float(newer.tick - older.tick) / 30.0)
 			sound.engine(id, b.type, node.position, a.pos.distance_to(b.pos) / span, me.in_vehicle and me.vehicle == id)
-		node.rotation = Vector3(lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
+		node.rotation = Vector3(0.0 if b.type >= FLAK else lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
 		_smoke_vehicle(id, b, delta)
 		var body: Node3D = node.get_node("Body")
 		match b.type:
-			1:
+			1, FLAK, CANNON, AA:
 				var turret: Node3D = body.get_node("Turret")
 				turret.rotation.y = lerp_angle(a.turret, b.turret, t) - node.rotation.y
-				if me.in_vehicle and me.vehicle == id and me.seat == 0:
+				if b.type >= FLAK:
+					(turret.get_node("Gun") as Node3D).rotation.x = lerp_angle(a.pitch, b.pitch, t)
+				elif me.in_vehicle and me.vehicle == id and me.seat == 0:
 					(turret.get_node("Gun") as Node3D).rotation.x = clampf(pitch, -0.2, 0.45)
 			4:
 				# Der Sockel steht fest; Neigung und Turmrichtung gelten nur für das Geschütz.
@@ -780,8 +785,10 @@ func aim_ray() -> Array:
 	var dir := dir_from(yaw, pitch)
 	if v.type == 1:
 		dir = dir_from(v.turret, clampf(pitch, -0.2, 0.45))
-	elif v.type == 4:
+	elif v.type == FLAK:
 		dir = dir_from(v.turret, clampf(pitch, -0.12, 1.4))
+	elif v.type >= CANNON:
+		dir = dir_from(v.turret, v.pitch)
 	elif v.type == 3:
 		dir = dir_from(v.yaw, v.pitch)
 	return [origin + Vector3(0, MUZZLE_HEIGHT[v.type], 0), dir]
@@ -813,10 +820,8 @@ static func dir_from(y: float, p: float) -> Vector3:
 
 ## Ausfall bestätigen, Karte öffnen und schließen, Maus freigeben.
 func _update_deploy(delta: float) -> void:
-	if me.alive:
+	if me.alive or (spawn_choice >= 2 and not goal_done(spawn_choice - 2)):
 		spawn_choice = 0
-	elif spawn_choice > 1 and not goal_done(spawn_choice - 2):
-		spawn_choice = 0  # inzwischen an den Gegner verloren
 	var holding: bool = autopilot == null and down() and latest.tickets > 0 and not hud.menu_open and Input.is_physical_key_pressed(KEY_SPACE)
 	if not holding:
 		confirm_hold = 0.0
@@ -863,16 +868,24 @@ func _update_camera(delta: float) -> void:
 		_plane_look = Vector2.INF
 	if flying() and _vehicles.has(me.vehicle):
 		_plane_camera(delta)
-	elif v.get("type", -1) == 4:
+	elif v.get("type", -1) == FLAK:
 		# Richtschütze: dicht hinter dem Geschütz, nach oben frei schwenkbar.
-		camera.position = vehicle_position(me.vehicle) + Vector3(0, 1.9, 0) - dir_from(yaw, 0.0) * float(VEHICLE_CAM[4])
+		var center := vehicle_position(me.vehicle)
+		if center == Vector3.INF:
+			center = v.pos
+		camera.position = center + Vector3(0, 1.9, 0) - dir_from(yaw, 0.0) * float(VEHICLE_CAM[FLAK])
 		camera.rotation = Vector3(pitch, yaw, 0)
 	elif not v.is_empty():
 		var center := vehicle_position(me.vehicle)
-		var dir := dir_from(yaw, pitch)
-		var at: Vector3 = center + Vector3(0, 3.6, 0) - dir * float(VEHICLE_CAM[v.type])
-		at.y = maxf(at.y, maxf(level.height(at.x, at.z), 0.0) + 1.0)
-		camera.position = at
+		if center == Vector3.INF:
+			center = v.pos
+		if v.type >= CANNON:
+			camera.position = center + Vector3(0, 2.2, 0)
+		else:
+			var dir := dir_from(yaw, pitch)
+			var at: Vector3 = center + Vector3(0, 3.6, 0) - dir * float(VEHICLE_CAM[v.type])
+			at.y = maxf(at.y, maxf(level.height(at.x, at.z), 0.0) + 1.0)
+			camera.position = at
 		camera.rotation = Vector3(pitch, yaw, 0)
 	elif me.alive:
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth
@@ -959,8 +972,8 @@ func _on_event(e: Dictionary) -> void:
 		EV_CAPTURE when e.b == 1:
 			show_banner("Gegner hat %s zurückerobert" % level.objectives[e.a].name, Color(1.0, 0.45, 0.4))
 		EV_CAPTURE:
-			stats.captures += 1
 			var idx: int = e.a
+			stats.captures += 1
 			var left_over := level.objectives.size() - int(latest.stage)
 			if latest.free:
 				show_banner("%s eingenommen – %s" % [level.objectives[idx].name, "alle Ziele erobert" if left_over == 0 else "noch %d offen" % left_over])
@@ -1056,11 +1069,14 @@ func vehicle_locked(id: int) -> int:
 func vehicle_in_reach() -> int:
 	if not alive() or me.in_vehicle:
 		return -1
+	var best := -1
+	var nearest := INF
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
-		if not v.alive:
+		if not v.alive or latest.entities.get(v.driver, {}).get("bot", false):
 			continue
 		var d := Vector2(v.pos.x - _pred.x, v.pos.z - _pred.y).length() - float(VEHICLE_RADIUS[v.type])
-		if d <= 2.2 and absf(v.pos.y - me.pos.y) < 3.5:
-			return id
-	return -1
+		if d <= 2.2 and d < nearest and absf(v.pos.y - me.pos.y) < 3.5:
+			best = id
+			nearest = d
+	return best

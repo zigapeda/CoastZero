@@ -126,21 +126,21 @@ func parse(text: String) -> void:
 			"deck":
 				var angle := deg_to_rad(p[5].to_float())
 				decks.append({"x": p[1].to_float(), "z": p[2].to_float(), "half_len": p[3].to_float() / 2.0, "half_width": p[4].to_float() / 2.0,
-					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle})
+					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle, "style": p[7] if p.size() > 7 else ""})
 			"prop":
 				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int()})
 			"labels":
 				labels = p.slice(1)
-			"box":
+			"box", "roof":
 				boxes.append(p)
 			"obj":
 				objectives.append({"x": p[2].to_float(), "z": p[3].to_float(), "radius": p[4].to_float(), "name": " ".join(p.slice(5))})
 			"spawn":
 				if p[1].to_int() == 0:
 					base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
-			"vehicle":
+			"vehicle", "botvehicle", "reservevehicle":
 				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(),
-					"needs": p[5].to_int() if p.size() > 5 else -1})
+					"needs": p[5].to_int() if p[0] == "vehicle" and p.size() > 5 else -1})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
 	if has_grid():
@@ -156,10 +156,13 @@ func parse(text: String) -> void:
 		for dx: float in [-sx / 2.0, sx / 2.0]:
 			for dz: float in [-sz / 2.0, sz / 2.0]:
 				low = minf(low, height(cx + dx, cz + dz))
+		var overhead := p[0] == "roof"
+		var clearance := p[7].to_float() if overhead else 0.0
 		blocks.append({
-			"min": Vector3(cx - sx / 2.0, low - 0.5, cz - sz / 2.0),
-			"max": Vector3(cx + sx / 2.0, base + h, cz + sz / 2.0),
+			"min": Vector3(cx - sx / 2.0, base + clearance if overhead else low - 0.5, cz - sz / 2.0),
+			"max": Vector3(cx + sx / 2.0, base + clearance + h, cz + sz / 2.0),
 			"material": p[6].to_int(),
+			"overhead": overhead,
 		})
 	_fill_buckets()
 
@@ -171,6 +174,8 @@ func has_grid() -> bool:
 ## Bewegung prüft nur die Quader der Umgebung; die Reihenfolge bleibt wie beim Server.
 func _fill_buckets() -> void:
 	for b in blocks:
+		if b.overhead:
+			continue
 		var lo: Vector3 = b.min
 		var hi: Vector3 = b.max
 		for i in range(floori((lo.x - BUCKET_MARGIN) / BUCKET), floori((hi.x + BUCKET_MARGIN) / BUCKET) + 1):

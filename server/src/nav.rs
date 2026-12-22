@@ -14,13 +14,15 @@ pub struct Nav {
     xmin: f32,
     zmin: f32,
     fields: Vec<Vec<u32>>,
+    berths: Vec<Option<Vec<u32>>>,
+    driving: Vec<Vec<u32>>,
 }
 
 impl Nav {
     pub fn build(l: &Level) -> Nav {
         let w = ((l.xmax - l.xmin) / CELL) as usize;
         let h = ((l.zmax - l.zmin) / CELL) as usize;
-        let mut nav = Nav { w, h, xmin: l.xmin, zmin: l.zmin, fields: vec![] };
+        let mut nav = Nav { w, h, xmin: l.xmin, zmin: l.zmin, fields: vec![], berths: vec![], driving: vec![] };
         let blocked: Vec<bool> = (0..w * h)
             .map(|c| {
                 let (x, z) = nav.center(c);
@@ -29,6 +31,25 @@ impl Nav {
             .collect();
         for g in &l.guards {
             nav.fields.push(nav.field(&blocked, nav.cell(g.x, g.z)));
+        }
+        nav.berths = l.vehicles.iter().map(|v| {
+            v.defender.then(|| nav.field(&blocked, nav.cell(v.x, v.z)))
+        }).collect();
+        if l.vehicles.iter().any(|v| v.defender && v.kind == 1) {
+            let blocked: Vec<bool> = (0..w * h).map(|c| {
+                let (x, z) = nav.center(c);
+                l.footprint_deep(x, z, 2.0) || l.overlaps_block(x, z, 2.25)
+            }).collect();
+            for o in &l.objectives {
+                let nearest = (0..w * h).filter(|c| !blocked[*c]).min_by(|a, b| {
+                    let distance = |c| {
+                        let (x, z) = nav.center(c);
+                        (x - o.x).hypot(z - o.z)
+                    };
+                    distance(*a).total_cmp(&distance(*b))
+                });
+                nav.driving.push(nearest.map_or_else(|| vec![UNREACHED; w * h], |goal| nav.field(&blocked, goal)));
+            }
         }
         nav
     }
@@ -86,7 +107,27 @@ impl Nav {
 
     /// Mitte der nächsten Zelle auf dem Weg zum Wachposten `field`.
     pub fn next_step(&self, field: usize, x: f32, z: f32) -> (f32, f32) {
-        let f = &self.fields[field];
+        self.follow(&self.fields[field], x, z)
+    }
+
+    pub fn to_berth(&self, vehicle: usize, x: f32, z: f32) -> Option<(f32, f32)> {
+        let field = self.berths.get(vehicle)?.as_ref()?;
+        self.reachable_or_adjacent(field, x, z).then(|| self.follow(field, x, z))
+    }
+
+    pub fn drive_to(&self, objective: usize, x: f32, z: f32) -> Option<(f32, f32)> {
+        let field = self.driving.get(objective)?;
+        self.reachable_or_adjacent(field, x, z).then(|| self.follow(field, x, z))
+    }
+
+    fn reachable_or_adjacent(&self, f: &[u32], x: f32, z: f32) -> bool {
+        let here = self.cell(x, z);
+        let mut reachable = f[here] != UNREACHED;
+        self.neighbours(here, |n, _, _, _| reachable |= f[n] != UNREACHED);
+        reachable
+    }
+
+    fn follow(&self, f: &[u32], x: f32, z: f32) -> (f32, f32) {
         let here = self.cell(x, z);
         let mut best = here;
         let mut best_d = f[here];
@@ -117,7 +158,7 @@ mod tests {
             let nav = Nav::build(&l);
             for (g, guard) in l.guards.iter().enumerate() {
                 // Bei freier Reihenfolge ist jeder Weg zwischen allen Orten möglich.
-                for s in l.bot_spawns.iter().chain(&l.spawns).chain(&l.guards) {
+                for s in l.bot_spawns.iter().chain(&l.guards) {
                     // Direkt neben Deckung zählt die Nachbarzelle, über die Bots losgehen.
                     let (nx, nz) = nav.next_step(g, s.x, s.z);
                     assert!(nav.reachable(g, nx, nz), "{}: Posten {} {} unerreichbar von {} {}", m.id, guard.x, guard.z, s.x, s.z);

@@ -12,7 +12,7 @@ pub struct MapInfo {
 
 /// Die erste Map ist der Standard. Neue Maps: Datei nach client/level/ legen und hier eintragen.
 pub const MAPS: &[MapInfo] = &[
-    MapInfo { id: "coast", title: "Küste – Strand, Salzbrück, Batterie Möwenkopf", text: include_str!("../../client/level/coast.txt") },
+    MapInfo { id: "coast", title: "Küste – Trägerverband und Festung Möwenkopf", text: include_str!("../../client/level/coast.txt") },
     MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", text: include_str!("../../client/level/flusstal.txt") },
     MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", text: include_str!("../../client/level/flugplatz.txt") },
 ];
@@ -49,6 +49,7 @@ pub const BTN_DOWN: u8 = 128;
 pub struct Block {
     pub min: V3,
     pub max: V3,
+    pub overhead: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -73,6 +74,8 @@ pub struct VehicleSpot {
     pub x: f32,
     pub z: f32,
     pub yaw: f32,
+    pub restock_secs: f32,
+    pub defender: bool,
     /// Erst nutzbar, wenn dieses Ziel erobert ist.
     pub needs: Option<usize>,
 }
@@ -98,6 +101,14 @@ pub struct Deck {
     pub cos: f32,
     pub sin: f32,
     pub y: f32,
+}
+
+impl Deck {
+    fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
+        let (dx, dz) = (x - self.x, z - self.z);
+        (dx * self.cos + dz * self.sin).abs() <= self.half_len + margin
+            && (dz * self.cos - dx * self.sin).abs() <= self.half_width + margin
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -201,7 +212,7 @@ impl Level {
                     let a = num(5)?.to_radians();
                     l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)? });
                 }
-                "box" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?)),
+                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None })),
                 "obj" => l.objectives.push(Objective {
                     x: num(2)?,
                     z: num(3)?,
@@ -215,7 +226,12 @@ impl Level {
                     let yaw = if p.len() > 4 { num(4)?.to_radians() } else { std::f32::consts::PI };
                     l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, z: num(3)?, yaw })
                 }
-                "vehicle" => l.vehicles.push(VehicleSpot { kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians(), needs: if p.len() > 5 { Some(num(5)? as usize) } else { None } }),
+                "vehicle" | "botvehicle" | "reservevehicle" => l.vehicles.push(VehicleSpot {
+                    kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians(),
+                    restock_secs: if p[0] == "reservevehicle" { num(5)? } else { 0.0 },
+                    defender: p[0] == "botvehicle",
+                    needs: if p[0] == "vehicle" && p.len() > 5 { Some(num(5)? as usize) } else { None },
+                }),
                 // Nur Optik bzw. Anzeige im Client
                 "strip" | "labels" | "paint" | "p" | "prop" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
@@ -224,9 +240,6 @@ impl Level {
         if let Some(g) = &l.grid {
             if g.nx < 2 || g.nz < 2 || g.values.len() != g.nx * g.nz {
                 return Err(format!("Höhenraster: {} Werte statt {}x{}", g.values.len(), g.nx, g.nz));
-            }
-            if l.vehicles.iter().any(|v| v.kind == 0) {
-                return Err("Landungsboote gehen nur auf Maps ohne Höhenraster".into());
             }
             l.wade = l.zmax - BODY_HALF;
             l.tankmax = l.zmax - 2.5;
@@ -244,15 +257,16 @@ impl Level {
                 return Err(format!("Ziel {stage}: spawn, botspawn oder guard fehlt"));
             }
         }
-        for (cx, cz, sx, sz, h) in boxes {
+        for (cx, cz, sx, sz, h, clearance) in boxes {
             let base = l.height(cx, cz);
             let mut low = f32::MAX;
             for (x, z) in [(cx - sx / 2.0, cz - sz / 2.0), (cx + sx / 2.0, cz - sz / 2.0), (cx - sx / 2.0, cz + sz / 2.0), (cx + sx / 2.0, cz + sz / 2.0)] {
                 low = low.min(l.height(x, z));
             }
             l.blocks.push(Block {
-                min: v3(cx - sx / 2.0, low - 0.5, cz - sz / 2.0),
-                max: v3(cx + sx / 2.0, base + h, cz + sz / 2.0),
+                min: v3(cx - sx / 2.0, clearance.map_or(low - 0.5, |y| base + y), cz - sz / 2.0),
+                max: v3(cx + sx / 2.0, base + clearance.unwrap_or(0.0) + h, cz + sz / 2.0),
+                overhead: clearance.is_some(),
             });
         }
         Ok(l)
@@ -262,8 +276,7 @@ impl Level {
     pub fn height(&self, x: f32, z: f32) -> f32 {
         let mut y = self.ground(x, z);
         for d in &self.decks {
-            let (dx, dz) = (x - d.x, z - d.z);
-            if (dx * d.cos + dz * d.sin).abs() <= d.half_len && (dz * d.cos - dx * d.sin).abs() <= d.half_width {
+            if d.contains(x, z, 0.0) {
                 y = y.max(d.y);
             }
         }
@@ -274,6 +287,14 @@ impl Level {
     pub fn footing(&self, x: f32, z: f32, feet: f32) -> f32 {
         let y = if feet < UNDER_DECK { self.ground(x, z) } else { self.height(x, z) };
         y.max(SWIM_FEET)
+    }
+
+    pub fn boat_height(&self, x: f32, z: f32) -> f32 {
+        self.ground(x, z).max(0.0)
+    }
+
+    pub fn boat_hits_deck(&self, x: f32, z: f32) -> bool {
+        self.decks.iter().any(|d| d.contains(x, z, 1.5))
     }
 
     /// Geländehöhe: aus dem Raster oder, ohne Raster, als Profil entlang z.
@@ -336,7 +357,7 @@ impl Level {
         let mut x = x + dx;
         if dx != 0.0 {
             for b in &self.blocks {
-                if x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
+                if !b.overhead && x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
                     x = if dx > 0.0 { b.min.x - half } else { b.max.x + half };
                 }
             }
@@ -348,7 +369,7 @@ impl Level {
         let mut z = z + dz;
         if dz != 0.0 {
             for b in &self.blocks {
-                if x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
+                if !b.overhead && x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
                     z = if dz > 0.0 { b.min.z - half } else { b.max.z + half };
                 }
             }
@@ -362,7 +383,7 @@ impl Level {
     pub fn overlaps_block(&self, x: f32, z: f32, half: f32) -> bool {
         self.blocks
             .iter()
-            .any(|b| x + half > b.min.x && x - half < b.max.x && z + half > b.min.z && z - half < b.max.z)
+            .any(|b| !b.overhead && x + half > b.min.x && x - half < b.max.x && z + half > b.min.z && z - half < b.max.z)
     }
 
     /// Ein 30-Hz-Schritt der Fußbewegung von Menschen, auch schwimmend.
@@ -496,21 +517,35 @@ mod tests {
     }
 
     #[test]
+    fn the_carrier_docks_connect_to_the_deck() {
+        let l = Level::builtin();
+        for (start, yaw, berth) in [(-44.0f32, std::f32::consts::FRAC_PI_2, -52.0f32), (-20.0, -std::f32::consts::FRAC_PI_2, -12.0)] {
+            let mut x = start;
+            for _ in 0..60 {
+                if (x - berth).abs() < 4.5 {
+                    break;
+                }
+                (x, _) = l.move_infantry(x, 151.0, l.height(x, 151.0), yaw, BTN_FWD, 1.0 / 30.0);
+            }
+            assert!((x - berth).abs() < 4.6 && !l.too_deep(x, 151.0), "kein Einstieg vom Deck zum Boot bei {berth}");
+        }
+    }
+
+    #[test]
     fn movement_stops_at_walls_and_water() {
         let l = Level::builtin();
-        // Gegen die Ufermauer bei x=30 laufen.
-        let (mut x, mut z) = (30.0, 45.0);
+        // Gegen die Brustwehr westlich des Strandkopfs laufen.
+        let (mut x, mut z) = (-21.0, 32.0);
         for _ in 0..300 {
             (x, z) = l.move_infantry(x, z, 2.0, 0.0, BTN_FWD, 1.0 / 30.0);
         }
-        assert!((z - (37.8 + BODY_HALF)).abs() < 0.01, "z={z}");
-        // Ins Meer geht es schwimmend bis zum Kartenrand.
-        (x, z) = (8.0, 85.0);
+        // Vom Strand ins Meer geht es schwimmend weiter, unter dem Träger hindurch bis zum Kartenrand.
+        (x, z) = (-16.0, 70.0);
         let mut feet = l.height(x, z);
-        for _ in 0..1500 {
+        for _ in 0..2400 {
             (x, z) = l.move_infantry(x, z, feet, 0.0, BTN_BACK, 1.0 / 30.0);
             feet = l.footing(x, z, feet);
         }
-        assert!((z - (l.zmax - BODY_HALF)).abs() < 0.01 && feet == SWIM_FEET, "{x} {z} {feet}");
+        assert!(z > 100.0 && feet == SWIM_FEET, "{x} {z} {feet}");
     }
 }

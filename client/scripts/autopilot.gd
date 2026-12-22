@@ -46,40 +46,38 @@ func _ready() -> void:
 		"coop_a":
 			_steps = [
 				["join", 2], ["shot", "01_landung"],
-				["walk", 0.0, 78.0], ["walk", 38.0, 66.0], ["board", 1],
+				["board", 2],
+				["drive", {"buttons": UP, "secs": 2.5, "yaw": 0.0, "min_alt": 8.0, "name": "Hubschrauber steigt"}],
+				["shot", "03_hubschrauber"], ["leave"],
+				["board", 3],
+				["drive", {"buttons": FWD, "secs": 4.0, "yaw": 0.0, "pitch": 0.3, "min_alt": 8.0, "min_move": 40.0, "name": "Flugzeug startet vom Träger"}],
+				["drive", {"buttons": FWD, "secs": 1.0, "yaw": 0.0, "pitch": 0.2, "name": "Flugzeug erreicht den Strand"}],
+				["shot", "05_flugzeug"], ["leave"], ["board", 1],
 				["drive", {"buttons": FWD, "secs": 2.5, "yaw": 0.0, "min_move": 4.0, "name": "Panzer fährt"}],
 				["cannon"], ["shot", "02_panzer"], ["leave"],
-				["walk", 60.0, 60.0], ["board", 2],
-				["drive", {"buttons": UP, "secs": 2.5, "yaw": 0.0, "min_alt": 8.0, "name": "Hubschrauber steigt"}],
-				["drive", {"buttons": FWD, "secs": 2.0, "yaw": 0.0, "min_move": 10.0, "name": "Hubschrauber fliegt"}],
-				["shot", "03_hubschrauber"], ["leave"],
 				["assault", 0], ["shot", "07_ziel_a"], ["assault", 1], ["assault", 2],
 				["phase", 1], ["shot", "08_sieg"], ["restart"],
 			]
 		"coop_b":
 			_steps = [
 				["join", 2],
-				["walk", -24.0, 86.0], ["board", 0],
+				["board", 0],
 				["drive", {"buttons": BACK, "secs": 3.0, "min_move": 6.0, "name": "Boot fährt aufs Meer"}],
 				["drive", {"buttons": FWD, "secs": 2.5, "min_move": 5.0, "name": "Boot fährt zum Strand"}],
-				["shot", "04_boot"], ["drive", {"buttons": FWD, "secs": 2.0, "name": "Boot anlanden"}], ["leave"],
-				["walk", -104.0, 64.0], ["board", 3],
-				["drive", {"buttons": FWD, "secs": 4.0, "yaw": -PI / 2.0, "pitch": 0.3, "min_alt": 8.0, "min_move": 40.0, "name": "Flugzeug startet"}],
-				["drive", {"buttons": FWD, "secs": 1.6, "yaw": 0.0, "pitch": 0.05, "name": "Flugzeug lenkt"}],
-				["shot", "05_flugzeug"], ["leave"],
+				["shot", "04_boot"], ["land"],
 				["assault", 0], ["assault", 1], ["assault", 2],
 				["phase", 1], ["restart"],
 			]
 		"heal_medic":
-			_steps = [["join", 2], ["walk", 20.0, 45.0], ["heal"], ["idle", 3.0]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 36.0], ["heal"], ["idle", 3.0]]
 		"heal_rifle":
-			_steps = [["join", 2], ["walk", 6.0, 44.0], ["get_hurt", 4.0, 31.0], ["walk", 20.0, 45.0], ["be_healed"]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 7.0, 26.0], ["walk", 8.0, 36.0], ["be_healed"]]
 		"revive_medic":
-			_steps = [["join", 2], ["walk", 20.0, 45.0], ["revive"], ["idle", 2.0]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 36.0], ["revive"], ["idle", 2.0]]
 		"revive_down":
-			_steps = [["join", 2], ["walk", 6.0, 44.0], ["fall", 4.0, 31.0], ["be_revived"], ["idle", 1.0]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["fall", 7.0, 26.0], ["be_revived"], ["idle", 1.0]]
 		"defeat":
-			_steps = [["join", 1], ["walk", 10.0, 24.0], ["phase", 2], ["shot", "09_niederlage"], ["restart"]]
+			_steps = [["join", 1], ["board", 0], ["land"], ["walk", 10.0, 24.0], ["phase", 2], ["shot", "09_niederlage"], ["restart"]]
 		"flusstal":
 			_steps = [["join", 1], ["shot", "20_basis"], ["board", 1],
 				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"], ["board", 2],
@@ -109,7 +107,8 @@ func _ready() -> void:
 		"schwimmen_fluss":
 			_steps = [["join", 1], ["walk", -27.0, 25.0], ["swim", 13.0, 25.0], ["shot", "70_fluss"], ["swim", 50.0, 25.0, 60]]
 		"schwimmen_meer":
-			_steps = [["join", 1], ["walk", 8.0, 88.0], ["swim", 8.0, 125.0, 150], ["shot", "71_meer"], ["swim", 8.0, 84.0, 150]]
+			# Vom Bootssteg des Trägers ins Wasser und schwimmend an den Strand
+			_steps = [["join", 1], ["walk", -17.0, 152.0], ["swim", 4.0, 140.0, 100], ["shot", "71_meer"], ["swim", 4.0, 84.0, 150]]
 		"frei":
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
@@ -117,10 +116,10 @@ func _ready() -> void:
 			_steps = [["join", 1], ["idle", 600.0]]
 		"perf":
 			# Blick vom Strand über Stellung und Dorf, während viele Figuren kämpfen.
-			_steps = [["join", 1], ["walk", 4.0, 56.0], ["look", 4.0, 3.0, -20.0], ["sample", 20.0], ["shot", "14_volllast"]]
+			_steps = [["join", 1], ["board", 0], ["land"], ["walk", 4.0, 56.0], ["look", 4.0, 3.0, -20.0], ["sample", 20.0], ["shot", "14_volllast"]]
 		"tour":
-			_steps = [["join", 1], ["idle", 1.0], ["shot", "10_start"], ["walk", -2.0, 48.0], ["look", 8.0, 3.0, 12.0], ["idle", 0.5], ["shot", "11_strand"],
-				["scope"], ["shot", "12_zielfernrohr"], ["walk", -20.0, -2.0], ["look", -16.0, 6.0, -40.0], ["idle", 0.8], ["shot", "13_dorf"]]
+			_steps = [["join", 1], ["idle", 1.0], ["shot", "10_start"], ["board", 0], ["land"], ["walk", -2.0, 48.0], ["look", 8.0, 3.0, 12.0], ["idle", 0.5], ["shot", "11_strand"],
+				["scope"], ["shot", "12_zielfernrohr"], ["walk", -53.0, -36.0], ["look", -62.0, 15.0, -74.0], ["idle", 0.8], ["shot", "13_bunker"]]
 		_:
 			_fail("unbekanntes Szenario " + scenario)
 			_finish()
@@ -154,6 +153,8 @@ func _build_grid() -> void:
 				_astar.set_point_solid(Vector2i(x, z), true)
 				continue
 			for b in level.blocks:
+				if b.overhead:
+					continue
 				var lo: Vector3 = b.min
 				var hi: Vector3 = b.max
 				if p.x + 0.8 > lo.x and p.x - 0.8 < hi.x and p.y + 0.8 > lo.z and p.y - 0.8 < hi.z:
@@ -307,20 +308,39 @@ func _run_step(step: Array) -> bool:
 				_check(me.seat == 0, "Einsteigen %s (Sitz %d)" % [Game.VEHICLE_NAMES[int(step[1])], me.seat])
 				return true
 			var target := -1
+			var best := INF
 			for id: int in _game.latest.vehicles:
-				if _game.latest.vehicles[id].type == int(step[1]):
-					var v: Dictionary = _game.latest.vehicles[id]
+				var v: Dictionary = _game.latest.vehicles[id]
+				if v.type == int(step[1]) and v.alive and v.driver == 0:
 					var d := Vector2(v.pos.x - _game._pred.x, v.pos.z - _game._pred.y).length()
-					if target < 0 or d < _data.get("best", 1e9):
-						_data.best = d
+					if d < best:
+						best = d
 						target = id
+			if target < 0:
+				return false
 			if _game.vehicle_in_reach() == target:
 				if _cool <= 0.0:
 					_game.press("use")
 					_cool = 0.8
 			else:
 				var at: Vector3 = _game.latest.vehicles[target].pos
-				_walk_to(Vector2(at.x, at.z), 1.0)
+				var goal := Vector2(at.x, at.z)
+				if int(step[1]) == 0:
+					for dx: float in [-3.5, 3.5]:
+						if not _game.level.too_deep(at.x + dx, at.z):
+							goal.x += dx
+							break
+				_walk_to(goal, 0.6)
+			return false
+		"land":
+			if not me.in_vehicle:
+				_check(me.alive and me.pos.z < 92.0, "Vom Boot am Strand ausgestiegen")
+				return true
+			if _game.my_vehicle().get("pos", me.pos).z > 74.0:
+				_data.buttons = FWD
+			elif _cool <= 0.0:
+				_game.press("use")
+				_cool = 0.8
 			return false
 		"swim":
 			# Geradeaus durchs Wasser, ohne den Umweg über die Brücke.
@@ -375,7 +395,7 @@ func _run_step(step: Array) -> bool:
 			if not _data.has("round"):
 				_data.round = _game.latest.round
 			if _game.latest.round != _data.round and _game.latest.phase == 0:
-				_check(me.alive and _game.latest.stage == 0 and _game.latest.progress[0] == 0.0, "Neustart: Runde %d, alle am Strand, Ziele zurückgesetzt" % _game.latest.round)
+				_check(me.alive and _game.latest.stage == 0 and _game.latest.progress[0] == 0.0, "Neustart: Runde %d, Ziele zurückgesetzt" % _game.latest.round)
 				return true
 			# Der Server sperrt den Neustart kurz; der erste Client, der drückt, startet für alle.
 			if _t > 4.0 and _cool <= 0.0 and _game.latest.phase != 0:
@@ -538,7 +558,7 @@ func control(game: Game) -> int:
 		game.choose_spawn(game.spawn_points()[-1].id)
 	var step: Array = _steps[_index]
 	var kind: String = step[0]
-	if not game.me.alive and kind in ["walk", "board", "drive", "leave", "cannon"] and scenario.begins_with("coop"):
+	if not game.me.alive and kind in ["walk", "board", "drive", "leave", "land", "cannon"] and scenario.begins_with("coop"):
 		return 0
 	_t += dt
 	var buttons_done := _run_step(step)

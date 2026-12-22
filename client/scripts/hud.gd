@@ -183,7 +183,7 @@ func _reload_ring(c: Control, mid: Vector2, me: Dictionary) -> void:
 	var v := game.my_vehicle()
 	var full := 0.0
 	if not v.is_empty():
-		full = 2.5 if v.type == 1 and me.seat == 0 else 0.0
+		full = 2.5 if v.type in [1, Game.CANNON] and me.seat == 0 else 0.0
 	elif me.cls == 1 and game.slot == 0:
 		full = 1.2
 	if not me.alive or full == 0.0 or me.cooldown <= 0.05:
@@ -215,7 +215,7 @@ func _objectives(c: Control, size: Vector2, s: Dictionary) -> void:
 		c.draw_rect(Rect2(x, 30, w, 8), Color(0.82 * pulse, 0.2 * pulse, 0.16 * pulse) if active or done else Color(0.5, 0.2, 0.18))
 		c.draw_rect(Rect2(x, 30, w * s.progress[i], 8), Color(0.25, 0.55, 0.85))
 		if attacked:
-			_text(c, Vector2(x + w / 2.0, 54), "Gegner nimmt ein", 14, Color(1.0, 0.4, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
+			_text(c, Vector2(x + w / 2.0, 54), "Gegner greift an", 14, Color(1.0, 0.4, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
 		elif active and s.contested & (1 << i):
 			_text(c, Vector2(x + w / 2.0, 54), "umkämpft", 14, Color(1.0, 0.6, 0.3), HORIZONTAL_ALIGNMENT_CENTER)
 		x += w + 10
@@ -249,6 +249,10 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 			_text(c, Vector2(size.x - 16, y), "Schwimmen – keine Waffen · Umschalt schneller", 17, Color(0.7, 0.9, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
 		elif me.alive:
 			_loadout(c, size, me)
+		return
+	if v.type >= Game.CANNON:
+		_text(c, Vector2(size.x - 16, y - 26), "%s · Zustand %d %%" % [Game.VEHICLE_NAMES[v.type], v.hp], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, Vector2(size.x - 16, y), "Maus zielen · Links feuern · E verlassen", 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 		return
 	var seat := "Fahrer" if me.seat == 0 else "Mitfahrer"
 	var title := "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew] if v.type != 4 else "Flak · Richtschütze"

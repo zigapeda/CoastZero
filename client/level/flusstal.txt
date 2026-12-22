@@ -933,3 +933,5 @@ guard 4 5.74 -78.53 -145
 vehicle 1 -125.02 149.69 0
 vehicle 1 -86.75 147.13 -90
 vehicle 2 -35.72 170.2 0
+botvehicle 1 36 99 90
+botvehicle 2 42 89 90

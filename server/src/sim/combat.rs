@@ -58,9 +58,11 @@ impl World {
                 }
             }
         }
-        if shot.vehicle_damage > 0.0 && shot.team == TEAM_BOTS {
+        if shot.vehicle_damage > 0.0 {
             for (i, v) in self.vehicles.iter().enumerate() {
-                if !v.alive || !v.occupied() {
+                if !v.alive || !v.seats.iter().flatten().any(|id| {
+                    self.index_of(*id).is_some_and(|s| self.soldiers[s].team != shot.team)
+                }) {
                     continue;
                 }
                 let (min, max) = v.hit_box();
