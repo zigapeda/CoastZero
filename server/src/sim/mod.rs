@@ -15,6 +15,7 @@ use std::collections::VecDeque;
 use crate::level::*;
 use crate::math::*;
 use crate::nav::Nav;
+use crate::rotation::{self, Leg, Stop};
 
 pub const TICK_RATE: u32 = 30;
 pub const DT: f32 = 1.0 / TICK_RATE as f32;
@@ -53,8 +54,8 @@ pub struct Config {
     /// Sekunden, die eine einzelne Person zum Einnehmen braucht.
     pub capture_secs: f32,
     pub seed: u64,
-    /// Kennung aus `level::MAPS`.
-    pub map: &'static str,
+    /// Mapreihenfolge; nach dem letzten Eintrag beginnt sie von vorn.
+    pub rotation: Vec<Stop>,
     /// Alle Ziele gleichzeitig offen statt eines nach dem anderen.
     pub free_order: bool,
 }
@@ -70,7 +71,7 @@ impl Default for Config {
             time_limit_s: 20 * 60,
             capture_secs: 12.0,
             seed: 1944,
-            map: MAPS[0].id,
+            rotation: vec![Stop { map: 0, back: false, both: true }],
             free_order: false,
         }
     }
@@ -273,6 +274,9 @@ pub const HEAL_COOLDOWN: f32 = 8.0;
 
 pub struct World {
     pub cfg: Config,
+    /// Alle Runden der Mapreihenfolge und die laufende.
+    legs: Vec<Leg>,
+    leg: usize,
     pub level: Level,
     pub nav: Nav,
     pub rng: Rng,
@@ -294,18 +298,16 @@ impl World {
     pub fn new(mut cfg: Config) -> World {
         cfg.bots = cfg.bots.min(MAX_BOTS);
         cfg.max_players = cfg.max_players.clamp(1, MAX_HUMANS);
-        let level = Level::named(cfg.map).expect("unbekannte Map");
+        let legs = rotation::legs(&cfg.rotation);
+        let level = Level::load(legs[0].map, legs[0].reversed);
         let nav = Nav::build(&level);
         let rng = Rng::new(cfg.seed);
-        let mut vehicles: Vec<_> = level.vehicles.iter().map(|s| vehicles::Vehicle::new(*s, &level)).collect();
-        vehicles.extend(level.vehicles.iter().filter(|s| s.restock_secs > 0.0).map(|s| {
-            let mut spare = vehicles::Vehicle::new(*s, &level);
-            spare.wait_for_berth();
-            spare
-        }));
+        let vehicles = vehicles::park(&level);
         let round = round::Round::new(&cfg, 0, level.objectives.len());
         let mut w = World {
             cfg,
+            legs,
+            leg: 0,
             level,
             nav,
             rng,
@@ -322,6 +324,35 @@ impl World {
         };
         w.spawn_all_bots();
         w
+    }
+
+    /// Die laufende Runde der Mapreihenfolge.
+    pub fn leg(&self) -> Leg {
+        self.legs[self.leg]
+    }
+
+    fn next_index(&self) -> usize {
+        (self.leg + 1) % self.legs.len()
+    }
+
+    pub fn next_leg(&self) -> Leg {
+        self.legs[self.next_index()]
+    }
+
+    /// Nächste Runde der Reihenfolge, bei Bedarf auf einer anderen Map oder von der anderen Seite.
+    fn next_round(&mut self) {
+        let before = self.leg();
+        self.leg = self.next_index();
+        let now = self.leg();
+        if now != before {
+            self.level = Level::load(now.map, now.reversed);
+            self.nav = Nav::build(&self.level);
+            self.vehicles = vehicles::park(&self.level);
+            for s in &mut self.soldiers {
+                s.vehicle = None;
+            }
+        }
+        self.restart_round();
     }
 
     pub fn humans(&self) -> usize {
@@ -459,7 +490,7 @@ impl World {
         self.step_devices();
         self.step_round();
         if std::mem::take(&mut self.restart_pending) {
-            self.restart_round();
+            self.next_round();
         }
 
         let slot = self.tick as usize % HISTORY;

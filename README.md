@@ -35,7 +35,7 @@ Dedicated Server separat aktualisieren.
 
 ### Im Client hosten oder beitreten
 
-- **Hosten:** Map und Modus wählen, dann **Server starten & beitreten** anklicken. Der Server lauscht
+- **Hosten:** Mapreihenfolge zusammenstellen und Modus wählen (siehe unten), dann **Server starten & beitreten** anklicken. Der Server lauscht
   auf UDP 47800. Kehrt der Host ins Menü zurück oder beendet das Spiel, endet die Sitzung für alle.
 - **LAN:** Einen gefundenen Server auswählen und **Auswahl beitreten** anklicken oder den Eintrag
   doppelklicken. Die Suche läuft im lokalen IPv4-Netz auf UDP 47800. Für Dedicated Server auf einem
@@ -62,8 +62,28 @@ den gebauten Server in `build\server\` und Godot 4.8 in `.tools\godot\`.
 
 ### Map und Modus wählen
 
-Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal|flugplatz` und `--mode ordered|free`
-entfallen die Fragen. Die Clients übernehmen beides automatisch.
+Der Server fragt beim Start nach Mapreihenfolge und Modus. Mit `--map` und `--mode ordered|free`
+entfallen die Fragen. Die Clients übernehmen alles automatisch.
+
+**Mapreihenfolge:** Jede Map lässt sich in beide Richtungen spielen. In der Gegenrichtung starten die Menschen
+auf der anderen Seite, und die Ziele kommen in umgekehrter Folge. Im Hostmenü fügt **+ Map** eine Map an,
+die Pfeile sortieren. Je Map gibt es zwei Einstellungen:
+
+- **Start:** die Seite, auf der die Menschen beginnen.
+- **Beide Seiten:** Danach folgt eine Runde auf derselben Map von der anderen Seite.
+
+Nach jeder Runde geht es mit dem nächsten Eintrag weiter, egal ob gewonnen oder verloren, nach dem letzten wieder
+von vorn. Für den Dedicated Server steht dieselbe Liste in `--map`, mit den Zusätzen `front` oder `back` (Startseite) und
+`both` oder `once` (beide Richtungen oder nur eine). Ohne Zusatz gilt `front:both`:
+
+```sh
+tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
+```
+
+| Map | `front` | `back` |
+|---|---|---|
+| `coast` | Flugzeugträger | Festland (rote Basis hinter den Bunkern) |
+| `flusstal`, `flugplatz` | Südwestbasis | Nordostbasis |
 
 | Modus | Regeln |
 |---|---|
@@ -94,7 +114,9 @@ Die Bediener stationärer Geschütze stehen offen an der Lafette und können dir
 die Beschreibung in `tools/make_sounds.py` anpassen und zum Beispiel
 `python tools/make_sounds.py --force rifle` ausführen. Das kostet Credits und braucht `numpy`.
 **Eigene Map:** Textdatei nach `client/level/` legen und in `MAPS` in `server/src/level.rs`
-sowie `TITLES` in `client/scripts/level_data.gd` eintragen.
+sowie `TITLES` und `SIDES` in `client/scripts/level_data.gd` eintragen. Für die Gegenrichtung braucht sie eigene Zeilen
+`rev spawn` (am letzten Ziel) und je Ziel `rev botspawn`. Zeilen mit `fwd` oder `rev` davor, etwa `rev vehicle …`,
+gelten nur in dieser Richtung, alle anderen in beiden. Die Zielnummern zählen immer wie in den `obj`-Zeilen.
 
 ### Clients lokal weitergeben
 
@@ -174,7 +196,7 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
   aufgebraucht ist und niemand mehr steht, oder nach 20 Minuten.
 - Bots rücken nur nach, solange niemand nahe am Ziel ist. Wer im Umkreis des Sammelpunkts nicht
   schießt, wird dort nicht beachtet.
-- Nach Rundenende startet Enter (oder nach 30 s automatisch) eine neue Runde.
+- Nach Rundenende startet Enter (oder nach 30 s automatisch) die nächste Runde der Mapreihenfolge.
 
 ### Serveroptionen
 

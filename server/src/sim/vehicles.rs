@@ -153,6 +153,17 @@ impl Vehicle {
     }
 }
 
+/// Alle Fahrzeuge der Map an ihren Startplätzen, dahinter die wartenden Ersatzfahrzeuge.
+pub fn park(level: &Level) -> Vec<Vehicle> {
+    let mut all: Vec<_> = level.vehicles.iter().map(|s| Vehicle::new(*s, level)).collect();
+    all.extend(level.vehicles.iter().filter(|s| s.restock_secs > 0.0).map(|s| {
+        let mut spare = Vehicle::new(*s, level);
+        spare.wait_for_berth();
+        spare
+    }));
+    all
+}
+
 impl World {
     pub fn protected_occupant(&self, s: &Soldier) -> bool {
         s.vehicle.is_some_and(|(k, _)| !fixed_gun(self.vehicles[k].kind))

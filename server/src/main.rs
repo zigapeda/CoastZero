@@ -8,13 +8,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use coastzero_server::level::{Level, MAPS};
+use coastzero_server::rotation::{self, Stop};
 use coastzero_server::server::{NetSim, Server};
 use coastzero_server::sim::{Config, DT, MAX_BOTS, MAX_HUMANS};
 
 const HELP: &str = "Coast Zero – LAN-Server
 
-  --map NAME         Map: coast, flusstal oder flugplatz (ohne Angabe fragt der Server
-                     im Terminal nach, sonst coast)
+  --map LISTE        Mapreihenfolge, durch Komma getrennt: coast, flusstal, flugplatz
+                     (ohne Angabe fragt der Server im Terminal nach, sonst coast).
+                     Zusätze je Map, mit Doppelpunkt angehängt:
+                       front | back  Startseite der Menschen (Standard front)
+                       both | once   danach auch die andere Richtung (Standard) oder nicht
+                     Beispiel: --map coast:back,flusstal:once,flugplatz:back:once
   --mode NAME        ordered = Ziele nacheinander (Standard), free = Reihenfolge
                      frei, alle Ziele gleichzeitig offen (fragt ebenfalls nach)
   --port N           UDP-Port (Standard 47800)
@@ -90,6 +95,23 @@ fn ask(question: &str, options: &[(&'static str, &'static str)]) -> &'static str
     }
 }
 
+/// Stellt die Mapreihenfolge im Terminal zusammen.
+fn ask_rotation() -> Vec<Stop> {
+    let mut maps: Vec<(&str, &str)> = MAPS.iter().map(|m| (m.id, m.title)).collect();
+    let mut stops = vec![];
+    loop {
+        let id = ask(if stops.is_empty() { "Welche Map?" } else { "Noch eine Map danach?" }, &maps);
+        let Some(map) = MAPS.iter().position(|m| m.id == id) else { return stops };
+        let sides = MAPS[map].sides;
+        let back = ask("Wo starten die Menschen?", &[("front", sides[0]), ("back", sides[1])]) == "back";
+        let both = ask("Danach auch die andere Richtung spielen?", &[("both", "Ja"), ("once", "Nein")]) == "both";
+        if stops.is_empty() {
+            maps.insert(0, ("fertig", "Nein, fertig"));
+        }
+        stops.push(Stop { map, back, both });
+    }
+}
+
 fn lan_ip() -> Option<String> {
     // Es wird nichts gesendet; connect() wählt nur die passende Schnittstelle.
     let s = UdpSocket::bind("0.0.0.0:0").ok()?;
@@ -135,12 +157,10 @@ fn main() {
         }
         match a.as_str() {
             "--map" => {
-                map = MAPS.iter().find(|m| m.id == value).map(|m| m.id);
-                if map.is_none() {
-                    let known: Vec<&str> = MAPS.iter().map(|m| m.id).collect();
-                    eprintln!("--map: unbekannte Map '{value}', möglich: {}", known.join(", "));
-                    exit(2);
-                }
+                map = Some(rotation::parse(&value).unwrap_or_else(|e| {
+                    eprintln!("--map: {e}");
+                    exit(2)
+                }));
             }
             "--mode" => {
                 mode = MODES.iter().find(|m| m.0 == value).map(|m| m.0);
@@ -169,25 +189,27 @@ fn main() {
         }
     }
     if vectors {
-        movement_vectors(map.unwrap_or(MAPS[0].id));
+        movement_vectors(map.map_or(MAPS[0].id, |stops| MAPS[stops[0].map].id));
         return;
     }
     let terminal = hosted_ready.is_none() && stdin().is_terminal() && stdout().is_terminal();
-    let maps: Vec<(&'static str, &'static str)> = MAPS.iter().map(|m| (m.id, m.title)).collect();
-    let choose = |given: Option<&'static str>, question: &str, options: &[(&'static str, &'static str)]| match given {
-        Some(v) => v,
-        None if terminal => ask(question, options),
-        None => options[0].0,
+    match map {
+        Some(stops) => cfg.rotation = stops,
+        None if terminal => cfg.rotation = ask_rotation(),
+        None => {}
+    }
+    cfg.free_order = match mode {
+        Some(m) => m == "free",
+        None => terminal && ask("Welcher Modus?", &MODES) == "free",
     };
-    cfg.map = choose(map, "Welche Map?", &maps);
-    cfg.free_order = choose(mode, "Welcher Modus?", &MODES) == "free";
     let addr = if bind.parse::<std::net::Ipv6Addr>().is_ok() {
         format!("[{bind}]:{port}")
     } else {
         format!("{bind}:{port}")
     };
     let bots = if cfg.auto_bots { "auto".to_string() } else { cfg.bots.to_string() };
-    let summary = format!("Map {} · Modus {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Tickets {}", cfg.map, if cfg.free_order { "frei" } else { "Reihenfolge" }, cfg.max_players, cfg.difficulty, cfg.tickets);
+    let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}", l.id(), l.side())).collect();
+    let summary = format!("Maps {} · Modus {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Tickets {}", rounds.join(" → "), if cfg.free_order { "frei" } else { "Reihenfolge" }, cfg.max_players, cfg.difficulty, cfg.tickets);
     let mut server = match Server::bind(&addr, cfg, netsim) {
         Ok(s) => s,
         Err(e) => {

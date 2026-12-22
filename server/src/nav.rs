@@ -150,18 +150,19 @@ impl Nav {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::level::MAPS;
 
     #[test]
     fn every_bot_spawn_reaches_its_guard_posts() {
-        for m in crate::level::MAPS {
-            let l = Level::named(m.id).unwrap();
+        for (map, reversed) in (0..MAPS.len()).flat_map(|map| [(map, false), (map, true)]) {
+            let l = Level::load(map, reversed);
             let nav = Nav::build(&l);
             for (g, guard) in l.guards.iter().enumerate() {
                 // Bei freier Reihenfolge ist jeder Weg zwischen allen Orten möglich.
                 for s in l.bot_spawns.iter().chain(&l.guards) {
                     // Direkt neben Deckung zählt die Nachbarzelle, über die Bots losgehen.
                     let (nx, nz) = nav.next_step(g, s.x, s.z);
-                    assert!(nav.reachable(g, nx, nz), "{}: Posten {} {} unerreichbar von {} {}", m.id, guard.x, guard.z, s.x, s.z);
+                    assert!(nav.reachable(g, nx, nz), "{}: Posten {} {} unerreichbar von {} {}", MAPS[map].id, guard.x, guard.z, s.x, s.z);
                 }
             }
         }

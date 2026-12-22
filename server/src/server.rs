@@ -148,7 +148,7 @@ impl Server {
                 reply.u8(self.sessions.len() as u8);
                 reply.u8(self.world.cfg.max_players as u8);
                 reply.u8(u8::from(self.world.cfg.free_order));
-                reply.str(self.world.cfg.map);
+                reply.str(self.world.leg().id());
                 if reply.0.len() <= DISCOVER_BYTES {
                     self.send(addr, &reply.0);
                 }
@@ -209,6 +209,7 @@ impl Server {
         w.u8(player);
         w.u32(self.world.level.hash);
         w.u8(TICK_RATE as u8);
+        w.u8(self.world.leg().reversed as u8);
         self.send(addr, &w.0);
     }
 
@@ -228,13 +229,17 @@ impl Server {
         }
         let phase = self.world.round.phase;
         let done = self.world.round.done;
+        let round = self.world.round.id;
         self.world.step();
         for (k, o) in self.world.level.objectives.iter().enumerate() {
             if self.world.round.done[k] && !done[k] {
                 self.log(&format!("* Ziel {} eingenommen", o.name));
             }
         }
-        if self.world.round.phase != phase {
+        if self.world.round.id != round {
+            let leg = self.world.leg();
+            self.log(&format!("* Runde {}: {} · Start {}", self.world.round.id, leg.id(), leg.side()));
+        } else if self.world.round.phase != phase {
             self.log(&format!("* Runde {}: {:?}", self.world.round.id, self.world.round.phase));
         }
         let roster = (self.world.tick % TICK_RATE == 0).then(|| self.world.roster());

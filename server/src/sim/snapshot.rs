@@ -22,8 +22,12 @@ impl World {
             w.u8((p * 255.0) as u8);
         }
         w.u8(r.contested);
-        // Bit 0..4: erobert, Bit 7: freie Reihenfolge
-        w.u8((0..MAX_OBJECTIVES).map(|k| (r.done[k] as u8) << k).sum::<u8>() | (r.free_order as u8) << 7);
+        // Bit 0..4: erobert, Bit 6: Gegenrichtung, Bit 7: freie Reihenfolge
+        w.u8((0..MAX_OBJECTIVES).map(|k| (r.done[k] as u8) << k).sum::<u8>() | (self.leg().reversed as u8) << 6 | (r.free_order as u8) << 7);
+        w.u32(self.level.hash);
+        // Nächste Runde: Bit 0 Gegenrichtung, darüber der Index in `MAPS`.
+        let next = self.next_leg();
+        w.u8((next.map as u8) << 1 | next.reversed as u8);
 
         // Eigenzustand unquantisiert, damit der Client sauber nachrechnen kann.
         w.u32(h.ack_seq);

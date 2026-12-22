@@ -107,6 +107,14 @@ func _ready() -> void:
 		"frei":
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
+		"wechsel":
+			# Küste vom Festland aus gewinnen, danach geht es auf der nächsten Map weiter.
+			_steps = [["join", 1], ["level", "coast", true], ["shot", "70_festland"], ["board", 1],
+				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"],
+				["assault", 0], ["shot", "71_ostbunker"], ["assault", 1], ["assault", 2], ["phase", 1], ["shot", "72_sieg"], ["restart"],
+				["level", "flusstal", true], ["shot", "73_nordostbasis"], ["board", 2],
+				["drive", {"buttons": UP, "secs": 3.0, "yaw": 1.57, "min_alt": 8.0, "name": "Hubschrauber steigt"}], ["leave"],
+				["assault", 0], ["shot", "74_depot"]]
 		"idle":
 			_steps = [["join", 1], ["idle", 600.0]]
 		"perf":
@@ -146,15 +154,15 @@ func _build_grid() -> void:
 			var p := _astar.get_point_position(Vector2i(x, z))
 			if level.too_deep(p.x, p.y):
 				_astar.set_point_solid(Vector2i(x, z), true)
-				continue
-			for b in level.blocks:
-				if b.overhead:
-					continue
-				var lo: Vector3 = b.min
-				var hi: Vector3 = b.max
-				if p.x + 0.8 > lo.x and p.x - 0.8 < hi.x and p.y + 0.8 > lo.z and p.y - 0.8 < hi.z:
-					_astar.set_point_solid(Vector2i(x, z), true)
-					break
+	# Je Quader nur die Zellen darunter; alle Paare zu prüfen dauert auf großen Maps Sekunden.
+	for b in level.blocks:
+		if b.overhead:
+			continue
+		var lo: Vector2 = (Vector2(b.min.x, b.min.z) - Vector2(0.8, 0.8) - _astar.offset) / 2.0
+		var hi: Vector2 = (Vector2(b.max.x, b.max.z) + Vector2(0.8, 0.8) - _astar.offset) / 2.0
+		for x in range(maxi(0, floori(lo.x) + 1), mini(w, ceili(hi.x))):
+			for z in range(maxi(0, floori(lo.y) + 1), mini(h, ceili(hi.y))):
+				_astar.set_point_solid(Vector2i(x, z), true)
 
 
 func _cell(p: Vector2) -> Vector2i:
@@ -385,6 +393,15 @@ func _run_step(step: Array) -> bool:
 				_game.press("restart")
 				_cool = 1.0
 			return false
+		"level":
+			if _t < 1.0:
+				return false
+			var base := _game.level.base_center()
+			var at := Vector2(me.pos.x, me.pos.z)
+			_check(_game.level.id == step[1] and _game.level.reversed == step[2] and at.distance_to(base) < 20.0, "Start auf %s, %s" % [_game.level.title(), _game.level.start_side()])
+			_path = PackedVector2Array()
+			_build_grid()
+			return true
 		"get_hurt":
 			if me.hp < 75:
 				_hurt_hp = me.hp

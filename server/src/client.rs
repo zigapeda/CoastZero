@@ -34,6 +34,8 @@ pub struct Snapshot {
     pub stage: u8,
     pub tickets: u16,
     pub progress: [u8; MAX_OBJECTIVES],
+    pub reversed: bool,
+    pub level_hash: u32,
     pub ack: u32,
     pub pos: V3,
     pub hp: u8,
@@ -66,7 +68,9 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
         *p = r.u8()?;
     }
     r.u8()?; // umkämpft
-    r.u8()?; // erobert, Modus
+    s.reversed = r.u8()? & 0x40 != 0; // außerdem: erobert, Modus
+    s.level_hash = r.u32()?;
+    r.u8()?; // nächste Runde
     s.ack = r.u32()?;
     s.pos = V3 { x: r.f32()?, y: r.f32()?, z: r.f32()? };
     s.hp = r.u8()?;

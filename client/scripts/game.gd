@@ -148,15 +148,39 @@ func _ready() -> void:
 		_leave.call_deferred("Adresse %s ist nicht erreichbar" % host)
 
 
-## Der Server bestimmt die Map; der Client erkennt sie am Hash.
-func _load_level(wanted: int) -> bool:
-	level = LevelData.load_by_hash(wanted)
-	if level == null:
+## Der Server bestimmt Map und Richtung; der Client erkennt die Map am Hash.
+func _load_level(wanted: int, from_back: bool) -> bool:
+	var loaded := LevelData.load_by_hash(wanted, from_back)
+	if loaded == null:
 		return false
+	level = loaded
+	if view != null:
+		remove_child(view)
+		view.queue_free()
 	view = LevelView.new()
 	add_child(view)
 	view.build(level)
 	view.set_goals(0, 0)
+	return true
+
+
+## Nächste Map der Reihenfolge: alles verwerfen, was sich auf die alte bezieht.
+func _change_level(s: Dictionary) -> bool:
+	if not _load_level(s.level_hash, s.reversed):
+		return false
+	for node: Node3D in _vehicles.values():
+		node.queue_free()
+	_vehicles.clear()
+	_vehicle_smoke.clear()
+	for fx in _effects:
+		fx.node.queue_free()
+	_effects.clear()
+	damage_numbers.clear()
+	snapshots.clear()
+	_pending.clear()
+	_was_vehicle = 255
+	_plane_look = Vector2.INF
+	spawn_choice = 0
 	return true
 
 
@@ -185,6 +209,12 @@ func _notification(what: int) -> void:
 
 func playing() -> bool:
 	return not latest.is_empty() and latest.phase == 0
+
+
+## Map und Startseite der nächsten Runde.
+func next_round_text() -> String:
+	var id: String = LevelData.TITLES.keys()[clampi(latest.next_map, 0, LevelData.TITLES.size() - 1)]
+	return "%s · Start: %s" % [LevelData.TITLES[id], LevelData.SIDES[id][int(latest.next_reversed)]]
 
 
 func goal_done(i: int) -> bool:
@@ -276,7 +306,7 @@ func _receive(delta: float) -> void:
 		match msg.kind:
 			Net.WELCOME:
 				if msg.nonce == _nonce and not connected:
-					if not _load_level(msg.level_hash):
+					if not _load_level(msg.level_hash, msg.reversed):
 						# Abmelden, damit der Platz auf dem Server sofort frei wird.
 						net.send_bye(msg.session)
 						_leave("Die Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
@@ -294,6 +324,9 @@ func _receive(delta: float) -> void:
 			Net.SNAPSHOT:
 				if connected:
 					_on_snapshot(msg)
+					# Beim Mapwechsel kann die Verbindung enden.
+					if not connected:
+						return
 	if connected and _silence > 5.0:
 		_leave("Verbindung zum Server verloren.")
 
@@ -305,6 +338,9 @@ func _on_snapshot(s: Dictionary) -> void:
 	var first := latest.is_empty()
 	_silence = 0.0
 	stats.snapshots += 1
+	if (s.level_hash != level.hash_value or s.reversed != level.reversed) and not _change_level(s):
+		_leave("Die nächste Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
+		return
 	latest = s
 	me = s.me
 	snapshots.append(s)
@@ -324,7 +360,7 @@ func _on_snapshot(s: Dictionary) -> void:
 			pitch = 0.0
 		if new_round:
 			feed.clear()
-			show_banner("Neue Runde")
+			show_banner("%s · Start: %s" % [level.title(), level.start_side()] + ("" if s.free else " – zum Ziel %s vorrücken" % level.objectives[0].name))
 		elif s.free:
 			show_banner("Alle Ziele einnehmen – Reihenfolge frei")
 		else:

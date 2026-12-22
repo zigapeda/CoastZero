@@ -5,6 +5,11 @@ fn world(cfg: Config) -> World {
     World::new(cfg)
 }
 
+/// Nur diese Map, immer aus derselben Richtung.
+fn on(map: &str, back: bool) -> Vec<Stop> {
+    vec![Stop { map: MAPS.iter().position(|m| m.id == map).unwrap(), back, both: false }]
+}
+
 fn quiet() -> Config {
     Config { bots: 0, ..Config::default() }
 }
@@ -204,7 +209,7 @@ fn stand_on_objective(w: &mut World, p: &mut Pilot, k: usize) {
 
 #[test]
 fn capturing_all_objectives_wins_and_restart_resets() {
-    let mut w = world(Config { capture_secs: 1.0, ..quiet() });
+    let mut w = world(Config { capture_secs: 1.0, rotation: on("coast", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let mut q = Pilot::join(&mut w, "B", Class::Medic);
     for k in 0..3 {
@@ -232,8 +237,8 @@ fn capturing_all_objectives_wins_and_restart_resets() {
 
 #[test]
 fn defender_bots_drive_a_tank_and_fly_a_helicopter_on_both_maps() {
-    for map in ["coast", "flusstal"] {
-        let mut w = world(Config { bots: 8, difficulty: 1, map, ..Config::default() });
+    for (map, back) in [("coast", false), ("coast", true), ("flusstal", false), ("flusstal", true)] {
+        let mut w = world(Config { bots: 8, difficulty: 1, rotation: on(map, back), ..Config::default() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let tank = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_TANK).unwrap();
         let heli = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_HELI).unwrap();
@@ -541,7 +546,7 @@ fn head_shots_deal_more_damage_and_are_reported() {
 #[test]
 fn ordered_mode_offers_the_base_and_captured_objectives() {
     for map in MAPS.iter().map(|m| m.id) {
-        let mut w = world(Config { capture_secs: 1.0, map, ..quiet() });
+        let mut w = world(Config { capture_secs: 1.0, rotation: on(map, false), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let ids = |w: &World| w.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>();
         assert_eq!(ids(&w), vec![1]);
@@ -992,11 +997,11 @@ fn aiming_and_crouching_override_sprint() {
 
 #[test]
 fn grid_maps_can_be_won_and_every_objective_adds_a_spawn() {
-    for map in ["flusstal", "flugplatz"] {
-        let mut w = world(Config { capture_secs: 1.0, map, ..quiet() });
+    for (map, back) in [("coast", true), ("flusstal", false), ("flusstal", true), ("flugplatz", false), ("flugplatz", true)] {
+        let mut w = world(Config { capture_secs: 1.0, rotation: on(map, back), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let n = w.level.objectives.len();
-        assert_eq!(n, if map == "flusstal" { 5 } else { 4 });
+        assert_eq!(n, match map { "coast" => 3, "flusstal" => 5, _ => 4 });
         for k in 0..n {
             assert_eq!((w.round.stage, w.rally_groups().len()), (k, k + 1), "{map}");
             stand_on_objective(&mut w, &mut p, k);
@@ -1009,7 +1014,7 @@ fn grid_maps_can_be_won_and_every_objective_adds_a_spawn() {
 /// Jeder Posten, Sammel- und Nachschubpunkt hängt zusammen, auch durch Tore und Hallen.
 #[test]
 fn every_post_on_the_airfield_is_reachable_from_the_base() {
-    let w = world(Config { map: "flugplatz", ..quiet() });
+    let w = world(Config { rotation: on("flugplatz", false), ..quiet() });
     let l = &w.level;
     let base = l.spawns.iter().find(|s| s.stage == 0).unwrap();
     for g in 0..l.guards.len() {
@@ -1025,11 +1030,11 @@ fn every_post_on_the_airfield_is_reachable_from_the_base() {
 
 #[test]
 fn airfield_planes_unlock_with_their_objective_and_take_off() {
-    let w = world(Config { map: "flugplatz", ..quiet() });
+    let w = world(Config { rotation: on("flugplatz", false), ..quiet() });
     let planes: Vec<usize> = (0..w.vehicles.len()).filter(|k| w.vehicles[*k].kind == vehicles::KIND_PLANE).collect();
     assert_eq!(planes.len(), 2);
     for k in planes {
-        let mut w = world(Config { map: "flugplatz", ..quiet() });
+        let mut w = world(Config { rotation: on("flugplatz", false), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let home = w.vehicles[k].home;
         p.place(&mut w, home.x, home.z);
@@ -1050,7 +1055,7 @@ fn airfield_planes_unlock_with_their_objective_and_take_off() {
 
 #[test]
 fn both_airfield_helicopters_are_free_from_the_start() {
-    let mut w = world(Config { map: "flugplatz", ..quiet() });
+    let mut w = world(Config { rotation: on("flugplatz", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let helis: Vec<VehicleSpot> = w.vehicles.iter().filter(|v| v.kind == vehicles::KIND_HELI).map(|v| v.home).collect();
     assert_eq!(helis.len(), 2);
@@ -1081,7 +1086,7 @@ fn hover_damage(w: &mut World, p: &mut Pilot, k: usize, at: V3, ticks: usize) ->
 #[test]
 fn flak_crews_board_before_shooting_at_aircraft() {
     for manned in [true, false] {
-        let mut w = world(Config { map: "flugplatz", ..quiet() });
+        let mut w = world(Config { rotation: on("flugplatz", false), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         w.round.done[2] = true;
         let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
@@ -1104,7 +1109,7 @@ fn flak_crews_board_before_shooting_at_aircraft() {
 #[test]
 fn ordinary_rifle_fire_can_disable_an_emplacement_by_hitting_its_gunner() {
     for (map, kind) in [("coast", vehicles::KIND_CANNON), ("coast", vehicles::KIND_AA), ("flugplatz", vehicles::KIND_FLAK)] {
-        let mut w = world(Config { map, ..quiet() });
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
         let p = Pilot::join(&mut w, "A", Class::Rifle);
         let gun = w.vehicles.iter().position(|v| v.kind == kind).unwrap();
         let at = w.vehicles[gun].pos;
@@ -1125,7 +1130,7 @@ fn ordinary_rifle_fire_can_disable_an_emplacement_by_hitting_its_gunner() {
 
 #[test]
 fn a_player_can_man_the_flak_and_hit_bots() {
-    let mut w = world(Config { map: "flugplatz", ..quiet() });
+    let mut w = world(Config { rotation: on("flugplatz", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_FLAK);
     let muzzle = w.vehicles[k].pos.add(v3(0.0, vehicles::muzzle_height(vehicles::KIND_FLAK), 0.0));
@@ -1173,12 +1178,14 @@ fn home_height(w: &World, k: usize) -> f32 {
 
 #[test]
 fn flusstal_bots_reach_their_posts_and_stay_out_of_the_river() {
-    bots_reach_their_posts("flusstal");
+    bots_reach_their_posts("flusstal", false);
+    bots_reach_their_posts("flusstal", true);
 }
 
 #[test]
 fn airfield_bots_reach_their_posts() {
-    bots_reach_their_posts("flugplatz");
+    bots_reach_their_posts("flugplatz", false);
+    bots_reach_their_posts("flugplatz", true);
 }
 
 /// Voll besetzt an allen Zielen zugleich: niemand bleibt an Zäunen oder Hallen hängen.
@@ -1197,8 +1204,8 @@ fn a_full_airfield_garrison_reaches_every_post() {
     assert!(total >= 40 && guarding + 2 >= total, "nur {guarding} von {total} auf Posten");
 }
 
-fn bots_reach_their_posts(map: &'static str) {
-    let mut w = world(Config { bots: 20, difficulty: 0, map, ..Config::default() });
+fn bots_reach_their_posts(map: &str, back: bool) {
+    let mut w = world(Config { bots: 20, difficulty: 0, rotation: on(map, back), ..Config::default() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     for i in 0..w.soldiers.len() {
         if w.soldiers[i].bot.is_some() {
@@ -1218,7 +1225,7 @@ fn bots_reach_their_posts(map: &'static str) {
 
 #[test]
 fn leaving_a_helicopter_over_the_river_lands_on_the_bank() {
-    let mut w = world(Config { map: "flusstal", ..quiet() });
+    let mut w = world(Config { rotation: on("flusstal", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_HELI);
     let b = w.level.objectives[1].clone();
@@ -1234,7 +1241,7 @@ fn leaving_a_helicopter_over_the_river_lands_on_the_bank() {
 #[test]
 fn a_tank_crosses_every_flusstal_bridge_but_never_hangs_over_the_edge() {
     for bridge in 0..3 {
-        let mut w = world(Config { map: "flusstal", ..quiet() });
+        let mut w = world(Config { rotation: on("flusstal", false), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let k = board(&mut w, &mut p, vehicles::KIND_TANK);
         let d = w.level.decks[bridge];
@@ -1281,7 +1288,7 @@ fn crouch_changes_shot_origin_and_hit_box() {
 
 #[test]
 fn a_crew_shot_down_without_a_free_spot_returns_to_the_base() {
-    let mut w = world(Config { map: "flusstal", ..quiet() });
+    let mut w = world(Config { rotation: on("flusstal", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_HELI);
     w.level.wade = -1000.0; // nirgends ein Platz zum Aussteigen
@@ -1291,7 +1298,7 @@ fn a_crew_shot_down_without_a_free_spot_returns_to_the_base() {
 }
 
 fn free(map: &'static str) -> Config {
-    Config { capture_secs: 1.0, map, free_order: true, difficulty: 0, ..Config::default() }
+    Config { capture_secs: 1.0, rotation: on(map, false), free_order: true, difficulty: 0, ..Config::default() }
 }
 
 #[test]
@@ -1314,7 +1321,7 @@ fn free_order_lets_any_objective_be_taken_and_needs_all_of_them() {
 
 #[test]
 fn ordered_mode_ignores_later_objectives() {
-    let mut w = world(Config { capture_secs: 1.0, map: "flusstal", ..quiet() });
+    let mut w = world(Config { capture_secs: 1.0, rotation: on("flusstal", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     stand_on_objective(&mut w, &mut p, 3);
     p.run(&mut w, 60);
@@ -1379,7 +1386,7 @@ fn free_order_spreads_bots_and_moves_only_the_defeated_garrison() {
 
 #[test]
 fn jumping_on_flusstal_follows_slopes_and_cannot_cross_the_river() {
-    let mut w = world(Config { map: "flusstal", ..quiet() });
+    let mut w = world(Config { rotation: on("flusstal", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let bridge = w.level.objectives[1].clone();
     let ruin = w.level.objectives[2].clone();
@@ -1583,4 +1590,64 @@ fn rockets_explode_on_impact_and_are_not_usable_from_a_seat() {
     p.cmd.shot += 1;
     p.run(&mut w, 5);
     assert_eq!(p.me(&w).charges[1], left);
+}
+
+/// Beendet die Runde und wartet den automatischen Neustart ab.
+fn finish_round(w: &mut World, p: &mut Pilot) {
+    let id = w.round.id;
+    w.round.time_left = 0.0;
+    p.run(w, 30 * 32);
+    assert_eq!(w.round.id, id + 1);
+}
+
+#[test]
+fn the_rotation_changes_side_and_map_and_starts_over() {
+    let rotation = rotation::parse("coast:back,flusstal:once").unwrap();
+    let mut w = world(Config { bots: 6, difficulty: 0, rotation, ..Config::default() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut starts = vec![];
+    for (map, reversed, first_goal) in [("coast", true, "Ostbunker"), ("coast", false, "Strandkopf"), ("flusstal", false, "Dorf"), ("coast", true, "Ostbunker")] {
+        assert_eq!((w.leg().id(), w.leg().reversed), (map, reversed));
+        assert_eq!(w.level.objectives[0].name, first_goal);
+        assert_eq!((w.round.phase, w.round.stage, w.round.stages), (round::Phase::Play, 0, w.level.objectives.len()));
+        let at = p.me(&w).pos;
+        assert!(p.me(&w).alive && w.level.spawns.iter().any(|s| s.stage == 0 && (s.x - at.x).hypot(s.z - at.z) < 1.0), "{map}: nicht in der Basis");
+        assert_eq!(w.soldiers.iter().filter(|s| s.bot.is_some()).count(), 6);
+        assert!(w.snapshot_for(p.id).unwrap().len() <= MAX_PACKET);
+        starts.push((at.x, at.z));
+        // Wer beim Wechsel im Fahrzeug sitzt, steht danach draußen.
+        let k = w.vehicles.iter().position(|v| v.alive && !v.home.defender).unwrap();
+        let at = w.vehicles[k].pos;
+        p.place(&mut w, at.x, at.z);
+        let i = p.i(&w);
+        w.soldiers[i].pos.y = at.y;
+        assert!(w.board_vehicle(i, k));
+        finish_round(&mut w, &mut p);
+        assert!(p.me(&w).vehicle.is_none() && w.vehicles.iter().all(|v| !v.occupied()));
+    }
+    assert!((starts[0].0 - starts[1].0).hypot(starts[0].1 - starts[1].1) > 200.0, "die Seiten liegen auseinander");
+}
+
+#[test]
+fn joining_an_empty_server_keeps_the_current_round_of_the_rotation() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    finish_round(&mut w, &mut p);
+    assert!(w.leg().reversed, "ohne Angabe folgt die Gegenrichtung");
+    w.remove_human(p.id);
+    Pilot::join(&mut w, "B", Class::Rifle);
+    assert!(w.leg().reversed && w.round.playing());
+}
+
+#[test]
+fn the_inland_plane_takes_off_towards_the_sea() {
+    let mut w = world(Config { rotation: on("coast", true), ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+    p.cmd.yaw = w.vehicles[k].yaw;
+    p.cmd.pitch = 0.2;
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 30 * 6);
+    let v = &w.vehicles[k];
+    assert!(v.alive && v.pos.y - w.level.height(v.pos.x, v.pos.z) > 8.0, "{:?}", v.pos);
 }

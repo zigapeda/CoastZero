@@ -7,14 +7,16 @@ use crate::math::{ray_aabb, v3, V3};
 pub struct MapInfo {
     pub id: &'static str,
     pub title: &'static str,
+    /// Startseiten der Menschen: vorwärts und in Gegenrichtung.
+    pub sides: [&'static str; 2],
     pub text: &'static str,
 }
 
 /// Die erste Map ist der Standard. Neue Maps: Datei nach client/level/ legen und hier eintragen.
 pub const MAPS: &[MapInfo] = &[
-    MapInfo { id: "coast", title: "Küste – Trägerverband und Festung Möwenkopf", text: include_str!("../../client/level/coast.txt") },
-    MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", text: include_str!("../../client/level/flusstal.txt") },
-    MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", text: include_str!("../../client/level/flugplatz.txt") },
+    MapInfo { id: "coast", title: "Küste – Trägerverband und Festung Möwenkopf", sides: ["Flugzeugträger", "Festland"], text: include_str!("../../client/level/coast.txt") },
+    MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flusstal.txt") },
+    MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flugplatz.txt") },
 ];
 
 /// So viele Ziele passen in Rundenstatus und Snapshot.
@@ -143,11 +145,17 @@ impl Level {
     }
 
     pub fn named(id: &str) -> Option<Level> {
-        let map = MAPS.iter().find(|m| m.id == id)?;
-        Some(Level::parse(map.text).expect("eingebautes Level ist ungültig"))
+        MAPS.iter().position(|m| m.id == id).map(|map| Level::load(map, false))
     }
 
-    pub fn parse(text: &str) -> Result<Level, String> {
+    /// `map` ist der Index in `MAPS`; `reversed` lässt die Menschen auf der Gegenseite beginnen.
+    pub fn load(map: usize, reversed: bool) -> Level {
+        Level::parse(MAPS[map].text, reversed).expect("eingebautes Level ist ungültig")
+    }
+
+    /// Zeilen mit `fwd` oder `rev` davor gelten nur in dieser Richtung. Die Zielnummern der Datei
+    /// zählen immer vorwärts; in Gegenrichtung ist das letzte Ziel der Datei das erste.
+    pub fn parse(text: &str, reversed: bool) -> Result<Level, String> {
         let mut l = Level {
             xmin: -100.0,
             xmax: 100.0,
@@ -174,7 +182,16 @@ impl Level {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let p: Vec<&str> = line.split_whitespace().collect();
+            let mut p: Vec<&str> = line.split_whitespace().collect();
+            let only = matches!(p[0], "fwd" | "rev").then(|| p.remove(0) == "rev");
+            if p.is_empty() {
+                return Err(format!("Zeile {}: nach fwd oder rev fehlt der Eintrag", n + 1));
+            }
+            // Start und Nachschub liegen je Richtung woanders und gelten ohne Zusatz nur vorwärts.
+            let one_way = matches!(p[0], "spawn" | "botspawn");
+            if only.or(one_way.then_some(false)).is_some_and(|rev| rev != reversed) {
+                continue;
+            }
             let num = |i: usize| -> Result<f32, String> {
                 p.get(i)
                     .and_then(|s| s.parse::<f32>().ok())
@@ -246,10 +263,19 @@ impl Level {
         if l.vehicles.iter().any(|v| v.needs.is_some_and(|k| k >= l.objectives.len())) {
             return Err("Fahrzeug hängt an einem unbekannten Ziel".into());
         }
+        if l.spawns.iter().chain(&l.bot_spawns).chain(&l.guards).any(|s| s.stage >= l.objectives.len()) {
+            return Err("spawn, botspawn oder guard hängt an einem unbekannten Ziel".into());
+        }
+        if reversed {
+            l.reverse();
+        }
         for stage in 0..l.objectives.len() {
-            if [&l.spawns, &l.bot_spawns, &l.guards].iter().any(|list| !list.iter().any(|s| s.stage == stage)) {
-                return Err(format!("Ziel {stage}: spawn, botspawn oder guard fehlt"));
+            if [&l.bot_spawns, &l.guards].iter().any(|list| !list.iter().any(|s| s.stage == stage)) {
+                return Err(format!("Ziel {stage}: botspawn oder guard fehlt"));
             }
+        }
+        if !l.spawns.iter().any(|s| s.stage == 0) {
+            return Err("spawn für den Start fehlt".into());
         }
         for (cx, cz, sx, sz, h, clearance) in boxes {
             let base = l.height(cx, cz);
@@ -264,6 +290,25 @@ impl Level {
             });
         }
         Ok(l)
+    }
+
+    /// Dreht die Reihenfolge der Ziele um; die Posten blicken dann dorthin, woher der Angriff kommt.
+    fn reverse(&mut self) {
+        let last = self.objectives.len() - 1;
+        self.objectives.reverse();
+        for s in self.spawns.iter_mut().chain(&mut self.bot_spawns).chain(&mut self.guards) {
+            s.stage = last - s.stage;
+        }
+        for goal in self.vehicles.iter_mut().filter_map(|v| v.needs.as_mut()) {
+            *goal = last - *goal;
+        }
+        let base: Vec<Spot> = self.spawns.iter().copied().filter(|s| s.stage == 0).collect();
+        let n = base.len().max(1) as f32;
+        let start = (base.iter().map(|s| s.x).sum::<f32>() / n, base.iter().map(|s| s.z).sum::<f32>() / n);
+        for g in &mut self.guards {
+            let (x, z) = if g.stage == 0 { start } else { (self.objectives[g.stage - 1].x, self.objectives[g.stage - 1].z) };
+            g.yaw = (g.x - x).atan2(g.z - z);
+        }
     }
 
     /// Begehbare Höhe: Gelände oder Brücke darüber.
@@ -443,10 +488,38 @@ impl Level {
 mod tests {
     use super::*;
 
+    fn both_directions() -> impl Iterator<Item = (&'static MapInfo, Level)> {
+        MAPS.iter().enumerate().flat_map(|(k, m)| [false, true].map(|reversed| (m, Level::load(k, reversed))))
+    }
+
+    #[test]
+    fn the_other_direction_swaps_the_start_and_the_order() {
+        for (k, m) in MAPS.iter().enumerate() {
+            let (there, back) = (Level::load(k, false), Level::load(k, true));
+            let names = |l: &Level| l.objectives.iter().map(|o| o.name.clone()).collect::<Vec<_>>();
+            let mut order = names(&back);
+            order.reverse();
+            assert_eq!(names(&there), order);
+            assert_eq!(there.hash, back.hash);
+            for l in [&there, &back] {
+                let gap = |x: f32, z: f32| l.spawns.iter().filter(|s| s.stage == 0).map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
+                assert!(l.objectives.iter().all(|o| gap(o.x, o.z) > 70.0), "{}: Start zu nah an einem Ziel", m.id);
+                assert!(l.vehicles.iter().any(|v| v.kind == 1 && !v.defender && gap(v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
+                for g in &l.guards {
+                    let o = &l.objectives[g.stage];
+                    assert!((g.x - o.x).hypot(g.z - o.z) < 95.0, "{}: Posten am falschen Ziel", m.id);
+                }
+                for s in &l.bot_spawns {
+                    let o = &l.objectives[s.stage];
+                    assert!((s.x - o.x).hypot(s.z - o.z) > 40.0, "{}: Nachschub auf dem Ziel: {} {}", m.id, s.x, s.z);
+                }
+            }
+        }
+    }
+
     #[test]
     fn level_parses_and_is_playable() {
-        for m in MAPS {
-            let l = Level::named(m.id).unwrap();
+        for (m, l) in both_directions() {
             for s in l.spawns.iter().chain(&l.bot_spawns).chain(&l.guards) {
                 assert!(!l.overlaps_block(s.x, s.z, BODY_HALF), "{}: Punkt in Quader: {} {}", m.id, s.x, s.z);
                 assert!(!l.too_deep(s.x, s.z), "{}: Punkt im Wasser: {} {}", m.id, s.x, s.z);

@@ -4,6 +4,7 @@ extends Node
 const Graphics = preload("res://scripts/graphics.gd")
 const LanBrowser = preload("res://scripts/lan_browser.gd")
 const HostedServer = preload("res://scripts/hosted_server.gd")
+const HostMenu = preload("res://scripts/host_menu.gd")
 const SETTINGS := "user://settings.cfg"
 
 var _options := {}
@@ -160,31 +161,25 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 	_ip.text_submitted.connect(_connect_to)
 	direct.add_child(join)
 
-	column.add_child(_label("Eigenes Spiel hosten"))
-	var host_row := HBoxContainer.new()
-	column.add_child(host_row)
-	var map := OptionButton.new()
-	for title: String in LevelData.TITLES.values():
-		map.add_item(title)
-	host_row.add_child(map)
-	var mode := OptionButton.new()
-	mode.add_item("Reihenfolge")
-	mode.add_item("Frei")
-	host_row.add_child(mode)
-	var host := Button.new()
-	host.text = "Server starten & beitreten"
-	host.pressed.connect(func() -> void:
-		host.disabled = true
-		await _start_host(LevelData.TITLES.keys()[map.selected], ["ordered", "free"][mode.selected])
-		host.disabled = false)
-	host_row.add_child(host)
+	var host := HostMenu.new(config.get_value("host", "rotation", ""), config.get_value("host", "mode", "ordered"))
+	host.host_requested.connect(func(rotation: String, mode: String) -> void:
+		var saved := ConfigFile.new()
+		saved.load(SETTINGS)
+		saved.set_value("host", "rotation", rotation)
+		saved.set_value("host", "mode", mode)
+		saved.save(SETTINGS)
+		host.set_busy(true)
+		await _start_host(rotation, mode)
+		host.set_busy(false))
+	column.add_child(host)
 
 
-func _start_host(map: String, mode: String) -> void:
+## rotation: eine Map oder die ganze Mapreihenfolge, wie sie `--map` des Servers erwartet.
+func _start_host(rotation: String, mode: String) -> void:
 	if _game != null or _starting_host:
 		return
 	var port := LanBrowser.DEFAULT_PORT
-	var error := _hosted.start(map, mode, port)
+	var error := _hosted.start(rotation, mode, port)
 	if not error.is_empty():
 		_message.text = error
 		return
