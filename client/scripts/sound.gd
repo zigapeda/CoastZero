@@ -172,7 +172,7 @@ func on_event(e: Dictionary, game: Game) -> void:
 			elif e.b == 2:
 				key = "flak"
 				_world("flakburst", e.to, -7.0, _rng.randf_range(0.88, 1.12))
-			elif shooter.get("seated", false) or (mine and game.me.in_vehicle):
+			elif shooter.get("seated", false) and shooter.seat == Game.gunner_seat(game.latest.vehicles.get(shooter.vehicle, {}).get("type", 0)):
 				key = "mg"
 			elif shooter.get("slot", 0) == 1:
 				key = "pistol"

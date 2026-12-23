@@ -1,4 +1,4 @@
-# Protokoll (Version 11)
+# Protokoll (Version 12)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.

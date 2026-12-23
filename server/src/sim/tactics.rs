@@ -392,7 +392,7 @@ impl World {
             return false;
         };
         if at.sub(pos).len_xz() > reach {
-            self.bot_walk(i, at.x, at.z, reach);
+            self.bot_walk_straight(i, at.x, at.z, reach);
             return true;
         }
         if matches!(job, Job::Heal(_)) {

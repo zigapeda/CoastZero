@@ -10,12 +10,14 @@ const FENCE := 14
 ## Panzersperre aus einem `box`-Quader; ohne eigenen Quader gezeichnet
 const BOX_HEDGEHOG := 16
 ## Bauteile der Maps mit Etagen (`solid` und `deco`), Reihenfolge wie in tools/make_stadt.gd
-enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK}
+enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST, POST}
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
 	"k": Color("45454b"), "l": Color("7d7c81"), "t": Color("5d5c61"), "r": Color("77736b")}
 const BORDER := 80.0
+## Halbe Kante des Quadrats um einen Trichter, in Radien
+const CRATER_REACH := 2.25
 
 var level: LevelData
 var flags: Array[Dictionary] = []
@@ -23,6 +25,7 @@ var _batch: Models.Batch
 var _masonry: Models.Batch
 var _scars := RandomNumberGenerator.new()
 var _hedgehogs: Array[Transform3D] = []
+var _sacks: Array[Transform3D] = []
 
 
 func build(data: LevelData) -> void:
@@ -48,6 +51,7 @@ func build(data: LevelData) -> void:
 	_batch.commit(self)
 	_masonry.commit(self, Models.brick_material())
 	_place_hedgehogs()
+	_place_sacks()
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	Models.bake(scenery, [], true)
 	for o in level.objectives:
@@ -248,6 +252,10 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 			_batch.box(size, c, "sandbag")
 		WRECK:
 			_wreck(lo, hi)
+		POST:
+			_batch.box(size, c, "wood")
+		NEST:
+			_nest(Vector3(c.x, lo.y, c.z), deg_to_rad(look.side.to_float()))
 		_:
 			# Lieber falsch gefärbt als eine unsichtbare Wand
 			_batch.box(size, c, "facade")
@@ -311,6 +319,42 @@ func _place_hedgehogs() -> void:
 		node.multimesh = many
 		add_child(node)
 		model.free()
+
+
+## MG-Stellung: Bogen aus drei Lagen Sandsäcken, vorn geschlossen und hinten offen. Das MG selbst
+## kommt als Geschütz vom Server; die Kollision steht als "c"-Quader in der Map.
+func _nest(at: Vector3, yaw: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(at.x * 8.0) + 1944
+	for layer in 3:
+		var reach := deg_to_rad([102.0, 96.0, 80.0][layer])
+		var count: int = [10, 9, 8][layer]
+		for i in count:
+			var a := yaw + lerpf(-reach, reach, (i + 0.5) / count) + rng.randf_range(-0.03, 0.03)
+			var r := 1.9 + rng.randf_range(-0.05, 0.05)
+			var spot := at + Vector3(-sin(a) * r, 0.15 + layer * 0.27, -cos(a) * r)
+			var turn := Basis.from_euler(Vector3(rng.randf_range(-0.08, 0.08), a + rng.randf_range(-0.12, 0.12), rng.randf_range(-0.07, 0.07)))
+			_sacks.append(Transform3D(turn * Basis.from_scale(Vector3(0.76, 0.34, 0.5)), spot))
+	# An den Enden sind ein paar Säcke heruntergerutscht.
+	for side: float in [-1.0, 1.0]:
+		var a := yaw + side * deg_to_rad(112.0)
+		_sacks.append(Transform3D(Basis.from_euler(Vector3(0.0, a + 1.2, 0.12 * side)) * Basis.from_scale(Vector3(0.76, 0.3, 0.5)), at + Vector3(-sin(a) * 2.2, 0.14, -cos(a) * 2.2)))
+
+
+func _place_sacks() -> void:
+	if _sacks.is_empty():
+		return
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.use_colors = true
+	many.mesh = Models.sack()
+	many.instance_count = _sacks.size()
+	for i in _sacks.size():
+		many.set_instance_transform(i, _sacks[i])
+		many.set_instance_color(i, (Models.COLORS.burlap as Color).darkened(0.16 * absf(sin(i * 2.7))))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = many
+	add_child(node)
 
 
 ## Ausgebranntes Fahrzeug: Wagenkasten, dunkles Fensterband, Dach und Räder.
@@ -428,6 +472,18 @@ func _grid_terrain() -> void:
 		zs.append(level.grid_origin.y + i * level.grid_cell)
 	xs.append(level.xmax + BORDER)
 	zs.append(level.zmax + BORDER)
+	# Rund um Trichter bleibt ein Quadrat frei, das `_craters` füllt.
+	var holes: Array[Rect2] = []
+	for c in level.craters:
+		var half := c.z * CRATER_REACH
+		holes.append(Rect2(c.x - half, c.y - half, half * 2.0, half * 2.0))
+		for side: float in [-half, half]:
+			if not xs.has(c.x + side):
+				xs.append(c.x + side)
+			if not zs.has(c.y + side):
+				zs.append(c.y + side)
+	xs.sort()
+	zs.sort()
 	var extent := Vector2(level.xmax - level.xmin, level.zmax - level.zmin)
 	var points := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -443,6 +499,9 @@ func _grid_terrain() -> void:
 	for j in zs.size() - 1:
 		for i in row - 1:
 			var a := j * row + i
+			var middle := Vector2(xs[i] + xs[i + 1], zs[j] + zs[j + 1]) / 2.0
+			if holes.any(func(h: Rect2) -> bool: return h.has_point(middle)):
+				continue
 			for t: Array in [[a, a + 1, a + row], [a + 1, a + row + 1, a + row]]:
 				var normal := (points[t[2]] - points[t[0]]).cross(points[t[1]] - points[t[0]]).normalized()
 				for v: int in t:
@@ -456,10 +515,12 @@ func _grid_terrain() -> void:
 	data[Mesh.ARRAY_TEX_UV] = tex
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-	mesh.surface_set_material(0, Models.Surfaces.ground(ImageTexture.create_from_image(_paint_image()), level.paint, level.paint_size))
+	var mat := Models.Surfaces.ground(ImageTexture.create_from_image(_paint_image()), level.paint, level.paint_size)
+	mesh.surface_set_material(0, mat)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	add_child(mi)
+	_craters(mat, extent)
 
 	if Array(level.grid).min() > 0.0:
 		return  # Stadt ohne Wasser; den Rand bilden Häuser
@@ -475,6 +536,98 @@ func _grid_terrain() -> void:
 			var y := level.ground(at.x, at.y)
 			if y > 0.0:
 				Models.box(self, Vector3(0.3, 2.0, 0.3), Vector3(at.x, y + 1.0, at.y), "roof")
+
+
+## Granattrichter: Mulde aus aufgerissener Erde, darum rußgeschwärzte Straße und Asphaltbrocken.
+func _craters(road: Material, extent: Vector2) -> void:
+	if level.craters.is_empty():
+		return
+	const AROUND := 32
+	const RINGS := [0.0, 0.3, 0.55, 0.78, 0.94, 1.08, 1.25, 1.5, 1.85]
+	const INNER := 5
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1916
+	var soil := SurfaceTool.new()
+	soil.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var street := SurfaceTool.new()
+	street.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var debris := Node3D.new()
+	add_child(debris)
+	for c in level.craters:
+		var points: Array[PackedVector3Array] = []
+		var shades: Array[PackedFloat32Array] = []
+		# Rußstreifen strahlen unterschiedlich weit aus.
+		var streak := PackedFloat32Array()
+		for i in AROUND:
+			streak.append(rng.randf_range(0.0, 1.0))
+		for k in RINGS.size() + 1:
+			var line := PackedVector3Array()
+			var shade := PackedFloat32Array()
+			for i in AROUND:
+				var a := i * TAU / AROUND
+				var way := Vector2(cos(a), sin(a))
+				var r: float
+				if k < RINGS.size():
+					r = c.z * RINGS[k]
+					if k > 0:
+						r *= rng.randf_range(0.9, 1.08)
+				else:  # Rand des Quadrats, bündig mit der übrigen Straße
+					r = c.z * CRATER_REACH / maxf(absf(way.x), absf(way.y))
+				var x := c.x + way.x * r
+				var z := c.y + way.y * r
+				line.append(Vector3(x, level.ground(x, z), z))
+				var soot: float = 0.0 if k < INNER else [0.72, 0.68, 0.6, 0.45, 0.0][k - INNER]
+				shade.append(1.0 - soot * (0.3 + 0.7 * streak[i] if k > INNER else 1.0))
+			points.append(line)
+			shades.append(shade)
+		for k in RINGS.size():
+			for i in AROUND:
+				var n := (i + 1) % AROUND
+				var inside := k + 1 < INNER
+				var tool := soil if inside else street
+				var tint := Color("352b24").lerp(Color("6a5443"), (RINGS[k] as float) * rng.randf_range(0.75, 1.1)) if inside else Color.WHITE
+				if k + 2 == INNER:
+					tint = Color("4b4844").lightened(rng.randf_range(0.0, 0.1))
+				for t: Array in [[[k, i], [k + 1, i], [k + 1, n]], [[k, i], [k + 1, n], [k, n]]]:
+					var p: Vector3 = points[t[0][0]][t[0][1]]
+					var q: Vector3 = points[t[1][0]][t[1][1]]
+					var s: Vector3 = points[t[2][0]][t[2][1]]
+					var normal := (q - p).cross(s - p)
+					if normal.length() < 0.00001:
+						continue
+					# Oberseite nach oben; Godot zeichnet Dreiecke im Uhrzeigersinn.
+					var up := normal.normalized() * signf(normal.y)
+					for id: Array in (t if normal.y < 0.0 else [t[0], t[2], t[1]]):
+						var at: Vector3 = points[id[0]][id[1]]
+						tool.set_normal(up)
+						tool.set_uv(Vector2((at.x - level.xmin) / extent.x, (at.z - level.zmin) / extent.y))
+						var dark: float = shades[id[0]][id[1]]
+						tool.set_color(tint if inside else Color(dark, dark, dark))
+						tool.add_vertex(at)
+		# Aufgebrochene Platten am Rand, weiter draußen und in der Mulde kleine Brocken
+		for i in 9:
+			var a := rng.randf() * TAU
+			var r := c.z * rng.randf_range(0.92, 1.25)
+			var at := Vector3(c.x + cos(a) * r, 0, c.y + sin(a) * r)
+			at.y = level.ground(at.x, at.z) + 0.02
+			var plate := Models.box(debris, Vector3(rng.randf_range(0.2, 0.55), 0.09, rng.randf_range(0.2, 0.7)), at, "asphalt" if i % 4 > 0 else "rubble")
+			plate.basis = Basis(Vector3.UP, -a + rng.randf_range(-0.7, 0.7)) * Basis(Vector3.BACK, rng.randf_range(0.2, 0.55))
+		for i in 14:
+			var a := rng.randf() * TAU
+			var r := c.z * (rng.randf_range(0.1, 0.7) if i < 4 else rng.randf_range(1.2, 2.1))
+			var size := rng.randf_range(0.08, 0.22)
+			var at := Vector3(c.x + cos(a) * r, 0, c.y + sin(a) * r)
+			at.y = level.ground(at.x, at.z) + size * 0.25
+			var lump := Models.box(debris, Vector3(size, size * 0.7, size * 0.8), at, "asphalt" if i % 3 > 0 else "rubble")
+			lump.rotation = Vector3(rng.randf_range(-0.3, 0.3), a, rng.randf_range(-0.3, 0.3))
+	Models.bake(debris)
+	var mesh := soil.commit()
+	mesh.surface_set_material(0, Models._vertex_color_material())
+	street.commit(mesh)
+	mesh.surface_set_material(1, road)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	add_child(mi)
 
 
 func _paint_image() -> Image:
@@ -503,7 +656,7 @@ func _decks(scenery: Node3D) -> void:
 		var stone := width > 10.0
 		var root := Models.pivot(scenery, Vector3(d.x, d.y, d.z))
 		root.rotation.y = -d.angle
-		if d.style in ["carrier", "warship"]:
+		if d.hull:
 			_ship(root, length, width, d.style == "carrier")
 			continue
 		Models.box(root, Vector3(length, 0.6, width), Vector3(0, -0.3, 0), "stone" if stone else "wood")
@@ -527,9 +680,10 @@ func _decks(scenery: Node3D) -> void:
 
 func _ship(root: Node3D, length: float, width: float, carrier: bool) -> void:
 	Models.box(root, Vector3(length, 0.5, width), Vector3(0, -0.25, 0), "asphalt" if carrier else "steel")
-	Models.box(root, Vector3(length * 0.91, 2.0, width * 0.9), Vector3(0, -1.45, 0), "steel")
-	Models.box(root, Vector3(length * 0.83, 1.0, width * 0.75), Vector3(0, -2.72, 0), "enemy_dark")
-	Models.box(root, Vector3(length * 0.77, 1.8, width * 0.64), Vector3(0, -3.9, 0), "dark")
+	# Die Bordwand steht fast senkrecht unter der Deckkante, genau dort hält der Rumpf Schwimmer auf.
+	Models.box(root, Vector3(length - 0.4, 2.0, width - 0.4), Vector3(0, -1.45, 0), "steel")
+	Models.box(root, Vector3(length - 0.6, 1.0, width - 0.6), Vector3(0, -2.72, 0), "enemy_dark")
+	Models.box(root, Vector3(length * 0.93, 1.8, width * 0.86), Vector3(0, -3.9, 0), "dark")
 	for side: float in [-1.0, 1.0]:
 		Models.box(root, Vector3(length - 2, 0.035, 0.16), Vector3(0, 0.02, side * (width / 2 - 0.85)), "white")
 		for i in int(length / 6):

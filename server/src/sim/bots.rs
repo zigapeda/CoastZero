@@ -290,13 +290,27 @@ impl World {
         match foe {
             Foe::Soldier(id) => {
                 let s = &self.soldiers[self.index_of(id)?];
-                (s.alive && !self.protected_occupant(s)).then(|| s.chest())
+                (s.alive && !self.aboard(s)).then(|| s.chest())
             }
             Foe::Vehicle(v) => {
                 let vehicle = &self.vehicles[v];
                 (vehicle.alive && self.vehicle_team(v) == Some(TEAM_PLAYERS)).then(|| vehicle.aim_point())
             }
         }
+    }
+
+    /// Jeder dritte Bot zielt bei offenen Fahrzeugen auf die Insassen statt auf den Rumpf,
+    /// knapp über die Bordwand und reihum auf einen anderen.
+    fn crew_point(&self, bot: u8, foe: Foe) -> Option<V3> {
+        let Foe::Vehicle(k) = foe else { return None };
+        let v = &self.vehicles[k];
+        if bot % 3 != 0 || !v.alive || !vehicles::open_crew(v.kind) || self.vehicle_team(k) != Some(TEAM_PLAYERS) {
+            return None;
+        }
+        let crew: Vec<u8> = v.seats.iter().flatten().copied().collect();
+        let turn = bot as usize / 3 + self.tick as usize / 90;
+        let s = &self.soldiers[self.index_of(crew[turn % crew.len()])?];
+        Some(s.pos.add(v3(0.0, if s.crouching { 1.1 } else { 1.25 }, 0.0)))
     }
 
     /// Am Sammelpunkt unbehelligt, solange der Mensch nicht schießt.
@@ -310,7 +324,7 @@ impl World {
     fn sensed(&self, i: usize) -> Option<V3> {
         let pos = self.soldiers[i].pos;
         self.soldiers.iter()
-            .filter(|o| o.exposed && o.alive && o.team == TEAM_PLAYERS && !self.protected_occupant(o) && !self.sheltered(o))
+            .filter(|o| o.exposed && o.alive && o.team == TEAM_PLAYERS && !self.aboard(o) && !self.sheltered(o))
             .map(|o| (o.pos.sub(pos).len(), o.chest()))
             .filter(|(d, _)| *d < LEASH)
             .min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1)
@@ -326,7 +340,7 @@ impl World {
         let view = if s.class == Class::Sniper { SNIPER_VIEW_RANGE } else { VIEW_RANGE };
         let mut found: Vec<(f32, Foe, V3)> = vec![];
         for o in &self.soldiers {
-            if o.team != TEAM_PLAYERS || !o.alive || self.protected_occupant(o) || self.sheltered(o) {
+            if o.team != TEAM_PLAYERS || !o.alive || self.aboard(o) || self.sheltered(o) {
                 continue;
             }
             let p = o.chest();
@@ -503,7 +517,7 @@ impl World {
             {
                 return None;
             }
-            self.nav.to_berth(id, pos.x, pos.z).map(|step| (distance, id, step))
+            self.nav.to_berth(id, pos).map(|step| (distance, id, step))
         }).min_by(|a, b| a.0.total_cmp(&b.0));
         let Some((_, id, (x, z))) = choice else { return false };
         if self.board_vehicle(i, id) {
@@ -511,7 +525,7 @@ impl World {
             b.stuck_t = 0.0;
             b.stuck_pos = self.vehicles[id].pos;
         } else {
-            self.bot_walk(i, x, z, 0.6);
+            self.bot_walk(i, x, z, if self.level.solids.boxes.is_empty() { 0.6 } else { 0.1 });
         }
         true
     }
@@ -535,6 +549,7 @@ impl World {
         let in_arc = match kind {
             vehicles::KIND_CANNON => (-0.45..=0.35).contains(&pitch),
             vehicles::KIND_AA => (-0.15..=1.3).contains(&pitch),
+            vehicles::KIND_MG => (vehicles::MG_ARC.0..=vehicles::MG_ARC.1).contains(&pitch),
             KIND_TANK => (-0.2..=0.45).contains(&pitch),
             _ => true,
         };
@@ -565,7 +580,16 @@ impl World {
         b.reaction -= DT;
         b.pause -= DT;
         if armed {
-            b.pause = 0.7;
+            if kind == vehicles::KIND_MG {
+                // Feuerstöße statt Einzelschüssen
+                if b.burst == 0 {
+                    b.burst = 8 + (self.rng.next_u64() % 6) as u8;
+                }
+                b.burst -= 1;
+                b.pause = if b.burst == 0 { self.rng.range(0.9, 1.8) } else { 0.0 };
+            } else {
+                b.pause = 0.7;
+            }
         }
         if !advancing || pos.sub(b.stuck_pos).len_xz() > 2.0 {
             b.stuck_t = 0.0;
@@ -581,6 +605,13 @@ impl World {
             b.stuck_t = 0.0;
             return;
         }
+        let (aim, pitch) = if kind == vehicles::KIND_MG {
+            let turret = self.vehicles[k].turret_yaw;
+            let shake = if armed { 0.03 } else { 0.0 };
+            (turn_towards(turret, aim, 2.5 * DT) + self.rng.range(-shake, shake), pitch + self.rng.range(-shake, shake))
+        } else {
+            (aim, pitch)
+        };
         self.drive_input(k, controls, aim, pitch, armed);
         let s = &mut self.soldiers[i];
         s.yaw = aim;
@@ -591,7 +622,7 @@ impl World {
         let s = &self.soldiers[i];
         let (pos, id, yaw) = (s.pos, s.id, s.yaw);
         let b = s.bot.as_ref().unwrap();
-        let point = b.foe.and_then(|f| self.foe_point(f));
+        let point = b.foe.and_then(|f| self.crew_point(id, f).or_else(|| self.foe_point(f)));
         let (foe, unseen) = (b.foe, b.unseen_t);
         let (Some(point), Some(foe)) = (point, foe) else {
             let b = self.soldiers[i].bot.as_mut().unwrap();
@@ -617,7 +648,7 @@ impl World {
             let floor = if self.level.solids.boxes.is_empty() {
                 (!self.level.too_deep(x, z)).then(|| self.level.height(x, z))
             } else {
-                self.level.walk_clear(pos, x, z).filter(|y| !self.leaves_net(pos, v3(x, *y, z)))
+                self.level.walk_clear(pos, x, z).filter(|y| self.nav.has_node(v3(x, *y, z)))
             };
             if let Some(y) = floor {
                 self.soldiers[i].pos = v3(x, y, z);
@@ -710,6 +741,17 @@ impl World {
         false
     }
 
+    /// Wie `bot_walk`, aber abseits des Wegenetzes geplant: Geradeaus ginge es auch in
+    /// Fensteröffnungen, aus denen kein Weg zurückführt.
+    pub fn bot_walk_straight(&mut self, i: usize, x: f32, z: f32, reach: f32) -> bool {
+        let from = self.soldiers[i].pos;
+        let there = self.bot_walk(i, x, z, reach);
+        if self.nav.has_node(from) && !self.nav.has_node(self.soldiers[i].pos) {
+            self.soldiers[i].pos = from;
+        }
+        there
+    }
+
     fn bot_search(&mut self, i: usize) {
         let s = &self.soldiers[i];
         let b = s.bot.as_ref().unwrap();
@@ -721,7 +763,7 @@ impl World {
         let arrived = if leashed || gunner || t > 7.0 {
             true
         } else if t > 0.8 {
-            self.bot_walk(i, target.x, target.z, 0.6)
+            self.bot_walk_straight(i, target.x, target.z, 0.6)
         } else {
             false
         };

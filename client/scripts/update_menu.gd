@@ -3,8 +3,6 @@ extends HBoxContainer
 const REPO := "zigapeda/CoastZero"
 const API := "https://api.github.com/repos/" + REPO + "/releases/latest"
 const RELEASES := "https://github.com/" + REPO + "/releases"
-const PACK_DESKTOP := "CoastZero-4.8-Windows-Linux.pck"
-const PACK_MACOS := "CoastZero-4.8-macOS.pck"
 const Store = preload("res://scripts/update_store.gd")
 const FullUpdate = preload("res://scripts/full_update.gd")
 
@@ -13,10 +11,6 @@ var button := Button.new()
 var current := str(ProjectSettings.get_setting(Store.VERSION))
 var pending := ""
 var _full: FullUpdate
-
-
-static func pack_name() -> String:
-	return PACK_MACOS if OS.get_name() == "macOS" else PACK_DESKTOP
 
 
 static func enabled() -> bool:
@@ -44,10 +38,6 @@ func _ready() -> void:
 
 
 func _check() -> void:
-	if pending == "restart":
-		OS.set_restart_on_exit(true)
-		get_tree().quit()
-		return
 	if pending == "install":
 		if _full.request_install():
 			get_tree().quit()
@@ -69,7 +59,7 @@ func _check() -> void:
 func _request(url: String, limit: int, file := "") -> Dictionary:
 	var http := HTTPRequest.new()
 	add_child(http)
-	http.timeout = 10 if file.is_empty() else 120
+	http.timeout = 10 if file.is_empty() else 600
 	http.body_size_limit = limit
 	http.download_file = file
 	http.accept_gzip = false
@@ -98,23 +88,8 @@ func _fetch() -> void:
 		status.text = "v" + current + " · Aktuell"
 		return
 	var assets: Array = release.get("assets", [])
-	var pack := pack_name()
-	var digest := _asset_sha(assets, pack)
-	if not digest.is_empty():
-		status.text = "Lade v" + version + " …"
-		var temp := Store.INDEX + "." + str(OS.get_process_id()) + ".part"
-		var result := await _request(_asset_url(tag, pack), 268435456, temp)
-		if result.is_empty() or not Store.stage(temp, version, digest):
-			DirAccess.remove_absolute(temp)
-			status.text = "Update fehlgeschlagen · v" + current
-			return
-		status.text = "v" + version + " bereit"
-		button.text = "Neu starten"
-		pending = "restart"
-		return
-
 	var archive := FullUpdate.archive_name()
-	digest = _asset_sha(assets, archive)
+	var digest := _asset_sha(assets, archive)
 	if not digest.is_empty():
 		_full = FullUpdate.new()
 		status.text = "Lade Client v" + version + " …"

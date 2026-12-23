@@ -22,17 +22,14 @@ macOS (Universal), Windows x64 oder Linux x64 herunterladen und vollständig ent
 Alle Release-Clients können ein Spiel hosten. Für den Dedicated-Betrieb gibt es Server-Archive
 für macOS und Linux (x64 und ARM64) sowie Windows x64. Für einen Raspberry Pi ist ein 64-Bit-Linux erforderlich.
 Windows und Linux erscheinen zuerst. Sobald der macOS-Build fertig ist, werden seine Archive
-und das Update-Paket demselben Release hinzugefügt.
+demselben Release hinzugefügt.
 
 Die Lobby prüft bei jedem Start einer veröffentlichten Version das neueste stabile
-GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt das Update-Paket für das eigene
-System automatisch und vergleicht seine SHA-256-Prüfsumme mit den GitHub-Metadaten.
-Ältere Clients, die noch das gemeinsame Paket `CoastZero-4.8.pck` erwarten, benötigen
-einmalig das vollständige Client-Archiv. **Neu starten** aktiviert das Update, sonst gilt es beim nächsten Start.
-Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updates und mit dem
-ursprünglichen Spielpaket `-- --no-update` an die ausführbare Datei anhängen.
-Wenn für ein Release kein passendes PCK vorliegt, lädt der Updater das vollständige Client-Archiv.
-Er prüft die Prüfsumme und entpackt das Archiv im Installationsordner oder neben der macOS-App.
+GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt immer das vollständige
+Client-Archiv für das eigene System und ersetzt damit Programm und Spieldaten.
+Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updatesuche `-- --no-update` an die
+ausführbare Datei anhängen.
+Der Updater vergleicht die SHA-256-Prüfsumme mit den GitHub-Metadaten und entpackt das Archiv im Installationsordner oder neben der macOS-App.
 **Aktualisieren und neu starten** beendet den Client, tauscht die Spieldateien und startet die neue
 Version. Bestätigt sie ihren Start nicht, wird die bisherige Version wiederhergestellt.
 Die Sicherung eines erfolgreichen Updates liegt im versteckten Ordner `.coastzero-update-…/backup`.
@@ -108,12 +105,14 @@ tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
 | `flusstal` | A Dorf → B Steinbrücke → C Burgruine → D Waldlager → E Depot. Der Fluss ist nur über drei Brücken passierbar |
 | `flugplatz` | A Flakstellung → D Lager → B Rollfeld → C Höhenposten. Je ein Hubschrauber steht am blauen und am roten Heliport. Die zwei Flugzeuge am Südende der Landebahn sind erst nach Einnahme von B nutzbar |
 | `silo` | A Talposten → B Nordkehre → C Antennenfeld → D Bunkertor → E Leitstand. Der Weg führt in einer Spirale um ein Felsmassiv hinauf; graue Steilhänge sind nicht begehbar. Nur `ordered` |
-| `stadt` | Stützpunkte im Süden (Spieler) und Norden (Verteidiger), dazwischen von West nach Ost A Markthalle → B Platz → C Kirche. Häuserkampf in Ruinen mit bis zu fünf begehbaren Etagen, ohne Fahrzeuge |
+| `stadt` | Stützpunkte im Süden (Spieler) und Norden (Verteidiger), dazwischen von West nach Ost A Markthalle → B Platz → C Kirche. Häuserkampf in Ruinen mit bis zu fünf begehbaren Etagen, ohne Fahrzeuge. An jedem Einnahmepunkt steht eine MG-Stellung |
 
 **Stadt ändern:** `tools/make_stadt.gd` anpassen, dann `godot --headless --path client --script ../tools/make_stadt.gd`
 und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (Aufruf steht in der Datei).
+**Trichter:** `crater x z radius tiefe` drückt eine runde Mulde mit aufgeworfenem Rand ins Gelände; man kann hineinlaufen.
+
 **Etagen:** `solid`-Quader haben Ober- und Unterseite; man kann auf, unter und über ihnen stehen. Stufen bis 45 cm
-gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge, Stürze richten keinen Schaden an.
+gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge außer der MG-Stellung (Typ 7), Stürze richten keinen Schaden an.
 **Flusstal oder Flugplatz ändern:** Werte in `tools/make_flusstal.py` bzw. `tools/make_flugplatz.py` anpassen
 (`CELL_M` ist der Maßstab), dann etwa `python tools/make_flugplatz.py vorschau.png` und den Server neu bauen.
 
@@ -217,10 +216,22 @@ Alle tragen eine Pistole. Verbrauchte Ausrüstung füllt sich nach 25 bis 40 s j
 Mit gezogenem Schweißgerät zeigen Balken den Zustand der Fahrzeuge in der Nähe. Ab 50 % Schaden
 raucht ein Fahrzeug, unter 25 % Zustand brennt es sichtbar; Schaden entsteht dadurch nicht.
 
+Plätze (in der Reihenfolge des Einsteigens):
+
+| Fahrzeug | Plätze | Insassen |
+|---|---|---|
+| Boot | 8 | Fahrer ohne Waffe, Schütze am Buggeschütz, 6 Mitfahrer mit eigenen Waffen; alle treffbar |
+| Panzer | 3 | Fahrer mit Kanone und Turm-MG, 2 Mitfahrer ohne Schussmöglichkeit; unsichtbar und geschützt |
+| Hubschrauber | 3 | Pilot mit Bordgeschütz, 2 Mitfahrer mit eigenen Waffen; alle treffbar |
+| Flugzeug | 1 | Pilot mit Bordgeschütz; treffbar |
+
+Bordwände halten Kugeln ab. Explosionen treffen Insassen offener Fahrzeuge mit halber Wirkung.
+
 Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken; im Panzer feuert
 die linke Maustaste die Kanone und die rechte das Turm-MG gegen Fußtruppen. **Hubschrauber** WASD fliegen,
 Leertaste steigen, C sinken. **Flugzeug** W halten (hebt am Ende der Anlaufstrecke selbst ab),
 dann mit der Maus lenken wie mit einem Steuerknüppel (zurückziehen steigt, vorschieben sinkt), S langsamer; landen kann es nicht, mit E springt man ab.
+**MG-Stellung** (Stadt) mit E bemannen, Maus zielen, Schießen halten; ab mittlerer Schwierigkeit setzen sich auch Bots daran.
 **Flak** (Flugplatz) mit E bemannen, Maus richten, Schießen halten. Unbemannte Geschütze bedient ein
 danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber; ohne ihn schweigen sie.
 
@@ -319,7 +330,7 @@ git push origin v0.1.0
 
 Der Tag-Push startet Tests, die Client-Builds und drei Server-Builds (Windows x64, Linux x64
 und arm64), alles ohne macOS-Runner. Erst wenn alle erfolgreich sind, veröffentlicht der Workflow
-die Archive und das gemeinsame Update-Paket. Danach startet er **macOS server**, der die
+die Archive. Danach startet er **macOS server**, der die
 macOS-Server nachreicht. Dieser Lauf ist optional: Ohne freien macOS-Runner bricht er nach etwa
 einer Minute ab, das Release bleibt gültig. Er lässt sich unter Actions für den Tag erneut starten.
 Selbst kompilieren: `cargo build --release --manifest-path server/Cargo.toml`.
@@ -334,3 +345,11 @@ Copyright © 2026 Coast Zero contributors. Code, Maps und Modelle stehen unter d
 [GNU General Public License, Version 3](LICENSE). Ausgenommen sind die Dateien in `client/sounds/`:
 Für die mit ElevenLabs erzeugten Sounds gelten die Nutzungsbedingungen von ElevenLabs, für die mit Suno
 erzeugte Titelmusik (`title.ogg`) die von Suno.
+
+Die Client-Pakete enthalten im Ordner `licenses/` die MIT-Lizenz von Godot,
+die Hinweise zu den von Godot eingebundenen Drittkomponenten und die
+Namensnennung für das Godot-Symbol im Startbild. Die Dateien stehen auch
+im Quellbaum unter [client/licenses/](client/licenses/NOTICE.txt) und sind
+in der Lobby über **Lizenzen** lesbar. Für den mitgelieferten Server kommen
+die Hinweise der Rust-Standardbibliothek aus der beim Build verwendeten
+Toolchain hinzu. Sie liegen auch den separaten Server-Archiven bei.

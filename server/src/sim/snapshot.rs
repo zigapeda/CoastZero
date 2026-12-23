@@ -134,7 +134,7 @@ impl World {
         w.u8(me.class as u8);
         // Restzeit bis zum nächsten Schuss, für die Anzeige.
         let wait = match me.vehicle {
-            Some((v, 0)) => self.vehicles[v].cooldown,
+            Some((v, seat)) if seat == vehicles::gunner_seat(self.vehicles[v].kind) => self.vehicles[v].cooldown,
             _ => me.cooldown,
         };
         w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
