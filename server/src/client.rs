@@ -15,15 +15,26 @@ pub struct Entity {
     pub flags: u8,
     pub hp: u8,
     pub crouching: bool,
+    /// Bei Insassen die Position des Fahrzeugs.
     pub pos: V3,
+    /// (Fahrzeug, Sitz)
+    pub seat: Option<(u8, u8)>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct VehicleState {
+    pub id: u8,
     pub kind: u8,
     pub pos: V3,
     pub driver: u8,
     pub crew: u8,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeviceState {
+    pub id: u8,
+    pub kind: u8,
+    pub pos: V3,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -47,6 +58,9 @@ pub struct Snapshot {
     pub class: u8,
     pub entities: Vec<Entity>,
     pub vehicles: Vec<VehicleState>,
+    /// Belegte Geräteplätze als Bitmaske.
+    pub slots: u64,
+    pub devices: Vec<DeviceState>,
     pub events: Vec<u8>,
     pub bytes: usize,
 }
@@ -90,14 +104,16 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
         r.u8()?; // Slot, Ausrüstung, Liegezeit
     }
     for _ in 0..r.u8()? {
-        let (id, flags, hp, pos) = (r.u8()?, r.u8()?, r.u8()?, r.pos()?);
+        let (id, flags, hp) = (r.u8()?, r.u8()?, r.u8()?);
+        let seat = if flags & 0x40 != 0 { Some(r.u8()?).map(|b| (b >> 3, b & 7)) } else { None };
+        let pos = if seat.is_none() { r.pos()? } else { V3::default() };
         r.u16()?;
         r.i8()?;
         let crouching = r.u8()? & 1 != 0;
-        s.entities.push(Entity { id, flags, hp, pos, crouching });
+        s.entities.push(Entity { id, flags, hp, pos, crouching, seat });
     }
     for _ in 0..r.u8()? {
-        r.u8()?;
+        let id = r.u8()?;
         let kind = r.u8()?;
         r.u8()?;
         r.u8()?;
@@ -106,12 +122,11 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
         r.i8()?;
         r.i8()?;
         r.u16()?;
-        let (driver, crew) = (r.u8()?, r.u8()?);
-        s.vehicles.push(VehicleState { kind, pos, driver, crew });
+        s.vehicles.push(VehicleState { id, kind, pos, driver: 0, crew: 0 });
     }
+    s.slots = r.u32()? as u64 | (r.u32()? as u64) << 32;
     for _ in 0..r.u8()? {
-        r.u16()?; // Gerät
-        r.pos()?;
+        s.devices.push(DeviceState { id: r.u8()?, kind: r.u8()?, pos: r.pos()? });
     }
     for _ in 0..r.u8()? {
         r.u16()?;
@@ -122,7 +137,37 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
         r.pos()?;
         r.pos()?;
     }
+    s.seat_crew();
     Some(s)
+}
+
+impl Snapshot {
+    /// Ergänzt, was dieses Paket nicht enthält, aus dem vorigen Stand.
+    pub fn absorb(&mut self, before: &Snapshot) {
+        if (before.level_hash, before.reversed) != (self.level_hash, self.reversed) {
+            return;
+        }
+        let missing: Vec<_> = before.vehicles.iter().filter(|v| self.vehicles.iter().all(|n| n.id != v.id)).cloned().collect();
+        self.vehicles.extend(missing);
+        let missing: Vec<_> = before.devices.iter().filter(|d| self.slots >> d.id & 1 == 1 && self.devices.iter().all(|n| n.id != d.id)).cloned().collect();
+        self.devices.extend(missing);
+        self.seat_crew();
+    }
+
+    fn seat_crew(&mut self) {
+        for v in &mut self.vehicles {
+            (v.driver, v.crew) = (0, 0);
+            for e in &mut self.entities {
+                if let Some((_, seat)) = e.seat.filter(|s| s.0 == v.id) {
+                    e.pos = v.pos;
+                    v.crew += 1;
+                    if seat == 0 {
+                        v.driver = e.id;
+                    }
+                }
+            }
+        }
+    }
 }
 
 pub struct Client {
@@ -185,10 +230,11 @@ impl Client {
     pub fn poll(&mut self) {
         let mut buf = [0u8; 2048];
         while let Ok(n) = self.socket.recv(&mut buf) {
-            if let Some(s) = parse_snapshot(&buf[..n]) {
+            if let Some(mut s) = parse_snapshot(&buf[..n]) {
                 if s.tick > self.last.tick {
                     self.largest = self.largest.max(n);
                     self.snapshots += 1;
+                    s.absorb(&self.last);
                     self.last = s;
                 }
             }

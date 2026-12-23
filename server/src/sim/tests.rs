@@ -274,7 +274,7 @@ fn a_counterattack_takes_back_the_forward_objective_and_removes_its_spawn() {
             let (x, z) = s.bot.as_ref().unwrap().post;
             s.pos = v3(x, w.level.height(x, z), z);
         }
-        assert!(w.rally_groups().iter().any(|g| g.0 == SPAWN_BASE + 1));
+        assert!(w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(0)));
         p.run(&mut w, 30 * 7);
         assert_eq!(w.round.progress[0], 1.0, "kurze Sicherungszeit nach der Einnahme");
         for _ in 0..30 * 57 {
@@ -286,7 +286,7 @@ fn a_counterattack_takes_back_the_forward_objective_and_removes_its_spawn() {
         assert!(!w.round.done[0], "Bots müssen den leeren Strandkopf zurückerobern, free_order={free_order}");
         assert_eq!(w.round.stage, 0);
         assert!(w.round.is_open(0));
-        assert!(!w.rally_groups().iter().any(|g| g.0 == SPAWN_BASE + 1));
+        assert!(!w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(0)));
         assert!(w.events.iter().any(|e| e.kind == EV_CAPTURE && e.a == 0 && e.b == TEAM_BOTS));
     }
 }
@@ -466,7 +466,7 @@ fn respawn_uses_a_shared_ticket() {
     p.run(&mut w, 30 * 9);
     assert!(!p.me(&w).alive && p.me(&w).respawn_t == 0.0);
     // Ein nicht erobertes Ziel ist kein Einstiegspunkt.
-    p.cmd.spawn = SPAWN_BASE + 1;
+    p.cmd.spawn = w.goal_spawn(0);
     p.run(&mut w, 5);
     assert!(!p.me(&w).alive);
     assert_eq!(w.round.tickets_left(), 5);
@@ -544,17 +544,74 @@ fn head_shots_deal_more_damage_and_are_reported() {
 }
 
 #[test]
+fn coast_attackers_start_on_both_ships_and_can_choose_one() {
+    let aboard = |w: &World, id: u8| {
+        let s = &w.soldiers[w.index_of(id).unwrap()];
+        assert!(s.alive && s.pos.y == 2.8, "nicht an Deck: {:?}", s.pos);
+        s.pos.x > 30.0
+    };
+    for mode in [quiet(), free("coast")] {
+        let mut w = world(Config { max_players: 9, bots: 0, ..mode });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let ids: Vec<u8> = std::iter::once(p.id).chain((1..9).map(|k| w.add_human(&format!("P{k}"), Class::Rifle).unwrap())).collect();
+        let split = [false, false, true].repeat(3);
+        assert_eq!(ids.iter().map(|id| aboard(&w, *id)).collect::<Vec<_>>(), split);
+        w.restart_round();
+        assert_eq!(ids.iter().map(|id| aboard(&w, *id)).collect::<Vec<_>>(), split);
+        for (choice, warship) in [(SPAWN_SECOND_BASE, true), (SPAWN_BASE, false)] {
+            let i = p.i(&w);
+            w.kill(i, 0);
+            p.cmd.confirm = p.cmd.confirm.wrapping_add(1);
+            p.cmd.spawn = choice;
+            p.run(&mut w, 30 * 7);
+            assert_eq!(aboard(&w, p.id), warship);
+        }
+    }
+    let back = world(Config { rotation: on("coast", true), ..quiet() });
+    assert_eq!(back.rally_groups().len(), 1, "vom Festland gibt es nur eine Basis");
+}
+
+#[test]
+fn the_warship_has_its_own_boat_to_the_beach() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    p.place(&mut w, 37.0, 160.0);
+    // Zu Fuß übers Deck auf den Steg, dann einsteigen und nach Norden fahren.
+    for (x, z) in [(37.0, 174.0), (32.2, 174.0)] {
+        for _ in 0..30 * 5 {
+            let at = p.me(&w).pos;
+            if (at.x - x).hypot(at.z - z) < 0.4 {
+                break;
+            }
+            p.aim(&w, v3(x, at.y + EYE, z));
+            p.cmd.buttons = BTN_FWD;
+            p.run(&mut w, 1);
+        }
+    }
+    p.cmd.buttons = 0;
+    p.cmd.use_ += 1;
+    p.run(&mut w, 2);
+    let (k, seat) = p.me(&w).vehicle.expect("kein Boot am Steg");
+    assert_eq!((w.vehicles[k].kind, w.vehicles[k].home.x, seat), (vehicles::KIND_BOAT, 29.0, 0));
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 30 * 25);
+    assert!(w.vehicles[k].pos.z < 85.0, "{:?}", w.vehicles[k].pos);
+}
+
+#[test]
 fn ordered_mode_offers_the_base_and_captured_objectives() {
     for map in MAPS.iter().map(|m| m.id) {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, false), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let ids = |w: &World| w.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>();
-        assert_eq!(ids(&w), vec![1]);
+        let bases = if map == "coast" { vec![SPAWN_BASE, SPAWN_SECOND_BASE] } else { vec![SPAWN_BASE] };
+        assert_eq!(ids(&w), bases);
         let base = p.me(&w).pos;
         stand_on_objective(&mut w, &mut p, 0);
         p.run(&mut w, 40);
-        assert_eq!(ids(&w), vec![1, 2]);
-        for (choice, near_base) in [(1u8, true), (2, false)] {
+        let goal = if map == "coast" { 3 } else { 2 };
+        assert_eq!(ids(&w), [bases, vec![goal]].concat());
+        for (choice, near_base) in [(SPAWN_BASE, true), (goal, false)] {
             let i = p.i(&w);
             w.kill(i, 0);
             p.cmd.confirm = p.cmd.confirm.wrapping_add(1);
@@ -920,6 +977,131 @@ fn destroyed_vehicle_ejects_crew_and_returns() {
     assert!(w.vehicles[k].alive);
 }
 
+/// Voll besetzte Küste, jeder Geräteplatz belegt, dazu ständig neue Ereignisse.
+fn crowded() -> (World, Vec<u8>) {
+    let mut w = world(Config { bots: MAX_BOTS, max_players: MAX_HUMANS, difficulty: 0, tickets: 9999, ..Config::default() });
+    let ids: Vec<u8> = (0..MAX_HUMANS).map(|i| w.add_human(&format!("Mensch{i}"), Class::Medic).unwrap()).collect();
+    // Je ein Mensch in möglichst vielen Fahrzeugen.
+    for (n, id) in ids.iter().enumerate().skip(1) {
+        let i = w.index_of(*id).unwrap();
+        if w.vehicles[n].alive && !w.vehicles[n].occupied() {
+            w.soldiers[i].pos = w.vehicles[n].pos;
+            w.board_vehicle(i, n);
+        }
+    }
+    let i = w.index_of(ids[0]).unwrap();
+    for k in 0..gear::MAX_DEVICES {
+        // Munitionskisten bleiben liegen; je eine an einem anderen Ort.
+        w.soldiers[i].pos = v3(-40.0 + (k % 8) as f32, 2.8, 170.0 + (k / 8) as f32);
+        w.soldiers[i].slot = 3;
+        w.soldiers[i].charges[1] = 1;
+        w.soldiers[i].cooldown = 0.0;
+        w.use_gadget(i, true);
+    }
+    (w, ids)
+}
+
+fn seen(w: &mut World, id: u8) -> crate::client::Snapshot {
+    let s = w.snapshot_for(id).unwrap();
+    assert!(s.len() <= MAX_PACKET, "{}", s.len());
+    crate::client::parse_snapshot(&s).unwrap()
+}
+
+#[test]
+fn rolling_snapshots_complete_the_picture_despite_heavy_loss() {
+    let (mut w, ids) = crowded();
+    assert_eq!(w.devices.len(), gear::MAX_DEVICES);
+    let mut rng = Rng::new(5);
+    let mut known = crate::client::Snapshot::default();
+    for t in 0..90 {
+        w.step();
+        for _ in 0..20 {
+            w.event(EV_SHOT, 1, 0, V3::default(), V3::default());
+        }
+        let mut s = seen(&mut w, ids[0]);
+        assert!(s.events.len() >= 8, "Ereignisse verdrängt: {}", s.events.len());
+        for (k, v) in w.vehicles.iter().enumerate().filter(|(_, v)| v.occupied()) {
+            assert!(s.vehicles.iter().any(|n| n.id == k as u8 && n.crew as usize == v.seats.iter().flatten().count()), "besetztes Fahrzeug {k} fehlt");
+        }
+        // Jedes dritte Paket geht verloren.
+        if rng.next_u64() % 3 != 0 {
+            s.absorb(&known);
+            known = s;
+        }
+        if t == 30 {
+            assert_eq!((known.devices.len(), known.vehicles.len()), (w.devices.len(), w.vehicles.len()), "nach einer Sekunde ist alles bekannt");
+        }
+    }
+    assert_eq!(known.devices.len(), w.devices.len());
+    for d in &w.devices {
+        let n = known.devices.iter().find(|n| n.id == d.id).unwrap();
+        assert!(n.kind & 0x7F == d.kind && n.pos.sub(d.pos).len() < 0.05);
+    }
+    for (k, v) in w.vehicles.iter().enumerate() {
+        assert!(known.vehicles.iter().find(|n| n.id == k as u8).unwrap().pos.sub(v.pos).len() < 0.05);
+    }
+    // Verschwundenes ist mit dem nächsten Paket weg, ein neues Gerät sofort da.
+    let gone = w.devices.remove(10).id;
+    w.step();
+    let mut s = seen(&mut w, ids[0]);
+    s.absorb(&known);
+    assert!(s.devices.iter().all(|d| d.id != gone) && s.devices.len() == gear::MAX_DEVICES - 1);
+}
+
+#[test]
+fn changes_are_sent_at_once_and_idle_things_only_now_and_then() {
+    let mut w = world(quiet());
+    let id = w.add_human("A", Class::Rifle).unwrap();
+    w.step();
+    assert_eq!(seen(&mut w, id).vehicles.len(), w.vehicles.len(), "wer neu ist, bekommt alles");
+    for _ in 0..20 {
+        w.step();
+        seen(&mut w, id);
+    }
+    let idle: usize = (0..16).map(|_| { w.step(); seen(&mut w, id).vehicles.len() }).sum();
+    assert!(idle <= w.vehicles.len() * 2 + 2, "{idle}");
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_TANK).unwrap();
+    w.damage_vehicle(k, 100.0);
+    for _ in 0..3 {
+        w.step();
+        assert!(seen(&mut w, id).vehicles.iter().any(|v| v.id == k as u8));
+    }
+}
+
+#[test]
+fn passengers_are_sent_with_vehicle_and_seat() {
+    let mut w = world(quiet());
+    let ids: Vec<u8> = (0..4).map(|k| w.add_human(&format!("P{k}"), Class::Rifle).unwrap()).collect();
+    let on_foot = w.snapshot_for(ids[0]).unwrap().len();
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_BOAT).unwrap();
+    for id in &ids {
+        let i = w.index_of(*id).unwrap();
+        w.soldiers[i].pos = w.vehicles[k].pos;
+        assert!(w.board_vehicle(i, k));
+    }
+    for id in &ids {
+        w.soldiers.iter_mut().find(|s| s.id == *id).unwrap().human.as_mut().unwrap().sent = Default::default();
+    }
+    let s = w.snapshot_for(ids[0]).unwrap();
+    assert_eq!(s.len(), on_foot - 4 * 5, "je Insasse 5 Byte weniger");
+    let s = crate::client::parse_snapshot(&s).unwrap();
+    for (seat, id) in ids.iter().enumerate() {
+        assert_eq!(s.entities.iter().find(|e| e.id == *id).unwrap().seat, Some((k as u8, seat as u8)));
+    }
+    let boat = s.vehicles.iter().find(|v| v.id == k as u8).unwrap();
+    assert_eq!((boat.driver, boat.crew), (ids[0], 4));
+}
+
+#[test]
+fn every_vehicle_and_seat_fits_the_seat_byte() {
+    for map in 0..MAPS.len() {
+        for reversed in [false, true] {
+            let all = vehicles::park(&Level::load(map, reversed));
+            assert!(all.len() <= 32 && all.iter().all(|v| v.seats.len() <= 8), "{}", MAPS[map].id);
+        }
+    }
+}
+
 #[test]
 fn snapshot_fits_one_datagram_when_full() {
     let mut w = world(Config { bots: MAX_BOTS, max_players: MAX_HUMANS, ..Config::default() });
@@ -960,7 +1142,7 @@ fn a_busy_round_runs_without_panics() {
                 p.cmd.ability = p.cmd.ability.wrapping_add(1);
                 p.cmd.slot = (rng.next_u64() % 5) as u8;
                 p.cmd.confirm = p.cmd.confirm.wrapping_add(1);
-                p.cmd.spawn = (rng.next_u64() % 4) as u8;
+                p.cmd.spawn = (rng.next_u64() % 5) as u8;
                 if t % 200 == 0 {
                     p.cmd.use_ = p.cmd.use_.wrapping_add(1);
                 }
@@ -1467,7 +1649,7 @@ fn free_order_respawns_where_the_player_chooses() {
     };
     stand_on_objective(&mut w, &mut p, 3);
     p.run(&mut w, 40);
-    for (die_at, choice, expect) in [((w.level.objectives[4].x, w.level.objectives[4].z), SPAWN_BASE, None), ((base.x, base.z), SPAWN_BASE + 4, Some(3))] {
+    for (die_at, choice, expect) in [((w.level.objectives[4].x, w.level.objectives[4].z), SPAWN_BASE, None), ((base.x, base.z), w.goal_spawn(3), Some(3))] {
         p.place(&mut w, die_at.0, die_at.1);
         let i = p.i(&w);
         w.kill(i, 0);
@@ -2303,4 +2485,31 @@ fn bench_full_battle() {
         times.sort();
         println!("{map}: p50 {} us, p99 {} us, max {} us", times[times.len() / 2], times[times.len() * 99 / 100], times[times.len() - 1]);
     }
+}
+
+#[test]
+fn harder_bots_use_more_devices_but_leave_room_for_humans() {
+    let sum = |m: &tactics::Limits| m.frag + m.smoke + m.claymore + m.sensor + m.ammo;
+    for d in 0..=MAX_DIFFICULTY {
+        let m = tactics::limits(d);
+        assert!(m.total > sum(&m) && m.total <= gear::MAX_DEVICES / 2, "Stufe {d}");
+        if d > 0 {
+            let easier = tactics::limits(d - 1);
+            assert!(m.total > easier.total && m.frag > easier.frag && m.claymore > easier.claymore);
+        }
+    }
+}
+
+#[test]
+fn guards_lay_as_many_mines_as_the_difficulty_allows() {
+    let mines = |difficulty: u8| {
+        let mut w = world(Config { bots: MAX_BOTS, difficulty, ..free("flusstal") });
+        w.add_human("A", Class::Rifle).unwrap();
+        for _ in 0..30 * 60 {
+            w.step();
+        }
+        w.devices.iter().filter(|d| d.team == TEAM_BOTS && d.kind == gear::DEV_CLAYMORE).count()
+    };
+    let (easy, hard) = (mines(0), mines(3));
+    assert!(easy >= 3 && hard > easy, "{easy} {hard}");
 }

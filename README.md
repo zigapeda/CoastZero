@@ -141,6 +141,7 @@ die Beschreibung in `tools/make_sounds.py` anpassen und zum Beispiel
 sowie `TITLES` und `SIDES` in `client/scripts/level_data.gd` eintragen. Für die Gegenrichtung braucht sie eigene Zeilen
 `rev spawn` (am letzten Ziel) und je Ziel `rev botspawn`. Zeilen mit `fwd` oder `rev` davor, etwa `rev vehicle …`,
 gelten nur in dieser Richtung, alle anderen in beiden. Die Zielnummern zählen immer wie in den `obj`-Zeilen.
+`spawn`-Zeilen mit einem Namen am Ende bilden eine zweite, eigens wählbare Basis.
 
 ### Clients lokal weitergeben
 
@@ -214,7 +215,7 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 - Auf jeden Menschen kommen 3 Bots (höchstens 48). Kommt jemand dazu oder geht, ändert sich die Zahl mit. Hostmenü und `--bots-per-player` ändern das Verhältnis.
 - Bots haben dieselben Klassen und dieselbe Ausrüstung wie ihr: Schützen werfen Granaten und stellen Munitionskisten auf, Scharfschützen legen Claymores und Sensoren, Sanitäter heilen, beleben Gefallene wieder und werfen Rauch, Mechaniker reparieren Fahrzeuge und schießen mit der Panzerfaust. Abgelegte Geräte der Bots tragen eine rote Marke.
 - Gefallene Bots kommen frühestens nach 12 s zurück; bis dahin kann ein Bot-Sanitäter sie wiederbeleben.
-- Schwierigkeit: Übung (kein Schaden), Normal, Schwer, Extrem. Sie bestimmt Reaktion, Treffsicherheit, Schaden und wie oft Bots Ausrüstung einsetzen.
+- Schwierigkeit: Übung (kein Schaden), Normal, Schwer, Extrem. Sie bestimmt Reaktion, Treffsicherheit, Schaden und wie oft Bots Ausrüstung einsetzen und wie viele Geräte sie gleichzeitig im Spiel haben (zusammen 12, 18, 26 oder 32).
 - Ein Teil der Bots patrouilliert, greift gehaltene Ziele an oder besetzt Panzer, Hubschrauber und verfügbare Bunkergeschütze. Im Übungsmodus (`--difficulty 0`) bleiben Gegenangriffe und Bot-Fahrzeuge aus.
 - Bei einem Gegenangriff sinkt der Haltebalken, solange die Bots im Zielkreis in der Überzahl sind. Geht ein Ziel verloren, fällt auch sein Einstiegspunkt weg.
 - In der Leiste oben ist Blau euer Anteil und Rot der des Gegners; bei einem Gegenangriff pulsiert das Ziel rot.
@@ -231,7 +232,8 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 - Kopftreffer richten den 1,6-fachen Schaden an und erscheinen als gelbe Zahl mit „Kopf“.
 - Wer ausfällt, bleibt 20 s am Boden und kann vom Sanitäter wiederbelebt werden. Leertaste halten gibt
   vorher auf. Danach öffnet sich die Karte: nach 6 s steigt man am gewählten Punkt ein, in der Basis oder an
-  einem eroberten Ziel (anklicken oder Zahlentaste). Ohne Nachschub hilft nur noch der Sanitäter.
+  einem eroberten Ziel (anklicken oder Zahlentaste). An der Küste ist beim Angriff vom Meer auch das
+  Kriegsschiff wählbar (Taste 2), eroberte Ziele beginnen dann bei 3, sonst bei 2; zum Rundenstart kommen je zwei Spieler auf den Träger und einer aufs Kriegsschiff. Ohne Nachschub hilft nur noch der Sanitäter.
 - Wiedereinstiege kosten gemeinsamen Nachschub (30, +10 je weiterer Person). Niederlage, wenn er
   aufgebraucht ist und niemand mehr steht, oder nach 20 Minuten.
 - Bots rücken nur nach, solange niemand nahe am Ziel ist. Wer im Umkreis des Sammelpunkts nicht

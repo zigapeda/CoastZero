@@ -19,6 +19,11 @@ var _index := 0
 var _t := 0.0
 var _data := {}
 var _cool := 0.0
+## Beschossener Bot, seine LP und die Zeit ohne Treffer; ignorierte Bots mit Ablaufzeit.
+var _foe := -1
+var _foe_hp := 0
+var _foe_t := 0.0
+var _ignored := {}
 var _failed := 0
 var _lines: PackedStringArray = []
 var _astar := AStarGrid2D.new()
@@ -230,6 +235,21 @@ func _walk_to(goal: Vector2, tolerance := 1.5) -> bool:
 	return false
 
 
+## Trifft das Feuer auf einen Bot nichts, etwa hinter einer Kuppe, ignoriert ihn der Autopilot kurz und läuft weiter.
+func _gives_up_on(id: int) -> bool:
+	var hp: int = _game.latest.entities[id].hp
+	if id != _foe or hp < _foe_hp:
+		_foe_t = 0.0
+	_foe = id
+	_foe_hp = hp
+	_foe_t += 1.0 / 30.0
+	if _foe_t < 4.0:
+		return false
+	_ignored[id] = _total + 3.0
+	_foe = -1
+	return true
+
+
 func _nearest_bot(range_m: float) -> int:
 	var eye := _game.predicted_position() + Vector3(0, Game.EYE, 0)
 	var best := -1
@@ -238,7 +258,7 @@ func _nearest_bot(range_m: float) -> int:
 	var drivers: Array = _game.latest.vehicles.values().map(func(v: Dictionary) -> int: return v.driver)
 	for id: int in _game.latest.entities:
 		var e: Dictionary = _game.latest.entities[id]
-		if not e.bot or not e.alive or id in drivers:
+		if not e.bot or not e.alive or id in drivers or _total < _ignored.get(id, 0.0):
 			continue
 		var p := _game.soldier_position(id) + Vector3(0, 1.1, 0)
 		var d := eye.distance_to(p)
@@ -572,21 +592,26 @@ func _assault(objective: int) -> bool:
 	if me.cls == 2 and me.ability <= 0.0 and me.hp < 100:
 		_game.press("ability")
 	var bot := _nearest_bot(55.0)
-	if bot >= 0:
+	if bot >= 0 and not _gives_up_on(bot):
 		if not _data.has("scoped") and me.cls == 1 and _data.get("aimed", 0.0) > 0.5:
 			_data.scoped = true
 			_screenshot("06_zielfernrohr")
 		_data.buttons = _engage(bot)
 		return false
 	_data.aimed = 0.0
-	if _walk_to(goal, 1.0):
-		# Ohne sichtbare Gegner im Ziel: verbliebene Bots aufsuchen, sonst halten.
-		if _game.latest.contested & (1 << objective):
-			for id: int in _game.latest.entities:
-				var e: Dictionary = _game.latest.entities[id]
-				if e.bot and e.alive and Vector2(e.pos.x - o.x, e.pos.z - o.z).length() <= float(o.radius):
-					_walk_to(Vector2(e.pos.x, e.pos.z), 2.0)
-					break
+	# Verdeckte Verteidiger im Ziel aufsuchen, sonst zur Mitte laufen und halten.
+	var here := Vector2(me.pos.x, me.pos.z)
+	if here.distance_to(Vector2(o.x, o.z)) <= float(o.radius):
+		var hidden := Vector2.INF
+		for id: int in _game.latest.entities:
+			var e: Dictionary = _game.latest.entities[id]
+			var at := Vector2(e.pos.x, e.pos.z)
+			if e.bot and e.alive and at.distance_to(Vector2(o.x, o.z)) <= float(o.radius) and here.distance_to(at) < here.distance_to(hidden):
+				hidden = at
+		if hidden != Vector2.INF:
+			_walk_to(hidden, 1.0)
+			return false
+	_walk_to(goal, 1.0)
 	return false
 
 

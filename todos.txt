@@ -3,9 +3,11 @@
 [ ] leute im geschuetz treffen
 [x] bot zu personen verhaeltniss
 [x] schwierigkeitsgrad
-[ ] zweiter spawn auf kriegsschiff
+[x] zweiter spawn auf kriegsschiff
 [x] siegerbildschirm sortiert nach punkten (abschuessen)
 [x] fallen aus dem hubschrauber/flugzeug mit fallschirm
 [x] steuerung im flugzeug ist zu schnell
 [x] seitenwechsel nach einem sieg und danch erst map wechsel
 [x] Titelmusik
+[ ] scharfschuetzen laufen waehrend zoom, aber ganz langsam und mit verschwommenem ziel
+[ ] durch fenster springen
