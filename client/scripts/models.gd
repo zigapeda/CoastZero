@@ -2,9 +2,10 @@ class_name Models
 extends RefCounted
 ## Selbst gebaute Blockmodelle. Alles blickt nach -z, Ursprung am Boden.
 
+const Surfaces = preload("res://scripts/surfaces.gd")
 const COLORS := {
 	"sand": Color("b59c66"), "grass": Color("5f7040"), "rock": Color("77736b"), "water": Color(0.16, 0.36, 0.48, 0.82),
-	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "plaster": Color("cfc3a8"), "sandbag": Color("a89263"),
+	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "plaster": Color("cfc3a8"), "sandbag": Color("927d57"), "linen": Color("a89263"),
 	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
 	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
@@ -23,6 +24,7 @@ static func material(key: String, unshaded := false) -> StandardMaterial3D:
 	if not _materials.has(cache):
 		var m := StandardMaterial3D.new()
 		m.albedo_color = COLORS[key]
+		m.resource_name = key
 		m.roughness = 1.0
 		if COLORS[key].a < 1.0:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -123,12 +125,15 @@ class Batch:
 	var _vertices := PackedVector3Array()
 	var _normals := PackedVector3Array()
 	var _colors := PackedColorArray()
+	var _layers := PackedVector2Array()
 	var _indices := PackedInt32Array()
 
 	func box(size: Vector3, at: Vector3, color: String) -> void:
 		var half := size / 2.0
 		var tint: Color = COLORS[color]
 		var tints := PackedColorArray([tint, tint, tint, tint])
+		var layer := Surfaces.layer(color)
+		var layers := PackedVector2Array([layer, layer, layer, layer])
 		for f: Array in FACES:
 			var n: Vector3 = f[0]
 			var u: Vector3 = f[1] * half
@@ -138,6 +143,7 @@ class Batch:
 			_vertices.append_array(PackedVector3Array([c - u - v, c + u - v, c + u + v, c - u + v]))
 			_normals.append_array(PackedVector3Array([n, n, n, n]))
 			_colors.append_array(tints)
+			_layers.append_array(layers)
 			# Godot zeichnet Dreiecke im Uhrzeigersinn; die Achsen der Seiten sind gemischt orientiert.
 			if (f[1] as Vector3).cross(f[2]).dot(n) > 0.0:
 				_indices.append_array(PackedInt32Array([base, base + 2, base + 1, base, base + 3, base + 2]))
@@ -157,6 +163,7 @@ class Batch:
 		for i in sides + 1:
 			_normals.append(n)
 			_colors.append(tint)
+			_layers.append(Surfaces.layer(color))
 		var flip := u.cross(v).dot(n) > 0.0
 		for i in sides:
 			var p := base + 1 + i
@@ -171,10 +178,11 @@ class Batch:
 		data[Mesh.ARRAY_VERTEX] = _vertices
 		data[Mesh.ARRAY_NORMAL] = _normals
 		data[Mesh.ARRAY_COLOR] = _colors
+		data[Mesh.ARRAY_TEX_UV] = _layers
 		data[Mesh.ARRAY_INDEX] = _indices
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-		mesh.surface_set_material(0, material if material != null else Models._vertex_color_material())
+		mesh.surface_set_material(0, material if material != null else Surfaces.baked())
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		parent.add_child(mi)
@@ -182,11 +190,12 @@ class Batch:
 
 ## Fasst alle undurchsichtigen, beleuchteten Teile unter `root` zu einem Mesh mit
 ## Vertexfarben zusammen (ein Draw Call statt eines je Quader). Teilbäume in
-## `keep` bleiben eigenständig, weil sie sich bewegen.
-static func bake(root: Node3D, keep: Array = []) -> void:
+## `keep` bleiben eigenständig, weil sie sich bewegen. `textured` legt Pixeltexturen auf.
+static func bake(root: Node3D, keep: Array = [], textured := false) -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	var layers := PackedVector2Array()
 	var indices := PackedInt32Array()
 	var parts: Array = []
 	_collect(root, Transform3D.IDENTITY, keep, parts)
@@ -195,6 +204,7 @@ static func bake(root: Node3D, keep: Array = []) -> void:
 		var xf: Transform3D = part[1]
 		var mesh := mi.mesh as PrimitiveMesh
 		var mat: StandardMaterial3D = mi.material_override if mi.material_override != null else mesh.material
+		var layer := Surfaces.layer(mat.resource_name)
 		var arrays := mesh.get_mesh_arrays()
 		var base := vertices.size()
 		if mi.has_meta("flat"):
@@ -213,6 +223,7 @@ static func bake(root: Node3D, keep: Array = []) -> void:
 					vertices.append(v)
 					normals.append(normal)
 					colors.append(mat.albedo_color)
+					layers.append(layer)
 			mi.get_parent().remove_child(mi)
 			mi.free()
 			continue
@@ -221,6 +232,7 @@ static func bake(root: Node3D, keep: Array = []) -> void:
 		for n: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
 			normals.append((xf.basis * n).normalized())
 			colors.append(mat.albedo_color)
+			layers.append(layer)
 		for i: int in arrays[Mesh.ARRAY_INDEX]:
 			indices.append(base + i)
 		mi.get_parent().remove_child(mi)
@@ -232,10 +244,12 @@ static func bake(root: Node3D, keep: Array = []) -> void:
 	data[Mesh.ARRAY_VERTEX] = vertices
 	data[Mesh.ARRAY_NORMAL] = normals
 	data[Mesh.ARRAY_COLOR] = colors
+	if textured:
+		data[Mesh.ARRAY_TEX_UV] = layers
 	data[Mesh.ARRAY_INDEX] = indices
 	var baked := ArrayMesh.new()
 	baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-	baked.surface_set_material(0, _vertex_color_material())
+	baked.surface_set_material(0, Surfaces.baked() if textured else _vertex_color_material())
 	var out := MeshInstance3D.new()
 	out.mesh = baked
 	root.add_child(out)
@@ -566,18 +580,22 @@ static func vehicle(kind: int) -> Node3D:
 				box(guns, Vector3(0.18, 0.4, 0.3), Vector3(side, 0.35, 0.1), "steel")
 		_:  # Flugzeug: Doppeldecker-Silhouette
 			box(body, Vector3(0.9, 0.9, 4.6), Vector3(0, 1.1, 0.2), "hull")
-			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 0.95, -0.4), "sandbag")
-			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 2.0, -0.5), "sandbag")
+			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 0.95, -0.4), "linen")
+			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 2.0, -0.5), "linen")
 			for side in [-1.0, 1.0]:
 				box(body, Vector3(0.1, 1.05, 0.1), Vector3(2.6 * side, 1.48, -0.4), "wood")
 				cylinder(body, 0.3, 0.14, Vector3(0.9 * side, 0.3, -0.9), "dark", 8).rotation.z = PI / 2.0
 				box(body, Vector3(0.08, 0.7, 0.08), Vector3(0.6 * side, 0.6, -0.9), "dark")
-			box(body, Vector3(2.8, 0.1, 0.8), Vector3(0, 1.2, 2.4), "sandbag")
+			box(body, Vector3(2.8, 0.1, 0.8), Vector3(0, 1.2, 2.4), "linen")
 			box(body, Vector3(0.1, 1.1, 0.9), Vector3(0, 1.8, 2.4), "enemy")
 			var prop := pivot(body, Vector3(0, 1.1, -2.2), "Prop")
 			box(prop, Vector3(2.1, 0.16, 0.06), Vector3.ZERO, "dark")
 			box(prop, Vector3(0.3, 0.3, 0.2), Vector3.ZERO, "steel")
-	bake(body, ["Turret", "Rotor", "TailRotor", "Prop"])
+	bake(body, ["Turret", "Rotor", "TailRotor", "Prop"], true)
+	var turned := body.get_node_or_null("Turret") as Node3D
+	if turned != null:
+		bake(turned, ["Gun"], true)
+		bake(turned.get_node("Gun"), [], true)
 	return root
 
 

@@ -49,7 +49,7 @@ func build(data: LevelData) -> void:
 	_masonry.commit(self, Models.brick_material())
 	_place_hedgehogs()
 	# Hunderte unbewegte Quader werden zu einem Mesh.
-	Models.bake(scenery)
+	Models.bake(scenery, [], true)
 	for o in level.objectives:
 		var x: float = o.x
 		var z: float = o.z
@@ -58,6 +58,8 @@ func build(data: LevelData) -> void:
 
 
 var env := Environment.new()
+## Wasserfläche (water.gd) oder null auf trockenen Maps.
+var water: MeshInstance3D
 var clouds: Node3D = preload("res://scripts/clouds.gd").new()
 
 
@@ -91,6 +93,11 @@ func _environment() -> void:
 		sun.rotation = Vector3(-0.8, -0.4, 0)
 		sun.light_energy = 0.55
 	add_child(sun)
+
+
+## Wellenhöhe an einer Stelle, 0 an Land.
+func swell(at: Vector3) -> float:
+	return 0.0 if water == null else water.lift(at.x, at.z)
 
 
 ## Geländestreifen zwischen zwei z-Werten in einer Farbe.
@@ -235,12 +242,10 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 		HOUSE:
 			_house(index, lo, hi)
 		STALL:
-			_batch.box(Vector3(size.x, 0.125, size.z), Vector3(c.x, hi.y - 0.0625, c.z), "sandbag")
+			_batch.box(Vector3(size.x, 0.125, size.z), Vector3(c.x, hi.y - 0.0625, c.z), "linen")
 			_batch.box(Vector3(size.x - 0.2, size.y - 0.125, size.z - 0.2), c - Vector3(0, 0.0625, 0), "wood")
 		SANDBAG:
-			for k in 3:
-				var inset := k * 0.12
-				_batch.box(Vector3(size.x - inset, size.y / 3.0 - 0.03, size.z - inset), Vector3(c.x, lo.y + (k + 0.5) * size.y / 3.0, c.z), "sandbag" if k % 2 == 0 else "rubble")
+			_batch.box(size, c, "sandbag")
 		WRECK:
 			_wreck(lo, hi)
 		_:
@@ -451,26 +456,16 @@ func _grid_terrain() -> void:
 	data[Mesh.ARRAY_TEX_UV] = tex
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = ImageTexture.create_from_image(_paint_image())
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-	mat.texture_repeat = false
-	mat.roughness = 1.0
-	mesh.surface_set_material(0, mat)
+	mesh.surface_set_material(0, Models.Surfaces.ground(ImageTexture.create_from_image(_paint_image()), level.paint, level.paint_size))
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	add_child(mi)
 
 	if Array(level.grid).min() > 0.0:
 		return  # Stadt ohne Wasser; den Rand bilden Häuser
-	var water := PlaneMesh.new()
-	water.size = extent + Vector2.ONE * BORDER * 2.0
-	water.material = Models.material("water")
-	var river := MeshInstance3D.new()
-	river.mesh = water
-	river.position = Vector3((level.xmin + level.xmax) / 2.0, 0, (level.zmin + level.zmax) / 2.0)
-	river.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(river)
+	water = preload("res://scripts/water.gd").new()
+	water.setup(level, BORDER)
+	add_child(water)
 	# Kartenrand als Pfosten
 	for i in 33:
 		var t := i / 32.0
@@ -521,7 +516,7 @@ func _decks(scenery: Node3D) -> void:
 		if stone:
 			continue
 		for i in int(length / 1.4):
-			Models.box(root, Vector3(0.9, 0.06, width - 0.3), Vector3(-length / 2.0 + 0.7 + i * 1.4, 0.0, 0), "sandbag" if i % 3 == 0 else "wood")
+			Models.box(root, Vector3(0.9, 0.06, width - 0.3), Vector3(-length / 2.0 + 0.7 + i * 1.4, 0.0, 0), "linen" if i % 3 == 0 else "wood")
 		if width < 5.0:
 			continue
 		for side: float in [-1.0, 1.0]:
