@@ -477,7 +477,9 @@ def sandbag_rows(boxes):
             for k in range(count + 1):
                 a = math.radians(a0 + (a1 - a0) * k / count)
                 out.append(cube(x + math.cos(a) * r, z + math.sin(a) * r))
-    return out
+    # Nichts auf Asphalt, Rollbahn und Markierungen: Dort rollen die Flugzeuge.
+    on_tarmac = lambda x, z: paint[min(m - 1, int((z + HALF) / PAINT)), min(m - 1, int((x + HALF) / PAINT))] in "awy"
+    return [b for b in out if b[5] != SANDBAG or not on_tarmac(b[0], b[1])]
 
 
 def num(v):
@@ -514,6 +516,8 @@ out += [f"rev vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "flugplatz.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")
+import bushes  # tools/bushes.py: Büsche nach denselben Regeln wie auf der Insel
+bushes.add_to(path)
 print(f"{len(boxes)} Quader, davon {sum(b[5] == TREE for b in boxes)} Bäume; Höhe {H.min():.1f} bis {H.max():.1f} m; {os.path.getsize(path) // 1024} KB")
 
 if len(sys.argv) > 1:

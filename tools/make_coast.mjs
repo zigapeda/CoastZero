@@ -1,6 +1,8 @@
 // Erzeugt die Höhen- und Farbraster sowie die Bauten der Küste.
 // Aufruf aus dem Projektordner: node tools/make_coast.mjs
 import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const xmin = -156;
 const xmax = 156;
@@ -243,3 +245,5 @@ for (const [x, z] of [[-10, -150], [0, -150], [10, -150], [-5, -156], [5, -156],
 });
 
 writeFileSync(new URL('../client/level/coast.txt', import.meta.url), lines.join('\n') + '\n');
+// Büsche nach denselben Regeln wie auf der Insel (tools/bushes.py, nur Python-Standardbibliothek)
+execFileSync('python3', [fileURLToPath(new URL('bushes.py', import.meta.url)), fileURLToPath(new URL('../client/level/coast.txt', import.meta.url))], { stdio: 'inherit' });

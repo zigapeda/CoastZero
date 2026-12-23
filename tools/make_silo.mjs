@@ -2,6 +2,8 @@
 // Start unten links, hinauf nach oben links, hinüber nach oben rechts, hinab zum Silo unten rechts.
 // Aufruf aus dem Projektordner: node tools/make_silo.mjs
 import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const xmin = -88, xmax = 88, zmin = -108, zmax = 108;
 const cell = 4;
@@ -231,3 +233,5 @@ for (const [x, z] of [[-9, 71], [-6, 71], [-3, 71], [0, 71], [3, 71], [6, 71], [
 ].forEach((spots, k) => spots.forEach(([x, z]) => lines.push(`rev botspawn ${k} ${x} ${z}`)));
 
 writeFileSync(new URL('../client/level/silo.txt', import.meta.url), lines.join('\n') + '\n');
+// Büsche nach denselben Regeln wie auf der Insel (tools/bushes.py, nur Python-Standardbibliothek)
+execFileSync('python3', [fileURLToPath(new URL('bushes.py', import.meta.url)), fileURLToPath(new URL('../client/level/silo.txt', import.meta.url))], { stdio: 'inherit' });
