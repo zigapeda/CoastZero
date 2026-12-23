@@ -656,7 +656,7 @@ func _decks(scenery: Node3D) -> void:
 		var stone := width > 10.0
 		var root := Models.pivot(scenery, Vector3(d.x, d.y, d.z))
 		root.rotation.y = -d.angle
-		if d.style in ["carrier", "warship"]:
+		if d.hull:
 			_ship(root, length, width, d.style == "carrier")
 			continue
 		Models.box(root, Vector3(length, 0.6, width), Vector3(0, -0.3, 0), "stone" if stone else "wood")
@@ -680,9 +680,10 @@ func _decks(scenery: Node3D) -> void:
 
 func _ship(root: Node3D, length: float, width: float, carrier: bool) -> void:
 	Models.box(root, Vector3(length, 0.5, width), Vector3(0, -0.25, 0), "asphalt" if carrier else "steel")
-	Models.box(root, Vector3(length * 0.91, 2.0, width * 0.9), Vector3(0, -1.45, 0), "steel")
-	Models.box(root, Vector3(length * 0.83, 1.0, width * 0.75), Vector3(0, -2.72, 0), "enemy_dark")
-	Models.box(root, Vector3(length * 0.77, 1.8, width * 0.64), Vector3(0, -3.9, 0), "dark")
+	# Die Bordwand steht fast senkrecht unter der Deckkante, genau dort hält der Rumpf Schwimmer auf.
+	Models.box(root, Vector3(length - 0.4, 2.0, width - 0.4), Vector3(0, -1.45, 0), "steel")
+	Models.box(root, Vector3(length - 0.6, 1.0, width - 0.6), Vector3(0, -2.72, 0), "enemy_dark")
+	Models.box(root, Vector3(length * 0.93, 1.8, width * 0.86), Vector3(0, -3.9, 0), "dark")
 	for side: float in [-1.0, 1.0]:
 		Models.box(root, Vector3(length - 2, 0.035, 0.16), Vector3(0, 0.02, side * (width / 2 - 0.85)), "white")
 		for i in int(length / 6):

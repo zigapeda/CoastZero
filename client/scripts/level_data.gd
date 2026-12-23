@@ -30,6 +30,11 @@ const HALF := 0.4
 const BODY_HEIGHT := 1.8
 const STEP_UP := 0.45
 const JUMP_SPEED := 5.5
+## Rumpf eines Landungsboots, wie `Boat` im Server.
+const BOAT_HALF_WIDTH := 1.65
+const BOAT_HALF_LEN := 3.6
+const BOAT_TOP := 1.4
+const BOAT_PUSH := 0.5
 const GRAVITY := 15.0
 ## Suchfelder für `solid`-Quader; der Rand deckt Körper und einen Schritt ab.
 const SOLID_BUCKET := 2.0
@@ -204,7 +209,8 @@ func parse(text: String) -> void:
 			"deck":
 				var angle := deg_to_rad(p[5].to_float())
 				decks.append({"x": p[1].to_float(), "z": p[2].to_float(), "half_len": p[3].to_float() / 2.0, "half_width": p[4].to_float() / 2.0,
-					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle, "style": p[7] if p.size() > 7 else ""})
+					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle, "style": p[7] if p.size() > 7 else "",
+					"hull": p.size() > 7 and p[7] in ["carrier", "warship"]})
 			"prop":
 				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int()})
 			"labels":
@@ -335,6 +341,34 @@ func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, d
 	if y <= ground_y:
 		return [to, ground_y, 0.0]
 	return [to, y, vy]
+
+
+## Schiebt jemanden zu Fuß oder schwimmend aus Bootsrümpfen; `boats` enthält {pos, yaw}.
+## Liefert [Vector2(x, z), Fußhöhe]; Gegenstück: push_from_boats in server/src/level.rs
+func push_from_boats(boats: Array, pos: Vector2, feet: float) -> Array:
+	for b: Dictionary in boats:
+		var at: Vector3 = b.pos
+		if feet + STEP_UP >= at.y + BOAT_TOP or feet + BODY_HEIGHT <= at.y:
+			continue
+		var s := sin(b.yaw as float)
+		var c := cos(b.yaw as float)
+		var dx := pos.x - at.x
+		var dz := pos.y - at.z
+		var across := c * dx - s * dz
+		var along := s * dx + c * dz
+		var deep_x := BOAT_HALF_WIDTH + HALF - absf(across)
+		var deep_z := BOAT_HALF_LEN + HALF - absf(along)
+		if deep_x <= SKIN or deep_z <= SKIN:
+			continue
+		var px := 0.0
+		var pz := 0.0
+		if deep_x <= deep_z:
+			px = minf(deep_x, BOAT_PUSH) * (1.0 if across >= 0.0 else -1.0)
+		else:
+			pz = minf(deep_z, BOAT_PUSH) * (1.0 if along >= 0.0 else -1.0)
+		pos = _inside(slide(pos.x, pos.y, feet, c * px + s * pz, c * pz - s * px, HALF))
+		feet = maxf(feet, floor_at(pos.x, pos.y, feet))
+	return [pos, feet]
 
 
 ## In Gegenrichtung ist das letzte Ziel der Datei das erste.
@@ -470,6 +504,39 @@ func terrain(x: float, z: float) -> float:
 	return heights[heights.size() - 1].y
 
 
+## Halbe Kantenlängen des Schiffsrumpfs in x und z.
+func _hull_half(d: Dictionary) -> Vector2:
+	var c := absf(d.cos)
+	var s := absf(d.sin)
+	return Vector2(c * d.half_len + s * d.half_width, s * d.half_len + c * d.half_width)
+
+
+## Wie tief ein Grundriss im Schiffsrumpf steckt (Deck::hull_depth); negativ heißt daneben.
+func _hull_depth(d: Dictionary, x: float, z: float, half: float) -> float:
+	var size := _hull_half(d)
+	return minf(size.x + half - absf(x - d.x), size.y + half - absf(z - d.z))
+
+
+## Hält einen Schritt entlang einer Achse am Schiffsrumpf auf (Deck::hull_stop).
+func _hull_stop(old: Vector2, new: Vector2, feet: float, half: float) -> Vector2:
+	for d in decks:
+		if not d.hull or feet + STEP_UP >= d.y:
+			continue
+		var before := _hull_depth(d, old.x, old.y, half)
+		var after := _hull_depth(d, new.x, new.y, half)
+		if after <= SKIN or after <= before + 0.0001:
+			continue
+		if before > SKIN:
+			new = old
+			continue
+		var size := _hull_half(d)
+		if new.x != old.x:
+			new.x = d.x + signf(old.x - d.x) * (size.x + half)
+		if new.y != old.y:
+			new.y = d.z + signf(old.y - d.z) * (size.y + half)
+	return new
+
+
 ## Liefert (x, z) nach achsweiser Verschiebung mit Quaderkollision.
 func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -> Vector2:
 	var near: Array = _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), [])
@@ -486,6 +553,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -
 		for k in solids:
 			if _obstructs(k, feet) and _overlaps(k, nx, z, half) and not _overlaps(k, x, z, half):
 				nx = solid_min[k].x - half if dx > 0.0 else solid_max[k].x + half
+	nx = _hull_stop(Vector2(x, z), Vector2(nx, z), feet, half).x
 	if not on_rock and too_steep(nx, z):
 		nx = x
 	var nz := z + dz
@@ -498,6 +566,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -
 		for k in solids:
 			if _obstructs(k, feet) and _overlaps(k, nx, nz, half) and not _overlaps(k, nx, z, half):
 				nz = solid_min[k].z - half if dz > 0.0 else solid_max[k].z + half
+	nz = _hull_stop(Vector2(nx, z), Vector2(nx, nz), feet, half).y
 	if not on_rock and too_steep(nx, nz):
 		nz = z
 	return Vector2(nx, nz)
@@ -523,7 +592,11 @@ func move_infantry(pos: Vector2, feet: float, yaw: float, buttons: int, dt: floa
 	var c := cos(yaw)
 	var step := speed * dt / length
 	var moved := slide(pos.x, pos.y, feet, (-s * mz + c * mx) * step, (-c * mz - s * mx) * step, HALF)
-	return Vector2(clampf(moved.x, xmin + HALF, xmax - HALF), clampf(moved.y, zmin + HALF, zmax - HALF))
+	return _inside(moved)
+
+
+func _inside(at: Vector2) -> Vector2:
+	return Vector2(clampf(at.x, xmin + HALF, xmax - HALF), clampf(at.y, zmin + HALF, zmax - HALF))
 
 
 ## Freie Sicht zwischen zwei Punkten (nur Quader und Gelände).

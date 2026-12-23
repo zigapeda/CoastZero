@@ -102,12 +102,9 @@ for (const [step, key, row] of [[3, 'grid', 'r'], [2, 'paint', 'p']]) {
 }
 
 lines.push(
-    '# Träger und Begleitschiff: Deckflächen sind Teil der Kartenkollision.',
+    '# Träger und Begleitschiff: Deckflächen und Rümpfe sind Teil der Kartenkollision.',
     'deck -32 174 96 28 90 2.8 carrier',
     'deck 43 168 58 16 90 2.8 warship',
-    'deck -47.5 152 12 4.5 90 1.5',
-    'deck -16.5 152 12 4.5 90 1.5',
-    'deck 34 174 10 5 90 1.5',
 );
 box(-22, 181, 5, 15, 5.2, 8);
 box(-22, 181, 2, 3, 10.5, 7);
@@ -115,9 +112,10 @@ box(43, 170, 8, 15, 4.5, 8);
 box(43, 177, 2, 2, 8.5, 7);
 // "fwd" gilt nur beim Angriff vom Meer, "rev" nur beim Angriff vom Festland.
 lines.push(
-    'fwd reservevehicle 0 -52 151 0 18',
-    'fwd vehicle 0 -12 151 0',
-    'fwd vehicle 0 29 174 0',
+    // Die Boote liegen längsseits, knapp neben der Bordwand und vom Deck aus in Reichweite.
+    'fwd reservevehicle 0 -48.4 151 0 18',
+    'fwd vehicle 0 -15.6 151 0',
+    'fwd vehicle 0 32.6 174 0',
     'fwd vehicle 1 21 54 0',
     'fwd reservevehicle 2 -24 201 0 22',
     'fwd reservevehicle 3 -34 210 0 25',

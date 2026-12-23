@@ -576,8 +576,8 @@ fn the_warship_has_its_own_boat_to_the_beach() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     p.place(&mut w, 37.0, 160.0);
-    // Zu Fuß übers Deck auf den Steg, dann einsteigen und nach Norden fahren.
-    for (x, z) in [(37.0, 174.0), (32.2, 174.0)] {
+    // Zu Fuß an die Deckkante, dann ins Boot daneben einsteigen und nach Norden fahren.
+    for (x, z) in [(37.0, 174.0), (35.6, 174.0)] {
         for _ in 0..30 * 5 {
             let at = p.me(&w).pos;
             if (at.x - x).hypot(at.z - z) < 0.4 {
@@ -591,8 +591,8 @@ fn the_warship_has_its_own_boat_to_the_beach() {
     p.cmd.buttons = 0;
     p.cmd.use_ += 1;
     p.run(&mut w, 2);
-    let (k, seat) = p.me(&w).vehicle.expect("kein Boot am Steg");
-    assert_eq!((w.vehicles[k].kind, w.vehicles[k].home.x, seat), (vehicles::KIND_BOAT, 29.0, 0));
+    let (k, seat) = p.me(&w).vehicle.expect("kein Boot neben dem Schiff");
+    assert_eq!((w.vehicles[k].kind, w.vehicles[k].home.x, seat), (vehicles::KIND_BOAT, 32.6, 0));
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 30 * 25);
     assert!(w.vehicles[k].pos.z < 85.0, "{:?}", w.vehicles[k].pos);
@@ -706,6 +706,62 @@ fn boat_stays_in_water_and_crew_disembarks_at_the_beach() {
     driver.run(&mut w, 1);
     assert!(driver.me(&w).vehicle.is_none());
     assert!(driver.me(&w).pos.z <= w.level.wade);
+}
+
+/// Mit Vollgas und Ruder in jede Richtung bleibt das Boot außerhalb von Schiffen und anderen Booten
+/// und kommt danach wieder frei.
+#[test]
+fn boats_collide_with_ships_and_each_other() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_BOAT);
+    let other = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_BOAT && v.home.x == -15.6).unwrap();
+    let check = |w: &World| {
+        let v = &w.vehicles[k];
+        let boat = Boat { pos: v.pos, yaw: v.yaw };
+        assert!(!w.level.boat_hits_deck(&boat), "im Schiff: {:?} {}", v.pos, v.yaw);
+        assert!(!w.boats(Some(k)).iter().any(|b| b.overlaps(&boat)), "im anderen Boot: {:?} {}", v.pos, v.yaw);
+    };
+    for steer in [0, BTN_LEFT, BTN_RIGHT] {
+        for (x, z, yaw) in [(-56.0, 170.0, -1.57), (-32.0, 116.0, 3.14), (-8.0, 151.0, 1.57), (-15.6, 163.0, 0.0), (26.0, 174.0, -1.0), (-48.4, 175.0, 0.0)] {
+            (w.vehicles[k].pos, w.vehicles[k].yaw, w.vehicles[k].speed) = (v3(x, 0.0, z), yaw, 0.0);
+            p.cmd.buttons = BTN_FWD | steer;
+            for _ in 0..120 {
+                p.run(&mut w, 1);
+                check(&w);
+            }
+            let stuck = w.vehicles[k].pos;
+            p.cmd.buttons = BTN_BACK;
+            for _ in 0..90 {
+                p.run(&mut w, 1);
+                check(&w);
+            }
+            assert!(w.vehicles[k].pos.sub(stuck).len_xz() > 3.0, "hängt fest bei {stuck:?}");
+        }
+    }
+    assert_eq!(w.vehicles[other].pos.x, -15.6);
+}
+
+#[test]
+fn nobody_swims_through_a_parked_boat_or_ends_up_inside_one() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let i = p.i(&w);
+    w.soldiers[i].pos = v3(-9.0, SWIM_FEET, 151.0);
+    p.cmd.yaw = std::f32::consts::FRAC_PI_2;
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 30 * 8);
+    let x = p.me(&w).pos.x;
+    assert!((x - (-15.6 + Boat::HALF_WIDTH + BODY_HALF)).abs() < 0.01, "{x}");
+    // Einsteigen klappt aus dem Wasser, aussteigen führt neben das Boot.
+    p.cmd.buttons = 0;
+    p.cmd.use_ += 1;
+    p.run(&mut w, 1);
+    assert!(p.me(&w).vehicle.is_some());
+    p.cmd.use_ += 1;
+    p.run(&mut w, 1);
+    let at = p.me(&w).pos;
+    assert!(p.me(&w).vehicle.is_none() && w.boats(None).iter().all(|b| !b.contains(at.x, at.z, BODY_HALF)), "{at:?}");
 }
 
 #[test]
