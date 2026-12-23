@@ -14,6 +14,6 @@
 [x] sichtbare insassen
 [x] stege muessen raus neben den schiffen
 [ ] waffenwechsel mit toten + begrenzte munition, sprich wenn leer muss ich tauschen?
-[ ] server immer neben spieldateien, damit die windows firewall cool ist?
+[x] server immer neben spieldateien, damit die windows firewall cool ist?
 [ ] update fortschritt, prozentzahl, fortschritsbalken, egal, irgendwas
 [ ] server passwort, server admin passwort, server administration ueber client

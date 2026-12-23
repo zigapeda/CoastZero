@@ -14,12 +14,26 @@ func _run() -> void:
 		_fail("Testpaket konnte nicht geladen werden")
 		return
 
+	# Ein Update muss die alte Serverdatei am selben Pfad ersetzen.
+	var server := "user://cz-server" + (".exe" if OS.get_name() == "Windows" else "")
+	var versioned := "user://coastzero-server-alt"
+	if not args.is_empty():
+		for path: String in [server, versioned]:
+			var stale := FileAccess.open(path, FileAccess.WRITE)
+			stale.store_string("alt")
+			stale.close()
+
 	var menu: Node = load("res://menu.tscn").instantiate()
 	root.add_child(menu)
 	await menu._start_host("flusstal:back,coast:once", "free")
 	if menu._game == null:
 		_fail(menu._message.text)
 		return
+	if not args.is_empty():
+		var packed := "res://host_bins/%s.bin" % OS.get_name().to_lower()
+		if FileAccess.get_sha256(server) != FileAccess.get_sha256(packed) or FileAccess.file_exists(versioned):
+			_fail("Alte Serverdatei wurde nicht ersetzt")
+			return
 
 	var browser := Browser.new()
 	root.add_child(browser)

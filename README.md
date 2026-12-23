@@ -161,7 +161,9 @@ Die Builds sind nicht mit einem Entwicklerzertifikat signiert:
   Zugriff auf das lokale Netzwerk, **erlauben**.
 - **Windows:** SmartScreen → „Weitere Informationen“ → „Trotzdem ausführen“.
 - **Firewall am Host:** Ist die macOS-Firewall an, eingehende Verbindungen für `coastzero-server` erlauben
-  (UDP 47800).
+  (UDP 47800). Windows fragt beim ersten Hosten einmal nach `cz-server.exe`: **Zugriff zulassen**. Der Client
+  startet den Server immer unter `%APPDATA%\Godot\app_userdata\Coast Zero\cz-server.exe`, daher gilt die
+  Freigabe auch nach Updates.
 
 Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level mit einer Meldung ab.
 
