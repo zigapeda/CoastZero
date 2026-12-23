@@ -91,6 +91,7 @@ tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
 | `flusstal`, `flugplatz` | Südwestbasis | Nordostbasis |
 | `silo` | Tal | Silokammer hinter dem Leitstand |
 | `stadt` | Stützpunkt Süd | Stützpunkt Nord |
+| `insel` | Landungsstrand (blaue Basis am Vulkan) | Nordplateau (rotes Hauptquartier) |
 
 `free` geht nur, wenn jede Map der Reihenfolge diesen Modus erlaubt.
 
@@ -106,6 +107,7 @@ tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
 | `flugplatz` | A Flakstellung → D Lager → B Rollfeld → C Höhenposten. Je ein Hubschrauber steht am blauen und am roten Heliport. Die zwei Flugzeuge am Südende der Landebahn sind erst nach Einnahme von B nutzbar |
 | `silo` | A Talposten → B Nordkehre → C Antennenfeld → D Bunkertor → E Leitstand. Der Weg führt in einer Spirale um ein Felsmassiv hinauf; graue Steilhänge sind nicht begehbar. Nur `ordered` |
 | `stadt` | Stützpunkte im Süden (Spieler) und Norden (Verteidiger), dazwischen von West nach Ost A Markthalle → B Platz → C Kirche. Häuserkampf in Ruinen mit bis zu fünf begehbaren Etagen, ohne Fahrzeuge. An jedem Einnahmepunkt steht eine MG-Stellung |
+| `insel` | A Vulkangipfel → B Flugfeld Süd → C Motoyama → D Steinbruch → E Reservefeld. Diagonale Insel im Meer: im Südwesten der Vulkan mit Krater, im Nordosten das Plateau mit Bunkerketten und Schützengräben. Zwei Landungsboote liegen vor dem Strand und laufen am Ufer auf. Das Flugzeug am Flugfeld Süd ist nach B nutzbar, das an Flugfeld Mitte nach C |
 
 **Stadt ändern:** `tools/make_stadt.gd` anpassen, dann `godot --headless --path client --script ../tools/make_stadt.gd`
 und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (Aufruf steht in der Datei).
@@ -115,6 +117,7 @@ und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (
 gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge außer der MG-Stellung (Typ 7), Stürze richten keinen Schaden an.
 **Flusstal oder Flugplatz ändern:** Werte in `tools/make_flusstal.py` bzw. `tools/make_flugplatz.py` anpassen
 (`CELL_M` ist der Maßstab), dann etwa `python tools/make_flugplatz.py vorschau.png` und den Server neu bauen.
+**Insel ändern:** genauso mit `tools/make_insel.py`. Das Skript prüft beim Erzeugen, dass Nachschubpunkte, Fahrzeuge und MG-Stellungen an Land und frei stehen.
 
 **Küste:** Die Angreifer starten auf dem Flugzeugträger. Auf dem Flugdeck stehen ein Flugzeug und ein
 Hubschrauber, an den Seiten liegen zwei Landungsboote. Sobald ein Startplatz frei ist, kann dort nach
@@ -230,7 +233,7 @@ Bordwände halten Kugeln ab. Explosionen treffen Insassen offener Fahrzeuge mit 
 Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken; im Panzer feuert
 die linke Maustaste die Kanone und die rechte das Turm-MG gegen Fußtruppen. **Hubschrauber** WASD fliegen,
 Leertaste steigen, C sinken. **Flugzeug** W halten (hebt am Ende der Anlaufstrecke selbst ab),
-dann mit der Maus lenken wie mit einem Steuerknüppel (zurückziehen steigt, vorschieben sinkt), S langsamer; landen kann es nicht, mit E springt man ab.
+dann mit der Maus lenken wie mit einem Steuerknüppel (zurückziehen steigt, vorschieben sinkt), S langsamer, die rechte Maustaste klinkt eine Bombe aus (5 je Flugzeug, eine alle 4 s, ab 6 m Höhe); landen kann es nicht, mit E springt man ab.
 **MG-Stellung** (Stadt) mit E bemannen, Maus zielen, Schießen halten; ab mittlerer Schwierigkeit setzen sich auch Bots daran.
 **Flak** (Flugplatz) mit E bemannen, Maus richten, Schießen halten. Unbemannte Geschütze bedient ein
 danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber; ohne ihn schweigen sie.

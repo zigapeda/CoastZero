@@ -11,7 +11,7 @@ const COLORS := {
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "pane": Color(0.62, 0.82, 0.88, 0.28), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
 	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
-	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "olive": Color("6b7257"), "brass": Color("c29a48"), "burlap": Color("b3945f"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
+	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "olive": Color("6b7257"), "brass": Color("c29a48"), "burlap": Color("b3945f"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "bush": Color("4a8a24"), "bush_dark": Color("336b19"), "bark": Color("6e5238"), "canvas": Color("5b6440"),
 	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 
@@ -228,13 +228,28 @@ class Batch:
 ## Vertexfarben zusammen (ein Draw Call statt eines je Quader). Teilbäume in
 ## `keep` bleiben eigenständig, weil sie sich bewegen. `textured` legt Pixeltexturen auf.
 static func bake(root: Node3D, keep: Array = [], textured := false) -> void:
+	var parts: Array = []
+	_collect(root, Transform3D.IDENTITY, keep, parts)
+	if not textured:
+		_bake_parts(root, parts, false, null)
+		return
+	# Laub kommt in ein eigenes, beidseitiges Netz mit Lücken (Surfaces.foliage), der Rest bleibt deckend.
+	var solid: Array = []
+	var leaves: Array = []
+	for part: Array in parts:
+		var mi: MeshInstance3D = part[0]
+		var mat: StandardMaterial3D = mi.material_override if mi.material_override != null else (mi.mesh as PrimitiveMesh).material
+		(leaves if Surfaces.is_foliage(mat.resource_name) else solid).append(part)
+	_bake_parts(root, solid, true, null)
+	_bake_parts(root, leaves, true, Surfaces.foliage())
+
+
+static func _bake_parts(root: Node3D, parts: Array, textured: bool, material: Material) -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var layers := PackedVector2Array()
 	var indices := PackedInt32Array()
-	var parts: Array = []
-	_collect(root, Transform3D.IDENTITY, keep, parts)
 	for part: Array in parts:
 		var mi: MeshInstance3D = part[0]
 		var xf: Transform3D = part[1]
@@ -285,7 +300,7 @@ static func bake(root: Node3D, keep: Array = [], textured := false) -> void:
 	data[Mesh.ARRAY_INDEX] = indices
 	var baked := ArrayMesh.new()
 	baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-	baked.surface_set_material(0, Surfaces.baked() if textured else _vertex_color_material())
+	baked.surface_set_material(0, material if material != null else (Surfaces.baked() if textured else _vertex_color_material()))
 	var out := MeshInstance3D.new()
 	out.mesh = baked
 	root.add_child(out)
@@ -420,7 +435,7 @@ static func _held(g: Node3D, cls: int, slot: int, first_person: bool) -> void:
 ## Gelegte Geräte der Bots tragen eine rote Marke, damit man sie von eigenen unterscheidet.
 static func device(kind: int, enemy := false) -> Node3D:
 	var root := Node3D.new()
-	if enemy and kind >= 4:
+	if enemy and kind in [4, 5, 6]:  # Markierung über gegnerischen Kisten, Minen und Sensoren
 		box(root, Vector3(0.14, 0.14, 0.14), Vector3(0, 0.75, 0), "enemy", true)
 		box(root, Vector3(0.03, 0.7, 0.03), Vector3(0, 0.35, 0), "dark")
 	match kind:
@@ -441,6 +456,12 @@ static func device(kind: int, enemy := false) -> Node3D:
 			_place(root, ROCKET)
 			box(root, Vector3(0.1, 0.1, 0.08), Vector3(0, 0, 0.28), "fire", true)
 			return root
+		7:  # Fliegerbombe, Nase nach -z; Leitwerk als Kreuz am Heck
+			box(root, Vector3(0.34, 0.34, 1.0), Vector3(0, 0, 0), "dark")
+			box(root, Vector3(0.24, 0.24, 0.22), Vector3(0, 0, -0.6), "steel")
+			box(root, Vector3(0.36, 0.06, 0.06), Vector3(0, 0, -0.2), "brass")
+			box(root, Vector3(0.7, 0.04, 0.26), Vector3(0, 0, 0.58), "steel")
+			box(root, Vector3(0.04, 0.7, 0.26), Vector3(0, 0, 0.58), "steel")
 		4:
 			_place(root, AMMO)
 		5:
@@ -557,8 +578,9 @@ static func vehicle(kind: int) -> Node3D:
 					wheel.rotation.z = PI / 2.0
 			box(body, Vector3(2.4, 0.7, 4.6), Vector3(0, 0.95, 0), "hull")
 			var turret := pivot(body, Vector3(0, 1.3, 0.2), "Turret")
-			box(turret, Vector3(2.0, 0.7, 2.2), Vector3(0, 0.45, 0), "hull")
-			box(turret, Vector3(0.6, 0.25, 0.6), Vector3(0.4, 0.95, 0.3), "dark")
+			# Der Turm sitzt direkt auf dem Wannendeck (Oberkante 1,3 m), die Luke auf dem Turmdach.
+			box(turret, Vector3(2.0, 0.8, 2.2), Vector3(0, 0.4, 0), "hull")
+			box(turret, Vector3(0.6, 0.25, 0.6), Vector3(0.4, 0.92, 0.3), "dark")
 			var gun := pivot(turret, Vector3(0, 0.5, -1.0), "Gun")
 			box(gun, Vector3(0.24, 0.24, 2.8), Vector3(0, 0, -1.4), "steel")
 			box(gun, Vector3(0.34, 0.34, 0.4), Vector3(0, 0, -2.7), "dark")

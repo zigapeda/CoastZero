@@ -146,6 +146,9 @@ impl World {
             w.u8(me.recharge[k].ceil().clamp(0.0, 255.0) as u8);
         }
         w.u8((me.down_t * 10.0).ceil().min(255.0) as u8);
+        // Bomben im eigenen Flugzeug, sonst 0; Zehntelsekunden außerhalb des Kampfgebiets.
+        w.u8(me.vehicle.map_or(0, |(v, _)| self.vehicles[v].bombs));
+        w.u8(me.vehicle.map_or(0, |(v, _)| (self.vehicles[v].outside_t * 10.0).ceil().min(255.0) as u8));
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);

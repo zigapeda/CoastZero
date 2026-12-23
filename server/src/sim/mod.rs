@@ -199,7 +199,7 @@ pub struct Soldier {
 }
 
 impl Soldier {
-    fn move_on_foot(&mut self, level: &Level, boats: &[Boat], stance: u8) {
+    fn move_on_foot(&mut self, level: &Level, boats: &[Footprint], stance: u8) {
         let swimming = self.swimming();
         let scoped = !swimming && self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
         self.prone = !self.chute && self.vy == 0.0 && self.pos.y > PRONE_MIN && stance & STANCE_PRONE != 0 && stance & STANCE_JUMP == 0;
@@ -216,7 +216,7 @@ impl Soldier {
         };
         let pace = if scoped { pace * SCOPE_PACE } else { pace };
         (self.pos, self.vy) = level.step_foot(self.pos, self.vy, self.yaw, buttons, DT, pace, stance & STANCE_JUMP != 0 && !scoped);
-        self.pos = level.push_from_boats(boats, self.pos);
+        self.pos = level.push_from_vehicles(boats, self.pos);
         // Im Fenster hockt man, auch ohne die Ducken-Taste.
         if level.cramped(self.pos) {
             self.crouching = true;
@@ -225,10 +225,10 @@ impl Soldier {
     }
 
     /// Ein Schritt am Fallschirm: lenkbar im Gehtempo, bis Boden oder Wasser erreicht sind.
-    fn glide(&mut self, level: &Level, boats: &[Boat], buttons: u8, scoped: bool) {
+    fn glide(&mut self, level: &Level, boats: &[Footprint], buttons: u8, scoped: bool) {
         let vy = self.vy.max(GRAVITY * DT - CHUTE_SINK);
         (self.pos, self.vy) = level.step_foot(self.pos, vy, self.yaw, buttons & !BTN_SPRINT, DT, if scoped { SCOPE_PACE } else { 1.0 }, false);
-        self.pos = level.push_from_boats(boats, self.pos);
+        self.pos = level.push_from_vehicles(boats, self.pos);
         self.chute = self.vy != 0.0;
     }
 
@@ -539,7 +539,7 @@ impl World {
                 self.run_human(i);
             }
         }
-        let boats = self.boats(None);
+        let boats = self.footprints(None);
         for i in 0..self.soldiers.len() {
             let s = &mut self.soldiers[i];
             let gliding = s.chute;
@@ -552,7 +552,7 @@ impl World {
                 let s = &mut self.soldiers[i];
                 if s.alive && s.vehicle.is_none() && !boats.is_empty() {
                     // Bots schwimmen nicht: Lieber bleibt einer kurz im Boot stehen.
-                    let at = self.level.push_from_boats(&boats, s.pos);
+                    let at = self.level.push_from_vehicles(&boats, s.pos);
                     if !self.level.too_deep(at.x, at.z) {
                         s.pos = at;
                     }
@@ -625,7 +625,7 @@ impl World {
             self.toggle_vehicle(i);
         }
         if self.soldiers[i].vehicle.is_none() {
-            let boats = self.boats(None);
+            let boats = self.footprints(None);
             self.soldiers[i].move_on_foot(&self.level, &boats, cmd.stance);
         }
         if ability {

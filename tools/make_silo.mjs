@@ -2,6 +2,8 @@
 // Start unten links, hinauf nach oben links, hinüber nach oben rechts, hinab zum Silo unten rechts.
 // Aufruf aus dem Projektordner: node tools/make_silo.mjs
 import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const xmin = -88, xmax = 88, zmin = -108, zmax = 108;
 const cell = 4;
@@ -115,7 +117,21 @@ for (let j = 0; j < pz; j++) {
     lines.push('p ' + row);
 }
 
-const box = (x, z, sx, sz, h, mat) => lines.push(`box ${x} ${z} ${sx} ${sz} ${h} ${mat}`);
+// Sandsäcke als schmale Reihe halber Würfel (0,5 m, 0,9 m hoch), lückenlos entlang der längeren Seite; man springt darüber.
+const SANDBAG_CUBE = 0.5;
+const round2 = v => Math.round(v * 100) / 100;
+function sandbagRow(x, z, sx, sz, push) {
+    const length = Math.max(sx, sz);
+    const count = Math.max(1, Math.ceil(length / SANDBAG_CUBE));
+    for (let i = 0; i < count; i++) {
+        const u = (i + 0.5) * length / count - length / 2;
+        push(sx >= sz ? round2(x + u) : x, sx >= sz ? z : round2(z + u));
+    }
+}
+const box = (x, z, sx, sz, h, mat) => {
+    if (mat === SANDBAG) sandbagRow(x, z, sx, sz, (cx, cz) => lines.push(`box ${cx} ${cz} 0.5 0.5 0.9 ${mat}`));
+    else lines.push(`box ${x} ${z} ${sx} ${sz} ${h} ${mat}`);
+};
 const [SANDBAG, BOULDER, TREE, WALL, HUT, STEEL, HEDGEHOG] = [3, 4, 5, 7, 8, 11, 16];
 const dish = (x, z, turn) => {
     box(x, z, 5, 5, 2, STEEL);
@@ -217,3 +233,7 @@ for (const [x, z] of [[-9, 71], [-6, 71], [-3, 71], [0, 71], [3, 71], [6, 71], [
 ].forEach((spots, k) => spots.forEach(([x, z]) => lines.push(`rev botspawn ${k} ${x} ${z}`)));
 
 writeFileSync(new URL('../client/level/silo.txt', import.meta.url), lines.join('\n') + '\n');
+// Begehbare Gebäude, Kulisse und Büsche wie auf der Insel (tools/rooms.py, clutter.py, bushes.py, nur Python-Standardbibliothek)
+for (const tool of ['rooms.py', 'clutter.py', 'bushes.py']) {
+  execFileSync('python3', [fileURLToPath(new URL(tool, import.meta.url)), fileURLToPath(new URL('../client/level/silo.txt', import.meta.url))], { stdio: 'inherit' });
+}

@@ -103,8 +103,8 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     s.class = r.u8()?;
     r.u8()?; // Ladezeit
     s.vy = r.f32()?;
-    for _ in 0..6 {
-        r.u8()?; // Slot, Ausrüstung, Liegezeit
+    for _ in 0..8 {
+        r.u8()?; // Slot, Ausrüstung, Liegezeit, Bomben, Zeit außerhalb
     }
     for _ in 0..r.u8()? {
         let (id, flags, hp) = (r.u8()?, r.u8()?, r.u8()?);

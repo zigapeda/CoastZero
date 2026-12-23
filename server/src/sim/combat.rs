@@ -281,6 +281,8 @@ impl World {
     /// Explosion mit Flächenschaden; Wände schirmen ab. `direct` ist ein schon voll getroffenes Fahrzeug.
     pub fn explode(&mut self, center: V3, radius: f32, damage: f32, team: u8, attacker: u8, direct: Option<usize>) {
         self.event(EV_EXPLOSION, attacker, 0, center, center);
+        // Radius in Metern, damit der Client den Feuerball passend groß zeigt.
+        self.events.back_mut().unwrap().value = radius.round().clamp(0.0, 255.0) as u8;
         let probe = center.add(v3(0.0, 0.3, 0.0));
         for i in 0..self.soldiers.len() {
             let s = &self.soldiers[i];
