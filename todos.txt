@@ -11,3 +11,6 @@
 [x] Titelmusik
 [ ] scharfschuetzen laufen waehrend zoom, aber ganz langsam und mit verschwommenem ziel
 [ ] durch fenster springen
+[x] sichtbare insassen
+[ ] stege muessen raus neben den schiffen
+[ ] waffenwechsel mit toten + begrenzte munition, sprich wenn leer muss ich tauschen?
