@@ -1360,7 +1360,7 @@ fn ordinary_rifle_fire_can_disable_an_emplacement_by_hitting_its_gunner() {
         let from = (0..16).map(|k| head.add(v3((k as f32 * 0.4).cos() * 7.0, 0.0, (k as f32 * 0.4).sin() * 7.0)))
             .find(|at| w.level.line_of_sight(*at, head)).unwrap();
         let shot = combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin: from, dir: head.sub(from).norm(),
-            range: 10.0, damage: 100.0, rewind: 0.0, vehicle_damage: 0.0, kind: combat::Damage::Bullet };
+            range: 10.0, damage: 100.0, rewind: 0.0, vehicle_damage: 100.0 * combat::BULLET_BASE, kind: combat::Damage::Bullet };
         assert!(matches!(w.trace(&shot).0, combat::Target::Soldier(i) if i == gunner));
         w.fire(shot);
         assert!(!w.soldiers[gunner].alive && w.soldiers[gunner].vehicle.is_none());
@@ -2512,4 +2512,55 @@ fn guards_lay_as_many_mines_as_the_difficulty_allows() {
     };
     let (easy, hard) = (mines(0), mines(3));
     assert!(easy >= 3 && hard > easy, "{easy} {hard}");
+}
+
+/// Anteil der freien Schüsse auf Kopf, Brust und Bauch, die den Schützen statt des Geschützes treffen,
+/// je Blickrichtung relativ zum Rohr (0 = von vorn, 4 = von hinten).
+fn gunner_hits(map: &str, kind: u8, turret: f32, rise: f32) -> [[Option<bool>; 3]; 8] {
+    let mut w = world(Config { rotation: on(map, false), ..quiet() });
+    let p = Pilot::join(&mut w, "A", Class::Rifle);
+    let gun = w.vehicles.iter().position(|v| v.kind == kind).unwrap();
+    let at = w.vehicles[gun].pos;
+    let gunner = add_bot_at(&mut w, at.x + 2.0, at.z);
+    assert!(w.board_vehicle(gunner, gun));
+    w.vehicles[gun].turret_yaw = turret;
+    w.vehicles[gun].aim_yaw = turret;
+    w.step_vehicles();
+    let feet = w.soldiers[gunner].pos;
+    std::array::from_fn(|k| {
+        let yaw = w.vehicles[gun].turret_yaw + k as f32 * std::f32::consts::FRAC_PI_4;
+        [1.7, 1.4, 1.0].map(|up| {
+            let aim = feet.add(v3(0.0, up, 0.0));
+            let from = aim.add(dir_from(yaw, 0.0).scale(12.0)).add(v3(0.0, rise, 0.0));
+            w.level.line_of_sight(from, aim).then(|| {
+                let shot = combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin: from, dir: aim.sub(from).norm(),
+                    range: 50.0, damage: 30.0, rewind: 0.0, vehicle_damage: 30.0 * combat::BULLET_BASE, kind: combat::Damage::Bullet };
+                matches!(w.trace(&shot).0, combat::Target::Soldier(i) if i == gunner)
+            })
+        })
+    })
+}
+
+#[test]
+fn rifle_fire_reaches_the_visible_body_of_a_gunner() {
+    use vehicles::*;
+    for (map, kind) in [("coast", KIND_CANNON), ("coast", KIND_AA), ("flugplatz", KIND_FLAK)] {
+        for turret in [0.0, 0.8] {
+            for rise in [0.0, 3.0] {
+                let hits = gunner_hits(map, kind, turret, rise);
+                let missed = |k: usize, part: usize| hits[k][part] == Some(false);
+                let label = format!("Geschütz {kind}, Turm {turret}, Höhe {rise}: {hits:?}");
+                assert!(hits.iter().flatten().flatten().count() > 12, "{label}");
+                for k in 0..8 {
+                    assert!(!missed(k, 0), "Kopf aus Richtung {k}, {label}");
+                }
+                // Seite und Rücken sind ganz offen.
+                for k in 2..=6 {
+                    assert!((0..3).all(|part| !missed(k, part)), "Körper aus Richtung {k}, {label}");
+                }
+                // Von vorn schützen die hohen Küstengeschütze den Bauch; die Flak ist dafür zu niedrig.
+                assert!(kind == KIND_FLAK || hits[0][2] != Some(true), "{label}");
+            }
+        }
+    }
 }

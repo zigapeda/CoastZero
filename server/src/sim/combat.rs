@@ -101,8 +101,7 @@ impl World {
                 }) {
                     continue;
                 }
-                let (min, max) = v.hit_box();
-                if let Some(t) = ray_aabb(shot.origin, shot.dir, min, max) {
+                if let Some(t) = v.ray_hit(shot.origin, shot.dir, shot.kind) {
                     if t < best {
                         best = t;
                         target = Target::Vehicle(i);

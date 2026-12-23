@@ -1,6 +1,6 @@
 [x] bots sollen verschiedene truppengattungen waehlen und ihr ganzes arsenal nutzen, also auch medics heilen, mechanics reparieren, granaten werfen etc.
 [x] schwimm animation
-[ ] leute im geschuetz treffen
+[x] leute im geschuetz treffen
 [x] bot zu personen verhaeltniss
 [x] schwierigkeitsgrad
 [x] zweiter spawn auf kriegsschiff

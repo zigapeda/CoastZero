@@ -63,6 +63,18 @@ pub fn spec(kind: u8) -> Spec {
     }
 }
 
+/// Feste Teile der Geschütze ohne Rohre, passend zu `Models.vehicle` im Client.
+fn gun_parts(kind: u8) -> &'static [(V3, V3)] {
+    const FLAK: [(V3, V3); 1] = [(v3(-0.7, 0.0, -0.45), v3(0.7, 1.11, 0.45))];
+    // Bodenplatte, Sockel, Verschluss
+    const COAST: [(V3, V3); 3] = [
+        (v3(-1.25, 0.0, -1.25), v3(1.25, 0.35, 1.25)),
+        (v3(-0.8, 0.35, -0.8), v3(0.8, 1.03, 0.8)),
+        (v3(-0.9, 1.03, -0.6), v3(0.9, 1.68, 0.9)),
+    ];
+    if kind == KIND_FLAK { &FLAK } else { &COAST }
+}
+
 pub struct Vehicle {
     pub kind: u8,
     pub home: VehicleSpot,
@@ -132,6 +144,21 @@ impl Vehicle {
         let s = spec(self.kind);
         let r = s.radius * 0.85;
         (v3(self.pos.x - r, self.pos.y, self.pos.z - r), v3(self.pos.x + r, self.pos.y + s.height, self.pos.z + r))
+    }
+
+    /// Wo ein Schuss das Fahrzeug trifft. Feste Geschütze zählen nur mit ihren sichtbaren Teilen,
+    /// sonst verdeckt die grobe `hit_box` den Schützen, der offen dahinter steht.
+    /// Panzerbrechende Geschosse nehmen immer die grobe Box; ihre Splitter treffen den Schützen ohnehin.
+    pub fn ray_hit(&self, origin: V3, dir: V3, kind: Damage) -> Option<f32> {
+        if !fixed_gun(self.kind) || kind == Damage::Shell {
+            let (min, max) = self.hit_box();
+            return ray_aabb(origin, dir, min, max);
+        }
+        // In Lafettenkoordinaten drehen: -z zeigt das Rohr entlang, der Schütze steht bei +z.
+        let (s, c) = self.turret_yaw.sin_cos();
+        let turn = |v: V3| v3(c * v.x - s * v.z, v.y, s * v.x + c * v.z);
+        let (o, d) = (turn(origin.sub(self.pos)), turn(dir));
+        gun_parts(self.kind).iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp)
     }
 
     pub fn aim_point(&self) -> V3 {
