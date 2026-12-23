@@ -4,10 +4,7 @@ const Store = preload("res://scripts/update_store.gd")
 
 
 func _ready() -> void:
-	# Erst nach Einbinden des Pakets die Spielskripte laden.
 	var installed := str(ProjectSettings.get_setting(Store.VERSION))
-	if not OS.has_feature("editor") and DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--no-update"):
-		Store.mount()
 	add_child(load("res://menu.tscn").instantiate())
 	await get_tree().process_frame
 	_confirm_start(installed)

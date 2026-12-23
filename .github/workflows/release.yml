@@ -50,14 +50,14 @@ jobs:
       - name: Show export logs
         if: failure()
         run: tail -n 50 build/*.log
-      - name: Test update pack
+      - name: Test update
         run: .tools/godot/godot --headless --path client --script res://tests/update_probe.gd
       - name: Test hosting from the release pack
         run: .tools/godot/godot --headless --path client --script res://tests/hosting_probe.gd -- "$PWD/build/CoastZero-4.8-Windows-Linux.pck"
       - name: Collect clients
         run: |
           mkdir dist
-          cp build/CoastZero-{Windows.zip,Linux.tar.gz,4.8-Windows-Linux.pck} dist/
+          cp build/CoastZero-{Windows.zip,Linux.tar.gz} dist/
       - uses: actions/upload-artifact@v4
         with:
           name: clients
@@ -154,7 +154,6 @@ jobs:
       - name: Collect macOS packages
         run: |
           cp build/macos/CoastZero.zip dist/CoastZero-macOS.zip
-          cp build/CoastZero-4.8-macOS.pck dist/
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -182,7 +181,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --notes "Zum Spielen das Client-Archiv für dein System entpacken. Die PCK-Dateien sind für automatische Updates. Die macOS-Pakete werden nach erfolgreichem Build ergänzt."
+            --verify-tag --generate-notes --notes "Zum Spielen das Client-Archiv für dein System entpacken. Der Client aktualisiert sich ab v0.9.0 mit demselben Archiv. Die macOS-Pakete werden nach erfolgreichem Build ergänzt."
 
   publish-macos:
     needs: [release, macos]

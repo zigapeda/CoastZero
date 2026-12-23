@@ -22,17 +22,14 @@ macOS (Universal), Windows x64 oder Linux x64 herunterladen und vollständig ent
 Alle Release-Clients können ein Spiel hosten. Für den Dedicated-Betrieb gibt es Server-Archive
 für macOS und Linux (x64 und ARM64) sowie Windows x64. Für einen Raspberry Pi ist ein 64-Bit-Linux erforderlich.
 Windows und Linux erscheinen zuerst. Sobald der macOS-Build fertig ist, werden seine Archive
-und das Update-Paket demselben Release hinzugefügt.
+demselben Release hinzugefügt.
 
 Die Lobby prüft bei jedem Start einer veröffentlichten Version das neueste stabile
-GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt das Update-Paket für das eigene
-System automatisch und vergleicht seine SHA-256-Prüfsumme mit den GitHub-Metadaten.
-Ältere Clients, die noch das gemeinsame Paket `CoastZero-4.8.pck` erwarten, benötigen
-einmalig das vollständige Client-Archiv. **Neu starten** aktiviert das Update, sonst gilt es beim nächsten Start.
-Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updates und mit dem
-ursprünglichen Spielpaket `-- --no-update` an die ausführbare Datei anhängen.
-Wenn für ein Release kein passendes PCK vorliegt, lädt der Updater das vollständige Client-Archiv.
-Er prüft die Prüfsumme und entpackt das Archiv im Installationsordner oder neben der macOS-App.
+GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt immer das vollständige
+Client-Archiv für das eigene System und ersetzt damit Programm und Spieldaten.
+Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updatesuche `-- --no-update` an die
+ausführbare Datei anhängen.
+Der Updater vergleicht die SHA-256-Prüfsumme mit den GitHub-Metadaten und entpackt das Archiv im Installationsordner oder neben der macOS-App.
 **Aktualisieren und neu starten** beendet den Client, tauscht die Spieldateien und startet die neue
 Version. Bestätigt sie ihren Start nicht, wird die bisherige Version wiederhergestellt.
 Die Sicherung eines erfolgreichen Updates liegt im versteckten Ordner `.coastzero-update-…/backup`.
@@ -318,7 +315,7 @@ git push origin v0.1.0
 
 Der Tag-Push startet Tests, die Client-Builds und drei Server-Builds (Windows x64, Linux x64
 und arm64), alles ohne macOS-Runner. Erst wenn alle erfolgreich sind, veröffentlicht der Workflow
-die Archive und das gemeinsame Update-Paket. Danach startet er **macOS server**, der die
+die Archive. Danach startet er **macOS server**, der die
 macOS-Server nachreicht. Dieser Lauf ist optional: Ohne freien macOS-Runner bricht er nach etwa
 einer Minute ab, das Release bleibt gültig. Er lässt sich unter Actions für den Tag erneut starten.
 Selbst kompilieren: `cargo build --release --manifest-path server/Cargo.toml`.

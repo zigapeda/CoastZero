@@ -27,7 +27,7 @@ if [ -z "${SKIP_SERVER:-}" ]; then
 	cp server/target/release/coastzero-server server/target/release/coastzero-loadclient build/server/
 fi
 
-# Die Server liegen im jeweiligen PCK und werden mit diesem aktualisiert.
+# Die Server liegen im jeweiligen PCK.
 rm -rf client/host_bins
 mkdir client/host_bins
 trap 'rm -rf client/host_bins' EXIT
