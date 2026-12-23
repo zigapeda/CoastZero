@@ -76,7 +76,7 @@ func _ready() -> void:
 		"heal_medic":
 			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["heal"], ["idle", 3.0]]
 		"heal_rifle":
-			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 7.0, 26.0], ["walk", 8.0, 55.0], ["be_healed"]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 7.0, 34.0], ["walk", 8.0, 55.0], ["be_healed"]]
 		"revive_medic":
 			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["revive"], ["idle", 2.0]]
 		"revive_down":
@@ -119,8 +119,8 @@ func _ready() -> void:
 		"schwimmen_fluss":
 			_steps = [["join", 1], ["walk", -27.0, 25.0], ["swim", 13.0, 25.0], ["shot", "70_fluss"], ["swim", 50.0, 25.0, 60]]
 		"schwimmen_meer":
-			# Vom Bootssteg des Trägers ins Wasser und schwimmend an den Strand
-			_steps = [["join", 1], ["walk", -17.0, 152.0], ["swim", 4.0, 140.0, 100], ["shot", "71_meer"], ["swim", 4.0, 84.0, 150]]
+			# Von der Deckkante des Trägers ins Wasser und schwimmend an den Strand
+			_steps = [["join", 1], ["walk", -19.0, 140.0], ["swim", 4.0, 140.0, 100], ["shot", "71_meer"], ["swim", 4.0, 84.0, 150]]
 		"silo":
 			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_talposten"], ["assault", 1], ["shot", "42_nordkehre"],
 				["assault", 2], ["shot", "43_antennenfeld"], ["assault", 3], ["shot", "44_bunkertor"], ["assault", 4], ["shot", "45_leitstand"], ["phase", 1], ["restart"]]
@@ -219,6 +219,56 @@ func _cell(p: Vector2) -> Vector2i:
 	return c
 
 
+## Sperrt Zellen unter Booten für die nächste Wegsuche; liefert die neu gesperrten.
+func _block_boats() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for v: Dictionary in _game.latest.vehicles.values():
+		if v.type != 0 or not v.alive:
+			continue
+		var at := Vector2(v.pos.x, v.pos.z)
+		var middle := Vector2i(((at - _astar.offset) / 2.0).round())
+		for dx in range(-3, 4):
+			for dz in range(-3, 4):
+				var cell := middle + Vector2i(dx, dz)
+				if not _astar.region.has_point(cell) or _astar.is_point_solid(cell):
+					continue
+				var off := (_astar.get_point_position(cell) - at).rotated(v.yaw)
+				if absf(off.x) < LevelData.BOAT_HALF_WIDTH + 0.8 and absf(off.y) < LevelData.BOAT_HALF_LEN + 0.8:
+					_astar.set_point_solid(cell, true)
+					cells.append(cell)
+	return cells
+
+
+func _ship_between(a: Vector2, b: Vector2) -> bool:
+	for d in _game.level.decks:
+		if d.hull:
+			var size := _game.level._hull_half(d) + Vector2(0.5, 0.5)
+			var box := AABB(Vector3(d.x - size.x, -1.0, d.z - size.y), Vector3(size.x * 2.0, 2.0, size.y * 2.0))
+			if box.intersects_segment(Vector3(a.x, 0.0, a.y), Vector3(b.x, 0.0, b.y)) != null:
+				return true
+	return false
+
+
+## Nächster Punkt auf dem kürzesten Weg im Wasser um die Schiffe herum, über deren Ecken.
+func _around_ships(here: Vector2, goal: Vector2) -> Vector2:
+	var points: Array[Vector2] = [here, goal]
+	for d in _game.level.decks:
+		if d.hull:
+			var size := _game.level._hull_half(d) + Vector2(1.5, 1.5)
+			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				points.append(Vector2(d.x, d.z) + corner * size)
+	var net := AStar2D.new()
+	for i in points.size():
+		net.add_point(i, points[i])
+		for k in i:
+			if not _ship_between(points[i], points[k]):
+				net.connect_points(i, k)
+	for p in net.get_point_path(0, 1):
+		if here.distance_to(p) > 0.5:
+			return p
+	return goal
+
+
 ## Läuft zum Ziel; true bei Ankunft. Liefert die Tastenbits über _data.buttons.
 func _walk_to(goal: Vector2, tolerance := 1.5) -> bool:
 	var here := Vector2(_game._pred.x, _game._pred.y)
@@ -226,10 +276,15 @@ func _walk_to(goal: Vector2, tolerance := 1.5) -> bool:
 		return true
 	if goal.distance_to(_path_goal) > 2.0 or _path.is_empty():
 		_path_goal = goal
+		var boats := _block_boats()
 		_path = _astar.get_point_path(_cell(here), _cell(goal))
+		for cell in boats:
+			_astar.set_point_solid(cell, false)
 	while not _path.is_empty() and here.distance_to(_path[0]) < 1.4:
 		_path.remove_at(0)
 	var next := goal if _path.is_empty() else _path[0]
+	if _game.swimming() and (_game.level.too_deep(goal.x, goal.y) or _ship_between(here, goal)):
+		next = _around_ships(here, goal)
 	_game.yaw = atan2(-(next.x - here.x), -(next.y - here.y))
 	_game.pitch = 0.0
 	_data.buttons = FWD | SPRINT
@@ -398,8 +453,9 @@ func _run_step(step: Array) -> bool:
 				var at: Vector3 = _game.latest.vehicles[target].pos
 				var goal := Vector2(at.x, at.z)
 				if int(step[1]) == 0:
+					# Zu Fuß an die Deckkante neben dem Boot, schwimmend an seine Außenseite.
 					for dx: float in [-3.5, 3.5]:
-						if not _game.level.too_deep(at.x + dx, at.z):
+						if _game.level.too_deep(at.x + dx, at.z) == _game.swimming():
 							goal.x += dx
 							break
 				_walk_to(goal, 0.6)

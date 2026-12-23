@@ -200,6 +200,10 @@ impl Vehicle {
         }
     }
 
+    fn boat(&self) -> Boat {
+        Boat { pos: self.pos, yaw: self.yaw }
+    }
+
     pub fn occupied(&self) -> bool {
         self.seats.iter().any(|s| s.is_some())
     }
@@ -320,6 +324,11 @@ pub fn park(level: &Level) -> Vec<Vehicle> {
 }
 
 impl World {
+    /// Rümpfe aller Boote im Wasser, ohne das Boot `except`.
+    pub fn boats(&self, except: Option<usize>) -> Vec<Boat> {
+        self.vehicles.iter().enumerate().filter(|(k, v)| v.kind == KIND_BOAT && v.alive && Some(*k) != except).map(|(_, v)| v.boat()).collect()
+    }
+
     /// Unerreichbar im Panzer.
     pub fn protected_occupant(&self, s: &Soldier) -> bool {
         s.vehicle.is_some_and(|(k, _)| self.vehicles[k].kind == KIND_TANK)
@@ -505,6 +514,8 @@ impl World {
                 }
             }
         }
+        let boats = self.boats(None);
+        candidates.retain(|(x, z)| boats.iter().all(|b| !b.contains(*x, *z, BODY_HALF)));
         let near = |x: f32, z: f32| airborne || (v.pos.x - x).hypot(v.pos.z - z) <= 16.0;
         let land = candidates.iter().find(|(x, z)| self.standable(*x, *z) && near(*x, *z));
         // Kein Ufer in der Nähe: schwimmen.
@@ -686,8 +697,18 @@ impl World {
         let l = &self.level;
         let x = (v.pos.x + dx).clamp(l.xmin + 3.0, l.xmax - 3.0);
         let z = (v.pos.z + dz).clamp(l.boatmin, l.zmax - 3.0);
-        let clear = |x, z| !l.overlaps_block(x, z, 2.0) && !l.boat_hits_deck(x, z);
-        let (x, z) = if clear(x, z) { (x, z) } else if clear(x, v.pos.z) { (x, v.pos.z) } else { (v.pos.x, v.pos.z) };
+        // Wer nach dem Wiedereinsetzen schon in einem anderen Boot steckt, darf heraus.
+        let others: Vec<Boat> = self.boats(Some(k)).into_iter().filter(|b| !b.overlaps(&v.boat())).collect();
+        let clear = |x: f32, z: f32, yaw: f32| {
+            let boat = Boat { pos: v3(x, 0.0, z), yaw };
+            !l.overlaps_block(x, z, 2.0) && !l.boat_hits_deck(&boat) && !others.iter().any(|b| b.overlaps(&boat))
+        };
+        // Am Hindernis erst ohne Drehung, dann entlanggleiten, zuletzt nur drehen.
+        let (px, pz) = (v.pos.x, v.pos.z);
+        let (x, z, yaw) = [(x, z, yaw), (x, z, v.yaw), (x, pz, yaw), (x, pz, v.yaw), (px, z, yaw), (px, z, v.yaw), (px, pz, yaw)]
+            .into_iter()
+            .find(|(x, z, yaw)| clear(*x, *z, *yaw))
+            .unwrap_or((px, pz, v.yaw));
         let blocked = (dz < 0.0 && v.pos.z + dz < l.boatmin) || (x - v.pos.x).hypot(z - v.pos.z) < 0.001;
         let y = l.boat_height(x, z);
         let v = &mut self.vehicles[k];

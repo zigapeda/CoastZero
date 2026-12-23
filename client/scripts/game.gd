@@ -571,6 +571,9 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	_feet = moved[1]
 	_vy = moved[2]
 	_chute = _chute and _vy != 0.0
+	var boats: Array = latest.vehicles.values().filter(func(v: Dictionary) -> bool: return v.type == 0 and v.alive)
+	moved = level.push_from_boats(boats, moved[0], _feet)
+	_feet = moved[1]
 	return moved[0]
 
 
