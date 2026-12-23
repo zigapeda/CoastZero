@@ -6,10 +6,12 @@ extends RefCounted
 const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
-const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt"}
+const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt",
+	"hafen": "Hafen", "oelfeld": "Ölfeld", "polar": "Polarstation", "staudamm": "Staudamm", "dschungel": "Dschungel"}
 ## Startseiten der Menschen, vorwärts und in Gegenrichtung; wie `sides` im Server.
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
-	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"]}
+	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"],
+	"hafen": ["Landseite", "Hafenamt"], "oelfeld": ["Südlager", "Nordlager"], "polar": ["Südlager", "Nordlager"], "staudamm": ["Tal", "Westplateau"], "dschungel": ["Südwestbasis", "Nordostbasis"]}
 const MODE_TITLES := {"ordered": "Reihenfolge der Ziele", "free": "Ziele frei"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
@@ -78,7 +80,7 @@ var solid_max := PackedVector3Array()
 var solid_look: Array[Dictionary] = []
 ## {min, max, material, side}: Kulisse ohne Kollision
 var decos: Array[Dictionary] = []
-## Himmelsfarbe und Nebeldichte der Map; leer = Standard
+## Himmelsfarbe, Nebeldichte und wahlweise Wasserfarbe der Map; leer = Standard
 var sky := PackedStringArray()
 var objectives: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
@@ -392,9 +394,9 @@ func too_deep(x: float, z: float) -> bool:
 	return z > wade or (has_grid() and (height(x, z) < DEEP or too_steep(x, z)))
 
 
-## Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map.
+## Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map. Brücken führen darüber hinweg.
 func too_steep(x: float, z: float) -> bool:
-	if climb == INF:
+	if climb == INF or (not decks.is_empty() and height(x, z) > ground(x, z)):
 		return false
 	var fx := clampf((x - grid_origin.x) / grid_cell, 0.0, grid_nx - 1)
 	var fz := clampf((z - grid_origin.y) / grid_cell, 0.0, grid_nz - 1)
@@ -406,6 +408,17 @@ func too_steep(x: float, z: float) -> bool:
 	var lower := fx - ix + fz - iz <= 1.0
 	var corner := grid[at] if lower else grid[at + grid_nx + 1]
 	return Vector2(b - corner, c - corner).length() > climb * grid_cell
+
+
+## Steilkante irgendwo in einem 2-m-Feld der Wegsuche (wie im Server).
+func steep_cell(x: float, z: float) -> bool:
+	if climb == INF:
+		return false
+	for dx: float in [-0.9, 0.0, 0.9]:
+		for dz: float in [-0.9, 0.0, 0.9]:
+			if too_steep(x + dx, z + dz):
+				return true
+	return false
 
 
 func ground(x: float, z: float) -> float:
@@ -509,7 +522,8 @@ func line_of_sight(a: Vector3, b: Vector3) -> bool:
 					seen[k] = true
 					if AABB(solid_min[k], solid_max[k] - solid_min[k]).intersects_segment(a, b) != null:
 						return false
-	var steps := int(a.distance_to(b) / 2.0) + 1
+	# Fein genug für schmale Felskanten, an denen der Server Schüsse aufhält.
+	var steps := int(a.distance_to(b) / 0.5) + 1
 	for i in range(1, steps):
 		var p := a.lerp(b, float(i) / steps)
 		if p.y < height(p.x, p.z):

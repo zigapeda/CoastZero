@@ -14,6 +14,9 @@ Modelle und Texte sind eigens erstellt. LAN-Spiel ohne Konto. Die Updatesuche nu
 | ![Doppeldecker über dem Strand](docs/screenshots/kueste-flugzeug.png)<br>Küste: Anflug vom Träger | ![Panzer am Strandkopf](docs/screenshots/kueste-panzer.png)<br>Küste: Panzer am Strandkopf |
 | ![Hubschrauber über Dorf und Fluss](docs/screenshots/flusstal.png)<br>Flusstal | ![Flugzeuge auf der Startbahn](docs/screenshots/flugplatz.png)<br>Flugplatz |
 | ![Blick aus einer Ruine auf den Platz](docs/screenshots/stadt.png)<br>Stadt | ![Schlucht vor dem Talposten](docs/screenshots/silo.png)<br>Silo |
+| ![Containergasse mit Portalkran](docs/screenshots/hafen.png)<br>Hafen | ![Pumpen in der Wüste](docs/screenshots/oelfeld.png)<br>Ölfeld |
+| ![Forschungsstation mit Radarkuppel](docs/screenshots/polar.png)<br>Polarstation | ![Dorf vor der Staumauer](docs/screenshots/staudamm.png)<br>Staudamm |
+| ![Steg im Fischerdorf](docs/screenshots/dschungel.png)<br>Dschungel | |
 
 ## Downloads und Updates
 
@@ -94,6 +97,10 @@ tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
 | `flusstal`, `flugplatz` | Südwestbasis | Nordostbasis |
 | `silo` | Tal | Silokammer hinter dem Leitstand |
 | `stadt` | Stützpunkt Süd | Stützpunkt Nord |
+| `hafen` | Landseite im Südwesten | Hafenamt im Osten |
+| `oelfeld`, `polar` | Südlager | Nordlager |
+| `staudamm` | Tal | Westplateau über der Staumauer |
+| `dschungel` | Südwestbasis | Nordostbasis |
 
 `free` geht nur, wenn jede Map der Reihenfolge diesen Modus erlaubt.
 
@@ -109,6 +116,11 @@ tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
 | `flugplatz` | A Flakstellung → D Lager → B Rollfeld → C Höhenposten. Je ein Hubschrauber steht am blauen und am roten Heliport. Die zwei Flugzeuge am Südende der Landebahn sind erst nach Einnahme von B nutzbar |
 | `silo` | A Talposten → B Nordkehre → C Antennenfeld → D Bunkertor → E Leitstand. Der Weg führt in einer Spirale um ein Felsmassiv hinauf; graue Steilhänge sind nicht begehbar. Nur `ordered` |
 | `stadt` | Stützpunkte im Süden (Spieler) und Norden (Verteidiger), dazwischen von West nach Ost A Markthalle → B Platz → C Kirche. Häuserkampf in Ruinen mit bis zu fünf begehbaren Etagen, ohne Fahrzeuge |
+| `hafen` | A Zolltor → B Containerlager → C Lagerhalle → D Krankai → E Frachter. Drei Landgänge führen auf das begehbare Deck |
+| `oelfeld` | A Wadi → B Pumpenfeld → C Karawanserei → D Raffinerie → E Bohrturm. Offene Wüste mit den meisten Panzern |
+| `polar` | A Depot → B Flugzeugwrack auf dem zugefrorenen See → C Gletscherspalte → D Forschungsstation. Eiswände sind nicht begehbar |
+| `staudamm` | A Dorf → B Kraftwerk → C Kehre → D Dammkrone → E Leitwarte. Die Bergstraße ist der einzige Weg auf die Mauer. Nur `ordered` |
+| `dschungel` | A Fischerdorf → B Holzbrücke → C Tempel → D Flugzeugwrack → E Funklager. Drei Brücken über den Fluss, zwei Treppen auf den Tempel |
 
 **Stadt ändern:** `tools/make_stadt.gd` anpassen, dann `godot --headless --path client --script ../tools/make_stadt.gd`
 und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (Aufruf steht in der Datei).
@@ -116,6 +128,10 @@ und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (
 gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge, Stürze richten keinen Schaden an.
 **Flusstal oder Flugplatz ändern:** Werte in `tools/make_flusstal.py` bzw. `tools/make_flugplatz.py` anpassen
 (`CELL_M` ist der Maßstab), dann etwa `python tools/make_flugplatz.py vorschau.png` und den Server neu bauen.
+
+**Hafen, Ölfeld, Polarstation, Staudamm oder Dschungel ändern:** `tools/make_<map>.py` anpassen (Maße in Metern,
+gemeinsamer Baukasten in `tools/mapkit.py`), dann etwa `python tools/make_hafen.py vorschau.png` und den Server neu bauen.
+Die Artworks dazu liegen in `docs/konzepte/map-<map>/`, erzeugt mit Codex.
 
 **Küste:** Die Angreifer starten auf dem Flugzeugträger. Auf dem Flugdeck stehen ein Flugzeug und ein
 Hubschrauber, an den Seiten liegen zwei Landungsboote. Sobald ein Startplatz frei ist, kann dort nach

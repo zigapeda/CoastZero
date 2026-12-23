@@ -19,6 +19,11 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flugplatz.txt") },
     MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", sides: ["Tal", "Silokammer"], text: include_str!("../../client/level/silo.txt") },
     MapInfo { id: "stadt", title: "Stadt – Markthalle, Platz, Kirche (Häuserkampf auf mehreren Etagen)", sides: ["Stützpunkt Süd", "Stützpunkt Nord"], text: include_str!("../../client/level/stadt.txt") },
+    MapInfo { id: "hafen", title: "Hafen – Zolltor, Containerlager, Lagerhalle, Krankai, Frachter", sides: ["Landseite", "Hafenamt"], text: include_str!("../../client/level/hafen.txt") },
+    MapInfo { id: "oelfeld", title: "Ölfeld – Wadi, Pumpenfeld, Karawanserei, Raffinerie, Bohrturm", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/oelfeld.txt") },
+    MapInfo { id: "polar", title: "Polarstation – Depot, Flugzeugwrack, Gletscherspalte, Forschungsstation", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/polar.txt") },
+    MapInfo { id: "staudamm", title: "Staudamm – Dorf, Kraftwerk, Kehre, Dammkrone, Leitwarte", sides: ["Tal", "Westplateau"], text: include_str!("../../client/level/staudamm.txt") },
+    MapInfo { id: "dschungel", title: "Dschungel – Fischerdorf, Holzbrücke, Tempel, Flugzeugwrack, Funklager", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/dschungel.txt") },
 ];
 
 /// Verfügbare Spielmodi. Karten wählen daraus ihre erlaubten Modi.
@@ -578,9 +583,12 @@ impl Level {
         z > self.wade || (self.grid.is_some() && (self.height(x, z) < DEEP || self.too_steep(x, z)))
     }
 
-    /// Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map.
+    /// Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map. Brücken führen darüber hinweg.
     pub fn too_steep(&self, x: f32, z: f32) -> bool {
         let Some(g) = self.grid.as_ref().filter(|_| self.climb.is_finite()) else { return false };
+        if !self.decks.is_empty() && self.height(x, z) > self.ground(x, z) {
+            return false;
+        }
         let fx = ((x - g.x0) / g.cell).clamp(0.0, (g.nx - 1) as f32);
         let fz = ((z - g.z0) / g.cell).clamp(0.0, (g.nz - 1) as f32);
         let (ix, iz) = ((fx as usize).min(g.nx - 2), (fz as usize).min(g.nz - 2));
@@ -589,6 +597,13 @@ impl Level {
         let lower = fx - ix as f32 + fz - iz as f32 <= 1.0;
         let corner = if lower { g.values[at] } else { g.values[at + g.nx + 1] };
         (b - corner).hypot(c - corner) > self.climb * g.cell
+    }
+
+    /// Steilkante irgendwo in einem 2-m-Feld der Wegsuche. Die Mitte allein genügt nicht:
+    /// Schmale Kanten zwischen zwei Feldern hielten Figuren auf.
+    pub fn steep_cell(&self, x: f32, z: f32) -> bool {
+        const R: f32 = 0.9;
+        self.climb.is_finite() && [-R, 0.0, R].iter().any(|dx| [-R, 0.0, R].iter().any(|dz| self.too_steep(x + dx, z + dz)))
     }
 
     /// Personen zählen als Punkt (wie im Client), Fahrzeuge mit ihren vier Ecken.

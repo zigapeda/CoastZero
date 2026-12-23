@@ -1054,11 +1054,13 @@ fn aiming_and_crouching_override_sprint() {
 
 #[test]
 fn grid_maps_can_be_won_and_every_objective_adds_a_spawn() {
-    for (map, back) in [("coast", true), ("flusstal", false), ("flusstal", true), ("flugplatz", false), ("flugplatz", true), ("silo", false), ("silo", true), ("stadt", false), ("stadt", true)] {
+    for (map, back) in [("coast", true), ("flusstal", false), ("flusstal", true), ("flugplatz", false), ("flugplatz", true), ("silo", false), ("silo", true), ("stadt", false), ("stadt", true),
+        ("hafen", false), ("hafen", true), ("oelfeld", false), ("oelfeld", true), ("polar", false), ("polar", true),
+        ("staudamm", false), ("staudamm", true), ("dschungel", false), ("dschungel", true)] {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, back), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let n = w.level.objectives.len();
-        assert_eq!(n, match map { "coast" | "stadt" => 3, "flusstal" | "silo" => 5, _ => 4 });
+        assert_eq!(n, match map { "coast" | "stadt" => 3, "flugplatz" | "polar" => 4, _ => 5 });
         for k in 0..n {
             assert_eq!((w.round.stage, w.rally_groups().len()), (k, k + 1), "{map}");
             stand_on_objective(&mut w, &mut p, k);
@@ -1256,6 +1258,36 @@ fn silo_bots_reach_their_posts() {
 fn city_bots_reach_their_posts() {
     bots_reach_their_posts("stadt", false);
     bots_reach_their_posts("stadt", true);
+}
+
+#[test]
+fn harbour_bots_reach_their_posts() {
+    bots_reach_their_posts("hafen", false);
+    bots_reach_their_posts("hafen", true);
+}
+
+#[test]
+fn oil_field_bots_reach_their_posts() {
+    bots_reach_their_posts("oelfeld", false);
+    bots_reach_their_posts("oelfeld", true);
+}
+
+#[test]
+fn polar_bots_reach_their_posts() {
+    bots_reach_their_posts("polar", false);
+    bots_reach_their_posts("polar", true);
+}
+
+#[test]
+fn dam_bots_reach_their_posts() {
+    bots_reach_their_posts("staudamm", false);
+    bots_reach_their_posts("staudamm", true);
+}
+
+#[test]
+fn jungle_bots_reach_their_posts() {
+    bots_reach_their_posts("dschungel", false);
+    bots_reach_their_posts("dschungel", true);
 }
 
 /// Voll besetzt an allen Zielen zugleich: niemand bleibt an Zäunen oder Hallen hängen.

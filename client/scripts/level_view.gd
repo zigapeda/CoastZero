@@ -3,18 +3,23 @@ extends Node3D
 ## Sichtbares Level: Gelände, Wasser, Quader, Flaggen, Himmel.
 
 const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood", "canvas", "stone", "stone", "hull", "stone",
-	"steel", "enemy", "concrete", "dark", ""]
+	"steel", "enemy", "concrete", "dark", "", "",
+	"palm_trunk", "wood", "wood", "cont_blue", "cont_green", "cont_orange", "adobe", "temple", "ice", "white", "cont_red", "steel", "palm_trunk", "crane", "white", "cont_red"]
 ## Material ohne eigenen Quader: abgestelltes Flugzeug
 const PARKED_PLANE := 15
 const FENCE := 14
 ## Panzersperre aus einem `box`-Quader; ohne eigenen Quader gezeichnet
 const BOX_HEDGEHOG := 16
+## Weitere Bauten der Raster-Maps, Reihenfolge wie in tools/mapkit.py
+enum {PALM = 17, FIR, SNOWFIR, CONT_BLUE, CONT_GREEN, CONT_ORANGE, ADOBE, TEMPLE, ICE, TANK, MODULE, PIPE, JUNGLE, ORANGE, WHITE, CONT_RED}
 ## Bauteile der Maps mit Etagen (`solid` und `deco`), Reihenfolge wie in tools/make_stadt.gd
-enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK}
+enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, POOL}
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
-	"k": Color("45454b"), "l": Color("7d7c81"), "t": Color("5d5c61"), "r": Color("77736b")}
+	"k": Color("45454b"), "l": Color("7d7c81"), "t": Color("5d5c61"), "r": Color("77736b"),
+	"n": Color("b3bcc6"), "j": Color("9fabb8"), "i": Color("7ea9c0"), "f": Color("5f93b8"), "u": Color("a98748"), "v": Color("967339"), "q": Color("35302c"),
+	"c": Color("92938e"), "z": Color("2c4a18"), "o": Color("66763f")}
 const BORDER := 80.0
 
 var level: LevelData
@@ -70,7 +75,7 @@ func _environment() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color("a9c3d4")
 	env.fog_density = 0.0028
-	if level.sky.size() == 2:
+	if level.sky.size() >= 2:
 		env.background_color = Color(level.sky[0])
 		env.fog_light_color = Color(level.sky[0])
 		env.fog_density = level.sky[1].to_float()
@@ -166,6 +171,11 @@ func _blocks(scenery: Node3D) -> void:
 			continue
 		if mat == FENCE:  # Gezeichnet wird er dünner als sein Kollisionsquader.
 			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
+		if mat in [TANK, PIPE]:
+			_round_box(scenery, mat, center, size)
+			continue
+		if b.overhead and mat in [MODULE, ORANGE]:
+			_station_module(scenery, center, size)
 		if mat != PARKED_PLANE:
 			Models.box(scenery, size, center, BOX_COLORS[mat])
 		if not b.overhead and (mat >= 5 or level.has_grid()):
@@ -243,6 +253,15 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 				_batch.box(Vector3(size.x - inset, size.y / 3.0 - 0.03, size.z - inset), Vector3(c.x, lo.y + (k + 0.5) * size.y / 3.0, c.z), "sandbag" if k % 2 == 0 else "rubble")
 		WRECK:
 			_wreck(lo, hi)
+		POOL:  # Wasserfläche über dem Meeresspiegel, etwa ein Stausee
+			var sheet := PlaneMesh.new()
+			sheet.size = Vector2(size.x, size.z)
+			sheet.material = _water()
+			var pool := MeshInstance3D.new()
+			pool.mesh = sheet
+			pool.position = Vector3(c.x, hi.y, c.z)
+			pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(pool)
 		_:
 			# Lieber falsch gefärbt als eine unsichtbare Wand
 			_batch.box(size, c, "facade")
@@ -465,7 +484,7 @@ func _grid_terrain() -> void:
 		return  # Stadt ohne Wasser; den Rand bilden Häuser
 	var water := PlaneMesh.new()
 	water.size = extent + Vector2.ONE * BORDER * 2.0
-	water.material = Models.material("water")
+	water.material = _water()
 	var river := MeshInstance3D.new()
 	river.mesh = water
 	river.position = Vector3((level.xmin + level.xmax) / 2.0, 0, (level.zmin + level.zmax) / 2.0)
@@ -480,6 +499,14 @@ func _grid_terrain() -> void:
 			var y := level.ground(at.x, at.y)
 			if y > 0.0:
 				Models.box(self, Vector3(0.3, 2.0, 0.3), Vector3(at.x, y + 1.0, at.y), "roof")
+
+
+func _water() -> StandardMaterial3D:
+	var mat := Models.material("water")
+	if level.sky.size() == 3:
+		mat = mat.duplicate()
+		mat.albedo_color = Color(level.sky[2])
+	return mat
 
 
 func _paint_image() -> Image:
@@ -510,6 +537,16 @@ func _decks(scenery: Node3D) -> void:
 		root.rotation.y = -d.angle
 		if d.style in ["carrier", "warship"]:
 			_ship(root, length, width, d.style == "carrier")
+			continue
+		if d.style == "freighter":
+			_freighter(root, length, width)
+			continue
+		if d.style == "gang":  # Landgang: Stahlplatte mit Geländer
+			Models.box(root, Vector3(length, 0.25, width), Vector3(0, -0.125, 0), "steel")
+			for side: float in [-1.0, 1.0]:
+				Models.box(root, Vector3(length, 0.1, 0.1), Vector3(0, 1.0, side * width / 2.0), "yellow")
+				for i in 5:
+					Models.box(root, Vector3(0.1, 1.0, 0.1), Vector3((i / 4.0 - 0.5) * length, 0.5, side * width / 2.0), "yellow")
 			continue
 		Models.box(root, Vector3(length, 0.6, width), Vector3(0, -0.3, 0), "stone" if stone else "wood")
 		var piers := maxi(2, int(length / 11.0))
@@ -589,6 +626,99 @@ func _props(scenery: Node3D) -> void:
 				Models.cylinder(at, 2.24, 1.0, Vector3(0, 14.0, 0), "flag_theirs", 24)
 				var nose := Models.cylinder(at, 2.2, 5.3, Vector3(0, 20.15, 0), "steel", 24)
 				nose.mesh.top_radius = 0.12
+			"barrier":  # Schlagbaum, offen
+				Models.box(at, Vector3(0.6, 1.2, 0.6), Vector3(0, 0.6, -7.5), "yellow")
+				for i in 6:
+					var pole := Models.box(at, Vector3(0.2, 1.6, 0.2), Vector3(0, 1.9 + i * 1.5, -7.3 + i * 0.45), "white" if i % 2 == 0 else "cont_red")
+					pole.rotation.x = 0.29
+			"lamps":  # Leuchten unter dem Hallendach; statt der Seite steht hier die Wandhöhe in Dezimetern
+				for dx: float in [-10.0, 0.0, 10.0]:
+					Models.box(at, Vector3(3.0, 0.12, 0.5), Vector3(dx, p.team / 10.0 - 0.1, 0), "white", true)
+			"crane":
+				_crane(at)
+			"bridge":  # Brücke des Frachters auf dem 13 m hohen Aufbau
+				for i in 3:
+					Models.box(at, Vector3(12.1, 1.0, 13.0), Vector3(0, 4.0 + i * 3.2, 0), "dark")
+				Models.box(at, Vector3(10.0, 3.0, 23.0), Vector3(0, 14.5, 0), "white")
+				Models.box(at, Vector3(10.1, 1.1, 22.0), Vector3(0, 14.9, 0), "glass")
+				Models.box(at, Vector3(4.0, 5.0, 4.0), Vector3(-2, 18.0, 0), "dark")
+				Models.box(at, Vector3(4.1, 1.2, 4.1), Vector3(-2, 18.8, 0), "cont_red")
+				Models.box(at, Vector3(0.3, 6.0, 0.3), Vector3(4, 19.0, 0), "white")
+			"pumpjack":
+				_pumpjack(at)
+			"flare":  # Fackel der Raffinerie
+				for i in 9:
+					Models.cylinder(at, 0.7, 2.0, Vector3(0, 2.4 + i * 2.0, 0), "white" if i % 2 == 0 else "cont_red")
+				Models.cylinder(at, 1.1, 0.5, Vector3(0, 20.4, 0), "dark")
+				for i in 3:
+					var flame := Models.frustum(at, Vector3(2.0 - i * 0.5, 2.4, 2.0 - i * 0.5), 0.4, Vector3(i * 0.5, 21.6 + i * 1.7, 0), "fire" if i < 2 else "tracer")
+					flame.material_override = Models.material("fire" if i < 2 else "tracer", true)
+			"derrick":
+				_lattice(at, 9.0, 2.4, 34.0, 9, "iron")
+				Models.box(at, Vector3(12, 0.4, 12), Vector3(0, 6.0, 0), "steel")
+				Models.box(at, Vector3(3.4, 1.4, 3.4), Vector3(0, 34.5, 0), "adobe_dark")
+				Models.box(at, Vector3(0.4, 27.0, 0.4), Vector3(0, 20.0, 0), "steel")
+			"radiomast":
+				_lattice(at, 4.6, 0.8, 30.0, 10, "steel")
+				for i in 3:
+					Models.box(at, Vector3(3.4 - i * 0.6, 0.2, 0.2), Vector3(0, 24.0 + i * 2.5, 0), "white")
+			"pylon":
+				_lattice(at, 4.8, 1.0, 22.0, 7, "steel")
+				for i in 2:
+					Models.box(at, Vector3(11.0 - i * 3.0, 0.4, 0.4), Vector3(0, 16.0 + i * 4.0, 0), "steel")
+					for side: float in [-1.0, 1.0]:
+						Models.box(at, Vector3(0.25, 1.4, 0.25), Vector3(side * (5.2 - i * 1.5), 15.2 + i * 4.0, 0), "glass")
+			"insulators":
+				for i in 3:
+					Models.cylinder(at, 0.25, 1.8, Vector3((i - 1) * 1.2, 4.2, 0), "adobe_dark")
+				Models.box(at, Vector3(4.6, 0.3, 0.3), Vector3(0, 5.1, 0), "steel")
+			"turbines":
+				for x: float in [-12.0, 0.0, 12.0]:
+					Models.cylinder(at, 1.9, 1.2, Vector3(x, 3.2, -2), "cont_blue", 16)
+					Models.cylinder(at, 0.7, 1.0, Vector3(x, 4.2, -2), "yellow", 12)
+				for i in 7:
+					Models.box(at, Vector3(3.4, 2.6, 0.12), Vector3((i - 3) * 5.4, 6.6, 8.03), "glass")
+			"gatehouse":  # Haube auf dem Schieberturm, 6 m
+				Models.box(at, Vector3(9.4, 0.7, 6.4), Vector3(0, 6.3, 0), "stone")
+				for side: float in [-1.0, 1.0]:
+					Models.box(at, Vector3(6.0, 1.5, 0.1), Vector3(0, 4.2, side * 2.53), "glass")
+			"dam":  # Fugen in der Mauer sind Pfeiler aus Quadern, hier nur die Pegellatte
+				Models.box(at, Vector3(0.6, 12.0, 0.2), Vector3(4.5, -7.0, 2.2), "white")
+			"radome":  # Kuppel auf dem mittleren Modul
+				Models.cylinder(at, 3.4, 1.6, Vector3(0, 9.4, 0), "steel", 12)
+				var ball := SphereMesh.new()
+				ball.radius = 5.0
+				ball.height = 10.0
+				ball.radial_segments = 12
+				ball.rings = 6
+				var dome := Models._instance(at, ball, Vector3(0, 13.6, 0), "white", false)
+				dome.set_meta("flat", true)
+			"wreck":
+				_plane_wreck(at)
+			"column":  # Säulenfuß; der Schaft ist der Quader
+				Models.box(at, Vector3(3.0, 0.7, 3.0), Vector3(0, 0.35, 0), "temple")
+				Models.box(at, Vector3(2.1, 0.5, 2.1), Vector3(0, 1.8, 0), "moss")
+			"hut":  # Dach und Tür der Hütte, Wände 3,6 m
+				_hut_roof(at, 3.6)
+				Models.box(at, Vector3(1.4, 2.1, 0.1), Vector3(0, 1.05, 3.52), "dark")
+				for side: float in [-1.0, 1.0]:
+					Models.box(at, Vector3(0.1, 1.0, 1.6), Vector3(side * 4.02, 2.0, 0), "dark")
+			"stilthut":  # Pfahlbau über dem Wasser, nur Kulisse
+				var floor_at := Models.pivot(at, Vector3(0, 3.6 - y, 0))
+				for sx: float in [-3.4, 3.4]:
+					for sz: float in [-2.9, 2.9]:
+						Models.box(floor_at, Vector3(0.4, 7.0, 0.4), Vector3(sx, -3.4, sz), "palm_trunk")
+				Models.box(floor_at, Vector3(9.0, 0.3, 8.0), Vector3.ZERO, "wood")
+				Models.box(floor_at, Vector3(7.0, 3.0, 6.0), Vector3(0, 1.6, 0), "sandbag")
+				Models.box(floor_at, Vector3(1.4, 2.0, 0.1), Vector3(0, 1.2, 3.02), "dark")
+				_hut_roof(floor_at, 3.0)
+			"canoe":
+				var hull := Models.pivot(at, Vector3(0, 0.15 - y, 0))
+				hull.rotation.y = p.x
+				Models.box(hull, Vector3(1.1, 0.35, 4.2), Vector3.ZERO, "palm_trunk")
+				for side: float in [-1.0, 1.0]:
+					Models.box(hull, Vector3(0.12, 0.35, 4.2), Vector3(side * 0.5, 0.3, 0), "wood")
+					Models.box(hull, Vector3(0.7, 0.5, 0.7), Vector3(0, 0.25, side * 2.3), "wood")
 			"cap":  # Zinnenkranz auf den Brückentürmen
 				Models.box(at, Vector3(6.5, 0.6, 6.5), Vector3(0, 7.2, 0), "concrete")
 				Models.box(at, Vector3(4.0, 0.8, 4.0), Vector3(0, 7.9, 0), "stone")
@@ -617,6 +747,138 @@ func _props(scenery: Node3D) -> void:
 				for i in 5:
 					Models.box(dish, Vector3(10.0 - absf(i - 2.0) * 1.6, 0.8, 0.2), Vector3(0, (i - 2.0) * 0.95, 0), "stone")
 				Models.box(dish, Vector3(0.25, 0.25, 2.6), Vector3(0, 0, -1.3), "dark")
+
+
+## Vierbeiniger Gitterturm, der sich nach oben verjüngt.
+func _lattice(at: Node3D, foot: float, head: float, height: float, storeys: int, color: String) -> void:
+	for i in storeys:
+		var y0 := height * i / storeys
+		var y1 := height * (i + 1) / storeys
+		var w0 := lerpf(foot, head, float(i) / storeys) / 2.0
+		var w1 := lerpf(foot, head, float(i + 1) / storeys) / 2.0
+		for turn in 4:
+			var side := Models.pivot(at, Vector3.ZERO)
+			side.rotation.y = turn * PI / 2.0
+			_beam(side, Vector3(-w0, y0, w0), Vector3(-w1, y1, w1), 0.36, color)
+			_beam(side, Vector3(-w1, y1, w1), Vector3(w1, y1, w1), 0.2, color)
+			if i > 0:
+				_beam(side, Vector3(-w0, y0, w0), Vector3(w1, y1, w1), 0.16, color)
+				_beam(side, Vector3(w0, y0, w0), Vector3(-w1, y1, w1), 0.16, color)
+
+
+func _beam(parent: Node3D, a: Vector3, b: Vector3, thick: float, color: String) -> void:
+	var along := b - a
+	var up := Vector3.UP if absf(along.normalized().y) < 0.95 else Vector3.BACK
+	Models.box(parent, Vector3(thick, thick, along.length()), (a + b) / 2.0, color).basis = Basis.looking_at(along.normalized(), up)
+
+
+## Portalkran; die vier Beine (17 m, bei x = ±8, z = ±8) sind Quader der Map.
+func _crane(at: Node3D) -> void:
+	for x: float in [-8.0, 8.0]:
+		Models.box(at, Vector3(1.6, 1.6, 17.8), Vector3(x, 11.0, 0), "crane")
+		Models.box(at, Vector3(2.0, 1.8, 62.0), Vector3(x * 0.4, 18.0, -14.0), "crane")
+		Models.box(at, Vector3(0.15, 0.15, 62.0), Vector3(x * 0.55, 19.9, -14.0), "yellow")
+		for z: float in [-8.0, 8.0]:
+			Models.box(at, Vector3(2.6, 1.0, 3.6), Vector3(x, 0.5, z), "dark")
+			_beam(at, Vector3(x, 17.0, z), Vector3(0, 28.0, 0), 0.8, "crane")
+		_beam(at, Vector3(0, 28.0, 0), Vector3(x * 0.4, 18.6, -43.0), 0.35, "crane")
+		_beam(at, Vector3(0, 28.0, 0), Vector3(x * 0.4, 18.6, 15.0), 0.35, "crane")
+	for z: float in [-8.0, 8.0]:
+		Models.box(at, Vector3(17.6, 1.8, 1.8), Vector3(0, 17.4, z), "crane")
+	Models.box(at, Vector3(2.0, 2.0, 2.0), Vector3(0, 28.0, 0), "crane")
+	Models.box(at, Vector3(5.0, 3.0, 5.0), Vector3(0, 20.4, 9.0), "white")
+	# Laufkatze mit Container am Haken
+	Models.box(at, Vector3(7.6, 1.0, 4.0), Vector3(0, 16.8, -20.0), "dark")
+	for x: float in [-2.6, 2.6]:
+		Models.box(at, Vector3(0.12, 4.0, 0.12), Vector3(x, 14.4, -20.0), "iron")
+	Models.box(at, Vector3(6.4, 0.5, 2.6), Vector3(0, 12.3, -20.0), "yellow")
+
+
+func _pumpjack(at: Node3D) -> void:
+	for z: float in [-1.2, 1.2]:
+		_beam(at, Vector3(-1.8, 1.0, z), Vector3(0, 6.6, z * 0.4), 0.45, "iron")
+		_beam(at, Vector3(1.8, 1.0, z), Vector3(0, 6.6, z * 0.4), 0.45, "iron")
+	var arm := Models.pivot(at, Vector3(0, 6.9, 0))
+	arm.rotation.z = 0.2
+	Models.box(arm, Vector3(9.0, 0.8, 0.7), Vector3(0.4, 0, 0), "iron")
+	Models.box(arm, Vector3(1.1, 2.8, 0.9), Vector3(5.0, -0.5, 0), "cont_orange")
+	Models.box(at, Vector3(0.18, 6.0, 0.18), Vector3(5.2, 3.6, 0), "steel")
+	Models.box(at, Vector3(1.2, 1.4, 1.2), Vector3(5.2, 0.7, 0), "dark")
+	Models.box(at, Vector3(2.4, 1.8, 2.2), Vector3(-4.0, 1.9, 0), "steel")
+	_beam(at, Vector3(-3.6, 2.4, 0.9), Vector3(-3.6, 6.2, 0.4), 0.3, "iron")
+
+
+## Notgelandete Transportmaschine, Nase nach Norden; Rumpf und Flügel haben Quader der Map.
+func _plane_wreck(at: Node3D) -> void:
+	Models.box(at, Vector3(4.6, 3.8, 20.0), Vector3(0, 2.3, -3.0), "steel")
+	Models.box(at, Vector3(3.6, 4.6, 19.0), Vector3(0, 2.4, -3.0), "steel")
+	Models.box(at, Vector3(3.6, 2.8, 3.0), Vector3(0, 1.9, -14.0), "steel")
+	Models.box(at, Vector3(3.8, 1.0, 1.4), Vector3(0, 3.7, -12.7), "glass")
+	Models.box(at, Vector3(3.0, 2.8, 8.0), Vector3(0, 2.8, 10.6), "stone")
+	Models.box(at, Vector3(0.4, 6.0, 3.6), Vector3(0, 6.4, 13.0), "steel")
+	Models.box(at, Vector3(0.45, 1.4, 3.7), Vector3(0, 8.0, 13.0), "cont_red")
+	Models.box(at, Vector3(11.0, 0.35, 2.8), Vector3(0, 4.0, 13.2), "steel")
+	for i in 5:
+		for side: float in [-1.0, 1.0]:
+			Models.box(at, Vector3(0.1, 0.8, 0.9), Vector3(side * 2.32, 3.0, -9.0 + i * 3.2), "dark")
+	var left := Models.pivot(at, Vector3(-10.5, 1.1, -3.0))
+	left.rotation.z = 0.05
+	Models.box(left, Vector3(17.0, 0.6, 4.6), Vector3.ZERO, "steel")
+	Models.box(left, Vector3(1.8, 1.7, 4.6), Vector3(1.0, 0.0, -2.0), "dark")
+	var right := Models.pivot(at, Vector3(15.0, 0.9, 4.0))
+	right.rotation = Vector3(0, -0.12, -0.05)
+	Models.box(right, Vector3(14.0, 0.6, 4.4), Vector3.ZERO, "steel")
+	Models.box(right, Vector3(1.8, 1.7, 4.6), Vector3(-1.0, 0.0, -2.0), "dark")
+	Models.box(at, Vector3(0.3, 4.4, 0.5), Vector3(-9.5, 1.6, -7.6), "iron").rotation.z = 0.6
+
+
+func _hut_roof(at: Node3D, wall: float) -> void:
+	for i in 4:
+		Models.box(at, Vector3(9.6 - i * 0.5, 0.55, 8.6 - i * 2.1), Vector3(0, wall + 0.25 + i * 0.5, 0), "adobe_dark" if i % 2 == 0 else "roof")
+
+
+## Rumpf des Containerfrachters unter dem Deck, dazu Bug, Bordwand und Relingstützen.
+func _freighter(root: Node3D, length: float, width: float) -> void:
+	Models.box(root, Vector3(length, 0.3, width), Vector3(0, -0.15, 0), "stone")
+	Models.box(root, Vector3(length, 3.0, width - 0.2), Vector3(0, -1.8, 0), "ship_red")
+	Models.box(root, Vector3(length - 3.0, 3.6, width - 1.2), Vector3(0, -4.6, 0), "dark")
+	for i in 5:
+		Models.box(root, Vector3(3.0, 4.6 - i * 0.1, width * (0.86 - i * 0.18)), Vector3(length / 2.0 + 1.5 + i * 3.0, -1.0, 0), "ship_red")
+	for i in int(length / 6.0):
+		var x := -length / 2.0 + 3.0 + i * 6.0
+		Models.box(root, Vector3(0.12, 1.0, 0.12), Vector3(x, 0.5, -width / 2.0 + 0.1), "white")
+	Models.box(root, Vector3(length, 0.1, 0.1), Vector3(0, 1.0, -width / 2.0 + 0.1), "white")
+	Models.box(root, Vector3(length, 0.1, 0.1), Vector3(0, 0.55, -width / 2.0 + 0.1), "white")
+
+
+## Runde Bauten: Öltank als Zylinder, Rohrleitung auf Stützen. Kollision ist der Quader.
+func _round_box(scenery: Node3D, mat: int, c: Vector3, size: Vector3) -> void:
+	var foot := level.height(c.x, c.z)
+	var top := c.y + size.y / 2.0
+	if mat == TANK:
+		var r := size.x * 0.53
+		Models.cylinder(scenery, r, top - foot + 0.5, Vector3(c.x, (top + foot - 0.5) / 2.0, c.z), "white", 20)
+		Models.cylinder(scenery, r + 0.25, 0.4, Vector3(c.x, top - 0.6, c.z), "steel", 20)
+		Models.cylinder(scenery, r * 0.55, 0.5, Vector3(c.x, top + 0.2, c.z), "concrete", 16)
+		for i in 5:
+			Models.box(scenery, Vector3(0.9, 0.12, 0.7), Vector3(c.x + r + 0.2, foot + 1.0 + i * 1.5, c.z + i * 0.5 - 1.0), "yellow")
+		return
+	var along_x := size.x > size.z
+	var span := maxf(size.x, size.z)
+	var pipe := Models.cylinder(scenery, 0.5, span + 0.1, Vector3(c.x, top - 0.5, c.z), "steel", 10)
+	pipe.rotation = Vector3(0, 0, PI / 2.0) if along_x else Vector3(PI / 2.0, 0, 0)
+	for t: float in [-0.35, 0.0, 0.35]:
+		var at := Vector3(c.x + (t * span if along_x else 0.0), 0, c.z + (0.0 if along_x else t * span))
+		var ground := level.height(at.x, at.z)
+		Models.box(scenery, Vector3(0.5, top - ground, 0.9) if along_x else Vector3(0.9, top - ground, 0.5), Vector3(at.x, (top + ground) / 2.0 - 0.6, at.z), "stone")
+
+
+## Schnee, Fensterband und Kanten eines Stationsmoduls.
+func _station_module(scenery: Node3D, c: Vector3, size: Vector3) -> void:
+	Models.box(scenery, Vector3(size.x + 0.5, 0.5, size.z + 0.5), c + Vector3(0, size.y / 2.0 + 0.25, 0), "snow")
+	Models.box(scenery, Vector3(size.x + 0.4, 0.4, size.z + 0.4), c - Vector3(0, size.y / 2.0, 0), "iron")
+	Models.box(scenery, Vector3(size.x * 0.76, 1.2, size.z + 0.12), c + Vector3(0, 0.5, 0), "dark")
+	Models.box(scenery, Vector3(size.x + 0.12, 1.2, size.z * 0.6), c + Vector3(0, 0.5, 0), "dark")
 
 
 ## Bogendach und Giebel der Halle, 42 x 44 m, Wände 9,5 m hoch, bis unter den äußersten Dachstreifen; Kollision haben nur die Wände.
@@ -683,6 +945,60 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 			for i in 5:
 				Models.box(scenery, Vector3(0.25, size.y * 0.5, size.z + 0.12), Vector3(c.x + (i - 2) * size.x * 0.2, floor_y + 1.5, c.z), "roof")
 			Models.box(scenery, Vector3(0.08, 2.2, size.z * 0.8), Vector3(hi.x + 0.02, floor_y + 1.4, c.z), "dark")
+		CONT_RED, CONT_BLUE, CONT_GREEN, CONT_ORANGE:  # Stapel zu je 2,7 m, die Farbe wechselt je Lage
+			const TINTS := ["cont_red", "cont_blue", "cont_green", "cont_orange"]
+			var own := TINTS.find(BOX_COLORS[mat])
+			var lagen := maxi(1, roundi((hi.y - floor_y) / 2.7))
+			var lang := size.x > size.z
+			for k in lagen:
+				var tint: String = TINTS[own if k == 0 or own == 3 else (own + k + index) % 3]
+				var y := floor_y + k * 2.7
+				Models.box(scenery, Vector3(size.x + 0.04, 2.6, size.z + 0.04), Vector3(c.x, y + 1.3, c.z), tint)
+				Models.box(scenery, Vector3(size.x + 0.08, 0.12, size.z + 0.08), Vector3(c.x, y + 2.64, c.z), "dark")
+				for i in 9:
+					var u := (i - 4) * maxf(size.x, size.z) * 0.105
+					Models.box(scenery, Vector3(0.3, 2.1, size.z + 0.18) if lang else Vector3(size.x + 0.18, 2.1, 0.3), Vector3(c.x + (u if lang else 0.0), y + 1.3, c.z + (0.0 if lang else u)), tint)
+				Models.box(scenery, Vector3(size.x + 0.12, 2.2, 0.1) if lang else Vector3(0.1, 2.2, size.z + 0.12), Vector3(c.x, y + 1.3, c.z), "dark")
+		PALM:
+			var lean := (index % 5 - 2) * 0.35
+			Models.box(scenery, Vector3(0.6, 3.0, 0.6), Vector3(c.x + lean * 0.5, hi.y + 1.0, c.z), "palm_trunk")
+			var crown := Models.pivot(scenery, Vector3(c.x + lean, hi.y + 2.4, c.z))
+			crown.rotation.y = index * 0.7
+			for i in 7:
+				var leaf_at := Models.pivot(crown, Vector3.ZERO)
+				leaf_at.rotation.y = i * TAU / 7.0
+				var inner := Models.box(leaf_at, Vector3(0.9, 0.14, 2.2), Vector3(0, 0.25, -1.1), "palm_leaf" if i % 2 == 0 else "leaf")
+				inner.rotation.x = 0.25
+				var outer := Models.box(leaf_at, Vector3(0.7, 0.12, 2.0), Vector3(0, 0.05, -2.9), "palm_leaf" if i % 2 == 0 else "leaf")
+				outer.rotation.x = -0.55
+			Models.box(crown, Vector3(0.9, 0.6, 0.9), Vector3(0, -0.1, 0), "palm_trunk")
+		FIR, SNOWFIR:
+			for i in 4:
+				var w := 4.8 - i * 1.15 + index % 3 * 0.3
+				var y := floor_y + 2.4 + i * 1.7
+				Models.frustum(scenery, Vector3(w, 2.2, w), 0.4, Vector3(c.x, y, c.z), "fir" if (i + index) % 2 == 0 else "fir_light")
+				if mat == SNOWFIR:
+					Models.frustum(scenery, Vector3(w * 0.74, 0.95, w * 0.74), 0.5, Vector3(c.x, y + 0.72, c.z), "snow")
+		JUNGLE:  # Hoher Stamm mit ausladender, gestufter Krone
+			var tall := 3.0 + index % 4
+			var r := 6.4 + index % 3 * 0.8
+			Models.box(scenery, Vector3(0.8, tall, 0.8), Vector3(c.x, hi.y + tall / 2.0, c.z), "palm_trunk")
+			var top := hi.y + tall
+			Models.box(scenery, Vector3(r, 1.8, r), Vector3(c.x, top, c.z), "leaf_dark")
+			Models.box(scenery, Vector3(r * 0.72, 1.6, r * 0.8), Vector3(c.x + 0.4, top + 1.6, c.z - 0.3), "leaf")
+			Models.box(scenery, Vector3(r * 0.5, 1.2, r * 0.42), Vector3(c.x - 1.6, top - 2.2, c.z + 1.2), "leaf")
+			Models.box(scenery, Vector3(2.4, 1.1, 2.0), Vector3(c.x + 0.8, floor_y + 0.4, c.z + 0.6), "leaf_dark")
+		ADOBE:  # Lehmbau: rote Dachkante, bei Türmen und Häusern Fensterluken
+			Models.box(scenery, Vector3(size.x + 0.4, 0.5, size.z + 0.4), Vector3(c.x, hi.y + 0.2, c.z), "adobe_dark")
+			if minf(size.x, size.z) > 6.0:
+				for side: float in [-1.0, 1.0]:
+					Models.box(scenery, Vector3(1.0, 1.2, size.z + 0.08), Vector3(c.x + side * size.x * 0.25, hi.y - 1.6, c.z), "dark")
+					Models.box(scenery, Vector3(size.x + 0.08, 1.2, 1.0), Vector3(c.x, hi.y - 1.6, c.z + side * size.z * 0.25), "dark")
+		TEMPLE:
+			if index % 2 == 0:
+				Models.box(scenery, Vector3(size.x * 0.6, 0.12, size.z + 0.1), Vector3(c.x + size.x * 0.12, hi.y, c.z), "moss")
+		ICE:
+			Models.box(scenery, Vector3(size.x * 0.8, 0.4, size.z * 0.8), Vector3(c.x, hi.y + 0.1, c.z), "snow")
 		13:  # Treibstofftank: Rundung angedeutet, Ringe, Sockel
 			Models.box(scenery, Vector3(size.x - 0.6, 0.7, size.z * 0.6), Vector3(c.x, hi.y + 0.3, c.z), "concrete")
 			for i in 3:

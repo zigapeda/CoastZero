@@ -1,6 +1,8 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|schwimmen|frei|wechsel|all]    Ergebnisse: build/test/
+# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|schwimmen|frei|wechsel|all]
+#         sowie [hafen|oelfeld|polar|staudamm|dschungel], jeweils auch mit angehängtem "back"
+#            Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
 # PACK=Pfad/zur/Datei.pck                prüft die Daten eines Exports (z. B. Windows).
 set -u
@@ -49,7 +51,7 @@ show() { grep -hE "^(CHECK|RESULT)|SCRIPT ERROR|^ERROR" "$@"; grep -hE "^\*|^[+-
 status=0
 # Zuerst: rechnet der Client die Bewegung wie der Server?
 if [ -z "${APP:-}${PACK:-}" ]; then
-	for map in coast flusstal flugplatz silo stadt; do
+	for map in coast flusstal flugplatz silo stadt hafen oelfeld polar staudamm dschungel; do
 		"$SERVER" --map "$map" --movement-vectors >"$OUT/vectors-$map.txt"
 		"$GODOT" --headless --path client --script res://tests/movement_test.gd -- "$OUT/vectors-$map.txt" "$map" >"$OUT/movement-$map.log" 2>&1 || status=1
 		grep -E "^(ok|FAIL)" "$OUT/movement-$map.log" || status=1
@@ -71,6 +73,11 @@ run() {
 		start_server flugplatz --map flugplatz --bots 8 --difficulty 0 --capture-secs 3
 		client flugplatz-a flugplatz rifle Anna || status=1
 		stop_server; show "$OUT/flugplatz-a.log" ;;
+	hafen|oelfeld|polar|staudamm|dschungel|hafenback|oelfeldback|polarback|staudammback|dschungelback)
+		side=front; [ "${1%back}" = "$1" ] || side=back
+		start_server "$1" --map "${1%back}:$side:once" --bots 12 --difficulty 0 --capture-secs 3
+		client "$1-a" "$1" rifle Anna || status=1
+		stop_server; show "$OUT/$1-a.log" ;;
 	schwimmen)
 		for pair in "fluss flusstal" "meer coast"; do
 			set -- $pair
@@ -145,7 +152,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; run flug; run schwimmen; run frei; run wechsel ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run schwimmen; run frei; run wechsel ;;
 *) run "$1" ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

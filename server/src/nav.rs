@@ -132,7 +132,7 @@ impl Nav {
         let blocked: Vec<bool> = (0..w * h)
             .map(|c| {
                 let (x, z) = nav.center(c);
-                l.too_deep(x, z) || l.overlaps_block(x, z, 0.6)
+                l.too_deep(x, z) || l.steep_cell(x, z) || l.overlaps_block(x, z, 0.6)
             })
             .collect();
         for g in &l.guards {
