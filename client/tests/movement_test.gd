@@ -22,7 +22,7 @@ func _init() -> void:
 			feet = p[3].to_float()
 			vy = 0.0
 		elif p[0] == "step":
-			var moved := level.step_foot(pos, feet, vy, p[1].to_float(), p[2].to_int(), 1.0 / 30.0, 1.0, p[7] == "1", false)
+			var moved := level.step_foot(pos, feet, vy, p[1].to_float(), p[2].to_int(), 1.0 / 30.0, 1.0, p[7] == "1")
 			pos = moved[0]
 			var expected := Vector2(p[3].to_float(), p[4].to_float())
 			worst = maxf(worst, maxf(pos.distance_to(expected), absf(float(moved[1]) - p[5].to_float())))

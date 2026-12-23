@@ -15,6 +15,7 @@ pub struct Entity {
     pub flags: u8,
     pub hp: u8,
     pub crouching: bool,
+    pub prone: bool,
     /// Bei Insassen die Position des Fahrzeugs.
     pub pos: V3,
     /// (Fahrzeug, Sitz)
@@ -53,6 +54,7 @@ pub struct Snapshot {
     pub ammo: u8,
     pub vy: f32,
     pub crouching: bool,
+    pub prone: bool,
     pub alive: bool,
     pub vehicle: u8,
     pub class: u8,
@@ -95,6 +97,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     let flags = r.u8()?;
     s.alive = flags & 1 != 0;
     s.crouching = flags & 4 != 0;
+    s.prone = flags & 16 != 0;
     s.vehicle = r.u8()?;
     r.u8()?;
     s.class = r.u8()?;
@@ -109,8 +112,9 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
         let pos = if seat.is_none() { r.pos()? } else { V3::default() };
         r.u16()?;
         r.i8()?;
-        let crouching = r.u8()? & 1 != 0;
-        s.entities.push(Entity { id, flags, hp, pos, crouching, seat });
+        let pose = r.u8()?;
+        let (crouching, prone) = (pose & 1 != 0, pose & 64 != 0);
+        s.entities.push(Entity { id, flags, hp, pos, crouching, prone, seat });
     }
     for _ in 0..r.u8()? {
         let id = r.u8()?;

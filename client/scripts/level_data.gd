@@ -28,7 +28,9 @@ const WADE_FACTOR := 0.6
 const HALF := 0.4
 ## Körpergröße für Decken und Stürze; so hohe Stufen steigt man ohne Sprung.
 const BODY_HEIGHT := 1.8
+const TUCK_HEIGHT := 1.3
 const STEP_UP := 0.45
+const SCOPE_PACE := 0.45
 const JUMP_SPEED := 5.5
 const GRAVITY := 15.0
 ## Suchfelder für `solid`-Quader; der Rand deckt Körper und einen Schritt ab.
@@ -282,8 +284,8 @@ func _overlaps(k: int, x: float, z: float, half: float) -> bool:
 	return x + half > lo.x + SKIN and x - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN
 
 
-func _obstructs(k: int, feet: float) -> bool:
-	return solid_max[k].y > feet + STEP_UP and solid_min[k].y < feet + BODY_HEIGHT - SKIN
+func _obstructs(k: int, feet: float, body: float) -> bool:
+	return solid_max[k].y > feet + STEP_UP and solid_min[k].y < feet + body - SKIN
 
 
 ## Boden unter jemandem, dessen Füße auf Höhe `feet` sind.
@@ -297,26 +299,28 @@ func floor_at(x: float, z: float, feet: float) -> float:
 
 
 ## Kein Platz zum Stehen auf Höhe `feet`.
-func blocked(x: float, z: float, feet: float, half: float) -> bool:
+func blocked(x: float, z: float, feet: float, half: float, body := BODY_HEIGHT) -> bool:
 	for k in _solids_near(x, z):
-		if _obstructs(k, feet) and _overlaps(k, x, z, half):
+		if _obstructs(k, feet, body) and _overlaps(k, x, z, half):
 			return true
 	return false
 
 
 ## Ein 30-Hz-Schritt zu Fuß samt Springen, Fallen, Stufen und Decken.
 ## Liefert [Vector2(x, z), Fußhöhe, vy]; Gegenstück: step_foot in server/src/level.rs
-func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, dt: float, pace: float, jump: bool, frozen: bool) -> Array:
+func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, dt: float, pace: float, jump: bool) -> Array:
+	# In der Luft und in engen Öffnungen zieht man die Beine an, so geht es durch Fenster.
+	var body := TUCK_HEIGHT if vy != 0.0 or blocked(pos.x, pos.y, feet, HALF) else BODY_HEIGHT
 	var grounded := vy == 0.0 and feet <= floor_at(pos.x, pos.y, feet) + 0.001
 	if feet < DEEP:
 		jump = false
-	var to := pos if frozen else move_infantry(pos, feet, yaw, buttons, dt * pace)
+	var to := move_infantry(pos, feet, yaw, buttons, dt * pace, body)
 	var ground_y := floor_at(to.x, to.y, feet)
-	if ground_y > feet and blocked(to.x, to.y, ground_y, HALF):
+	if ground_y > feet and blocked(to.x, to.y, ground_y, HALF, body):
 		to = pos
 		ground_y = floor_at(to.x, to.y, feet)
 	if grounded:
-		if jump and not frozen:
+		if jump:
 			vy = JUMP_SPEED
 		elif feet - ground_y <= (STEP_UP if has_floors() else MAX_STEP_DOWN):
 			return [to, ground_y, 0.0]
@@ -450,7 +454,7 @@ func ground(x: float, z: float) -> float:
 
 
 ## Liefert (x, z) nach achsweiser Verschiebung mit Quaderkollision.
-func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -> Vector2:
+func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, body := BODY_HEIGHT) -> Vector2:
 	var near: Array = _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), [])
 	# Steiler Fels hält auf; wer schon darauf steht, kommt herunter.
 	var on_rock := too_steep(x, z)
@@ -463,7 +467,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -
 			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN:
 				nx = lo.x - half if dx > 0.0 else hi.x + half
 		for k in solids:
-			if _obstructs(k, feet) and _overlaps(k, nx, z, half) and not _overlaps(k, x, z, half):
+			if _obstructs(k, feet, body) and _overlaps(k, nx, z, half) and not _overlaps(k, x, z, half):
 				nx = solid_min[k].x - half if dx > 0.0 else solid_max[k].x + half
 	if not on_rock and too_steep(nx, z):
 		nx = x
@@ -475,7 +479,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -
 			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and nz + half > lo.z + SKIN and nz - half < hi.z - SKIN:
 				nz = lo.z - half if dz > 0.0 else hi.z + half
 		for k in solids:
-			if _obstructs(k, feet) and _overlaps(k, nx, nz, half) and not _overlaps(k, nx, z, half):
+			if _obstructs(k, feet, body) and _overlaps(k, nx, nz, half) and not _overlaps(k, nx, z, half):
 				nz = solid_min[k].z - half if dz > 0.0 else solid_max[k].z + half
 	if not on_rock and too_steep(nx, nz):
 		nz = z
@@ -483,7 +487,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float) -
 
 
 ## Waagerechter Teil eines 30-Hz-Schritts der Fußbewegung; pos.x = x, pos.y = z.
-func move_infantry(pos: Vector2, feet: float, yaw: float, buttons: int, dt: float) -> Vector2:
+func move_infantry(pos: Vector2, feet: float, yaw: float, buttons: int, dt: float, body := BODY_HEIGHT) -> Vector2:
 	var mx := float((buttons & BTN_RIGHT) != 0) - float((buttons & BTN_LEFT) != 0)
 	var mz := float((buttons & BTN_FWD) != 0) - float((buttons & BTN_BACK) != 0)
 	var length := sqrt(mx * mx + mz * mz)
@@ -501,7 +505,7 @@ func move_infantry(pos: Vector2, feet: float, yaw: float, buttons: int, dt: floa
 	var s := sin(yaw)
 	var c := cos(yaw)
 	var step := speed * dt / length
-	var moved := slide(pos.x, pos.y, feet, (-s * mz + c * mx) * step, (-c * mz - s * mx) * step, HALF)
+	var moved := slide(pos.x, pos.y, feet, (-s * mz + c * mx) * step, (-c * mz - s * mx) * step, HALF, body)
 	return Vector2(clampf(moved.x, xmin + HALF, xmax - HALF), clampf(moved.y, zmin + HALF, zmax - HALF))
 
 

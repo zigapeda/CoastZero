@@ -9,5 +9,5 @@
 [x] steuerung im flugzeug ist zu schnell
 [x] seitenwechsel nach einem sieg und danch erst map wechsel
 [x] Titelmusik
-[ ] scharfschuetzen laufen waehrend zoom, aber ganz langsam und mit verschwommenem ziel
-[ ] durch fenster springen
+[x] scharfschuetzen laufen waehrend zoom also noch langsamer als kimme und korn, aber ganz langsam und mit kamera wackeln
+[x] durch fenster springen

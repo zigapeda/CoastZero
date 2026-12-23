@@ -9,6 +9,8 @@ const EYE := 1.6
 ## Darstellungsverzug in Server-Ticks (ca. 100 ms).
 const INTERP_TICKS := 3.0
 const CLASS_NAMES := ["Schütze", "Scharfschütze", "Sanitäter", "Mechaniker"]
+## Entfernung mit vollem Schaden in Metern, wie `sweet` in server/src/sim/mod.rs; zuletzt die Pistole.
+const GUN_SWEET := ["10–55 m", "bis 220 m", "bis 18 m", "35–90 m", "bis 15 m"]
 const GUN_NAMES := ["Sturmgewehr", "Scharfschützengewehr", "Maschinenpistole", "Karabiner"]
 ## Ausrüstung je Klasse (Slot 3 und 4) und ihr Vorrat; 0 = unbegrenzt. Gegenstück: server/src/sim/gear.rs
 const GADGET_NAMES := [["Splittergranate", "Munitionskiste"], ["Claymore", "Bewegungssensor"], ["Defibrillator", "Rauchgranate"], ["Schweißgerät", "Panzerfaust"]]
@@ -75,6 +77,8 @@ var render_tick := 0.0
 var yaw := 0.0
 var pitch := 0.0
 var scoped := false
+# Bildwinkel und Mausfaktor im Zielfernrohr je Klasse: Scharfschütze und Mechaniker (Karabiner).
+const SCOPES := {1: [16.0, 0.25], 3: [34.0, 0.5]}
 ## Gewählter Slot: 0 Hauptwaffe, 1 Pistole, 2 und 3 Ausrüstung.
 var slot := 0
 var _was_alive := false
@@ -92,6 +96,16 @@ var overview := false
 var damage_numbers: Array[Dictionary] = []
 var kill_t := 0.0
 var ads_blend := 0.0
+## Schwanken des Zielfernrohrs beim Laufen (x zur Seite, y hoch); zählt auch für den Schuss.
+const SWAY := Vector2(0.007, 0.0045)
+var sway := Vector2.ZERO
+## Rückstoß als Winkel (seitlich, hoch), je Schuss für die vier Hauptwaffen und die Pistole.
+## Er verreißt wirklich den Schuss; gegenhalten mit der Maus baut ihn ab.
+const KICK := [Vector2(0.0035, 0.0075), Vector2(0.008, 0.04), Vector2(0.003, 0.0038), Vector2(0.0015, 0.0035), Vector2(0.004, 0.013)]
+const KICK_CALM := 7.0
+var kick := Vector2.ZERO
+var _sway_t := 0.0
+var _sway_blend := 0.0
 var _aiming := false
 var _jump_requested := false
 var _feet := 0.0
@@ -102,6 +116,11 @@ var _vy := 0.0
 var _eye := EYE
 const JUMP := 1
 const CROUCH := 2
+const PRONE := 4
+const PRONE_PACE := 0.25
+const PRONE_MIN := -0.15
+## C legt hin und lässt wieder aufstehen.
+var _prone := false
 ## Sinkgeschwindigkeit am Fallschirm (wie im Server).
 const CHUTE_SINK := 6.0
 ## Im Flugzeug lenkt die Maus nur grob vor und ist deshalb träger.
@@ -531,13 +550,15 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var aiming := (buttons & LevelData.BTN_UP) != 0
 	var swims := _feet < LevelData.DEEP
 	var locked: bool = aiming and me.cls == 1 and cmd.slot == 0 and not swims
-	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims and not _chute
+	var prone: bool = (cmd.stance & PRONE) != 0 and (cmd.stance & JUMP) == 0 and not _chute and _vy == 0.0 and _feet > PRONE_MIN
+	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims and not _chute and not prone
 	if _chute:
 		buttons &= ~LevelData.BTN_SPRINT
 		_vy = maxf(_vy, LevelData.GRAVITY * DT - CHUTE_SINK)
-	if crouching:
+	if crouching or prone:
 		buttons &= ~LevelData.BTN_SPRINT
-	var moved := level.step_foot(pos, _feet, _vy, cmd.yaw, buttons, DT, 0.5 if crouching else 1.0, (cmd.stance & JUMP) != 0 and not _chute, locked)
+	var pace := (PRONE_PACE if prone else 0.5 if crouching else 1.0) * (LevelData.SCOPE_PACE if locked else 1.0)
+	var moved := level.step_foot(pos, _feet, _vy, cmd.yaw, buttons, DT, pace, (cmd.stance & JUMP) != 0 and not _chute and not locked)
 	_feet = moved[1]
 	_vy = moved[2]
 	_chute = _chute and _vy != 0.0
@@ -558,11 +579,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and captured:
 		var motion := event as InputEventMouseMotion
-		var factor := sensitivity * (0.25 if scoped else (PLANE_MOUSE if flying() else 1.0))
+		var factor: float = sensitivity * (SCOPES[me.cls][1] if scoped else (PLANE_MOUSE if flying() else 1.0))
 		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
 		# Im Flugzeug wie ein Steuerknüppel: Maus zurückziehen hebt die Nase.
 		var stick := -1.0 if flying() else 1.0
-		pitch = clampf(pitch - motion.screen_relative.y * factor * stick, -1.35, 1.35)
+		var turn: float = -motion.screen_relative.y * factor * stick
+		if turn < 0.0 and kick.y > 0.0:
+			var held := minf(kick.y, -turn)
+			kick.y -= held
+			turn += held
+		pitch = clampf(pitch + turn, -1.35, 1.35)
 	elif event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
 		if not captured:
@@ -586,7 +612,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key := (event as InputEventKey).physical_keycode
 		match key:
 			KEY_SPACE:
-				_jump_requested = captured and alive() and not me.in_vehicle
+				# Im Liegen steht man mit der Leertaste erst einmal auf.
+				_jump_requested = captured and alive() and not me.in_vehicle and not _prone
+				_prone = false
+			KEY_C:
+				_prone = not _prone and captured and alive() and not me.in_vehicle
 			KEY_ESCAPE:
 				hud.toggle_menu()
 			KEY_M:
@@ -682,16 +712,22 @@ func _physics_process(_delta: float) -> void:
 		buttons = _keys()
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
 	_aiming = on_foot and not swimming() and (buttons & LevelData.BTN_UP) != 0
-	scoped = _aiming and me.cls == 1 and slot == 0
+	scoped = _aiming and SCOPES.has(me.cls) and slot == 0
 	var stance := 0
 	if on_foot and _captured() and autopilot == null:
 		if _jump_requested:
 			stance |= JUMP
-		if Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C):
+		if Input.is_physical_key_pressed(KEY_CTRL):
 			stance |= CROUCH
+		if stance != 0 or Input.is_physical_key_pressed(KEY_SHIFT) or swimming():
+			_prone = false
+		if _prone:
+			stance |= PRONE
+	elif not on_foot:
+		_prone = false
 	_jump_requested = false
 	_seq += 1
-	var f32 := PackedFloat32Array([yaw, pitch])
+	var f32 := PackedFloat32Array([yaw + sway.x + kick.x, clampf(pitch + sway.y + kick.y, -1.5, 1.5)])
 	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot, "spawn": spawn_choice}
 	cmd.merge(_counters)
 	_history.append(cmd)
@@ -706,7 +742,8 @@ func _physics_process(_delta: float) -> void:
 		_prev_feet = _feet
 		var walking := _vy == 0.0
 		_pred = _predict_step(_pred, cmd)
-		if level.has_floors() and walking and _vy == 0.0:
+		# Stufen und der Tritt auf eine Fensterbrüstung heben den Blick weich an.
+		if level.has_floors() and _vy == 0.0 and (walking or _feet > _prev_feet):
 			_step_offset = clampf(_step_offset + _prev_feet - _feet, -0.6, 0.6)
 			_prev_feet = _feet
 
@@ -806,7 +843,8 @@ func _update_soldiers(delta: float) -> void:
 		node.position = pos + Vector3(0, view.swell(pos) if swims else 0.0, 0)
 		node.rotation.y = lerp_angle(a.yaw, b.yaw, t)
 		var body: Models.SoldierRig = node.get_node("Body")
-		body.rotation.x = 0.0 if b.alive else PI / 2.0
+		var lies: bool = b.prone and b.alive
+		body.rotation.x = _slope_under(pos, node.rotation.y) if lies else 0.0 if b.alive else PI / 2.0
 		body.position.y = 0.0 if b.alive else 0.2
 		rec.mark.visible = b.alive and b.alert
 		rec.spot.visible = b.alive and b.spotted
@@ -815,7 +853,7 @@ func _update_soldiers(delta: float) -> void:
 		if not b.alive or gunner or moved.length() > 30.0:
 			moved = Vector3.ZERO
 		if node.visible:
-			var mode := Models.SoldierRig.Mode.SWIM if swims else (Models.SoldierRig.Mode.CHUTE if b.chute and b.alive else Models.SoldierRig.Mode.FOOT)
+			var mode := Models.SoldierRig.Mode.SWIM if swims else (Models.SoldierRig.Mode.CHUTE if b.chute and b.alive else Models.SoldierRig.Mode.PRONE if lies else Models.SoldierRig.Mode.FOOT)
 			body.animate(delta, node.basis.inverse() * moved, b.crouching and b.alive, mode)
 		_show_chute(id, b.chute and not b.seated, b.bot, pos, node.rotation.y)
 	for id: int in _soldiers.keys():
@@ -823,6 +861,14 @@ func _update_soldiers(delta: float) -> void:
 			_soldiers[id].node.queue_free()
 			_soldiers.erase(id)
 			_show_chute(id, false, false, Vector3.ZERO, 0.0)
+
+
+## Neigung des Bodens unter einem Liegenden, damit die Beine am Hang nicht schweben.
+func _slope_under(at: Vector3, heading: float) -> float:
+	var ahead := dir_from(heading, 0.0)
+	var front := level.floor_at(at.x + ahead.x * 0.4, at.z + ahead.z * 0.4, at.y)
+	var back := level.floor_at(at.x - ahead.x * 1.1, at.z - ahead.z * 1.1, at.y)
+	return clampf(atan2(front - back, 1.5), -0.5, 0.5)
 
 
 func _show_chute(id: int, open: bool, enemy: bool, at: Vector3, heading: float) -> void:
@@ -959,16 +1005,22 @@ func _update_devices(_delta: float) -> void:
 			var node := Models.device(b.type, b.bot)
 			add_child(node)
 			node.position = b.pos
-			rec = {"node": node, "type": b.type}
+			rec = {"node": node, "type": b.type, "shift": Vector3.ZERO, "size": 1.0}
+			if b.type == DEV_ROCKET:
+				_leave_tube(rec, b.pos)
 			_devices[id] = rec
 			sound.on_device(b.type, b.pos)
 		var node: Node3D = rec.node
 		var pair := _samples("devices", id, br[0], br[1])
-		var to: Vector3 = _lerp_pos(pair[0].pos, pair[1].pos, pair[2])
+		var to: Vector3 = _lerp_pos(pair[0].pos, pair[1].pos, pair[2]) + rec.shift
+		rec.shift *= exp(-_delta * 6.0)
+		rec.size = lerpf(1.0, rec.size, exp(-_delta * 10.0))
 		if b.type == DEV_ROCKET and node.position.distance_to(to) > 0.05:
 			var way := to - node.position
 			node.look_at_from_position(to, to + way, Vector3.RIGHT if absf(way.normalized().y) > 0.99 else Vector3.UP)
-			_burst(to, 0.35, "haze", 0.5)
+			node.scale = Vector3.ONE * rec.size
+			if camera.position.distance_to(to) > 3.0:
+				_burst(to, 0.35, "haze", 0.5)
 		node.position = to
 		if b.type == DEV_CLOUD:
 			node.scale = Vector3.ONE * move_toward(node.scale.x, 1.0, _delta * 0.8)
@@ -976,6 +1028,26 @@ func _update_devices(_delta: float) -> void:
 		if not newer.has(id):
 			_devices[id].node.queue_free()
 			_devices.erase(id)
+
+
+## Der Server startet Raketen vor dem Auge; gezeigt wird der Start an der Mündung des Werfers.
+func _leave_tube(rec: Dictionary, start: Vector3) -> void:
+	var tip := Vector3.INF
+	if me.alive and me.cls == 3 and slot == 3 and camera.position.distance_to(start) < 2.5:
+		tip = camera.global_transform * (Models.gun_position(0.0, 0.0) + Models.muzzle_offset(3, 3))
+		rec.node.rotation = Vector3(pitch, yaw, 0)
+		# Wie die Waffe vor dem Auge verkleinert, wächst sie im Flug auf ihr echtes Maß.
+		rec.size = Models.VIEW_SCALE * 0.75
+		rec.node.scale = Vector3.ONE * rec.size
+	else:
+		for id: int in _soldiers:
+			var other: Dictionary = _soldiers[id]
+			if id != my_id and other.cls == 3 and other.slot == 3 and other.node.position.distance_to(start) < 3.0:
+				tip = other.node.transform * (Models.LAUNCHER_AT + Models.LAUNCHER_TIP * 0.9)
+				rec.node.rotation.y = other.node.rotation.y
+	if tip != Vector3.INF:
+		rec.shift = tip - start
+		rec.node.position = tip
 
 
 func vehicle_position(id: int) -> Vector3:
@@ -1064,10 +1136,11 @@ func _map_camera() -> void:
 func _update_camera(delta: float) -> void:
 	_smooth *= exp(-delta * 12.0)
 	_recoil = move_toward(_recoil, 0.0, delta * 0.6)
+	kick *= exp(-delta * KICK_CALM)
 	var mine: Dictionary = latest.entities.get(my_id, {})
 	var v := my_vehicle()
 	var fov := 78.0
-	if me.in_vehicle or not me.alive or slot > 1 or (me.cls == 1 and slot == 0):
+	if me.in_vehicle or not me.alive or slot > 1 or (SCOPES.has(me.cls) and slot == 0):
 		ads_blend = 0.0
 	else:
 		ads_blend = move_toward(ads_blend, 1.0 if _aiming else 0.0, delta * 6.0)
@@ -1102,16 +1175,17 @@ func _update_camera(delta: float) -> void:
 	elif me.alive:
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth
 		var feet := lerpf(_prev_feet, _feet, Engine.get_physics_interpolation_fraction())
-		_eye = move_toward(_eye, 1.05 if me.crouching else EYE, delta * 5.0)
+		_eye = move_toward(_eye, 0.45 if me.prone else 1.05 if me.crouching or _ducks_through(p, feet) else EYE, delta * 5.0)
+		_update_sway(delta)
 		_step_offset *= exp(-delta * 14.0)
 		camera.position = Vector3(p.x, feet + _eye + _step_offset, p.y)
 		if swimming():
 			camera.position.y += view.swell(camera.position)
-		camera.rotation = Vector3(pitch + _recoil * 0.3, yaw, 0)
+		camera.rotation = Vector3(pitch + sway.y + kick.y, yaw + sway.x + kick.x, 0)
 		if _chutes.has(my_id):
 			_chutes[my_id].position = Vector3(p.x, feet, p.y)
 			_chutes[my_id].rotation.y = yaw
-		fov = 16.0 if scoped else lerpf(78.0, 62.0, ads_blend)
+		fov = SCOPES[me.cls][0] if scoped else lerpf(78.0, 62.0, ads_blend)
 		_show_gun(me.cls, slot)
 		var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0
 		gun.visible = not scoped and not empty and not swimming()
@@ -1122,6 +1196,24 @@ func _update_camera(delta: float) -> void:
 		camera.position = camera.position.lerp(pos + Vector3(0, 9, 7), minf(1.0, delta * 3.0))
 		camera.rotation = Vector3(-0.9, 0, 0)
 	camera.fov = fov
+
+
+## Im Fenster oder im Sprung kurz davor: Kopf rechtzeitig einziehen.
+func _ducks_through(at: Vector2, feet: float) -> bool:
+	if not level.has_floors():
+		return false
+	if level.blocked(at.x, at.y, feet, LevelData.HALF):
+		return true
+	var ahead := at + (_pred - _prev_pred).normalized() * 0.7
+	return _vy != 0.0 and level.blocked(ahead.x, ahead.y, feet, 0.2) and not level.blocked(ahead.x, ahead.y, feet, 0.2, LevelData.TUCK_HEIGHT)
+
+
+## Wer im Scharfschützen-Zoom läuft, zielt unruhig; im Stehen beruhigt es sich wieder.
+func _update_sway(delta: float) -> void:
+	var speed := (_pred - _prev_pred).length() / DT if scoped and me.cls == 1 else 0.0
+	_sway_blend = move_toward(_sway_blend, clampf(speed / 1.2, 0.0, 1.0), delta * 3.0)
+	_sway_t = fmod(_sway_t + delta * 5.5, TAU)
+	sway = Vector2(sin(_sway_t), sin(_sway_t * 2.0 + 0.6)) * SWAY * _sway_blend
 
 
 func _show_gun(cls: int, at_slot: int) -> void:
@@ -1145,6 +1237,9 @@ func _on_event(e: Dictionary) -> void:
 			if e.a == my_id and not me.in_vehicle:
 				from = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls, slot))
 				_recoil = 0.12 if me.cls == 1 and slot == 0 else 0.035
+				if autopilot == null:
+					var push: Vector2 = KICK[me.cls if slot == 0 else 4]
+					kick += Vector2(randf_range(-push.x, push.x), push.y) * (0.5 if me.prone else 0.75 if me.crouching else 1.0)
 			elif from.y < 2.6:  # Schüsse vom Boot beginnen auf der Welle.
 				from.y += view.swell(from)
 			_tracer(from, e.to, heavy)

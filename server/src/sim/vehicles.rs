@@ -247,6 +247,7 @@ impl World {
         self.soldiers[i].vy = 0.0;
         self.soldiers[i].chute = false;
         self.soldiers[i].crouching = false;
+        self.soldiers[i].prone = false;
         true
     }
 
