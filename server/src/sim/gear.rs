@@ -7,8 +7,8 @@ use super::*;
 pub const SLOTS: u8 = 4;
 /// Zeit zum Ziehen nach einem Wechsel.
 pub const DRAW: f32 = 0.35;
-/// Obergrenze, damit der Snapshot in ein Datagramm passt.
-pub const MAX_DEVICES: usize = 20;
+/// Geräteplätze; der Snapshot meldet ihre Belegung als 64-Bit-Maske.
+pub const MAX_DEVICES: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Gadget {
@@ -73,6 +73,7 @@ const WELD_INTERVAL: f32 = 0.2;
 pub const WELD_RATE: f32 = 0.08;
 
 pub struct Device {
+    /// Belegter Platz, 0 bis `MAX_DEVICES` - 1.
     pub id: u8,
     pub kind: u8,
     pub owner: u8,
@@ -84,6 +85,7 @@ pub struct Device {
     pub age: f32,
     /// Zeit bis zur nächsten Ausgabe der Munitionskiste.
     pub timer: f32,
+    pub news: snapshot::News,
 }
 
 impl Soldier {
@@ -208,8 +210,12 @@ impl World {
         }
         let team = self.index_of(owner).map_or(TEAM_PLAYERS, |i| self.soldiers[i].team);
         let power = if team == TEAM_BOTS { tactics::skill(self.cfg.difficulty).gadget } else { 1.0 };
-        self.next_device = self.next_device.wrapping_add(1);
-        self.devices.push(Device { id: self.next_device, kind, owner, team, power, pos, vel, age: 0.0, timer: 0.0 });
+        // Reihum vergeben, damit ein frei gewordener Platz möglichst lange leer bleibt.
+        while self.devices.iter().any(|d| d.id == self.next_device) {
+            self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
+        }
+        self.devices.push(Device { id: self.next_device, kind, owner, team, power, pos, vel, age: 0.0, timer: 0.0, news: Default::default() });
+        self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
     }
 
     fn revive_nearby(&mut self, medic: u8, team: u8, pos: V3) {
@@ -312,8 +318,12 @@ impl World {
             }
             DEV_SMOKE => {
                 self.roll_device(n);
-                if age >= 1.6 {
+                // Erst am Boden: Eine Wolke in der Luft bliebe dort stehen.
+                let at = self.devices[n].pos.add(v3(0.0, 0.05, 0.0));
+                let drop = self.level.raycast(at, v3(0.0, -1.0, 0.0), 0.5);
+                if age >= 1.6 && drop < 0.5 {
                     let d = &mut self.devices[n];
+                    d.pos.y -= (drop - 0.05).max(0.0);
                     d.kind = DEV_CLOUD;
                     d.age = 0.0;
                 }

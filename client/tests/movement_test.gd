@@ -15,14 +15,18 @@ func _init() -> void:
 	var swum := 0
 	var steps := 0
 	var worst := 0.0
+	var boats: Array[Dictionary] = []
 	for line in FileAccess.get_file_as_string(args[0]).split("\n", false):
 		var p := line.split(" ", false)
 		if p[0] == "start":
 			pos = Vector2(p[1].to_float(), p[2].to_float())
 			feet = p[3].to_float()
 			vy = 0.0
+		elif p[0] == "boat":
+			boats.append({"pos": Vector3(p[1].to_float(), p[2].to_float(), p[3].to_float()), "yaw": p[4].to_float()})
 		elif p[0] == "step":
-			var moved := level.step_foot(pos, feet, vy, p[1].to_float(), p[2].to_int(), 1.0 / 30.0, 1.0, p[7] == "1", false)
+			var moved := level.step_foot(pos, feet, vy, p[1].to_float(), p[2].to_int(), 1.0 / 30.0, 1.0, p[7] == "1")
+			moved = level.push_from_boats(boats, moved[0], moved[1])
 			pos = moved[0]
 			var expected := Vector2(p[3].to_float(), p[4].to_float())
 			worst = maxf(worst, maxf(pos.distance_to(expected), absf(float(moved[1]) - p[5].to_float())))

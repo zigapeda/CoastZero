@@ -12,7 +12,11 @@ const LIFT := 0.14
 const PALM := 0.1
 ## Beim Schwimmen kippt der Rumpf um diesen Punkt: Kopf und Trefferzone bleiben beisammen.
 const NECK := Vector3(0, 1.5, 0)
-enum Mode { FOOT, SWIM, CHUTE }
+enum Mode { FOOT, SWIM, CHUTE, PRONE, SIT }
+## Im Liegen: Nacken knapp über dem Boden, die Waffe vor dem Gesicht.
+const PRONE_NECK := Vector3(0, 0.44, -0.1)
+const PRONE_TILT := 1.28
+const PRONE_WEAPON := Vector3(0.0, -0.76, -0.2)
 
 const RECOLOR := "
 shader_type spatial;
@@ -46,6 +50,8 @@ var _mode := Mode.FOOT
 ## 0 = tritt aufrecht Wasser, 1 = schwimmt flach
 var _lie := 0.0
 var _posed := false
+## Hängt an `upper`; im Liegen zeigt sie weiter nach vorn.
+var weapon: Node3D
 var _hands: Array = []
 
 
@@ -123,7 +129,14 @@ func _grasp(chain: Dictionary, at: Vector3, elbow: Vector3) -> void:
 func animate(delta: float, velocity: Vector3, crouching: bool, mode := Mode.FOOT) -> void:
 	velocity.y = 0.0
 	var speed := velocity.length()
+	if mode == Mode.PRONE or (_mode == Mode.PRONE and mode == Mode.FOOT and _lie > 0.0):
+		_crawl(delta, velocity, speed, mode == Mode.PRONE)
+		return
 	if mode != _mode:
+		if _mode == Mode.PRONE and mode == Mode.SIT:
+			# Aus dem Liegen eingestiegen: Waffe, Hände und Kopf wieder aufrichten.
+			_lie = 0.0
+			_crawl(0.0, Vector3.ZERO, 0.0, false)
 		_mode = mode
 		_posed = false
 	if mode == Mode.SWIM:
@@ -131,6 +144,9 @@ func animate(delta: float, velocity: Vector3, crouching: bool, mode := Mode.FOOT
 		return
 	if mode == Mode.CHUTE:
 		_hang(delta)
+		return
+	if mode == Mode.SIT:
+		_sit()
 		return
 	var gait := clampf(speed / 3.0, 0.0, 1.0) if speed > 0.4 else 0.0
 	var crouch := 1.0 if crouching else 0.0
@@ -152,6 +168,34 @@ func animate(delta: float, velocity: Vector3, crouching: bool, mode := Mode.FOOT
 		if i == 0:
 			step.z -= 0.25 * _crouch * (1.0 - _gait)
 		_reach(_legs[i], (_legs[i].end as Transform3D).origin + _to_model(step), Vector3(0, 0, 1), true)
+
+
+## Hinlegen, kriechen und wieder aufstehen.
+func _crawl(delta: float, velocity: Vector3, speed: float, down: bool) -> void:
+	_mode = Mode.PRONE
+	_posed = false
+	_crouch = 0.0
+	_gait = 0.0
+	_lie = move_toward(_lie, 1.0 if down else 0.0, delta * 3.0)
+	var lie := smoothstep(0.0, 1.0, _lie)
+	var moving := clampf(speed / 0.6, 0.0, 1.0) * lie
+	_phase = fmod(_phase + delta * minf(speed, 2.0) * 4.5, TAU)
+	var tilt := Basis(Vector3.UP, sin(_phase) * 0.07 * moving) * Basis(Vector3.RIGHT, -PRONE_TILT * lie)
+	upper.transform = Transform3D(tilt, NECK.lerp(PRONE_NECK, lie) - tilt * NECK)
+	_look_ahead(1.15 * lie)
+	# Waffe und Hände bleiben waagerecht nach vorn gerichtet, egal wie der Rumpf liegt.
+	var hold_at := upper.transform.affine_inverse() * Transform3D(Basis.IDENTITY, PRONE_WEAPON * lie)
+	if weapon != null:
+		weapon.transform = hold_at
+	if not _hands.is_empty():
+		_grasp(_arms[1], hold_at * (_hands[0] as Vector3), Vector3(0.5, -1.0, 0.25).lerp(Vector3(1.0, -0.4, -0.3), lie))
+		_grasp(_arms[0], hold_at * (_hands[1] as Vector3), Vector3(-0.5, -1.0, 0.0).lerp(Vector3(-1.0, -0.4, -0.3), lie))
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		# Abwechselnd ein Knie seitlich anziehen.
+		var pull := maxf(0.0, sin(_phase + i * PI)) * moving
+		var foot := Vector3(side * (0.1 + 0.12 * pull), 0.03 + 0.32 * pull, 0.0) * lie
+		_reach(_legs[i], (_legs[i].end as Transform3D).origin + _to_model(foot), _to_model(Vector3(side * lie, 0, -1.0 + 0.8 * lie)), false)
 
 
 ## Bewegungsablauf beim Brustschwimmen: [Anteil am Zug, Punkt] für die rechte Seite.
@@ -197,6 +241,16 @@ func _look_ahead(angle: float) -> void:
 	var rest := _skeleton.get_bone_global_rest(_head)
 	var neck := _skeleton.get_bone_global_rest(_skeleton.get_bone_parent(_head)).basis
 	_set_rotation(_head, neck, Basis(Vector3.RIGHT, -angle) * rest.basis)
+
+
+## Auf Bank oder Sitz: Hüfte tief, Füße vorn am Boden. So niedrig wie die Trefferbox im Server.
+func _sit() -> void:
+	if _posed:
+		return
+	_posed = true
+	upper.transform = Transform3D(Basis.IDENTITY, Vector3(0, -CROUCH_DROP, 0))
+	for i in 2:
+		_reach(_legs[i], (_legs[i].end as Transform3D).origin + _to_model(Vector3(0, CROUCH_DROP, -0.4)), Vector3(0, 0.3, 1), true)
 
 
 ## Am Fallschirm baumeln die Beine leicht angewinkelt.

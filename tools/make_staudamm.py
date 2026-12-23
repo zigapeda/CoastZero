@@ -34,7 +34,7 @@ shore = np.maximum(-84 - m.X, m.X - 93)
 m.H = np.where((m.Z < -51) & (shore <= 0), 21.0, m.H)
 m.H = np.where((m.Z >= -51) & (m.Z <= -39) & (m.X > -90) & (m.X < 99), CREST, m.H)
 m.H = np.where((m.Z > -39) & (m.Z < -27) & (m.X > -60) & (m.X < 45), np.minimum(m.H, 4.0), m.H)
-m.decos.append((-86, LAKE - 0.1, -260, 95, LAKE, -51, 13))
+m.decos.append((-86, LAKE - 0.1, -260, 95, LAKE, -51, 15))
 m.prop("dam", 0, -39)
 for x in range(-54, 48, 9):
     m.box(x, -36.5, 2.2, 5, 15, CONCRETE)

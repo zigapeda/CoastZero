@@ -10,9 +10,28 @@ use super::*;
 const ROLES: [Class; 8] = [Class::Rifle, Class::Medic, Class::Engineer, Class::Sniper, Class::Rifle, Class::Engineer, Class::Rifle, Class::Medic];
 /// So weit weicht ein Bot für Hilfe von seinem Weg ab.
 const HELP_RANGE: f32 = 16.0;
-/// Bots lassen den Menschen immer Platz in der Geräteliste.
-const MAX_BOT_DEVICES: usize = 8;
 const ROCKET_SPEED: f32 = 48.0;
+
+/// So viele Geräte haben alle Bots zusammen höchstens gleichzeitig im Einsatz.
+/// `total` liegt über der Summe der übrigen, damit Raketen auch bei gelegten Minen möglich bleiben,
+/// und höchstens bei der Hälfte von `MAX_DEVICES`, damit den Menschen immer Platz bleibt.
+pub struct Limits {
+    pub total: usize,
+    pub frag: usize,
+    pub smoke: usize,
+    pub claymore: usize,
+    pub sensor: usize,
+    pub ammo: usize,
+}
+
+pub fn limits(difficulty: u8) -> Limits {
+    match difficulty {
+        0 => Limits { total: 12, frag: 2, smoke: 2, claymore: 4, sensor: 2, ammo: 1 },
+        1 => Limits { total: 18, frag: 3, smoke: 3, claymore: 5, sensor: 3, ammo: 2 },
+        2 => Limits { total: 26, frag: 4, smoke: 4, claymore: 7, sensor: 4, ammo: 3 },
+        _ => Limits { total: 32, frag: 6, smoke: 6, claymore: 8, sensor: 5, ammo: 3 },
+    }
+}
 
 /// Stellschrauben des Schwierigkeitsgrads.
 pub struct Skill {
@@ -109,7 +128,7 @@ impl World {
             b.job_t = 0.0;
         }
         let b = self.soldiers[i].bot.as_ref().unwrap();
-        if busy || b.gadget_cd > 0.0 || b.job.is_some() || self.bot_devices(&[DEV_FRAG, DEV_SMOKE, DEV_CLOUD, DEV_ROCKET, DEV_AMMO, DEV_CLAYMORE, DEV_SENSOR]) >= MAX_BOT_DEVICES {
+        if busy || b.gadget_cd > 0.0 || b.job.is_some() || self.bot_devices(&[DEV_FRAG, DEV_SMOKE, DEV_CLOUD, DEV_ROCKET, DEV_AMMO, DEV_CLAYMORE, DEV_SENSOR]) >= limits(self.cfg.difficulty).total {
             return;
         }
         let plan = match mode {
@@ -142,6 +161,7 @@ impl World {
     }
 
     fn plan_combat(&mut self, i: usize) -> Option<(u8, Use)> {
+        let max = limits(self.cfg.difficulty);
         let s = &self.soldiers[i];
         let b = s.bot.as_ref().unwrap();
         let (class, charges, pos, hp) = (s.class, s.charges, s.pos, s.hp);
@@ -156,7 +176,7 @@ impl World {
                     Foe::Soldier(_) => true,
                     Foe::Vehicle(v) => self.vehicles[v].kind == KIND_TANK || fixed_gun(self.vehicles[v].kind),
                 };
-                if charges[0] == 0 || !ground || !(7.0..27.0).contains(&distance) || self.bot_devices(&[DEV_FRAG]) >= 2 {
+                if charges[0] == 0 || !ground || !(7.0..27.0).contains(&distance) || self.bot_devices(&[DEV_FRAG]) >= max.frag {
                     return None;
                 }
                 // Wer in Deckung verschwindet, bekommt fast sicher eine Granate, sonst nur ab und zu.
@@ -169,7 +189,7 @@ impl World {
                 let fallen = self.soldiers.iter().any(|o| {
                     o.team == TEAM_BOTS && !o.alive && o.down_t > 3.0 && o.pos.sub(pos).len() < HELP_RANGE
                 });
-                if charges[1] == 0 || distance < 9.0 || !(fallen || hp < 55.0) || self.bot_devices(&[DEV_SMOKE, DEV_CLOUD]) >= 2 {
+                if charges[1] == 0 || distance < 9.0 || !(fallen || hp < 55.0) || self.bot_devices(&[DEV_SMOKE, DEV_CLOUD]) >= max.smoke {
                     return None;
                 }
                 let cover = pos.lerp(target, (11.0 / distance).min(0.5));
@@ -182,21 +202,22 @@ impl World {
             }
             Class::Sniper => {
                 let close = seen && matches!(foe, Foe::Soldier(_)) && distance < 12.0;
-                (close && charges[0] > 0 && self.bot_devices(&[DEV_CLAYMORE]) < 4).then_some((2, Use::Place))
+                (close && charges[0] > 0 && self.bot_devices(&[DEV_CLAYMORE]) < max.claymore).then_some((2, Use::Place))
             }
         }
     }
 
     /// Am Posten: Sensor und Claymore legen, Munitionskiste für Kameraden hinstellen.
     fn plan_guard(&self, i: usize) -> Option<(u8, Use)> {
+        let max = limits(self.cfg.difficulty);
         let s = &self.soldiers[i];
         match s.class {
-            Class::Sniper if s.charges[1] > 0 && self.bot_devices(&[DEV_SENSOR]) < 2 => Some((3, Use::Place)),
+            Class::Sniper if s.charges[1] > 0 && self.bot_devices(&[DEV_SENSOR]) < max.sensor => Some((3, Use::Place)),
             Class::Sniper => {
                 let own = self.devices.iter().filter(|d| d.kind == DEV_CLAYMORE && d.owner == s.id).count();
-                (s.charges[0] > 0 && own == 0 && self.bot_devices(&[DEV_CLAYMORE]) < 4).then_some((2, Use::Place))
+                (s.charges[0] > 0 && own == 0 && self.bot_devices(&[DEV_CLAYMORE]) < max.claymore).then_some((2, Use::Place))
             }
-            Class::Rifle if s.charges[1] > 0 && self.bot_devices(&[DEV_AMMO]) == 0 => {
+            Class::Rifle if s.charges[1] > 0 && self.bot_devices(&[DEV_AMMO]) < max.ammo => {
                 let needy = |o: &Soldier| {
                     let used = (0..2).any(|k| {
                         let g = gadget(o.class, k as u8 + 2);
@@ -371,7 +392,7 @@ impl World {
             return false;
         };
         if at.sub(pos).len_xz() > reach {
-            self.bot_walk(i, at.x, at.z, reach);
+            self.bot_walk_straight(i, at.x, at.z, reach);
             return true;
         }
         if matches!(job, Job::Heal(_)) {

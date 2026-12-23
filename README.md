@@ -25,17 +25,14 @@ macOS (Universal), Windows x64 oder Linux x64 herunterladen und vollständig ent
 Alle Release-Clients können ein Spiel hosten. Für den Dedicated-Betrieb gibt es Server-Archive
 für macOS und Linux (x64 und ARM64) sowie Windows x64. Für einen Raspberry Pi ist ein 64-Bit-Linux erforderlich.
 Windows und Linux erscheinen zuerst. Sobald der macOS-Build fertig ist, werden seine Archive
-und das Update-Paket demselben Release hinzugefügt.
+demselben Release hinzugefügt.
 
 Die Lobby prüft bei jedem Start einer veröffentlichten Version das neueste stabile
-GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt das Update-Paket für das eigene
-System automatisch und vergleicht seine SHA-256-Prüfsumme mit den GitHub-Metadaten.
-Ältere Clients, die noch das gemeinsame Paket `CoastZero-4.8.pck` erwarten, benötigen
-einmalig das vollständige Client-Archiv. **Neu starten** aktiviert das Update, sonst gilt es beim nächsten Start.
-Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updates und mit dem
-ursprünglichen Spielpaket `-- --no-update` an die ausführbare Datei anhängen.
-Wenn für ein Release kein passendes PCK vorliegt, lädt der Updater das vollständige Client-Archiv.
-Er prüft die Prüfsumme und entpackt das Archiv im Installationsordner oder neben der macOS-App.
+GitHub-Release. **Update suchen** wiederholt die Prüfung. Das Spiel lädt immer das vollständige
+Client-Archiv für das eigene System und ersetzt damit Programm und Spieldaten.
+Das LAN-Spiel funktioniert auch offline. Für den Start ohne Updatesuche `-- --no-update` an die
+ausführbare Datei anhängen.
+Der Updater vergleicht die SHA-256-Prüfsumme mit den GitHub-Metadaten und entpackt das Archiv im Installationsordner oder neben der macOS-App.
 **Aktualisieren und neu starten** beendet den Client, tauscht die Spieldateien und startet die neue
 Version. Bestätigt sie ihren Start nicht, wird die bisherige Version wiederhergestellt.
 Die Sicherung eines erfolgreichen Updates liegt im versteckten Ordner `.coastzero-update-…/backup`.
@@ -115,7 +112,7 @@ tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
 | `flusstal` | A Dorf → B Steinbrücke → C Burgruine → D Waldlager → E Depot. Der Fluss ist nur über drei Brücken passierbar |
 | `flugplatz` | A Flakstellung → D Lager → B Rollfeld → C Höhenposten. Je ein Hubschrauber steht am blauen und am roten Heliport. Die zwei Flugzeuge am Südende der Landebahn sind erst nach Einnahme von B nutzbar |
 | `silo` | A Talposten → B Nordkehre → C Antennenfeld → D Bunkertor → E Leitstand. Der Weg führt in einer Spirale um ein Felsmassiv hinauf; graue Steilhänge sind nicht begehbar. Nur `ordered` |
-| `stadt` | Stützpunkte im Süden (Spieler) und Norden (Verteidiger), dazwischen von West nach Ost A Markthalle → B Platz → C Kirche. Häuserkampf in Ruinen mit bis zu fünf begehbaren Etagen, ohne Fahrzeuge |
+| `stadt` | Stützpunkte im Süden (Spieler) und Norden (Verteidiger), dazwischen von West nach Ost A Markthalle → B Platz → C Kirche. Häuserkampf in Ruinen mit bis zu fünf begehbaren Etagen, ohne Fahrzeuge. An jedem Einnahmepunkt steht eine MG-Stellung |
 | `hafen` | A Zolltor → B Containerlager → C Lagerhalle → D Krankai → E Frachter. Drei Landgänge führen auf das begehbare Deck |
 | `oelfeld` | A Wadi → B Pumpenfeld → C Karawanserei → D Raffinerie → E Bohrturm. Offene Wüste mit den meisten Panzern |
 | `polar` | A Depot → B Flugzeugwrack auf dem zugefrorenen See → C Gletscherspalte → D Forschungsstation. Eiswände sind nicht begehbar |
@@ -124,8 +121,10 @@ tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
 
 **Stadt ändern:** `tools/make_stadt.gd` anpassen, dann `godot --headless --path client --script ../tools/make_stadt.gd`
 und den Server neu bauen. Bilder ohne Server macht `client/tests/map_shots.gd` (Aufruf steht in der Datei).
+**Trichter:** `crater x z radius tiefe` drückt eine runde Mulde mit aufgeworfenem Rand ins Gelände; man kann hineinlaufen.
+
 **Etagen:** `solid`-Quader haben Ober- und Unterseite; man kann auf, unter und über ihnen stehen. Stufen bis 45 cm
-gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge, Stürze richten keinen Schaden an.
+gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge außer der MG-Stellung (Typ 7), Stürze richten keinen Schaden an.
 **Flusstal oder Flugplatz ändern:** Werte in `tools/make_flusstal.py` bzw. `tools/make_flugplatz.py` anpassen
 (`CELL_M` ist der Maßstab), dann etwa `python tools/make_flugplatz.py vorschau.png` und den Server neu bauen.
 
@@ -157,6 +156,7 @@ die Beschreibung in `tools/make_sounds.py` anpassen und zum Beispiel
 sowie `TITLES` und `SIDES` in `client/scripts/level_data.gd` eintragen. Für die Gegenrichtung braucht sie eigene Zeilen
 `rev spawn` (am letzten Ziel) und je Ziel `rev botspawn`. Zeilen mit `fwd` oder `rev` davor, etwa `rev vehicle …`,
 gelten nur in dieser Richtung, alle anderen in beiden. Die Zielnummern zählen immer wie in den `obj`-Zeilen.
+`spawn`-Zeilen mit einem Namen am Ende bilden eine zweite, eigens wählbare Basis.
 
 ### Clients lokal weitergeben
 
@@ -183,9 +183,10 @@ Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level 
 | Taste | Wirkung |
 |---|---|
 | WASD, Shift | laufen, sprinten |
-| Leertaste, C oder Strg halten | springen, ducken (halbes Tempo) |
+| Leertaste, Strg halten | springen (auch durch offene Fenster), ducken (halbes Tempo) |
+| C | hinlegen und wieder aufstehen; auch Leertaste, Strg oder Shift lassen aufstehen. Im Liegen kriecht man (25 % Gehtempo), ist schwerer zu treffen und schießt ruhiger. |
 | Maus, linke Taste | umsehen, schießen |
-| rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Mit Zielfernrohr sind Laufen und Springen gesperrt. |
+| rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Der Karabiner hat ein Zielfernrohr mit kleinem Zoom. Mit dem Scharfschützengewehr geht es nur ganz langsam voran (25 % Gehtempo), das Bild wackelt dabei, und Springen ist gesperrt. |
 | E | ein-/aussteigen (in der Luft: mit dem Fallschirm abspringen, WASD lenkt) |
 | 1 / 2 / 3 / 4 oder Mausrad | Hauptwaffe / Pistole / Ausrüstung 1 / Ausrüstung 2 |
 | Leertaste halten (am Boden) | aufgeben und Einstiegspunkt wählen |
@@ -210,17 +211,43 @@ nur die 3D-Ansicht gröber (mehr Bilder pro Sekunde), Text und Anzeigen bleiben 
 |---|---|---|---|
 | Schütze | Sturmgewehr | Splittergranate (2) | Munitionskiste (1): füllt Magazine und Ausrüstung im Umkreis von 4 m |
 | Scharfschütze | Gewehr mit Zielfernrohr | Claymore (2): zündet, wenn ein Gegner näher als 2,6 m kommt | Bewegungssensor (1): zeigt Gegner im Umkreis von 32 m durch Wände |
-| Sanitäter | Maschinenpistole | Defibrillator: belebt Gefallene ohne Nachschubkosten | Rauchgranate (2): nimmt Bots die Sicht |
-| Mechaniker | Karabiner | Schweißgerät: Schießen halten repariert 8 % je Sekunde | Panzerfaust (2) |
+| Sanitäter | Maschinenpistole | Defibrillator: belebt Gefallene ohne Nachschubkosten | Rauchgranate (2): nimmt Bots die Sicht, raucht erst am Boden |
+| Mechaniker | Karabiner mit kleinem Zielfernrohr | Schweißgerät: Schießen halten repariert 8 % je Sekunde | Panzerfaust (2) |
+
+Jede Waffe hat eine Entfernung, auf die sie vollen Schaden macht; davor und dahinter ist es weniger. Die Anzeige über
+der Munition nennt sie:
+
+| Waffe | voller Schaden | Rückstoß | Durchschlag |
+|---|---|---|---|
+| Maschinenpistole | bis 18 m | gering, unruhig | – |
+| Pistole | bis 15 m | hoch | – |
+| Sturmgewehr | 10–55 m | mittel | 35 % |
+| Karabiner | 35–90 m | sehr gering | 40 % |
+| Scharfschützengewehr | bis 220 m | sehr hoch | 60 % |
+
+Der Rückstoß hebt den Lauf wirklich: mit der Maus gegenhalten, ducken (−25 %) oder hinlegen (−50 %). Durchschlag ist
+der Schaden, der bei der nächsten Person dahinter noch ankommt (höchstens drei Personen); Wände und Fahrzeuge halten jede Kugel auf.
 
 Alle tragen eine Pistole. Verbrauchte Ausrüstung füllt sich nach 25 bis 40 s je Stück von selbst auf.
 Mit gezogenem Schweißgerät zeigen Balken den Zustand der Fahrzeuge in der Nähe. Ab 50 % Schaden
 raucht ein Fahrzeug, unter 25 % Zustand brennt es sichtbar; Schaden entsteht dadurch nicht.
 
+Plätze (in der Reihenfolge des Einsteigens):
+
+| Fahrzeug | Plätze | Insassen |
+|---|---|---|
+| Boot | 8 | Fahrer ohne Waffe, Schütze am Buggeschütz, 6 Mitfahrer mit eigenen Waffen; alle treffbar |
+| Panzer | 3 | Fahrer mit Kanone und Turm-MG, 2 Mitfahrer ohne Schussmöglichkeit; unsichtbar und geschützt |
+| Hubschrauber | 3 | Pilot mit Bordgeschütz, 2 Mitfahrer mit eigenen Waffen; alle treffbar |
+| Flugzeug | 1 | Pilot mit Bordgeschütz; treffbar |
+
+Bordwände halten Kugeln ab. Explosionen treffen Insassen offener Fahrzeuge mit halber Wirkung.
+
 Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken; im Panzer feuert
 die linke Maustaste die Kanone und die rechte das Turm-MG gegen Fußtruppen. **Hubschrauber** WASD fliegen,
 Leertaste steigen, C sinken. **Flugzeug** W halten (hebt am Ende der Anlaufstrecke selbst ab),
 dann mit der Maus lenken wie mit einem Steuerknüppel (zurückziehen steigt, vorschieben sinkt), S langsamer; landen kann es nicht, mit E springt man ab.
+**MG-Stellung** (Stadt) mit E bemannen, Maus zielen, Schießen halten; ab mittlerer Schwierigkeit setzen sich auch Bots daran.
 **Flak** (Flugplatz) mit E bemannen, Maus richten, Schießen halten. Unbemannte Geschütze bedient ein
 danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber; ohne ihn schweigen sie.
 
@@ -230,7 +257,7 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 - Auf jeden Menschen kommen 3 Bots (höchstens 48). Kommt jemand dazu oder geht, ändert sich die Zahl mit. Hostmenü und `--bots-per-player` ändern das Verhältnis.
 - Bots haben dieselben Klassen und dieselbe Ausrüstung wie ihr: Schützen werfen Granaten und stellen Munitionskisten auf, Scharfschützen legen Claymores und Sensoren, Sanitäter heilen, beleben Gefallene wieder und werfen Rauch, Mechaniker reparieren Fahrzeuge und schießen mit der Panzerfaust. Abgelegte Geräte der Bots tragen eine rote Marke.
 - Gefallene Bots kommen frühestens nach 12 s zurück; bis dahin kann ein Bot-Sanitäter sie wiederbeleben.
-- Schwierigkeit: Übung (kein Schaden), Normal, Schwer, Extrem. Sie bestimmt Reaktion, Treffsicherheit, Schaden und wie oft Bots Ausrüstung einsetzen.
+- Schwierigkeit: Übung (kein Schaden), Normal, Schwer, Extrem. Sie bestimmt Reaktion, Treffsicherheit, Schaden und wie oft Bots Ausrüstung einsetzen und wie viele Geräte sie gleichzeitig im Spiel haben (zusammen 12, 18, 26 oder 32).
 - Ein Teil der Bots patrouilliert, greift gehaltene Ziele an oder besetzt Panzer, Hubschrauber und verfügbare Bunkergeschütze. Im Übungsmodus (`--difficulty 0`) bleiben Gegenangriffe und Bot-Fahrzeuge aus.
 - Bei einem Gegenangriff sinkt der Haltebalken, solange die Bots im Zielkreis in der Überzahl sind. Geht ein Ziel verloren, fällt auch sein Einstiegspunkt weg.
 - In der Leiste oben ist Blau euer Anteil und Rot der des Gegners; bei einem Gegenangriff pulsiert das Ziel rot.
@@ -247,7 +274,8 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 - Kopftreffer richten den 1,6-fachen Schaden an und erscheinen als gelbe Zahl mit „Kopf“.
 - Wer ausfällt, bleibt 20 s am Boden und kann vom Sanitäter wiederbelebt werden. Leertaste halten gibt
   vorher auf. Danach öffnet sich die Karte: nach 6 s steigt man am gewählten Punkt ein, in der Basis oder an
-  einem eroberten Ziel (anklicken oder Zahlentaste). Ohne Nachschub hilft nur noch der Sanitäter.
+  einem eroberten Ziel (anklicken oder Zahlentaste). An der Küste ist beim Angriff vom Meer auch das
+  Kriegsschiff wählbar (Taste 2), eroberte Ziele beginnen dann bei 3, sonst bei 2; zum Rundenstart kommen je zwei Spieler auf den Träger und einer aufs Kriegsschiff. Ohne Nachschub hilft nur noch der Sanitäter.
 - Wiedereinstiege kosten gemeinsamen Nachschub (30, +10 je weiterer Person). Niederlage, wenn er
   aufgebraucht ist und niemand mehr steht, oder nach 20 Minuten.
 - Bots rücken nur nach, solange niemand nahe am Ziel ist. Wer im Umkreis des Sammelpunkts nicht
@@ -318,7 +346,7 @@ git push origin v0.1.0
 
 Der Tag-Push startet Tests, die Client-Builds und drei Server-Builds (Windows x64, Linux x64
 und arm64), alles ohne macOS-Runner. Erst wenn alle erfolgreich sind, veröffentlicht der Workflow
-die Archive und das gemeinsame Update-Paket. Danach startet er **macOS server**, der die
+die Archive. Danach startet er **macOS server**, der die
 macOS-Server nachreicht. Dieser Lauf ist optional: Ohne freien macOS-Runner bricht er nach etwa
 einer Minute ab, das Release bleibt gültig. Er lässt sich unter Actions für den Tag erneut starten.
 Selbst kompilieren: `cargo build --release --manifest-path server/Cargo.toml`.
@@ -333,3 +361,11 @@ Copyright © 2026 Coast Zero contributors. Code, Maps und Modelle stehen unter d
 [GNU General Public License, Version 3](LICENSE). Ausgenommen sind die Dateien in `client/sounds/`:
 Für die mit ElevenLabs erzeugten Sounds gelten die Nutzungsbedingungen von ElevenLabs, für die mit Suno
 erzeugte Titelmusik (`title.ogg`) die von Suno.
+
+Die Client-Pakete enthalten im Ordner `licenses/` die MIT-Lizenz von Godot,
+die Hinweise zu den von Godot eingebundenen Drittkomponenten und die
+Namensnennung für das Godot-Symbol im Startbild. Die Dateien stehen auch
+im Quellbaum unter [client/licenses/](client/licenses/NOTICE.txt) und sind
+in der Lobby über **Lizenzen** lesbar. Für den mitgelieferten Server kommen
+die Hinweise der Rust-Standardbibliothek aus der beim Build verwendeten
+Toolchain hinzu. Sie liegen auch den separaten Server-Archiven bei.

@@ -274,7 +274,7 @@ fn a_counterattack_takes_back_the_forward_objective_and_removes_its_spawn() {
             let (x, z) = s.bot.as_ref().unwrap().post;
             s.pos = v3(x, w.level.height(x, z), z);
         }
-        assert!(w.rally_groups().iter().any(|g| g.0 == SPAWN_BASE + 1));
+        assert!(w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(0)));
         p.run(&mut w, 30 * 7);
         assert_eq!(w.round.progress[0], 1.0, "kurze Sicherungszeit nach der Einnahme");
         for _ in 0..30 * 57 {
@@ -286,7 +286,7 @@ fn a_counterattack_takes_back_the_forward_objective_and_removes_its_spawn() {
         assert!(!w.round.done[0], "Bots müssen den leeren Strandkopf zurückerobern, free_order={free_order}");
         assert_eq!(w.round.stage, 0);
         assert!(w.round.is_open(0));
-        assert!(!w.rally_groups().iter().any(|g| g.0 == SPAWN_BASE + 1));
+        assert!(!w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(0)));
         assert!(w.events.iter().any(|e| e.kind == EV_CAPTURE && e.a == 0 && e.b == TEAM_BOTS));
     }
 }
@@ -466,7 +466,7 @@ fn respawn_uses_a_shared_ticket() {
     p.run(&mut w, 30 * 9);
     assert!(!p.me(&w).alive && p.me(&w).respawn_t == 0.0);
     // Ein nicht erobertes Ziel ist kein Einstiegspunkt.
-    p.cmd.spawn = SPAWN_BASE + 1;
+    p.cmd.spawn = w.goal_spawn(0);
     p.run(&mut w, 5);
     assert!(!p.me(&w).alive);
     assert_eq!(w.round.tickets_left(), 5);
@@ -544,17 +544,74 @@ fn head_shots_deal_more_damage_and_are_reported() {
 }
 
 #[test]
+fn coast_attackers_start_on_both_ships_and_can_choose_one() {
+    let aboard = |w: &World, id: u8| {
+        let s = &w.soldiers[w.index_of(id).unwrap()];
+        assert!(s.alive && s.pos.y == 2.8, "nicht an Deck: {:?}", s.pos);
+        s.pos.x > 30.0
+    };
+    for mode in [quiet(), free("coast")] {
+        let mut w = world(Config { max_players: 9, bots: 0, ..mode });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let ids: Vec<u8> = std::iter::once(p.id).chain((1..9).map(|k| w.add_human(&format!("P{k}"), Class::Rifle).unwrap())).collect();
+        let split = [false, false, true].repeat(3);
+        assert_eq!(ids.iter().map(|id| aboard(&w, *id)).collect::<Vec<_>>(), split);
+        w.restart_round();
+        assert_eq!(ids.iter().map(|id| aboard(&w, *id)).collect::<Vec<_>>(), split);
+        for (choice, warship) in [(SPAWN_SECOND_BASE, true), (SPAWN_BASE, false)] {
+            let i = p.i(&w);
+            w.kill(i, 0);
+            p.cmd.confirm = p.cmd.confirm.wrapping_add(1);
+            p.cmd.spawn = choice;
+            p.run(&mut w, 30 * 7);
+            assert_eq!(aboard(&w, p.id), warship);
+        }
+    }
+    let back = world(Config { rotation: on("coast", true), ..quiet() });
+    assert_eq!(back.rally_groups().len(), 1, "vom Festland gibt es nur eine Basis");
+}
+
+#[test]
+fn the_warship_has_its_own_boat_to_the_beach() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    p.place(&mut w, 37.0, 160.0);
+    // Zu Fuß an die Deckkante, dann ins Boot daneben einsteigen und nach Norden fahren.
+    for (x, z) in [(37.0, 174.0), (35.6, 174.0)] {
+        for _ in 0..30 * 5 {
+            let at = p.me(&w).pos;
+            if (at.x - x).hypot(at.z - z) < 0.4 {
+                break;
+            }
+            p.aim(&w, v3(x, at.y + EYE, z));
+            p.cmd.buttons = BTN_FWD;
+            p.run(&mut w, 1);
+        }
+    }
+    p.cmd.buttons = 0;
+    p.cmd.use_ += 1;
+    p.run(&mut w, 2);
+    let (k, seat) = p.me(&w).vehicle.expect("kein Boot neben dem Schiff");
+    assert_eq!((w.vehicles[k].kind, w.vehicles[k].home.x, seat), (vehicles::KIND_BOAT, 32.6, 0));
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 30 * 25);
+    assert!(w.vehicles[k].pos.z < 85.0, "{:?}", w.vehicles[k].pos);
+}
+
+#[test]
 fn ordered_mode_offers_the_base_and_captured_objectives() {
     for map in MAPS.iter().map(|m| m.id) {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, false), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let ids = |w: &World| w.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>();
-        assert_eq!(ids(&w), vec![1]);
+        let bases = if map == "coast" { vec![SPAWN_BASE, SPAWN_SECOND_BASE] } else { vec![SPAWN_BASE] };
+        assert_eq!(ids(&w), bases);
         let base = p.me(&w).pos;
         stand_on_objective(&mut w, &mut p, 0);
         p.run(&mut w, 40);
-        assert_eq!(ids(&w), vec![1, 2]);
-        for (choice, near_base) in [(1u8, true), (2, false)] {
+        let goal = if map == "coast" { 3 } else { 2 };
+        assert_eq!(ids(&w), [bases, vec![goal]].concat());
+        for (choice, near_base) in [(SPAWN_BASE, true), (goal, false)] {
             let i = p.i(&w);
             w.kill(i, 0);
             p.cmd.confirm = p.cmd.confirm.wrapping_add(1);
@@ -649,6 +706,62 @@ fn boat_stays_in_water_and_crew_disembarks_at_the_beach() {
     driver.run(&mut w, 1);
     assert!(driver.me(&w).vehicle.is_none());
     assert!(driver.me(&w).pos.z <= w.level.wade);
+}
+
+/// Mit Vollgas und Ruder in jede Richtung bleibt das Boot außerhalb von Schiffen und anderen Booten
+/// und kommt danach wieder frei.
+#[test]
+fn boats_collide_with_ships_and_each_other() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_BOAT);
+    let other = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_BOAT && v.home.x == -15.6).unwrap();
+    let check = |w: &World| {
+        let v = &w.vehicles[k];
+        let boat = Boat { pos: v.pos, yaw: v.yaw };
+        assert!(!w.level.boat_hits_deck(&boat), "im Schiff: {:?} {}", v.pos, v.yaw);
+        assert!(!w.boats(Some(k)).iter().any(|b| b.overlaps(&boat)), "im anderen Boot: {:?} {}", v.pos, v.yaw);
+    };
+    for steer in [0, BTN_LEFT, BTN_RIGHT] {
+        for (x, z, yaw) in [(-56.0, 170.0, -1.57), (-32.0, 116.0, 3.14), (-8.0, 151.0, 1.57), (-15.6, 163.0, 0.0), (26.0, 174.0, -1.0), (-48.4, 175.0, 0.0)] {
+            (w.vehicles[k].pos, w.vehicles[k].yaw, w.vehicles[k].speed) = (v3(x, 0.0, z), yaw, 0.0);
+            p.cmd.buttons = BTN_FWD | steer;
+            for _ in 0..120 {
+                p.run(&mut w, 1);
+                check(&w);
+            }
+            let stuck = w.vehicles[k].pos;
+            p.cmd.buttons = BTN_BACK;
+            for _ in 0..90 {
+                p.run(&mut w, 1);
+                check(&w);
+            }
+            assert!(w.vehicles[k].pos.sub(stuck).len_xz() > 3.0, "hängt fest bei {stuck:?}");
+        }
+    }
+    assert_eq!(w.vehicles[other].pos.x, -15.6);
+}
+
+#[test]
+fn nobody_swims_through_a_parked_boat_or_ends_up_inside_one() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let i = p.i(&w);
+    w.soldiers[i].pos = v3(-9.0, SWIM_FEET, 151.0);
+    p.cmd.yaw = std::f32::consts::FRAC_PI_2;
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 30 * 8);
+    let x = p.me(&w).pos.x;
+    assert!((x - (-15.6 + Boat::HALF_WIDTH + BODY_HALF)).abs() < 0.01, "{x}");
+    // Einsteigen klappt aus dem Wasser, aussteigen führt neben das Boot.
+    p.cmd.buttons = 0;
+    p.cmd.use_ += 1;
+    p.run(&mut w, 1);
+    assert!(p.me(&w).vehicle.is_some());
+    p.cmd.use_ += 1;
+    p.run(&mut w, 1);
+    let at = p.me(&w).pos;
+    assert!(p.me(&w).vehicle.is_none() && w.boats(None).iter().all(|b| !b.contains(at.x, at.z, BODY_HALF)), "{at:?}");
 }
 
 #[test]
@@ -920,6 +1033,131 @@ fn destroyed_vehicle_ejects_crew_and_returns() {
     assert!(w.vehicles[k].alive);
 }
 
+/// Voll besetzte Küste, jeder Geräteplatz belegt, dazu ständig neue Ereignisse.
+fn crowded() -> (World, Vec<u8>) {
+    let mut w = world(Config { bots: MAX_BOTS, max_players: MAX_HUMANS, difficulty: 0, tickets: 9999, ..Config::default() });
+    let ids: Vec<u8> = (0..MAX_HUMANS).map(|i| w.add_human(&format!("Mensch{i}"), Class::Medic).unwrap()).collect();
+    // Je ein Mensch in möglichst vielen Fahrzeugen.
+    for (n, id) in ids.iter().enumerate().skip(1) {
+        let i = w.index_of(*id).unwrap();
+        if w.vehicles[n].alive && !w.vehicles[n].occupied() {
+            w.soldiers[i].pos = w.vehicles[n].pos;
+            w.board_vehicle(i, n);
+        }
+    }
+    let i = w.index_of(ids[0]).unwrap();
+    for k in 0..gear::MAX_DEVICES {
+        // Munitionskisten bleiben liegen; je eine an einem anderen Ort.
+        w.soldiers[i].pos = v3(-40.0 + (k % 8) as f32, 2.8, 170.0 + (k / 8) as f32);
+        w.soldiers[i].slot = 3;
+        w.soldiers[i].charges[1] = 1;
+        w.soldiers[i].cooldown = 0.0;
+        w.use_gadget(i, true);
+    }
+    (w, ids)
+}
+
+fn seen(w: &mut World, id: u8) -> crate::client::Snapshot {
+    let s = w.snapshot_for(id).unwrap();
+    assert!(s.len() <= MAX_PACKET, "{}", s.len());
+    crate::client::parse_snapshot(&s).unwrap()
+}
+
+#[test]
+fn rolling_snapshots_complete_the_picture_despite_heavy_loss() {
+    let (mut w, ids) = crowded();
+    assert_eq!(w.devices.len(), gear::MAX_DEVICES);
+    let mut rng = Rng::new(5);
+    let mut known = crate::client::Snapshot::default();
+    for t in 0..90 {
+        w.step();
+        for _ in 0..20 {
+            w.event(EV_SHOT, 1, 0, V3::default(), V3::default());
+        }
+        let mut s = seen(&mut w, ids[0]);
+        assert!(s.events.len() >= 8, "Ereignisse verdrängt: {}", s.events.len());
+        for (k, v) in w.vehicles.iter().enumerate().filter(|(_, v)| v.occupied()) {
+            assert!(s.vehicles.iter().any(|n| n.id == k as u8 && n.crew as usize == v.seats.iter().flatten().count()), "besetztes Fahrzeug {k} fehlt");
+        }
+        // Jedes dritte Paket geht verloren.
+        if rng.next_u64() % 3 != 0 {
+            s.absorb(&known);
+            known = s;
+        }
+        if t == 30 {
+            assert_eq!((known.devices.len(), known.vehicles.len()), (w.devices.len(), w.vehicles.len()), "nach einer Sekunde ist alles bekannt");
+        }
+    }
+    assert_eq!(known.devices.len(), w.devices.len());
+    for d in &w.devices {
+        let n = known.devices.iter().find(|n| n.id == d.id).unwrap();
+        assert!(n.kind & 0x7F == d.kind && n.pos.sub(d.pos).len() < 0.05);
+    }
+    for (k, v) in w.vehicles.iter().enumerate() {
+        assert!(known.vehicles.iter().find(|n| n.id == k as u8).unwrap().pos.sub(v.pos).len() < 0.05);
+    }
+    // Verschwundenes ist mit dem nächsten Paket weg, ein neues Gerät sofort da.
+    let gone = w.devices.remove(10).id;
+    w.step();
+    let mut s = seen(&mut w, ids[0]);
+    s.absorb(&known);
+    assert!(s.devices.iter().all(|d| d.id != gone) && s.devices.len() == gear::MAX_DEVICES - 1);
+}
+
+#[test]
+fn changes_are_sent_at_once_and_idle_things_only_now_and_then() {
+    let mut w = world(quiet());
+    let id = w.add_human("A", Class::Rifle).unwrap();
+    w.step();
+    assert_eq!(seen(&mut w, id).vehicles.len(), w.vehicles.len(), "wer neu ist, bekommt alles");
+    for _ in 0..20 {
+        w.step();
+        seen(&mut w, id);
+    }
+    let idle: usize = (0..16).map(|_| { w.step(); seen(&mut w, id).vehicles.len() }).sum();
+    assert!(idle <= w.vehicles.len() * 2 + 2, "{idle}");
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_TANK).unwrap();
+    w.damage_vehicle(k, 100.0);
+    for _ in 0..3 {
+        w.step();
+        assert!(seen(&mut w, id).vehicles.iter().any(|v| v.id == k as u8));
+    }
+}
+
+#[test]
+fn passengers_are_sent_with_vehicle_and_seat() {
+    let mut w = world(quiet());
+    let ids: Vec<u8> = (0..4).map(|k| w.add_human(&format!("P{k}"), Class::Rifle).unwrap()).collect();
+    let on_foot = w.snapshot_for(ids[0]).unwrap().len();
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_BOAT).unwrap();
+    for id in &ids {
+        let i = w.index_of(*id).unwrap();
+        w.soldiers[i].pos = w.vehicles[k].pos;
+        assert!(w.board_vehicle(i, k));
+    }
+    for id in &ids {
+        w.soldiers.iter_mut().find(|s| s.id == *id).unwrap().human.as_mut().unwrap().sent = Default::default();
+    }
+    let s = w.snapshot_for(ids[0]).unwrap();
+    assert_eq!(s.len(), on_foot - 4 * 5, "je Insasse 5 Byte weniger");
+    let s = crate::client::parse_snapshot(&s).unwrap();
+    for (seat, id) in ids.iter().enumerate() {
+        assert_eq!(s.entities.iter().find(|e| e.id == *id).unwrap().seat, Some((k as u8, seat as u8)));
+    }
+    let boat = s.vehicles.iter().find(|v| v.id == k as u8).unwrap();
+    assert_eq!((boat.driver, boat.crew), (ids[0], 4));
+}
+
+#[test]
+fn every_vehicle_and_seat_fits_the_seat_byte() {
+    for map in 0..MAPS.len() {
+        for reversed in [false, true] {
+            let all = vehicles::park(&Level::load(map, reversed));
+            assert!(all.len() <= 32 && all.iter().all(|v| v.seats.len() <= 8), "{}", MAPS[map].id);
+        }
+    }
+}
+
 #[test]
 fn snapshot_fits_one_datagram_when_full() {
     let mut w = world(Config { bots: MAX_BOTS, max_players: MAX_HUMANS, ..Config::default() });
@@ -960,7 +1198,7 @@ fn a_busy_round_runs_without_panics() {
                 p.cmd.ability = p.cmd.ability.wrapping_add(1);
                 p.cmd.slot = (rng.next_u64() % 5) as u8;
                 p.cmd.confirm = p.cmd.confirm.wrapping_add(1);
-                p.cmd.spawn = (rng.next_u64() % 4) as u8;
+                p.cmd.spawn = (rng.next_u64() % 5) as u8;
                 if t % 200 == 0 {
                     p.cmd.use_ = p.cmd.use_.wrapping_add(1);
                 }
@@ -977,13 +1215,18 @@ fn boat_helicopter_and_plane_guns_hit_bots_and_passengers_can_shoot() {
     for kind in [vehicles::KIND_BOAT, vehicles::KIND_HELI, vehicles::KIND_PLANE] {
         let mut w = world(Config { difficulty: 0, ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        // Das Buggeschütz im Boot bedient der zweite Mann.
+        if kind == vehicles::KIND_BOAT {
+            let mut driver = Pilot::join(&mut w, "B", Class::Rifle);
+            board(&mut w, &mut driver, kind);
+        }
         let k = board(&mut w, &mut p, kind);
         let at = w.vehicles[k].pos;
         let yaw = w.vehicles[k].yaw;
         let dir = if kind == vehicles::KIND_HELI { v3(-1.0, 0.0, 0.0) } else { dir_from(yaw, 0.0) };
         let bot = add_bot_at(&mut w, at.x + dir.x * 14.0, at.z + dir.z * 14.0);
         let target = w.soldiers[bot].pos.add(v3(0.0, 1.0, 0.0));
-        let muzzle = at.add(v3(0.0, vehicles::muzzle_height(kind), 0.0));
+        let muzzle = w.vehicles[k].muzzle();
         let (ay, ap) = yaw_pitch_to(muzzle, target);
         if kind == vehicles::KIND_PLANE {
             // Am Boden zeigt die Flugzeugwaffe entlang des Rumpfs.
@@ -999,8 +1242,10 @@ fn boat_helicopter_and_plane_guns_hit_bots_and_passengers_can_shoot() {
 
     let mut w = world(Config { difficulty: 0, ..quiet() });
     let mut driver = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut gunner = Pilot::join(&mut w, "G", Class::Rifle);
     let mut guest = Pilot::join(&mut w, "B", Class::Rifle);
     board(&mut w, &mut driver, vehicles::KIND_BOAT);
+    board(&mut w, &mut gunner, vehicles::KIND_BOAT);
     board(&mut w, &mut guest, vehicles::KIND_BOAT);
     let ammo = guest.me(&w).ammo[0];
     guest.cmd.buttons = BTN_FIRE;
@@ -1036,11 +1281,10 @@ fn aiming_and_crouching_override_sprint() {
         p.cmd.stance = STANCE_JUMP;
         p.run(&mut w, 1);
         assert!(weapon(class).spread_aim < weapon(class).spread_hip);
-        if class == Class::Sniper {
-            assert_eq!(start, p.me(&w).pos);
-        } else {
-            assert!((start.z - p.me(&w).pos.z - walk * 0.55).abs() < 0.0001);
-        }
+        // Im Zielfernrohr noch langsamer als über Kimme und Korn, und ohne Sprung.
+        let pace = if class == Class::Sniper { 0.55 * SCOPE_PACE } else { 0.55 };
+        assert!((start.z - p.me(&w).pos.z - walk * pace).abs() < 0.0001);
+        assert_eq!(p.me(&w).vy == 0.0, class == Class::Sniper);
         let z = p.me(&w).pos.z;
         p.cmd.buttons = BTN_FWD | BTN_SPRINT;
         p.cmd.stance = STANCE_CROUCH;
@@ -1050,6 +1294,115 @@ fn aiming_and_crouching_override_sprint() {
         assert!(snap.crouching && snap.entities[0].crouching);
         assert_eq!(snap.vy, p.me(&w).vy);
     }
+}
+
+#[test]
+fn guns_have_a_best_distance() {
+    for class in [Class::Rifle, Class::Sniper, Class::Medic, Class::Engineer] {
+        for g in [weapon(class), gun(class, 1)] {
+            let (from, to) = g.sweet;
+            assert!(from < to && to < g.range);
+            assert_eq!((g.power_at(from), g.power_at(to)), (1.0, 1.0));
+            assert!((g.power_at(0.0) - g.close).abs() < 0.001 && (g.power_at(g.range) - g.far).abs() < 0.001);
+        }
+    }
+    // Schaden je Sekunde: nah führt die MP, mittig das Sturmgewehr, weit der Karabiner.
+    let best = |dist: f32| {
+        [Class::Rifle, Class::Medic, Class::Engineer]
+            .into_iter()
+            .max_by(|a, b| {
+                let rate = |c: Class| {
+                    let g = weapon(c);
+                    // Trefferanteil auf eine 0,7 m breite, 1,8 m hohe Figur
+                    let miss = 2.0 * g.spread_aim * dist;
+                    g.damage * g.power_at(dist) / g.interval * (0.7 / miss).min(1.0) * (1.8 / miss).min(1.0)
+                };
+                rate(*a).total_cmp(&rate(*b))
+            })
+            .unwrap()
+    };
+    assert_eq!((best(6.0), best(40.0), best(110.0)), (Class::Medic, Class::Rifle, Class::Engineer));
+}
+
+#[test]
+fn rifle_rounds_pass_through_people_and_lose_power() {
+    // Wand: 0 = keine, 1 = zwischen beiden, 2 = vor beiden. Durch Wände geht keine Kugel.
+    for (class, slot, wall, expected) in [
+        (Class::Sniper, 0, 0, true),
+        (Class::Engineer, 0, 0, true),
+        (Class::Rifle, 0, 0, true),
+        (Class::Medic, 0, 0, false),
+        (Class::Rifle, 1, 0, false),
+        (Class::Sniper, 0, 1, false),
+        (Class::Sniper, 0, 2, false),
+    ] {
+        let mut w = world(Config { bots: 2, difficulty: 0, ..quiet() });
+        w.spawn_all_bots();
+        let mut p = Pilot::join(&mut w, "A", class);
+        p.place(&mut w, 20.0, 70.0);
+        let bots: Vec<usize> = (0..w.soldiers.len()).filter(|i| w.soldiers[*i].bot.is_some()).take(2).collect();
+        for (k, i) in bots.iter().enumerate() {
+            let z = 66.0 - 2.0 * k as f32;
+            let at = v3(20.0, w.level.height(20.0, z), z);
+            let s = &mut w.soldiers[*i];
+            (s.pos, s.history, s.hp) = (at, [at; HISTORY], 1000.0);
+        }
+        let me = w.soldiers.iter().position(|s| s.id == p.id).unwrap();
+        w.soldiers[me].slot = slot;
+        w.soldiers[me].buttons = BTN_UP;
+        let rise = w.soldiers[bots[1]].pos.y + 1.0 - w.soldiers[me].pos.y - EYE;
+        (w.soldiers[me].yaw, w.soldiers[me].pitch) = (0.0, (rise / 6.0).atan());
+        if wall > 0 {
+            let z = if wall == 1 { 65.0 } else { 68.0 };
+            w.level.blocks.push(crate::level::Block { min: v3(15.0, -20.0, z - 0.1), max: v3(25.0, 40.0, z + 0.1), overhead: false });
+        }
+        let tick = w.tick as f32;
+        w.fire_personal(me, true, tick);
+        let lost: Vec<f32> = bots.iter().map(|i| 1000.0 - w.soldiers[*i].hp).collect();
+        if wall == 2 {
+            assert_eq!(lost, [0.0, 0.0]);
+            continue;
+        }
+        assert!(lost[0] > 10.0, "{lost:?}");
+        if expected {
+            assert!(lost[1] > 5.0 && lost[1] < lost[0] * 0.7, "{lost:?}");
+        } else {
+            assert_eq!(lost[1], 0.0);
+        }
+    }
+}
+
+#[test]
+fn lying_down_is_flat_slow_and_steady() {
+    use super::combat::{Damage, Shot, HEAD_FACTOR};
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let start = p.me(&w).pos;
+    let walk = start.z - w.level.move_infantry(start.x, start.z, start.y, 0.0, BTN_FWD, DT).1;
+    p.cmd.buttons = BTN_FWD | BTN_SPRINT;
+    p.cmd.stance = STANCE_PRONE | STANCE_CROUCH;
+    p.run(&mut w, 1);
+    let me = p.me(&w);
+    assert!(me.prone && !me.crouching);
+    assert!((start.z - me.pos.z - walk * PRONE_PACE).abs() < 0.0001);
+    let snap = crate::client::parse_snapshot(&w.snapshot_for(p.id).unwrap()).unwrap();
+    assert!(snap.prone && snap.entities[0].prone && !snap.crouching);
+    // Schüsse von vorn: über den Rücken hinweg daneben, flach in den Kopf, von oben in die Beine.
+    let i = w.index_of(p.id).unwrap();
+    w.soldiers[i].yaw = 0.0;
+    let at = w.soldiers[i].pos;
+    let shot = |from: V3, to: V3| Shot { shooter: 99, team: TEAM_BOTS, origin: from, dir: to.sub(from).norm(), range: 50.0, damage: 10.0, rewind: 0.0, vehicle_damage: 0.0, kind: Damage::Bullet };
+    let front = |h: f32| shot(at.add(v3(0.0, h, -5.0)), at.add(v3(0.0, h, 5.0)));
+    let head = 10.0 * HEAD_FACTOR;
+    for (s, want) in [(front(0.8), 0.0), (front(0.3), head), (shot(at.add(v3(0.0, 4.0, 0.85)), at.add(v3(0.0, 0.0, 0.85))), 10.0)] {
+        w.soldiers[i].hp = 100.0;
+        w.fire(s);
+        assert!((100.0 - w.soldiers[i].hp - want).abs() < 0.01, "{} statt {want}", 100.0 - w.soldiers[i].hp);
+    }
+    // Springen und Aufstehen beenden das Liegen.
+    p.cmd.stance = STANCE_PRONE | STANCE_JUMP;
+    p.run(&mut w, 1);
+    assert!(!p.me(&w).prone);
 }
 
 #[test]
@@ -1180,7 +1533,7 @@ fn ordinary_rifle_fire_can_disable_an_emplacement_by_hitting_its_gunner() {
         let from = (0..16).map(|k| head.add(v3((k as f32 * 0.4).cos() * 7.0, 0.0, (k as f32 * 0.4).sin() * 7.0)))
             .find(|at| w.level.line_of_sight(*at, head)).unwrap();
         let shot = combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin: from, dir: head.sub(from).norm(),
-            range: 10.0, damage: 100.0, rewind: 0.0, vehicle_damage: 0.0, kind: combat::Damage::Bullet };
+            range: 10.0, damage: 100.0, rewind: 0.0, vehicle_damage: 100.0 * combat::BULLET_BASE, kind: combat::Damage::Bullet };
         assert!(matches!(w.trace(&shot).0, combat::Target::Soldier(i) if i == gunner));
         w.fire(shot);
         assert!(!w.soldiers[gunner].alive && w.soldiers[gunner].vehicle.is_none());
@@ -1499,7 +1852,7 @@ fn free_order_respawns_where_the_player_chooses() {
     };
     stand_on_objective(&mut w, &mut p, 3);
     p.run(&mut w, 40);
-    for (die_at, choice, expect) in [((w.level.objectives[4].x, w.level.objectives[4].z), SPAWN_BASE, None), ((base.x, base.z), SPAWN_BASE + 4, Some(3))] {
+    for (die_at, choice, expect) in [((w.level.objectives[4].x, w.level.objectives[4].z), SPAWN_BASE, None), ((base.x, base.z), w.goal_spawn(3), Some(3))] {
         p.place(&mut w, die_at.0, die_at.1);
         let i = p.i(&w);
         w.kill(i, 0);
@@ -1702,6 +2055,21 @@ fn smoke_blocks_bot_sight() {
     assert!(!w.smoke_between(c.add(v3(10.0, 1.5, 8.0)), c.add(v3(-10.0, 1.5, 8.0))));
     p.run(&mut w, 30 * 15);
     assert!(w.devices.is_empty() && !w.smoke_between(c.add(up), c));
+}
+
+#[test]
+fn smoke_starts_on_the_ground_not_in_the_air() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Medic);
+    p.place(&mut w, 0.0, 52.0);
+    trigger(&mut p, &mut w, 3);
+    w.devices[0].pos.y += 60.0;
+    p.run(&mut w, 60);
+    assert_eq!(w.devices[0].kind, gear::DEV_SMOKE, "zündet nicht in der Luft");
+    p.run(&mut w, 60);
+    let d = &w.devices[0];
+    assert_eq!(d.kind, gear::DEV_CLOUD);
+    assert!((d.pos.y - w.level.height(d.pos.x, d.pos.z)).abs() < 0.3, "Wolke liegt am Boden");
 }
 
 #[test]
@@ -1910,11 +2278,63 @@ fn stadt_hedgehogs_stop_people_but_not_shots_between_the_beams() {
         }
         let (mut pos, mut vy) = (v3(sx, 2.0, sz), 0.0);
         for _ in 0..25 {
-            (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false, false);
+            (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);
         }
         let along = (pos.x - x) * yaw.sin() + (pos.z - z) * yaw.cos();
         assert!(along > 0.0 && pos.y < 2.1, "Richtung {k}: {pos:?}");
     }
+}
+
+/// Jedes Fenster lässt sich mit einem Sprung durchqueren, und danach kommt man wieder zu den Zielen.
+#[test]
+fn stadt_windows_can_be_jumped_through_both_ways() {
+    let w = world(stadt());
+    let l = &w.level;
+    let windows = l.windows();
+    assert!(windows.len() > 60, "nur {} Fenster gefunden", windows.len());
+    let (mut through, mut walked) = (0, 0);
+    let mut stuck = vec![];
+    for (at, yaw) in &windows {
+        for turn in [0.0, std::f32::consts::PI] {
+            let yaw = yaw + turn;
+            let side = |p: V3| (p.x - at.x) * -yaw.sin() + (p.z - at.z) * -yaw.cos();
+            let (x, z) = (at.x + yaw.sin() * 1.6, at.z + yaw.cos() * 1.6);
+            let floor = l.floor_at(x, z, at.y - 1.0);
+            if (floor - (at.y - 1.0)).abs() > 0.1 || l.blocked(x, z, floor, BODY_HALF) {
+                continue; // außen vor einem oberen Stockwerk oder etwas im Weg
+            }
+            for jump in [false, true] {
+                let (mut pos, mut vy) = (v3(x, floor, z), 0.0);
+                for i in 0..60 {
+                    // Kurz vor der Wand abspringen, drüben stehen bleiben.
+                    let keys = if side(pos) < 1.0 { BTN_FWD } else { 0 };
+                    (pos, vy) = l.step_foot(pos, vy, yaw, keys, DT, 1.0, jump && i == 2);
+                }
+                if !jump {
+                    walked += (side(pos) > 0.0) as i32;
+                } else if side(pos) > 0.7 {
+                    through += 1;
+                    // Von Sockeln und Trümmern unter dem Fenster muss man heruntertreten können.
+                    let home = |p: V3| !l.cramped(p) && (0..3).any(|k| w.nav.reachable(k, p));
+                    let free = vy == 0.0 && (home(pos) || (0..8).any(|k| {
+                        let (mut p, mut vy) = (pos, 0.0);
+                        for _ in 0..20 {
+                            (p, vy) = l.step_foot(p, vy, k as f32 * std::f32::consts::FRAC_PI_4, BTN_FWD, DT, 1.0, false);
+                        }
+                        vy == 0.0 && home(p)
+                    }));
+                    if !free {
+                        stuck.push((*at, pos));
+                    }
+                } else {
+                    stuck.push((*at, pos));
+                }
+            }
+        }
+    }
+    assert_eq!(walked, 0, "ohne Sprung hält die Brüstung auf");
+    assert!(stuck.is_empty(), "{through} durch, hängen geblieben: {stuck:?}");
+    assert!(through > 60, "nur {through} Sprünge");
 }
 
 #[test]
@@ -2033,6 +2453,101 @@ fn stadt_bots_stay_on_their_floor_while_fighting() {
         }
     }
     assert!(upstairs > 60, "kaum Gefechte in oberen Etagen: {upstairs}");
+}
+
+fn mg_nests(w: &World) -> Vec<usize> {
+    (0..w.vehicles.len()).filter(|k| w.vehicles[*k].kind == vehicles::KIND_MG).collect()
+}
+
+/// Je Einnahmepunkt ein MG im Kreis: einsteigen, treffen, nach hinten wieder aussteigen.
+#[test]
+fn stadt_every_objective_has_a_working_mg_nest() {
+    let mut w = world(stadt());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let nests = mg_nests(&w);
+    assert_eq!(nests.len(), w.level.objectives.len());
+    for (stage, k) in nests.into_iter().enumerate() {
+        let (at, o) = (w.vehicles[k].pos, w.level.objectives[stage].clone());
+        assert!((at.x - o.x).hypot(at.z - o.z) < o.radius, "{} liegt außerhalb", o.name);
+        // Aus der Etage darüber geht es nicht.
+        let i = p.i(&w);
+        w.soldiers[i].pos = at.add(v3(0.0, 3.25, 0.0));
+        assert!(!w.board_vehicle(i, k));
+        p.place(&mut w, at.x, at.z - 1.4);
+        assert!(w.board_vehicle(i, k), "{}: kein Einstieg", o.name);
+        let target = add_bot_at(&mut w, at.x, at.z + 4.8);
+        let chest = w.soldiers[target].chest();
+        let (yaw, pitch) = yaw_pitch_to(at.add(v3(0.0, vehicles::muzzle_height(vehicles::KIND_MG), 0.0)), chest);
+        (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (yaw, pitch, BTN_FIRE);
+        p.run(&mut w, 45);
+        assert!(!w.soldiers[target].alive, "{}: über die Säcke hinweg nicht getroffen", o.name);
+        p.cmd.buttons = 0;
+        p.run(&mut w, 1);
+        assert!(w.exit_vehicle(i));
+        let out = p.me(&w).pos;
+        assert!(out.z < at.z && !w.level.overlaps_at(out.x, out.z, out.y, BODY_HALF), "{}: Ausstieg {out:?}", o.name);
+        // Der Weg hinaus ist frei, nach vorn halten die Säcke auf.
+        assert!(w.level.walk_clear(out, out.x, out.z - 1.5).is_some());
+        assert!(w.level.walk_clear(at, at.x, at.z + 2.5).is_none());
+    }
+}
+
+/// Das MG ist schmal: Kugeln treffen den Schützen dahinter, nur in der Mitte das Gerät.
+#[test]
+fn the_mg_nest_only_shields_its_gunner_behind_the_gun_itself() {
+    let mut w = world(stadt());
+    let k = mg_nests(&w)[0];
+    let at = w.vehicles[k].pos;
+    let gunner = add_bot_at(&mut w, at.x, at.z);
+    w.soldiers[gunner].pos = w.vehicles[k].pos;
+    assert!(w.board_vehicle(gunner, k));
+    // Hoch über der Stadt, damit weder Säcke noch Häuser im Weg sind.
+    w.vehicles[k].pos.y = 60.0;
+    for yaw in [0.0f32, 0.8] {
+        w.vehicles[k].turret_yaw = yaw;
+        w.carry_crew(k);
+        let hit = |side: f32, height: f32| {
+            let origin = w.vehicles[k].pos.add(v3(yaw.cos() * side - yaw.sin() * 10.0, height, -yaw.sin() * side - yaw.cos() * 10.0));
+            let dir = v3(yaw.sin(), 0.0, yaw.cos());
+            w.trace(&combat::Shot { shooter: 200, team: TEAM_PLAYERS, origin, dir, range: 30.0, damage: 10.0, rewind: 0.0, vehicle_damage: 4.0, kind: combat::Damage::Bullet }).0
+        };
+        for (side, height) in [(0.25, 1.2), (-0.25, 1.2), (0.0, 1.6), (0.25, 0.3)] {
+            assert!(matches!(hit(side, height), combat::Target::Soldier(i) if i == gunner), "Schütze bei {side}/{height}");
+        }
+        for height in [0.8, 1.25] {
+            assert!(matches!(hit(0.0, height), combat::Target::Vehicle(n) if n == k), "MG bei {height}");
+        }
+        assert!(matches!(hit(0.9, 1.0), combat::Target::None), "daneben");
+    }
+}
+
+/// Verteidiger bemannen das MG selbst und schießen damit auf Angreifer.
+#[test]
+fn stadt_bots_man_the_mg_nest_of_their_objective() {
+    for stage in 0..3 {
+        let mut w = world(Config { bots: 15, difficulty: 1, ..stadt() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        w.round.stage = stage;
+        w.spawn_all_bots();
+        p.place(&mut w, 0.0, 100.0);
+        let k = mg_nests(&w)[stage];
+        let gunner = (0..30 * 60).find_map(|_| {
+            p.run(&mut w, 1);
+            w.vehicles[k].seats[0]
+        });
+        let gunner = gunner.unwrap_or_else(|| panic!("Ziel {stage}: MG bleibt leer"));
+        let at = w.vehicles[k].pos;
+        p.place(&mut w, at.x, at.z + 4.8);
+        let mut shots = 0;
+        for _ in 0..30 * 12 {
+            // Granaten und Scharfschützen dürfen das Ziel nicht vorzeitig ausschalten.
+            let me = p.i(&w);
+            w.soldiers[me].hp = 1000.0;
+            p.run(&mut w, 1);
+            shots += (w.vehicles[k].seats[0] == Some(gunner) && w.vehicles[k].cooldown > 0.05) as u32;
+        }
+        assert!(shots > 20, "Ziel {stage}: nur {shots} Schüsse");
+    }
 }
 
 #[test]
@@ -2335,4 +2850,179 @@ fn bench_full_battle() {
         times.sort();
         println!("{map}: p50 {} us, p99 {} us, max {} us", times[times.len() / 2], times[times.len() * 99 / 100], times[times.len() - 1]);
     }
+}
+
+#[test]
+fn harder_bots_use_more_devices_but_leave_room_for_humans() {
+    let sum = |m: &tactics::Limits| m.frag + m.smoke + m.claymore + m.sensor + m.ammo;
+    for d in 0..=MAX_DIFFICULTY {
+        let m = tactics::limits(d);
+        assert!(m.total > sum(&m) && m.total <= gear::MAX_DEVICES / 2, "Stufe {d}");
+        if d > 0 {
+            let easier = tactics::limits(d - 1);
+            assert!(m.total > easier.total && m.frag > easier.frag && m.claymore > easier.claymore);
+        }
+    }
+}
+
+#[test]
+fn guards_lay_as_many_mines_as_the_difficulty_allows() {
+    let mines = |difficulty: u8| {
+        let mut w = world(Config { bots: MAX_BOTS, difficulty, ..free("flusstal") });
+        w.add_human("A", Class::Rifle).unwrap();
+        for _ in 0..30 * 60 {
+            w.step();
+        }
+        w.devices.iter().filter(|d| d.team == TEAM_BOTS && d.kind == gear::DEV_CLAYMORE).count()
+    };
+    let (easy, hard) = (mines(0), mines(3));
+    assert!(easy >= 3 && hard > easy, "{easy} {hard}");
+}
+
+/// Anteil der freien Schüsse auf Kopf, Brust und Bauch, die den Schützen statt des Geschützes treffen,
+/// je Blickrichtung relativ zum Rohr (0 = von vorn, 4 = von hinten).
+fn gunner_hits(map: &str, kind: u8, turret: f32, rise: f32) -> [[Option<bool>; 3]; 8] {
+    let mut w = world(Config { rotation: on(map, false), ..quiet() });
+    let p = Pilot::join(&mut w, "A", Class::Rifle);
+    let gun = w.vehicles.iter().position(|v| v.kind == kind).unwrap();
+    let at = w.vehicles[gun].pos;
+    let gunner = add_bot_at(&mut w, at.x + 2.0, at.z);
+    assert!(w.board_vehicle(gunner, gun));
+    w.vehicles[gun].turret_yaw = turret;
+    w.vehicles[gun].aim_yaw = turret;
+    w.step_vehicles();
+    let feet = w.soldiers[gunner].pos;
+    std::array::from_fn(|k| {
+        let yaw = w.vehicles[gun].turret_yaw + k as f32 * std::f32::consts::FRAC_PI_4;
+        [1.7, 1.4, 1.0].map(|up| {
+            let aim = feet.add(v3(0.0, up, 0.0));
+            let from = aim.add(dir_from(yaw, 0.0).scale(12.0)).add(v3(0.0, rise, 0.0));
+            w.level.line_of_sight(from, aim).then(|| {
+                let shot = combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin: from, dir: aim.sub(from).norm(),
+                    range: 50.0, damage: 30.0, rewind: 0.0, vehicle_damage: 30.0 * combat::BULLET_BASE, kind: combat::Damage::Bullet };
+                matches!(w.trace(&shot).0, combat::Target::Soldier(i) if i == gunner)
+            })
+        })
+    })
+}
+
+#[test]
+fn rifle_fire_reaches_the_visible_body_of_a_gunner() {
+    use vehicles::*;
+    for (map, kind) in [("coast", KIND_CANNON), ("coast", KIND_AA), ("flugplatz", KIND_FLAK)] {
+        for turret in [0.0, 0.8] {
+            for rise in [0.0, 3.0] {
+                let hits = gunner_hits(map, kind, turret, rise);
+                let missed = |k: usize, part: usize| hits[k][part] == Some(false);
+                let label = format!("Geschütz {kind}, Turm {turret}, Höhe {rise}: {hits:?}");
+                assert!(hits.iter().flatten().flatten().count() > 12, "{label}");
+                for k in 0..8 {
+                    assert!(!missed(k, 0), "Kopf aus Richtung {k}, {label}");
+                }
+                // Seite und Rücken sind ganz offen.
+                for k in 2..=6 {
+                    assert!((0..3).all(|part| !missed(k, part)), "Körper aus Richtung {k}, {label}");
+                }
+                // Von vorn schützen die hohen Küstengeschütze den Bauch; die Flak ist dafür zu niedrig.
+                assert!(kind == KIND_FLAK || hits[0][2] != Some(true), "{label}");
+            }
+        }
+    }
+}
+
+/// Besetzt ein Fahrzeug bis auf den letzten Platz, hoch in der Luft und ohne Deckung ringsum.
+fn full_vehicle(kind: u8) -> (World, usize, Vec<usize>) {
+    let mut w = world(quiet());
+    let k = w.vehicles.iter().position(|v| v.kind == kind).unwrap();
+    let mut crew = vec![];
+    for n in 0..vehicles::spec(kind).seats {
+        let id = w.add_human(&format!("P{n}"), Class::Rifle).unwrap();
+        let i = w.index_of(id).unwrap();
+        w.soldiers[i].pos = w.vehicles[k].pos;
+        assert!(w.board_vehicle(i, k));
+        crew.push(i);
+    }
+    (w, k, crew)
+}
+
+fn bullet_at(w: &World, i: usize, from: V3) -> combat::Target {
+    let s = &w.soldiers[i];
+    let head = s.pos.add(v3(0.0, BODY_HEIGHT - s.stance_drop() - 0.2, 0.0));
+    let origin = head.add(from);
+    w.trace(&combat::Shot {
+        shooter: 200, team: TEAM_BOTS, origin, dir: head.sub(origin).norm(), range: 60.0, damage: 10.0, rewind: 0.0, vehicle_damage: 4.0, kind: combat::Damage::Bullet,
+    }).0
+}
+
+#[test]
+fn crews_of_open_vehicles_can_be_hit_but_a_tank_protects_them() {
+    for (kind, seats) in [(vehicles::KIND_BOAT, 8), (vehicles::KIND_HELI, 3), (vehicles::KIND_PLANE, 1), (vehicles::KIND_TANK, 3)] {
+        let (mut w, k, crew) = full_vehicle(kind);
+        assert_eq!(crew.len(), seats);
+        // In Schräglage müssen die Insassen genauso sitzen wie im gedrehten Modell.
+        for (pitch, roll) in [(0.0, 0.0), (0.2, 0.0), (0.0, -0.25)] {
+            let v = &mut w.vehicles[k];
+            (v.pos.y, v.yaw, v.pitch, v.roll) = (40.0, 0.7, pitch, roll);
+            w.vehicles[k].speed = 0.0;
+            w.carry_crew(k);
+            for i in &crew {
+                // Von links, rechts und hinten; mindestens eine Seite ist frei.
+                let hit = [0.0f32, 1.57, 3.14, 4.71].iter().any(|a| {
+                    let from = v3((a + 0.7).sin() * 12.0, 2.0, (a + 0.7).cos() * 12.0);
+                    matches!(bullet_at(&w, *i, from), combat::Target::Soldier(n) if n == *i)
+                });
+                assert_eq!(hit, kind != vehicles::KIND_TANK, "Fahrzeug {kind}, Sitz {:?}", w.soldiers[*i].vehicle);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_hull_stops_bullets_and_shells_hit_the_vehicle_first() {
+    let (mut w, k, crew) = full_vehicle(vehicles::KIND_BOAT);
+    w.vehicles[k].pos.y = 40.0;
+    w.carry_crew(k);
+    let feet = w.soldiers[crew[2]].pos.add(v3(0.0, 0.3, 0.0));
+    let side = w.vehicles[k].yaw;
+    let origin = feet.add(v3(-side.cos() * 10.0, 0.0, side.sin() * 10.0));
+    let mut shot = combat::Shot { shooter: 200, team: TEAM_BOTS, origin, dir: feet.sub(origin).norm(), range: 60.0, damage: 10.0, rewind: 0.0, vehicle_damage: 4.0, kind: combat::Damage::Bullet };
+    assert!(matches!(w.trace(&shot).0, combat::Target::Vehicle(n) if n == k), "Bordwand");
+    shot.origin.y += 0.8;
+    assert!(matches!(w.trace(&shot).0, combat::Target::Soldier(_)), "über die Bordwand");
+    for kind in [combat::Damage::Shell, combat::Damage::Flak] {
+        shot.kind = kind;
+        assert!(matches!(w.trace(&shot).0, combat::Target::Vehicle(n) if n == k), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_pilot_shot_in_the_air_falls_out_and_the_seat_is_free() {
+    let (mut w, k, crew) = full_vehicle(vehicles::KIND_HELI);
+    w.vehicles[k].pos.y += 25.0;
+    w.carry_crew(k);
+    w.kill(crew[0], 0);
+    assert_eq!(w.vehicles[k].seats[0], None);
+    let s = &w.soldiers[crew[0]];
+    assert!(!s.alive && s.chute && !s.crouching && s.vehicle.is_none());
+    assert_eq!(w.soldiers[crew[1]].vehicle, Some((k, 1)), "die anderen bleiben an Bord");
+}
+
+#[test]
+fn in_a_boat_one_drives_and_the_second_man_shoots() {
+    let mut w = world(Config { difficulty: 0, ..quiet() });
+    let mut driver = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut gunner = Pilot::join(&mut w, "B", Class::Rifle);
+    let k = board(&mut w, &mut driver, vehicles::KIND_BOAT);
+    board(&mut w, &mut gunner, vehicles::KIND_BOAT);
+    let shots = |w: &World| w.events.iter().filter(|e| e.kind == EV_SHOT).count();
+    driver.cmd.buttons = BTN_FIRE | BTN_BACK;
+    driver.cmd.shot += 1;
+    driver.run(&mut w, 10);
+    assert_eq!(shots(&w), 0, "der Fahrer hat keine Waffe");
+    assert!(w.vehicles[k].speed < -1.0);
+    gunner.cmd.buttons = BTN_FIRE | BTN_FWD;
+    gunner.cmd.yaw = 1.0;
+    gunner.run(&mut w, 10);
+    assert!(shots(&w) > 0);
+    assert!(w.vehicles[k].speed < -1.0 && w.vehicles[k].aim_yaw == 1.0, "der Schütze lenkt nicht");
 }

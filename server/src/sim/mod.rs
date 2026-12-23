@@ -35,8 +35,16 @@ pub const HISTORY: usize = 16;
 pub const MAX_REWIND_TICKS: f32 = 8.0;
 pub const EYE: f32 = 1.6;
 pub const CROUCH_DROP: f32 = 0.55;
+pub const PRONE_DROP: f32 = 1.15;
+/// Kriechtempo im Liegen; Gegenstücke in client/scripts/game.gd
+pub const PRONE_PACE: f32 = 0.25;
+/// Tiefer im Wasser kann man nicht liegen.
+pub const PRONE_MIN: f32 = -0.15;
+/// Höhe der Trefferbox im Stehen.
+pub const BODY_HEIGHT: f32 = 1.85;
 pub const STANCE_JUMP: u8 = 1;
 pub const STANCE_CROUCH: u8 = 2;
+pub const STANCE_PRONE: u8 = 4;
 /// So lange bleibt ein zu früher Klick vorgemerkt.
 pub const CLICK_BUFFER: f32 = 0.3;
 /// Sinkgeschwindigkeit am Fallschirm; Gegenstück: CHUTE_SINK in client/scripts/game.gd
@@ -45,8 +53,10 @@ pub const CHUTE_SINK: f32 = 6.0;
 pub const DOWN_SECS: f32 = 20.0;
 /// Wartezeit bis zum Wiedereinstieg, sobald der Ausfall bestätigt oder die Liegezeit um ist.
 pub const RESPAWN_SECS: f32 = 6.0;
-/// `Cmd::spawn`: 1 = Basis, k + 2 = erobertes Ziel k, 0 = noch nichts gewählt.
+/// `Cmd::spawn`: 1 = Basis, 2 = zweite Basis, falls die Map eine hat, danach
+/// die eroberten Ziele (siehe `World::goal_spawn`), 0 = noch nichts gewählt.
 pub const SPAWN_BASE: u8 = 1;
+pub const SPAWN_SECOND_BASE: u8 = 2;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -140,6 +150,7 @@ pub struct Human {
     pub wanted_spawn: u8,
     /// Ticks in Folge mit mehr als einem wartenden Kommando.
     pub backlog: u32,
+    pub sent: snapshot::Sent,
 }
 
 pub struct Soldier {
@@ -155,6 +166,7 @@ pub struct Soldier {
     /// Hängt am Fallschirm, bis Boden oder Wasser erreicht sind.
     pub chute: bool,
     pub crouching: bool,
+    pub prone: bool,
     pub hp: f32,
     pub alive: bool,
     pub respawn_t: f32,
@@ -187,21 +199,36 @@ pub struct Soldier {
 }
 
 impl Soldier {
-    fn move_on_foot(&mut self, level: &Level, stance: u8) {
+    fn move_on_foot(&mut self, level: &Level, boats: &[Boat], stance: u8) {
         let swimming = self.swimming();
         let scoped = !swimming && self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
-        self.crouching = !swimming && !self.chute && stance & STANCE_CROUCH != 0;
+        self.prone = !self.chute && self.vy == 0.0 && self.pos.y > PRONE_MIN && stance & STANCE_PRONE != 0 && stance & STANCE_JUMP == 0;
+        self.crouching = !swimming && !self.chute && !self.prone && stance & STANCE_CROUCH != 0;
         if self.chute {
-            return self.glide(level, self.buttons, scoped);
+            return self.glide(level, boats, self.buttons, scoped);
         }
-        let (buttons, pace) = if self.crouching { (self.buttons & !BTN_SPRINT, 0.5) } else { (self.buttons, 1.0) };
-        (self.pos, self.vy) = level.step_foot(self.pos, self.vy, self.yaw, buttons, DT, pace, stance & STANCE_JUMP != 0, scoped);
+        let (buttons, pace) = if self.prone {
+            (self.buttons & !BTN_SPRINT, PRONE_PACE)
+        } else if self.crouching {
+            (self.buttons & !BTN_SPRINT, 0.5)
+        } else {
+            (self.buttons, 1.0)
+        };
+        let pace = if scoped { pace * SCOPE_PACE } else { pace };
+        (self.pos, self.vy) = level.step_foot(self.pos, self.vy, self.yaw, buttons, DT, pace, stance & STANCE_JUMP != 0 && !scoped);
+        self.pos = level.push_from_boats(boats, self.pos);
+        // Im Fenster hockt man, auch ohne die Ducken-Taste.
+        if level.cramped(self.pos) {
+            self.crouching = true;
+            self.prone = false;
+        }
     }
 
     /// Ein Schritt am Fallschirm: lenkbar im Gehtempo, bis Boden oder Wasser erreicht sind.
-    fn glide(&mut self, level: &Level, buttons: u8, scoped: bool) {
+    fn glide(&mut self, level: &Level, boats: &[Boat], buttons: u8, scoped: bool) {
         let vy = self.vy.max(GRAVITY * DT - CHUTE_SINK);
-        (self.pos, self.vy) = level.step_foot(self.pos, vy, self.yaw, buttons & !BTN_SPRINT, DT, 1.0, false, scoped);
+        (self.pos, self.vy) = level.step_foot(self.pos, vy, self.yaw, buttons & !BTN_SPRINT, DT, if scoped { SCOPE_PACE } else { 1.0 }, false);
+        self.pos = level.push_from_boats(boats, self.pos);
         self.chute = self.vy != 0.0;
     }
 
@@ -211,11 +238,11 @@ impl Soldier {
     }
 
     fn stance_drop(&self) -> f32 {
-        if self.crouching { CROUCH_DROP } else { 0.0 }
+        if self.prone { PRONE_DROP } else if self.crouching { CROUCH_DROP } else { 0.0 }
     }
 
     fn chest(&self) -> V3 {
-        self.pos.add(v3(0.0, if self.crouching { 0.75 } else { 1.1 }, 0.0))
+        self.pos.add(v3(0.0, if self.prone { 0.3 } else if self.crouching { 0.75 } else { 1.1 }, 0.0))
     }
 }
 
@@ -258,14 +285,35 @@ pub struct Weapon {
     pub spread_aim: f32,
     pub range: f32,
     pub auto: bool,
+    /// Entfernungen mit vollem Schaden; die Anzeige im Client (GUN_SWEET in game.gd) nennt dieselben.
+    pub sweet: (f32, f32),
+    /// Anteil des Schadens direkt vor der Mündung und am Ende der Reichweite.
+    pub close: f32,
+    pub far: f32,
+    /// Anteil des Schadens, der hinter einer getroffenen Person noch ankommt; 0 = kein Durchschlag.
+    pub through: f32,
+}
+
+impl Weapon {
+    /// Anteil des Schadens in dieser Entfernung.
+    pub fn power_at(&self, dist: f32) -> f32 {
+        let (from, to) = self.sweet;
+        if dist < from {
+            self.close + (1.0 - self.close) * dist / from
+        } else if dist > to {
+            1.0 + (self.far - 1.0) * ((dist - to) / (self.range - to)).min(1.0)
+        } else {
+            1.0
+        }
+    }
 }
 
 pub fn weapon(class: Class) -> Weapon {
     match class {
-        Class::Rifle => Weapon { interval: 0.13, damage: 26.0, magazine: 30, reload: 2.0, spread_hip: 0.014, spread_aim: 0.005, range: 150.0, auto: true },
-        Class::Sniper => Weapon { interval: 1.2, damage: 100.0, magazine: 5, reload: 2.6, spread_hip: 0.05, spread_aim: 0.0005, range: 300.0, auto: false },
-        Class::Medic => Weapon { interval: 0.1, damage: 16.0, magazine: 32, reload: 1.8, spread_hip: 0.025, spread_aim: 0.014, range: 80.0, auto: true },
-        Class::Engineer => Weapon { interval: 0.115, damage: 20.0, magazine: 25, reload: 1.9, spread_hip: 0.018, spread_aim: 0.008, range: 110.0, auto: true },
+        Class::Rifle => Weapon { interval: 0.13, damage: 26.0, magazine: 30, reload: 2.0, spread_hip: 0.014, spread_aim: 0.0035, range: 150.0, auto: true, sweet: (10.0, 55.0), close: 0.9, far: 0.5, through: 0.35 },
+        Class::Sniper => Weapon { interval: 1.2, damage: 100.0, magazine: 5, reload: 2.6, spread_hip: 0.05, spread_aim: 0.0005, range: 300.0, auto: false, sweet: (0.0, 220.0), close: 1.0, far: 0.8, through: 0.6 },
+        Class::Medic => Weapon { interval: 0.1, damage: 20.0, magazine: 32, reload: 1.8, spread_hip: 0.022, spread_aim: 0.011, range: 80.0, auto: true, sweet: (0.0, 18.0), close: 1.0, far: 0.4, through: 0.0 },
+        Class::Engineer => Weapon { interval: 0.115, damage: 20.0, magazine: 25, reload: 1.9, spread_hip: 0.02, spread_aim: 0.0018, range: 170.0, auto: true, sweet: (35.0, 90.0), close: 0.8, far: 0.65, through: 0.4 },
     }
 }
 
@@ -274,7 +322,7 @@ pub fn gun(class: Class, slot: u8) -> Weapon {
     if slot == 0 {
         return weapon(class);
     }
-    Weapon { interval: 0.18, damage: 30.0, magazine: 12, reload: 1.3, spread_hip: 0.018, spread_aim: 0.007, range: 70.0, auto: false }
+    Weapon { interval: 0.18, damage: 30.0, magazine: 12, reload: 1.3, spread_hip: 0.018, spread_aim: 0.007, range: 70.0, auto: false, sweet: (0.0, 15.0), close: 1.0, far: 0.4, through: 0.0 }
 }
 
 pub const HEAL_RADIUS: f32 = 9.0;
@@ -391,6 +439,7 @@ impl World {
             vy: 0.0,
             chute: false,
             crouching: false,
+            prone: false,
             hp: 100.0,
             alive: false,
             respawn_t: 0.0,
@@ -490,15 +539,24 @@ impl World {
                 self.run_human(i);
             }
         }
+        let boats = self.boats(None);
         for i in 0..self.soldiers.len() {
             let s = &mut self.soldiers[i];
             let gliding = s.chute;
             // Bots und Gefallene sinken ohne eigene Steuerung.
             if gliding && (s.bot.is_some() || !s.alive) {
-                s.glide(&self.level, 0, false);
+                s.glide(&self.level, &boats, 0, false);
             }
             if s.bot.is_some() && !(gliding && s.alive) {
                 self.run_bot(i);
+                let s = &mut self.soldiers[i];
+                if s.alive && s.vehicle.is_none() && !boats.is_empty() {
+                    // Bots schwimmen nicht: Lieber bleibt einer kurz im Boot stehen.
+                    let at = self.level.push_from_boats(&boats, s.pos);
+                    if !self.level.too_deep(at.x, at.z) {
+                        s.pos = at;
+                    }
+                }
             }
         }
         self.step_vehicles();
@@ -512,6 +570,7 @@ impl World {
         for s in &mut self.soldiers {
             s.history[slot] = s.pos;
         }
+        self.note_changes();
     }
 
     fn run_human(&mut self, i: usize) {
@@ -566,7 +625,8 @@ impl World {
             self.toggle_vehicle(i);
         }
         if self.soldiers[i].vehicle.is_none() {
-            self.soldiers[i].move_on_foot(&self.level, cmd.stance);
+            let boats = self.boats(None);
+            self.soldiers[i].move_on_foot(&self.level, &boats, cmd.stance);
         }
         if ability {
             self.heal_pulse(i);
@@ -578,7 +638,9 @@ impl World {
         let gadget = s.slot >= 2;
         let swimming = s.swimming();
         match s.vehicle {
-            Some((v, 0)) => self.drive_input(v, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot),
+            Some((v, seat)) if seat == 0 || seat == vehicles::gunner_seat(self.vehicles[v].kind) => {
+                self.crew_input(v, seat, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot)
+            }
             Some((v, _)) if self.vehicles[v].kind == vehicles::KIND_TANK => {}
             _ if swimming => {}
             _ if gadget => self.use_gadget(i, shot),
@@ -614,6 +676,7 @@ impl World {
         s.vy = 0.0;
         s.chute = false;
         s.crouching = false;
+        s.prone = false;
         s.yaw = spot.yaw;
         s.pitch = 0.0;
         s.hp = 100.0;

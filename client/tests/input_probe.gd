@@ -53,12 +53,25 @@ func _run() -> void:
 	await _wait(0.65)
 	_key(KEY_SPACE, false)
 	_check(absf(game.me.pos.y - floor_y) < 0.01, "Landung ohne erneuten Sprung")
-	_key(KEY_C, true)
+	_key(KEY_CTRL, true)
 	await _wait(0.3)
-	_check(game.me.crouching and game.camera.position.y < floor_y + 1.15, "C duckt die Figur")
-	_key(KEY_C, false)
+	_check(game.me.crouching and game.camera.position.y < floor_y + 1.15, "Strg duckt die Figur")
+	_key(KEY_CTRL, false)
 	await _wait(0.3)
 	_check(not game.me.crouching and game.camera.position.y > floor_y + 1.5, "Aufstehen")
+	await _tap(KEY_C)
+	_check(game.me.prone and game.camera.position.y < floor_y + 0.6, "C legt die Figur hin")
+	var lying: Vector3 = game.me.pos
+	_key(KEY_W, true)
+	await _wait(0.6)
+	_key(KEY_W, false)
+	var crawled: float = (game.me.pos - lying).length()
+	_check(crawled > 0.2 and crawled < 1.2, "kriechen (%.2f m)" % crawled)
+	await _tap(KEY_SPACE)
+	_check(not game.me.prone and absf(game.me.pos.y - floor_y) < 0.2, "Leertaste lässt aufstehen, ohne zu springen")
+	await _tap(KEY_C)
+	await _tap(KEY_C)
+	_check(not game.me.prone and game.camera.position.y > game.me.pos.y + 1.5, "C lässt wieder aufstehen")
 
 	_button(MOUSE_BUTTON_RIGHT, true)
 	await _wait(0.3)
@@ -67,16 +80,28 @@ func _run() -> void:
 	_key(KEY_W, true)
 	if game.me.cls == 1:
 		_key(KEY_SPACE, true)
-	await _wait(0.45)
+	var shaken := 0.0
+	var until := Time.get_ticks_msec() + 450
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		shaken = maxf(shaken, game.sway.length())
 	_key(KEY_SPACE, false)
 	_key(KEY_W, false)
 	_key(KEY_SHIFT, false)
 	await _wait(0.15)
 	var distance := start.distance_to(game.me.pos)
 	if game.me.cls == 1:
-		_check(distance < 0.01 and game.scoped, "Zielfernrohr sperrt Sprint und Sprung")
+		_check(distance > 0.15 and distance < 0.9 and game.scoped, "im Zielfernrohr nur ganz langsam (%.2f m)" % distance)
+		_check(absf(game.me.pos.y - start.y) < 0.3, "kein Sprung im Zielfernrohr")
+		_check(shaken > 0.003, "Zielfernrohr wackelt beim Laufen (%.4f)" % shaken)
+		await _wait(0.5)
+		_check(game.sway.length() < 0.0001, "im Stehen ist es ruhig")
 	else:
-		_check(game.ads_blend == 1.0 and absf(game.camera.fov - 62.0) < 0.1, "Kimme und Korn mit Zoom")
+		if game.me.cls == 3:
+			_check(game.scoped and absf(game.camera.fov - 34.0) < 0.1 and not game.gun.visible, "Karabiner mit kleinem Zielfernrohr")
+			_check(shaken == 0.0, "Karabiner bleibt beim Laufen ruhig")
+		else:
+			_check(game.ads_blend == 1.0 and absf(game.camera.fov - 62.0) < 0.1, "Kimme und Korn mit Zoom")
 		_check(distance > 0.2 and distance < 1.6, "langsamer trotz Shift (%.2f m)" % distance)
 	_button(MOUSE_BUTTON_RIGHT, false)
 	await _wait(0.3)
@@ -103,10 +128,17 @@ func _run() -> void:
 
 	var ammo: int = game.me.ammo
 	_button(MOUSE_BUTTON_LEFT, true)
-	await _wait(0.1)
-	_button(MOUSE_BUTTON_LEFT, false)
-	await _wait(0.4)
+	var kicked := 0.0
+	until = Time.get_ticks_msec() + 500
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		kicked = maxf(kicked, game.kick.y)
+		if until - Time.get_ticks_msec() < 400:
+			_button(MOUSE_BUTTON_LEFT, false)
 	_check(int(game.me.ammo) == ammo - 1, "ein Klick, ein Schuss (%d → %d)" % [ammo, game.me.ammo])
+	_check(kicked > 0.025, "Rückstoß hebt den Lauf (%.3f)" % kicked)
+	await _wait(0.6)
+	_check(game.kick.length() < 0.003, "der Lauf kommt zurück (%.4f)" % game.kick.length())
 
 	_button(MOUSE_BUTTON_RIGHT, true)
 	await _wait(0.3)

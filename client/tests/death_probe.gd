@@ -73,17 +73,18 @@ func _run() -> void:
 	await _wait(0.9)
 	_key(KEY_SPACE, false)
 	_check(game.deploying() and game.camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "Leertaste halten öffnet die Karte")
-	_check(game.spawn_points().size() == 1, "ohne erobertes Ziel gibt es nur die Basis")
+	_check(game.spawn_points().size() == 2, "ohne erobertes Ziel gibt es nur Träger und Kriegsschiff")
 	await _shot("karte_basis")
 	_fake_done = 3
 	await _wait(0.3)
-	_check(game.spawn_points().size() == 3, "eroberte Ziele kommen dazu")
+	_check(game.spawn_points().size() == 4, "eroberte Ziele kommen dazu")
 	await _shot("karte_ziele")
 	_fake_done = 0
 	await _wait(7.0)
 	_check(game.deploying() and game.me.respawn == 0.0, "ohne Wahl kein Einstieg")
 	# Klick auf den Punkt in Fensterkoordinaten, wie von der Maus.
 	var at: Vector2 = game.hud._screen(game.hud._canvas, game.spawn_points()[0].pos)
+	_check(game.spawn_points()[0].id == Game.SECOND_BASE, "das Kriegsschiff ist wählbar")
 	for down_: bool in [true, false]:
 		var e := InputEventMouseButton.new()
 		e.button_index = MOUSE_BUTTON_LEFT
@@ -92,7 +93,7 @@ func _run() -> void:
 		e.global_position = e.position
 		Input.parse_input_event(e)
 	await _wait(0.5)
-	_check(game.alive() and game.me.pos.z > 120.0, "Klick auf die Basis steigt auf dem Träger ein")
+	_check(game.alive() and game.me.pos.z > 120.0 and game.me.pos.x > 30.0, "Klick auf das Kriegsschiff steigt dort ein")
 	_check(game.camera.projection == Camera3D.PROJECTION_PERSPECTIVE and game.view.env.fog_enabled and game.spawn_choice == 0, "Karte ist wieder zu")
 	_finish()
 

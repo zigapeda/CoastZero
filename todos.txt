@@ -1,11 +1,17 @@
 [x] bots sollen verschiedene truppengattungen waehlen und ihr ganzes arsenal nutzen, also auch medics heilen, mechanics reparieren, granaten werfen etc.
 [x] schwimm animation
-[ ] leute im geschuetz treffen
+[x] leute im geschuetz treffen
 [x] bot zu personen verhaeltniss
 [x] schwierigkeitsgrad
-[ ] zweiter spawn auf kriegsschiff
+[x] zweiter spawn auf kriegsschiff
 [x] siegerbildschirm sortiert nach punkten (abschuessen)
 [x] fallen aus dem hubschrauber/flugzeug mit fallschirm
 [x] steuerung im flugzeug ist zu schnell
 [x] seitenwechsel nach einem sieg und danch erst map wechsel
 [x] Titelmusik
+[x] scharfschuetzen laufen waehrend zoom also noch langsamer als kimme und korn, aber ganz langsam und mit kamera wackeln
+[x] durch fenster springen
+[x] sichtbare insassen
+[x] stege muessen raus neben den schiffen
+[ ] waffenwechsel mit toten + begrenzte munition, sprich wenn leer muss ich tauschen?
+[ ] server immer neben spieldateien, damit die windows firewall cool ist?

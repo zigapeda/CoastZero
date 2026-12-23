@@ -4,6 +4,10 @@ use super::*;
 
 /// Kopftreffer richten so viel mehr Schaden an.
 pub const HEAD_FACTOR: f32 = 1.6;
+/// Im Liegen schießt man ruhiger.
+pub const PRONE_SPREAD: f32 = 0.6;
+/// So weit liegt der Kopf vor der Position.
+const PRONE_HEAD: f32 = 0.33;
 /// Kennzeichen für einen Kopftreffer in `Event::value`; die übrigen Bits sind der Schaden.
 pub const HIT_HEAD: u8 = 0x80;
 
@@ -40,6 +44,9 @@ pub fn pierce(damage: Damage, kind: u8) -> f32 {
         (Damage::Flak, _) => 0.4,
     }
 }
+
+/// Dieser Anteil einer Explosion erreicht Insassen von Boot, Hubschrauber und Flugzeug.
+const CREW_COVER: f32 = 0.5;
 
 pub struct Shot {
     pub shooter: u8,
@@ -78,16 +85,41 @@ impl World {
     }
 
     pub fn trace(&self, shot: &Shot) -> (Target, f32) {
+        self.trace_past(shot, &[])
+    }
+
+    /// Wie `trace`, aber durch die Figuren in `passed` hindurch.
+    fn trace_past(&self, shot: &Shot, passed: &[usize]) -> (Target, f32) {
         let mut best = self.level.raycast(shot.origin, shot.dir, shot.range);
         let mut target = Target::None;
+        // Fahrzeuge, an deren Wand die Kugel vorbei einen Insassen trifft.
+        let mut open = 0u32;
         for (i, s) in self.soldiers.iter().enumerate() {
-            if !s.alive || s.team == shot.team || self.protected_occupant(s) {
+            if !s.alive || s.team == shot.team || self.protected_occupant(s) || passed.contains(&i) {
+                continue;
+            }
+            let ride = s.vehicle.filter(|_| self.aboard(s)).map(|v| v.0);
+            // Granaten und Flak zünden schon am Fahrzeug.
+            if ride.is_some() && shot.kind != Damage::Bullet {
                 continue;
             }
             let p = self.rewound(i, shot.rewind);
-            let min = v3(p.x - BODY_HALF, p.y, p.z - BODY_HALF);
-            let max = v3(p.x + BODY_HALF, p.y + 1.85 - s.stance_drop(), p.z + BODY_HALF);
-            if let Some(t) = ray_aabb(shot.origin, shot.dir, min, max) {
+            let hit = if s.prone {
+                self.ray_prone(shot, p, s.yaw)
+            } else {
+                let min = v3(p.x - BODY_HALF, p.y, p.z - BODY_HALF);
+                let max = v3(p.x + BODY_HALF, p.y + BODY_HEIGHT - s.stance_drop(), p.z + BODY_HALF);
+                ray_aabb(shot.origin, shot.dir, min, max)
+            };
+            if let Some(t) = hit {
+                if let Some(k) = ride {
+                    // Die Bordwand dorthin zurückversetzen, wo der Schütze sie gesehen hat.
+                    let origin = shot.origin.add(s.pos.sub(p));
+                    if self.vehicles[k].hull_hit(origin, shot.dir).is_some_and(|wall| wall < t) {
+                        continue;
+                    }
+                    open |= 1 << k;
+                }
                 if t < best {
                     best = t;
                     target = Target::Soldier(i);
@@ -96,13 +128,12 @@ impl World {
         }
         if shot.vehicle_damage > 0.0 {
             for (i, v) in self.vehicles.iter().enumerate() {
-                if !v.alive || !v.seats.iter().flatten().any(|id| {
+                if !v.alive || open & 1 << i != 0 || !v.seats.iter().flatten().any(|id| {
                     self.index_of(*id).is_some_and(|s| self.soldiers[s].team != shot.team)
                 }) {
                     continue;
                 }
-                let (min, max) = v.hit_box();
-                if let Some(t) = ray_aabb(shot.origin, shot.dir, min, max) {
+                if let Some(t) = v.ray_hit(shot.origin, shot.dir, shot.kind) {
                     if t < best {
                         best = t;
                         target = Target::Vehicle(i);
@@ -111,6 +142,29 @@ impl World {
             }
         }
         (target, best)
+    }
+
+    /// Wer liegt, ist flach, aber lang: Kopf, Rumpf und Beine als Quader entlang der Blickrichtung,
+    /// jeder auf dem Boden unter ihm.
+    fn ray_prone(&self, shot: &Shot, p: V3, yaw: f32) -> Option<f32> {
+        let ahead = dir_from(yaw, 0.0);
+        [(PRONE_HEAD, 0.22, 0.65), (-0.25, 0.35, 0.5), (-0.85, 0.3, 0.4)]
+            .into_iter()
+            .filter_map(|(along, half, height)| {
+                let at = p.add(ahead.scale(along));
+                let y = self.level.floor_at(at.x, at.z, p.y).clamp(p.y - 0.6, p.y + 0.6);
+                ray_aabb(shot.origin, shot.dir, v3(at.x - half, y, at.z - half), v3(at.x + half, y + height, at.z + half))
+            })
+            .min_by(f32::total_cmp)
+    }
+
+    fn is_head(&self, i: usize, p: V3, end: V3) -> bool {
+        let s = &self.soldiers[i];
+        if s.prone {
+            let ahead = dir_from(s.yaw, 0.0);
+            return (end.x - p.x) * ahead.x + (end.z - p.z) * ahead.z > PRONE_HEAD - 0.23;
+        }
+        end.y > p.y + 1.5 - s.stance_drop()
     }
 
     pub fn fire(&mut self, shot: Shot) {
@@ -124,12 +178,40 @@ impl World {
         self.event(EV_SHOT, shot.shooter, style, shot.origin, end);
         match target {
             Target::Soldier(i) => {
-                let head = end.y > self.rewound(i, shot.rewind).y + 1.5 - self.soldiers[i].stance_drop();
+                let head = self.is_head(i, self.rewound(i, shot.rewind), end);
                 let dmg = shot.damage * if head { HEAD_FACTOR } else { 1.0 };
                 self.hit_soldier(i, dmg, shot.shooter, shot.origin, end, head);
             }
             Target::Vehicle(v) => self.hit_vehicle(v, shot.vehicle_damage, shot.kind, shot.shooter, end),
             Target::None => {}
+        }
+    }
+
+    /// Schuss einer Handwaffe: Schaden nach Entfernung, Durchschlag durch bis zu zwei Personen.
+    fn fire_gun(&mut self, shot: Shot, w: &Weapon) {
+        let mut passed = vec![];
+        let mut hits = vec![];
+        let mut left = 1.0;
+        let (target, dist) = loop {
+            let (target, dist) = self.trace_past(&shot, &passed);
+            let Target::Soldier(i) = target else { break (target, dist) };
+            let end = shot.origin.add(shot.dir.scale(dist));
+            let head = self.is_head(i, self.rewound(i, shot.rewind), end);
+            hits.push((i, shot.damage * w.power_at(dist) * left * if head { HEAD_FACTOR } else { 1.0 }, end, head));
+            // Fahrzeuge halten Kugeln auf, auch wenn sie erst einen Insassen treffen.
+            if w.through == 0.0 || passed.len() == 2 || self.aboard(&self.soldiers[i]) {
+                break (target, dist);
+            }
+            passed.push(i);
+            left *= w.through;
+        };
+        let end = shot.origin.add(shot.dir.scale(dist));
+        self.event(EV_SHOT, shot.shooter, 0, shot.origin, end);
+        for (i, dmg, at, head) in hits {
+            self.hit_soldier(i, dmg, shot.shooter, shot.origin, at, head);
+        }
+        if let Target::Vehicle(v) = target {
+            self.hit_vehicle(v, shot.vehicle_damage * left, shot.kind, shot.shooter, end);
         }
     }
 
@@ -173,7 +255,11 @@ impl World {
     }
 
     pub fn kill(&mut self, i: usize, attacker: u8) {
+        let fell = self.aboard(&self.soldiers[i]);
         self.vacate_seat(i);
+        if fell {
+            self.drop_body(i);
+        }
         let s = &mut self.soldiers[i];
         s.hp = 0.0;
         s.alive = false;
@@ -206,7 +292,9 @@ impl World {
             if d > radius || !self.level.line_of_sight(probe, chest) {
                 continue;
             }
-            let dmg = damage * (1.0 - 0.6 * d / radius);
+            // Die Bordwand fängt einen Teil der Splitter ab.
+            let cover = if self.aboard(s) { CREW_COVER } else { 1.0 };
+            let dmg = damage * (1.0 - 0.6 * d / radius) * cover;
             self.damage_soldier(i, dmg, attacker, center, chest);
         }
         for k in 0..self.vehicles.len() {
@@ -238,9 +326,9 @@ impl World {
             return;
         }
         let aiming = s.buttons & BTN_UP != 0;
-        let spread = if aiming { w.spread_aim } else { w.spread_hip };
+        let spread = if aiming { w.spread_aim } else { w.spread_hip } * if s.prone { PRONE_SPREAD } else { 1.0 };
         let (yaw, pitch, pos, id, team) = (s.yaw, s.pitch, s.pos, s.id, s.team);
-        let origin = pos.add(v3(0.0, if s.vehicle.is_some() { 2.0 } else { EYE - s.stance_drop() }, 0.0));
+        let origin = pos.add(v3(0.0, EYE - s.stance_drop(), 0.0));
         let yaw = yaw + self.rng.range(-spread, spread);
         let pitch = pitch + self.rng.range(-spread, spread);
         let rewind = (self.tick as f32 - view_tick).clamp(0.0, MAX_REWIND_TICKS);
@@ -253,6 +341,6 @@ impl World {
         if s.ammo[slot] == 0 {
             s.reload_t = w.reload;
         }
-        self.fire(Shot { shooter: id, team, origin, dir: dir_from(yaw, pitch), range: w.range, damage: w.damage, rewind, vehicle_damage: w.damage * BULLET_BASE, kind: Damage::Bullet });
+        self.fire_gun(Shot { shooter: id, team, origin, dir: dir_from(yaw, pitch), range: w.range, damage: w.damage, rewind, vehicle_damage: w.damage * BULLET_BASE, kind: Damage::Bullet }, &w);
     }
 }
