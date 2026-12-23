@@ -7,6 +7,14 @@ Modelle und Texte sind eigens erstellt. LAN-Spiel ohne Konto. Die Updatesuche nu
 - **Server:** Rust, headless, autoritativ, ohne externe Crates (`server/`)
 - **Client:** Godot 4.8, Compatibility-Renderer, macOS, Windows und Linux (`client/`)
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Doppeldecker über dem Strand](docs/screenshots/kueste-flugzeug.png)<br>Küste: Anflug vom Träger | ![Panzer am Strandkopf](docs/screenshots/kueste-panzer.png)<br>Küste: Panzer am Strandkopf |
+| ![Hubschrauber über Dorf und Fluss](docs/screenshots/flusstal.png)<br>Flusstal | ![Flugzeuge auf der Startbahn](docs/screenshots/flugplatz.png)<br>Flugplatz |
+| ![Blick aus einer Ruine auf den Platz](docs/screenshots/stadt.png)<br>Stadt | ![Schlucht vor dem Talposten](docs/screenshots/silo.png)<br>Silo |
+
 ## Downloads und Updates
 
 Unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Archiv für
@@ -35,7 +43,7 @@ Dedicated Server separat aktualisieren.
 
 ### Im Client hosten oder beitreten
 
-- **Hosten:** Map und Modus wählen, dann **Server starten & beitreten** anklicken. Der Server lauscht
+- **Hosten:** Mapreihenfolge zusammenstellen und Modus wählen (siehe unten), dann **Server starten & beitreten** anklicken. Der Server lauscht
   auf UDP 47800. Kehrt der Host ins Menü zurück oder beendet das Spiel, endet die Sitzung für alle.
 - **LAN:** Einen gefundenen Server auswählen und **Auswahl beitreten** anklicken oder den Eintrag
   doppelklicken. Die Suche läuft im lokalen IPv4-Netz auf UDP 47800. Für Dedicated Server auf einem
@@ -62,8 +70,32 @@ den gebauten Server in `build\server\` und Godot 4.8 in `.tools\godot\`.
 
 ### Map und Modus wählen
 
-Der Server fragt beim Start nach Map und Modus. Mit `--map coast|flusstal|flugplatz|silo|stadt` und `--mode ordered|free`
-entfallen die Fragen. Die Clients übernehmen beides automatisch.
+Der Server fragt beim Start nach Mapreihenfolge und Modus. Mit `--map` und `--mode ordered|free`
+entfallen die Fragen. Die Clients übernehmen alles automatisch.
+
+**Mapreihenfolge:** Jede Map lässt sich in beide Richtungen spielen. In der Gegenrichtung starten die Menschen
+auf der anderen Seite, und die Ziele kommen in umgekehrter Folge. Im Hostmenü fügt **+ Map** eine Map an,
+die Pfeile sortieren. Je Map gibt es zwei Einstellungen:
+
+- **Start:** die Seite, auf der die Menschen beginnen.
+- **Beide Seiten:** Danach folgt eine Runde auf derselben Map von der anderen Seite.
+
+Nach jeder Runde geht es mit dem nächsten Eintrag weiter, egal ob gewonnen oder verloren, nach dem letzten wieder
+von vorn. Für den Dedicated Server steht dieselbe Liste in `--map`, mit den Zusätzen `front` oder `back` (Startseite) und
+`both` oder `once` (beide Richtungen oder nur eine). Ohne Zusatz gilt `front:both`:
+
+```sh
+tools/start-server.sh --map coast:back,flusstal:once,flugplatz:back:once
+```
+
+| Map | `front` | `back` |
+|---|---|---|
+| `coast` | Flugzeugträger | Festland (rote Basis hinter den Bunkern) |
+| `flusstal`, `flugplatz` | Südwestbasis | Nordostbasis |
+| `silo` | Tal | Silokammer hinter dem Leitstand |
+| `stadt` | Stützpunkt Süd | Stützpunkt Nord |
+
+`free` geht nur, wenn jede Map der Reihenfolge diesen Modus erlaubt.
 
 | Modus | Regeln |
 |---|---|
@@ -99,12 +131,18 @@ Die Bediener stationärer Geschütze stehen offen an der Lafette und können dir
 
 **Silo ändern:** `tools/make_silo.mjs` bearbeiten, `node tools/make_silo.mjs` ausführen und den Server neu bauen.
 
-**Sounds ändern:** Die Aufnahmen in `client/sounds/` stammen von ElevenLabs. Zum Neuerzeugen
+**Titelmusik:** `client/sounds/title.ogg`, erzeugt mit Suno. Sie läuft im Hauptmenü, die Lautstärke steht dort unter **Musik**.
+
+**Hintergrundbild im Hauptmenü:** `client/images/menu.jpg`, erzeugt mit Nano Banana.
+
+**Sounds ändern:** Die übrigen Aufnahmen in `client/sounds/` stammen von ElevenLabs. Zum Neuerzeugen
 `.env.example` als `.env` kopieren, dort den API-Schlüssel eintragen (die Datei bleibt lokal),
 die Beschreibung in `tools/make_sounds.py` anpassen und zum Beispiel
 `python tools/make_sounds.py --force rifle` ausführen. Das kostet Credits und braucht `numpy`.
 **Eigene Map:** Textdatei nach `client/level/` legen und in `MAPS` in `server/src/level.rs`
-sowie `TITLES` in `client/scripts/level_data.gd` eintragen.
+sowie `TITLES` und `SIDES` in `client/scripts/level_data.gd` eintragen. Für die Gegenrichtung braucht sie eigene Zeilen
+`rev spawn` (am letzten Ziel) und je Ziel `rev botspawn`. Zeilen mit `fwd` oder `rev` davor, etwa `rev vehicle …`,
+gelten nur in dieser Richtung, alle anderen in beiden. Die Zielnummern zählen immer wie in den `obj`-Zeilen.
 
 ### Clients lokal weitergeben
 
@@ -134,12 +172,13 @@ Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level 
 | Leertaste, C oder Strg halten | springen, ducken (halbes Tempo) |
 | Maus, linke Taste | umsehen, schießen |
 | rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Mit Zielfernrohr sind Laufen und Springen gesperrt. |
-| E | ein-/aussteigen (in der Luft: abspringen) |
+| E | ein-/aussteigen (in der Luft: mit dem Fallschirm abspringen, WASD lenkt) |
 | 1 / 2 / 3 / 4 oder Mausrad | Hauptwaffe / Pistole / Ausrüstung 1 / Ausrüstung 2 |
 | Leertaste halten (am Boden) | aufgeben und Einstiegspunkt wählen |
 | F oder Q | Sanitäter: Teamheilung im Umkreis von 9 m |
 | R | nachladen |
 | F1 / F2 / F3 / F4 | Schütze / Scharfschütze / Sanitäter / Mechaniker (am Sammelpunkt sofort, sonst beim Wiedereinstieg) |
+| M | Übersichtskarte öffnen und schließen |
 | Tab | Teamliste |
 | Enter | nach Rundenende neue Runde |
 | Esc | Menü |
@@ -175,6 +214,10 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
 ### Regeln
 
 - Ein Ziel wird eingenommen, solange mehr Menschen als Bots im Kreis stehen. Eine Person braucht 12 s.
+- Auf jeden Menschen kommen 3 Bots (höchstens 48). Kommt jemand dazu oder geht, ändert sich die Zahl mit. Hostmenü und `--bots-per-player` ändern das Verhältnis.
+- Bots haben dieselben Klassen und dieselbe Ausrüstung wie ihr: Schützen werfen Granaten und stellen Munitionskisten auf, Scharfschützen legen Claymores und Sensoren, Sanitäter heilen, beleben Gefallene wieder und werfen Rauch, Mechaniker reparieren Fahrzeuge und schießen mit der Panzerfaust. Abgelegte Geräte der Bots tragen eine rote Marke.
+- Gefallene Bots kommen frühestens nach 12 s zurück; bis dahin kann ein Bot-Sanitäter sie wiederbeleben.
+- Schwierigkeit: Übung (kein Schaden), Normal, Schwer, Extrem. Sie bestimmt Reaktion, Treffsicherheit, Schaden und wie oft Bots Ausrüstung einsetzen.
 - Ein Teil der Bots patrouilliert, greift gehaltene Ziele an oder besetzt Panzer, Hubschrauber und verfügbare Bunkergeschütze. Im Übungsmodus (`--difficulty 0`) bleiben Gegenangriffe und Bot-Fahrzeuge aus.
 - Bei einem Gegenangriff sinkt der Haltebalken, solange die Bots im Zielkreis in der Überzahl sind. Geht ein Ziel verloren, fällt auch sein Einstiegspunkt weg.
 - In der Leiste oben ist Blau euer Anteil und Rot der des Gegners; bei einem Gegenangriff pulsiert das Ziel rot.
@@ -196,14 +239,15 @@ danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber
   aufgebraucht ist und niemand mehr steht, oder nach 20 Minuten.
 - Bots rücken nur nach, solange niemand nahe am Ziel ist. Wer im Umkreis des Sammelpunkts nicht
   schießt, wird dort nicht beachtet.
-- Nach Rundenende startet Enter (oder nach 30 s automatisch) eine neue Runde.
+- Nach Rundenende startet Enter (oder nach 30 s automatisch) die nächste Runde der Mapreihenfolge.
 
 ### Serveroptionen
 
 ```sh
 tools/start-server.sh --difficulty 0          # Bots richten keinen Schaden an (zum Ausprobieren)
-tools/start-server.sh --difficulty 2          # hart
-tools/start-server.sh --bots 30               # feste Botzahl (Standard: auto = 8, +3 je weiterer Person)
+tools/start-server.sh --difficulty 2          # schwer; 3 = extrem
+tools/start-server.sh --bots-per-player 5     # Bots je Mensch (Standard 3)
+tools/start-server.sh --bots 30               # feste Botzahl, egal wie viele mitspielen
 tools/start-server.sh --max-players 16 --tickets 60 --time-limit 1800
 build/server/coastzero-server --help
 ```
@@ -269,3 +313,10 @@ Selbst kompilieren: `cargo build --release --manifest-path server/Cargo.toml`.
 Schreibrechte haben nur der Release-Job und der Workflow **macOS server**. Da die Clients Spielskripte
 aus Releases laden, den Zugriff auf Tags und Veröffentlichungen auf vertrauenswürdige
 Personen begrenzen. Die Prüfsumme ist keine unabhängige Signatur.
+
+## Lizenz
+
+Copyright © 2026 Coast Zero contributors. Code, Maps und Modelle stehen unter der
+[GNU General Public License, Version 3](LICENSE). Ausgenommen sind die Dateien in `client/sounds/`:
+Für die mit ElevenLabs erzeugten Sounds gelten die Nutzungsbedingungen von ElevenLabs, für die mit Suno
+erzeugte Titelmusik (`title.ogg`) die von Suno.

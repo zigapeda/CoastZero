@@ -7,7 +7,10 @@ const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
 const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt"}
-const MODE_TITLES := {"ordered": "Reihenfolge", "free": "Frei"}
+## Startseiten der Menschen, vorwärts und in Gegenrichtung; wie `sides` im Server.
+const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
+	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"]}
+const MODE_TITLES := {"ordered": "Reihenfolge der Ziele", "free": "Ziele frei"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
 const SWIM_FEET := -1.3
@@ -83,6 +86,10 @@ var objectives: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
 var strips: Array[Dictionary] = []
 var hash_value := 0
+## Dateiname ohne Endung
+var id := ""
+## Die Menschen beginnen auf der Gegenseite.
+var reversed := false
 ## Plätze in der Basis, nur für die Einstiegskarte.
 var base_spots: Array[Vector2] = []
 var _buckets := {}
@@ -119,22 +126,24 @@ static func supported_modes(map: String) -> PackedStringArray:
 	return PackedStringArray(MODE_TITLES.keys())
 
 
-static func load_map(map: String) -> LevelData:
+static func load_map(map: String, from_back := false) -> LevelData:
 	var path := DIR.path_join(map + ".txt")
 	var text := FileAccess.get_file_as_string(path)
 	if text.is_empty():
 		push_error("Level fehlt: " + path)
 		return null
 	var level := LevelData.new()
+	level.id = map
+	level.reversed = from_back
 	level.parse(text)
 	return level
 
 
 ## Die Map, die der Server gerade spielt; null, wenn sie hier fehlt oder abweicht.
-static func load_by_hash(wanted: int) -> LevelData:
+static func load_by_hash(wanted: int, from_back := false) -> LevelData:
 	for file in DirAccess.get_files_at(DIR):
 		if file.ends_with(".txt") and text_hash(FileAccess.get_file_as_string(DIR.path_join(file))) == wanted:
-			return load_map(file.get_basename())
+			return load_map(file.get_basename(), from_back)
 	return null
 
 
@@ -154,6 +163,13 @@ func parse(text: String) -> void:
 		if line.is_empty() or line.begins_with("#"):
 			continue
 		var p := line.split(" ", false)
+		# "fwd" und "rev" gelten nur in einer Richtung, Startplätze ohne Zusatz nur vorwärts.
+		if p[0] in ["fwd", "rev"]:
+			if (p[0] == "rev") != reversed:
+				continue
+			p = p.slice(1)
+		elif reversed and p[0] == "spawn":
+			continue
 		match p[0]:
 			"bounds":
 				xmin = p[1].to_float()
@@ -208,13 +224,15 @@ func parse(text: String) -> void:
 			"obj":
 				objectives.append({"x": p[2].to_float(), "z": p[3].to_float(), "radius": p[4].to_float(), "name": " ".join(p.slice(5))})
 			"spawn":
-				if p[1].to_int() == 0:
+				if reversed or p[1].to_int() == 0:
 					base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
 			"vehicle", "botvehicle", "reservevehicle":
 				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(),
 					"needs": p[5].to_int() if p[0] == "vehicle" and p.size() > 5 else -1})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
+	if reversed:
+		_reverse_goals()
 	if has_grid():
 		wade = zmax - HALF
 	for p in boxes:
@@ -311,6 +329,25 @@ func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, d
 	if y <= ground_y:
 		return [to, ground_y, 0.0]
 	return [to, y, vy]
+
+
+## In Gegenrichtung ist das letzte Ziel der Datei das erste.
+func _reverse_goals() -> void:
+	labels = labels.slice(0, objectives.size())
+	labels.reverse()
+	objectives.reverse()
+	for home in vehicle_homes:
+		if home.needs >= 0:
+			home.needs = objectives.size() - 1 - home.needs
+
+
+## Name der Seite, auf der die Menschen starten.
+func start_side() -> String:
+	return SIDES[id][int(reversed)] if SIDES.has(id) else "Basis"
+
+
+func title() -> String:
+	return TITLES.get(id, id)
 
 
 func has_grid() -> bool:

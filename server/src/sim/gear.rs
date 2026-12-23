@@ -76,6 +76,9 @@ pub struct Device {
     pub id: u8,
     pub kind: u8,
     pub owner: u8,
+    pub team: u8,
+    /// Anteil des vollen Schadens; bei Bots je nach Schwierigkeit.
+    pub power: f32,
     pub pos: V3,
     pub vel: V3,
     pub age: f32,
@@ -152,8 +155,7 @@ impl World {
         let dir = dir_from(s.yaw, s.pitch);
         let eye = pos.add(v3(0.0, EYE - s.stance_drop(), 0.0));
         // Nicht durch die Wand werfen, vor der man steht.
-        let hand = eye.add(dir.scale((self.level.raycast(eye, dir, 0.6) - 0.15).max(0.0)));
-        let lob = dir.scale(17.0).add(v3(0.0, 3.0, 0.0));
+        let (hand, lob) = self.throw_from(eye, dir);
         let ground = self.place_ahead(pos, s.yaw);
         match g {
             Gadget::Frag => self.spawn_device(DEV_FRAG, id, hand, lob),
@@ -183,6 +185,12 @@ impl World {
         }
     }
 
+    /// Startpunkt und Geschwindigkeit eines Wurfs.
+    pub fn throw_from(&self, eye: V3, dir: V3) -> (V3, V3) {
+        let hand = eye.add(dir.scale((self.level.raycast(eye, dir, 0.6) - 0.15).max(0.0)));
+        (hand, dir.scale(17.0).add(v3(0.0, 3.0, 0.0)))
+    }
+
     fn place_ahead(&self, pos: V3, yaw: f32) -> V3 {
         let l = &self.level;
         let (x, z) = (pos.x - yaw.sin(), pos.z - yaw.cos());
@@ -194,10 +202,14 @@ impl World {
 
     fn spawn_device(&mut self, kind: u8, owner: u8, pos: V3, vel: V3) {
         if self.devices.len() >= MAX_DEVICES {
-            self.devices.remove(0);
+            // Geräte der Bots weichen zuerst.
+            let old = self.devices.iter().position(|d| d.team == TEAM_BOTS).unwrap_or(0);
+            self.devices.remove(old);
         }
+        let team = self.index_of(owner).map_or(TEAM_PLAYERS, |i| self.soldiers[i].team);
+        let power = if team == TEAM_BOTS { tactics::skill(self.cfg.difficulty).gadget } else { 1.0 };
         self.next_device = self.next_device.wrapping_add(1);
-        self.devices.push(Device { id: self.next_device, kind, owner, pos, vel, age: 0.0, timer: 0.0 });
+        self.devices.push(Device { id: self.next_device, kind, owner, team, power, pos, vel, age: 0.0, timer: 0.0 });
     }
 
     fn revive_nearby(&mut self, medic: u8, team: u8, pos: V3) {
@@ -207,7 +219,7 @@ impl World {
             .soldiers
             .iter()
             .enumerate()
-            .filter(|(_, o)| o.human.is_some() && o.team == team && !o.alive && (o.down_t > 0.0 || last_hope))
+            .filter(|(_, o)| o.team == team && !o.alive && (o.down_t > 0.0 || (last_hope && o.human.is_some())))
             .map(|(k, o)| (o.pos.sub(pos).len(), k))
             .filter(|(d, _)| *d <= REVIVE_REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0));
@@ -220,11 +232,14 @@ impl World {
         o.down_t = 0.0;
         o.reload_t = 0.0;
         o.history = [o.pos; HISTORY];
+        if let Some(b) = o.bot.as_mut() {
+            b.stand_up(o.pos);
+        }
         let (id, at) = (o.id, o.pos);
         self.event(EV_REVIVE, medic, id, at, at);
     }
 
-    fn weld(&mut self, i: usize) {
+    pub fn weld(&mut self, i: usize) {
         let s = &self.soldiers[i];
         let (id, pos, yaw) = (s.id, s.pos, s.yaw);
         let found = self
@@ -266,6 +281,7 @@ impl World {
     pub fn step_devices(&mut self) {
         for s in &mut self.soldiers {
             s.spotted = false;
+            s.exposed = false;
         }
         if !self.round.playing() {
             return;
@@ -284,18 +300,18 @@ impl World {
     /// false, wenn das Gerät verschwindet. Entfernt selbst nichts aus der Liste.
     fn step_device(&mut self, n: usize) -> bool {
         let d = &self.devices[n];
-        let (kind, owner, pos, age) = (d.kind, d.owner, d.pos, d.age);
+        let (kind, owner, team, power, pos, age) = (d.kind, d.owner, d.team, d.power, d.pos, d.age);
         match kind {
             DEV_FRAG => {
-                self.roll(n);
+                self.roll_device(n);
                 if age < 2.4 {
                     return true;
                 }
-                self.explode(self.devices[n].pos, 6.5, 130.0, TEAM_PLAYERS, owner, None);
+                self.explode(self.devices[n].pos, 6.5, 130.0 * power, team, owner, None);
                 false
             }
             DEV_SMOKE => {
-                self.roll(n);
+                self.roll_device(n);
                 if age >= 1.6 {
                     let d = &mut self.devices[n];
                     d.kind = DEV_CLOUD;
@@ -308,7 +324,7 @@ impl World {
                 let vel = d.vel;
                 let len = vel.len() * DT;
                 let dir = vel.norm();
-                let shot = Shot { shooter: owner, team: TEAM_PLAYERS, origin: pos, dir, range: len, damage: 0.0, rewind: 0.0, vehicle_damage: ROCKET_DAMAGE * combat::SHELL_BASE, kind: combat::Damage::Shell };
+                let shot = Shot { shooter: owner, team, origin: pos, dir, range: len, damage: 0.0, rewind: 0.0, vehicle_damage: (ROCKET_DAMAGE * combat::SHELL_BASE * power).max(0.001), kind: combat::Damage::Shell };
                 let (target, dist) = self.trace(&shot);
                 let d = &mut self.devices[n];
                 d.vel.y -= 3.0 * DT;
@@ -318,7 +334,7 @@ impl World {
                     if let Some(v) = direct {
                         self.hit_vehicle(v, shot.vehicle_damage, shot.kind, owner, center);
                     }
-                    self.explode(center, vehicles::SHELL_SPLASH, ROCKET_DAMAGE, TEAM_PLAYERS, owner, direct);
+                    self.explode(center, vehicles::SHELL_SPLASH, ROCKET_DAMAGE * power, team, owner, direct);
                     return false;
                 }
                 d.pos = pos.add(dir.scale(len));
@@ -329,7 +345,7 @@ impl World {
                 if self.devices[n].timer <= 0.0 {
                     self.devices[n].timer = AMMO_EVERY;
                     for s in &mut self.soldiers {
-                        if s.human.is_none() || !s.alive || s.vehicle.is_some() || s.pos.sub(pos).len() > AMMO_RADIUS {
+                        if s.team != team || !s.alive || s.vehicle.is_some() || s.pos.sub(pos).len() > AMMO_RADIUS {
                             continue;
                         }
                         s.ammo = [gun(s.class, 0).magazine, gun(s.class, 1).magazine];
@@ -348,50 +364,56 @@ impl World {
             DEV_CLAYMORE => {
                 let eye = pos.add(v3(0.0, 0.4, 0.0));
                 let near = age > CLAYMORE_ARM
-                    && self.soldiers.iter().any(|s| s.alive && s.team == TEAM_BOTS && s.pos.sub(pos).len() < CLAYMORE_TRIGGER && self.level.line_of_sight(eye, s.chest()));
+                    && self.soldiers.iter().any(|s| s.alive && s.team != team && s.pos.sub(pos).len() < CLAYMORE_TRIGGER && self.level.line_of_sight(eye, s.chest()));
                 if near {
-                    self.explode(eye, 5.0, 150.0, TEAM_PLAYERS, owner, None);
+                    self.explode(eye, 5.0, 150.0 * power, team, owner, None);
                 }
-                !near
+                // Bot-Claymores verfallen, damit alte Stellungen nicht vermint bleiben.
+                !near && (team == TEAM_PLAYERS || age < 90.0)
             }
             _ => {
                 for s in &mut self.soldiers {
-                    s.spotted |= s.alive && s.team == TEAM_BOTS && s.pos.sub(pos).len_xz() < SENSOR_RADIUS;
+                    let found = s.alive && s.team != team && s.pos.sub(pos).len_xz() < SENSOR_RADIUS;
+                    s.spotted |= found && team == TEAM_PLAYERS;
+                    s.exposed |= found && team == TEAM_BOTS;
                 }
                 age < 45.0
             }
         }
     }
 
-    /// Wurfkörper: fliegt, prallt ab, bleibt liegen.
-    fn roll(&mut self, n: usize) {
-        const SIZE: f32 = 0.08;
-        let l = &self.level;
+    fn roll_device(&mut self, n: usize) {
         let d = &mut self.devices[n];
-        if d.vel == V3::default() {
-            return;
-        }
-        d.vel.y -= 14.0 * DT;
-        let step = d.vel.scale(DT);
-        let len = step.len();
-        let dir = d.vel.norm();
-        let hit = l.raycast(d.pos, dir, len + SIZE);
-        if hit < len + SIZE {
-            d.pos = d.pos.add(dir.scale((hit - SIZE).max(0.0)));
-            let floor = l.raycast(d.pos.add(v3(0.0, 0.05, 0.0)), v3(0.0, -1.0, 0.0), 0.35) < 0.35;
-            if floor {
-                d.vel = v3(d.vel.x * 0.55, d.vel.y.abs() * 0.3, d.vel.z * 0.55);
-                if d.vel.len() < 1.2 {
-                    d.vel = V3::default();
-                }
-            } else {
-                d.vel = v3(d.vel.x * -0.3, d.vel.y, d.vel.z * -0.3);
+        roll(&self.level, &mut d.pos, &mut d.vel);
+    }
+}
+
+/// Ein Takt eines Wurfkörpers: fliegt, prallt ab, bleibt liegen.
+pub fn roll(l: &Level, pos: &mut V3, vel: &mut V3) {
+    const SIZE: f32 = 0.08;
+    if *vel == V3::default() {
+        return;
+    }
+    vel.y -= 14.0 * DT;
+    let step = vel.scale(DT);
+    let len = step.len();
+    let dir = vel.norm();
+    let hit = l.raycast(*pos, dir, len + SIZE);
+    if hit < len + SIZE {
+        *pos = pos.add(dir.scale((hit - SIZE).max(0.0)));
+        let floor = l.raycast(pos.add(v3(0.0, 0.05, 0.0)), v3(0.0, -1.0, 0.0), 0.35) < 0.35;
+        if floor {
+            *vel = v3(vel.x * 0.55, vel.y.abs() * 0.3, vel.z * 0.55);
+            if vel.len() < 1.2 {
+                *vel = V3::default();
             }
         } else {
-            d.pos = d.pos.add(step);
+            *vel = v3(vel.x * -0.3, vel.y, vel.z * -0.3);
         }
-        d.pos.x = d.pos.x.clamp(l.xmin + 0.5, l.xmax - 0.5);
-        d.pos.z = d.pos.z.clamp(l.zmin + 0.5, l.zmax - 0.5);
-        d.pos.y = d.pos.y.max(l.height(d.pos.x, d.pos.z) + 0.02);
+    } else {
+        *pos = pos.add(step);
     }
+    pos.x = pos.x.clamp(l.xmin + 0.5, l.xmax - 0.5);
+    pos.z = pos.z.clamp(l.zmin + 0.5, l.zmax - 0.5);
+    pos.y = pos.y.max(l.height(pos.x, pos.z) + 0.02);
 }

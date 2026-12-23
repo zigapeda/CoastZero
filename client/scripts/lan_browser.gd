@@ -23,7 +23,7 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 22)
 	add_child(title)
 
-	_list.custom_minimum_size.y = 115
+	_list.custom_minimum_size.y = 78
 	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_list.item_selected.connect(func(_index: int) -> void: _join.disabled = false)
 	_list.item_activated.connect(_join_item)

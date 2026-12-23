@@ -561,7 +561,7 @@ func spots(kind: String, stage: int, list: Array, look: Vector2) -> void:
 	for p: Array in list:
 		var at := Vector2(p[0], p[1])
 		var line := "%s %d %s %s" % [kind, stage, num(at.x), num(at.y)]
-		if kind != "botspawn":
+		if not kind.ends_with("botspawn"):
 			line += " %d" % roundi(rad_to_deg(atan2(-(look.x - at.x), -(look.y - at.y))))
 		if p.size() > 2:
 			line += " " + num(G + p[2] * STOREY)
@@ -688,6 +688,10 @@ func _init() -> void:
 		[0.5, 18.5, 1], [-13.5, 28.5, 1], [13.5, 34.5, 1], [3, 46], [17.5, 38.5, 2], [-17.5, 38.5, 2]], south)
 	spots("guard", 2, [[74, 33], [76, 50.5, 2], [69, 28], [79, 28], [68, 40, 1], [82, 40, 1], [76, 50.5, 3], [37.5, 34.5, 1],
 		[59, 48], [89, 48], [74, 22], [37.5, 34.5, 2]], south)
+	# Gegenrichtung (spots an z = 30 gespiegelt): Start im Norden, Nachschub der Verteidiger aus dem Süden
+	spots("rev spawn", 2, [[-8, -31], [-5, -33], [-2, -31], [1, -33], [4, -31], [7, -33], [10, -31], [-10, -34]], Vector2(0, 30))
+	for stage in 3:
+		spots("rev botspawn", stage, [[-10, 93], [0, 91], [10, 93]], Vector2.ZERO)
 
 	var head := PackedStringArray([
 		"# Coast Zero – Level \"Stadt\". Erzeugt von tools/make_stadt.gd, nicht von Hand ändern.",

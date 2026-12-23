@@ -267,6 +267,11 @@ impl Nav {
         self.center(best)
     }
 
+    /// Steht hier jemand auf dem Wegenetz? Simse und Trümmerkanten ohne Rückweg gehören nicht dazu.
+    pub fn on_net(&self, p: V3) -> bool {
+        self.floors.as_ref().is_none_or(|f| f.nearest(p).is_some_and(|n| (f.nodes[n].y - p.y).abs() < 1.0))
+    }
+
     pub fn reachable(&self, field: usize, p: V3) -> bool {
         if let Some(floors) = &self.floors {
             return floors.nearest(p).is_some_and(|n| self.fields[field][n] != UNREACHED);
@@ -279,18 +284,19 @@ impl Nav {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::level::MAPS;
 
     #[test]
     fn every_bot_spawn_reaches_its_guard_posts() {
-        for m in crate::level::MAPS {
-            let l = Level::named(m.id).unwrap();
+        for (map, reversed) in (0..MAPS.len()).flat_map(|map| [(map, false), (map, true)]) {
+            let l = Level::load(map, reversed);
             let nav = Nav::build(&l);
             for (g, guard) in l.guards.iter().enumerate() {
                 // Bei freier Reihenfolge ist jeder Weg zwischen allen Orten möglich.
                 for s in l.bot_spawns.iter().chain(&l.guards) {
                     // Direkt neben Deckung zählt die Nachbarzelle, über die Bots losgehen.
                     let next = nav.next_step(g, v3(s.x, s.y, s.z));
-                    assert!(nav.reachable(g, next), "{}: Posten {} {} unerreichbar von {} {}", m.id, guard.x, guard.z, s.x, s.z);
+                    assert!(nav.reachable(g, next), "{}: Posten {} {} unerreichbar von {} {}", MAPS[map].id, guard.x, guard.z, s.x, s.z);
                 }
             }
         }

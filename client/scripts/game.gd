@@ -87,6 +87,8 @@ var spawn_choice := 0
 var confirm_hold := 0.0
 const CONFIRM_SECS := 0.5
 var _map_open := false
+## Übersichtskarte während des Spiels (Taste M); Laufen geht weiter, Zielen und Schießen nicht.
+var overview := false
 ## Schadenszahlen: Ort, Wert, Alter, seitlicher Versatz.
 var damage_numbers: Array[Dictionary] = []
 var kill_t := 0.0
@@ -101,6 +103,15 @@ var _vy := 0.0
 var _eye := EYE
 const JUMP := 1
 const CROUCH := 2
+## Sinkgeschwindigkeit am Fallschirm (wie im Server).
+const CHUTE_SINK := 6.0
+## Im Flugzeug lenkt die Maus nur grob vor und ist deshalb träger.
+const PLANE_MOUSE := 0.45
+var _chute := false
+## Offene Fallschirme je Figur
+var _chutes := {}
+var _swim_arms: Array[Node3D] = []
+var _stroke := 0.0
 var _fire_held := false
 var _aim_held := false
 var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0, "confirm": 0}
@@ -155,15 +166,39 @@ func _ready() -> void:
 		_leave.call_deferred("Adresse %s ist nicht erreichbar" % host)
 
 
-## Der Server bestimmt die Map; der Client erkennt sie am Hash.
-func _load_level(wanted: int) -> bool:
-	level = LevelData.load_by_hash(wanted)
-	if level == null:
+## Der Server bestimmt Map und Richtung; der Client erkennt die Map am Hash.
+func _load_level(wanted: int, from_back: bool) -> bool:
+	var loaded := LevelData.load_by_hash(wanted, from_back)
+	if loaded == null:
 		return false
+	level = loaded
+	if view != null:
+		remove_child(view)
+		view.queue_free()
 	view = LevelView.new()
 	add_child(view)
 	view.build(level)
 	view.set_goals(0, 0)
+	return true
+
+
+## Nächste Map der Reihenfolge: alles verwerfen, was sich auf die alte bezieht.
+func _change_level(s: Dictionary) -> bool:
+	if not _load_level(s.level_hash, s.reversed):
+		return false
+	for node: Node3D in _vehicles.values():
+		node.queue_free()
+	_vehicles.clear()
+	_vehicle_smoke.clear()
+	for fx in _effects:
+		fx.node.queue_free()
+	_effects.clear()
+	damage_numbers.clear()
+	snapshots.clear()
+	_pending.clear()
+	_was_vehicle = 255
+	_plane_look = Vector2.INF
+	spawn_choice = 0
 	return true
 
 
@@ -194,6 +229,15 @@ func playing() -> bool:
 	return not latest.is_empty() and latest.phase == 0
 
 
+## Map und Startseite der nächsten Runde; auf derselben Map als Seitenwechsel.
+func next_round_text() -> String:
+	var id: String = LevelData.TITLES.keys()[clampi(latest.next_map, 0, LevelData.TITLES.size() - 1)]
+	var text := "%s · Start: %s" % [LevelData.TITLES[id], LevelData.SIDES[id][int(latest.next_reversed)]]
+	if id == level.id and latest.next_reversed != level.reversed:
+		return "Seitenwechsel – " + text
+	return text
+
+
 func goal_done(i: int) -> bool:
 	return (latest.done & (1 << i)) != 0
 
@@ -206,6 +250,11 @@ func goal_open(i: int) -> bool:
 ## Im tiefen Wasser: keine Waffen, kein Ducken und Springen.
 func swimming() -> bool:
 	return alive() and not me.in_vehicle and _feet < LevelData.DEEP
+
+
+## Hängt am Fallschirm.
+func gliding() -> bool:
+	return alive() and not me.in_vehicle and _chute
 
 
 ## Nimmt der Gegner dieses eroberte Ziel gerade ein?
@@ -297,7 +346,7 @@ func _receive(delta: float) -> void:
 						net.send_bye(msg.session)
 						_leave("Das Spiel wurde aktualisiert – bitte ganz schließen und neu starten.")
 						return
-					if not _load_level(msg.level_hash):
+					if not _load_level(msg.level_hash, msg.reversed):
 						# Abmelden, damit der Platz auf dem Server sofort frei wird.
 						net.send_bye(msg.session)
 						_leave("Die Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
@@ -315,6 +364,9 @@ func _receive(delta: float) -> void:
 			Net.SNAPSHOT:
 				if connected:
 					_on_snapshot(msg)
+					# Beim Mapwechsel kann die Verbindung enden.
+					if not connected:
+						return
 	if connected and _silence > 5.0:
 		_leave("Verbindung zum Server verloren.")
 
@@ -326,6 +378,9 @@ func _on_snapshot(s: Dictionary) -> void:
 	var first := latest.is_empty()
 	_silence = 0.0
 	stats.snapshots += 1
+	if (s.level_hash != level.hash_value or s.reversed != level.reversed) and not _change_level(s):
+		_leave("Die nächste Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
+		return
 	latest = s
 	me = s.me
 	snapshots.append(s)
@@ -345,7 +400,7 @@ func _on_snapshot(s: Dictionary) -> void:
 			pitch = 0.0
 		if new_round:
 			feed.clear()
-			show_banner("Neue Runde")
+			show_banner("%s · Start: %s" % [level.title(), level.start_side()] + ("" if s.free else " – zum Ziel %s vorrücken" % level.objectives[0].name))
 		elif s.free:
 			show_banner("Alle Ziele einnehmen – Reihenfolge frei")
 		else:
@@ -384,6 +439,7 @@ func _reconcile() -> void:
 	var replay := Vector2(server_pos.x, server_pos.z)
 	_feet = server_pos.y
 	_vy = me.vy
+	_chute = me.chute
 	if predicting:
 		for c: Dictionary in _pending:
 			replay = _predict_step(replay, c)
@@ -414,12 +470,16 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var aiming := (buttons & LevelData.BTN_UP) != 0
 	var swims := _feet < LevelData.DEEP
 	var locked: bool = aiming and me.cls == 1 and cmd.slot == 0 and not swims
-	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims
+	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims and not _chute
+	if _chute:
+		buttons &= ~LevelData.BTN_SPRINT
+		_vy = maxf(_vy, LevelData.GRAVITY * DT - CHUTE_SINK)
 	if crouching:
 		buttons &= ~LevelData.BTN_SPRINT
-	var moved := level.step_foot(pos, _feet, _vy, cmd.yaw, buttons, DT, 0.5 if crouching else 1.0, (cmd.stance & JUMP) != 0, locked)
+	var moved := level.step_foot(pos, _feet, _vy, cmd.yaw, buttons, DT, 0.5 if crouching else 1.0, (cmd.stance & JUMP) != 0 and not _chute, locked)
 	_feet = moved[1]
 	_vy = moved[2]
+	_chute = _chute and _vy != 0.0
 	return moved[0]
 
 
@@ -433,9 +493,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if autopilot != null or not connected:
 		return
 	var captured := _captured()
+	if overview and (event is InputEventMouseMotion or (event is InputEventMouseButton and event.pressed)):
+		return
 	if event is InputEventMouseMotion and captured:
 		var motion := event as InputEventMouseMotion
-		var factor := sensitivity * (0.25 if scoped else 1.0)
+		var factor := sensitivity * (0.25 if scoped else (PLANE_MOUSE if flying() else 1.0))
 		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
 		# Im Flugzeug wie ein Steuerknüppel: Maus zurückziehen hebt die Nase.
 		var stick := -1.0 if flying() else 1.0
@@ -466,6 +528,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_jump_requested = captured and alive() and not me.in_vehicle
 			KEY_ESCAPE:
 				hud.toggle_menu()
+			KEY_M:
+				toggle_overview()
 			KEY_E:
 				_counters.use += 1
 			KEY_F, KEY_Q:
@@ -484,6 +548,12 @@ func _unhandled_input(event: InputEvent) -> void:
 					choose_spawn(key - KEY_1 + 1)
 			KEY_F1, KEY_F2, KEY_F3, KEY_F4:
 				_choose_class(key - KEY_F1)
+
+
+func toggle_overview() -> void:
+	overview = not overview and playing() and alive()
+	_fire_held = false
+	_aim_held = false
 
 
 func _choose_class(cls: int) -> void:
@@ -624,11 +694,13 @@ func _update_soldiers(delta: float) -> void:
 		var b: Dictionary = newer.entities[id]
 		var a: Dictionary = older.entities.get(id, b)
 		var gunner := gunners.has(id)
+		var swims: bool = b.alive and not b.seated and b.pos.y < LevelData.DEEP
+		var armed := not gunner and not swims
 		var rec: Dictionary = _soldiers.get(id, {})
-		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket or rec.slot != b.slot or rec.gunner != gunner:
+		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.soldier(b.bot, b.cls, b.rocket, b.slot, not gunner)
+			var node := Models.soldier(b.bot, b.cls, b.rocket, b.slot, armed)
 			add_child(node)
 			var mark := Label3D.new()
 			mark.text = "!"
@@ -649,34 +721,87 @@ func _update_soldiers(delta: float) -> void:
 			spot.modulate = Color(1.0, 0.3, 0.2)
 			spot.position = Vector3(0, 1.2, 0)
 			node.add_child(spot)
-			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "gunner": gunner, "phase": 0.0, "last": b.pos}
+			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "armed": armed, "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
-		node.visible = id != my_id and (not b.seated or gunner)
+		# Von oben sind nur aufgeklärte Gegner zu sehen.
+		node.visible = id != my_id and (not b.seated or gunner) and not (_map_open and b.bot and not b.spotted)
 		node.position = pos
 		node.rotation.y = lerp_angle(a.yaw, b.yaw, t)
-		var body: Node3D = node.get_node("Body")
-		body.scale.y = move_toward(body.scale.y, 0.70 if b.crouching and b.alive else 1.0, delta * 3.0)
+		var body: Models.SoldierRig = node.get_node("Body")
 		body.rotation.x = 0.0 if b.alive else PI / 2.0
 		body.position.y = 0.0 if b.alive else 0.2
 		rec.mark.visible = b.alive and b.alert
 		rec.spot.visible = b.alive and b.spotted
-		var speed: float = Vector2(pos.x - rec.last.x, pos.z - rec.last.z).length() / maxf(delta, 0.001)
+		var moved: Vector3 = (pos - rec.last) / maxf(delta, 0.001)
 		rec.last = pos
-		rec.phase += delta * minf(speed, 8.0) * 2.2
-		var swing: float = sin(rec.phase) * 0.6 if not gunner and speed > 0.4 and b.alive else 0.0
-		(body.get_node("LegL") as Node3D).rotation.x = swing
-		(body.get_node("LegR") as Node3D).rotation.x = -swing
+		if not b.alive or gunner or moved.length() > 30.0:
+			moved = Vector3.ZERO
+		if node.visible:
+			var mode := Models.SoldierRig.Mode.SWIM if swims else (Models.SoldierRig.Mode.CHUTE if b.chute and b.alive else Models.SoldierRig.Mode.FOOT)
+			body.animate(delta, node.basis.inverse() * moved, b.crouching and b.alive, mode)
+		_show_chute(id, b.chute and not b.seated, b.bot, pos, node.rotation.y)
 	for id: int in _soldiers.keys():
 		if not newer.entities.has(id):
 			_soldiers[id].node.queue_free()
 			_soldiers.erase(id)
+			_show_chute(id, false, false, Vector3.ZERO, 0.0)
+
+
+func _show_chute(id: int, open: bool, enemy: bool, at: Vector3, heading: float) -> void:
+	if id == my_id:
+		open = gliding()
+	if not open:
+		if _chutes.has(id):
+			_chutes[id].queue_free()
+			_chutes.erase(id)
+		return
+	if not _chutes.has(id):
+		_chutes[id] = Models.parachute(enemy)
+		add_child(_chutes[id])
+	# Den eigenen führt die Kamera nach.
+	if id != my_id:
+		_chutes[id].position = at
+		_chutes[id].rotation.y = heading
+
+
+## Die eigenen Arme beim Brustschwimmen: [Anteil am Zug, Ort], dazu die Drehung nach außen als z der zweiten Liste.
+const SWIM_AT := [[0.0, Vector3(0.2, -0.24, -0.6)], [0.3, Vector3(0.34, -0.25, -0.45)], [0.5, Vector3(0.4, -0.32, -0.2)], [0.62, Vector3(0.3, -0.36, -0.15)], [0.85, Vector3(0.2, -0.24, -0.6)], [1.0, Vector3(0.2, -0.24, -0.6)]]
+const SWIM_TURN := [[0.0, Vector3(0, 0.14, 0)], [0.3, Vector3(0, -0.6, 0)], [0.5, Vector3(-0.2, -0.45, 0)], [0.62, Vector3(-0.1, 0.35, 0)], [0.85, Vector3(0, 0.14, 0)], [1.0, Vector3(0, 0.14, 0)]]
+
+
+## Brustschwimmen in Bewegung, sonst ruhiges Wassertreten.
+func _update_swim_arms(delta: float) -> void:
+	if _swim_arms.is_empty():
+		for i in 2:
+			var arm := Models.swim_arm()
+			camera.add_child(arm)
+			_swim_arms.append(arm)
+	var show := swimming() and not _map_open
+	var speed := (_pred - _prev_pred).length() / DT
+	_stroke = fmod(_stroke + delta * (2.5 if speed <= 0.4 else 3.0 + speed * 0.8), TAU)
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var arm := _swim_arms[i]
+		arm.visible = show
+		if speed > 0.4:
+			var at := Models.SoldierRig.along(SWIM_AT, _stroke / TAU)
+			var bend := Models.SoldierRig.along(SWIM_TURN, _stroke / TAU)
+			arm.position = Vector3(side * at.x, at.y, at.z)
+			arm.rotation = Vector3(bend.x, side * bend.y, 0)
+		else:
+			arm.position = Vector3(side * (0.36 + 0.08 * sin(_stroke)), -0.27, -0.4)
+			arm.rotation = Vector3(0.0, side * (0.1 - 0.3 * sin(_stroke)), 0)
 
 
 func soldier_position(id: int) -> Vector3:
 	var rec: Dictionary = _soldiers.get(id, {})
 	return Vector3.INF if rec.is_empty() else (rec.node as Node3D).position
+
+
+func enemy_vehicle(v: Dictionary) -> bool:
+	return v.driver != 0 and latest.entities.get(v.driver, {}).get("bot", false)
 
 
 func _update_vehicles(delta: float) -> void:
@@ -692,7 +817,7 @@ func _update_vehicles(delta: float) -> void:
 			add_child(node)
 			_vehicles[id] = node
 		var node: Node3D = _vehicles[id]
-		node.visible = b.alive
+		node.visible = b.alive and not (_map_open and enemy_vehicle(b))
 		node.position = _lerp_pos(a.pos, b.pos, t)
 		if b.alive and b.driver != 0 and b.type < FLAK:
 			var span := maxf(0.001, float(newer.tick - older.tick) / 30.0)
@@ -756,7 +881,7 @@ func _update_devices(_delta: float) -> void:
 		if rec.is_empty() or rec.type != b.type:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.device(b.type)
+			var node := Models.device(b.type, b.bot)
 			add_child(node)
 			node.position = b.pos
 			rec = {"node": node, "type": b.type}
@@ -841,14 +966,15 @@ func _update_deploy(delta: float) -> void:
 		confirm_hold += delta
 		if confirm_hold >= CONFIRM_SECS:
 			press("confirm")
-	if deploying() == _map_open:
+	overview = overview and playing() and alive()
+	if (deploying() or overview) == _map_open:
 		return
 	_map_open = not _map_open
 	view.env.fog_enabled = not _map_open
 	view.clouds.visible = not _map_open
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if _map_open else Camera3D.PROJECTION_PERSPECTIVE
 	if autopilot == null and not force_captured:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _map_open or hud.menu_open else Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if deploying() or hud.menu_open else Input.MOUSE_MODE_CAPTURED
 
 
 ## Ganze Map senkrecht von oben, Norden (-z) oben.
@@ -873,6 +999,7 @@ func _update_camera(delta: float) -> void:
 	else:
 		ads_blend = move_toward(ads_blend, 1.0 if _aiming else 0.0, delta * 6.0)
 	gun.visible = false
+	_update_swim_arms(delta)
 	if _map_open:
 		_map_camera()
 		return
@@ -910,6 +1037,9 @@ func _update_camera(delta: float) -> void:
 		_step_offset *= exp(-delta * 14.0)
 		camera.position = Vector3(p.x, feet + _eye + _step_offset, p.y)
 		camera.rotation = Vector3(pitch + _recoil * 0.3, yaw, 0)
+		if _chutes.has(my_id):
+			_chutes[my_id].position = Vector3(p.x, feet, p.y)
+			_chutes[my_id].rotation.y = yaw
 		fov = 16.0 if scoped else lerpf(78.0, 62.0, ads_blend)
 		_show_gun(me.cls, slot)
 		var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0

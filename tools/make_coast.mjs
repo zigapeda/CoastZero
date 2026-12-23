@@ -113,17 +113,28 @@ box(-22, 181, 5, 15, 5.2, 8);
 box(-22, 181, 2, 3, 10.5, 7);
 box(43, 170, 8, 15, 4.5, 8);
 box(43, 177, 2, 2, 8.5, 7);
-reserveVehicle(0, -52, 151, 0, 18);
-vehicle(0, -12, 151, 0);
-vehicle(1, 21, 54, 0);
-reserveVehicle(2, -24, 201, 0, 22);
-reserveVehicle(3, -34, 210, 0, 25);
+// "fwd" gilt nur beim Angriff vom Meer, "rev" nur beim Angriff vom Festland.
+lines.push(
+    'fwd reservevehicle 0 -52 151 0 18',
+    'fwd vehicle 0 -12 151 0',
+    'fwd vehicle 1 21 54 0',
+    'fwd reservevehicle 2 -24 201 0 22',
+    'fwd reservevehicle 3 -34 210 0 25',
+    'rev vehicle 1 -7 -130 180',
+    'rev vehicle 1 7 -130 180',
+    'rev reservevehicle 2 17 -160 180 22',
+    'rev reservevehicle 3 0 -118 180 25',
+);
 vehicle(5, -23, 134, 0);
 vehicle(6, -42, 212, 180);
 vehicle(5, 43, 145, 0);
 vehicle(6, 43, 191, 0);
-botVehicle(1, -35, 18, 180);
-botVehicle(2, 31, -8, 180);
+lines.push(
+    'fwd botvehicle 1 -35 18 180',
+    'fwd botvehicle 2 31 -8 180',
+    'rev botvehicle 1 64 -36 0',
+    'rev botvehicle 2 40 -32 0',
+);
 
 lines.push('# Strand. Sperren bleiben zwischen den beiden Auffahrten befahrbar.');
 for (let i = 0; i < 32; i++) {
@@ -199,6 +210,18 @@ const guards = [
 guards.forEach((posts, stage) => {
     for (const [x, z] of posts) lines.push(`guard ${stage} ${x} ${z} 180`);
     for (const x of [-12, 0, 12]) lines.push(`botspawn ${stage} ${x} ${-150 - stage * 4}`);
+});
+
+lines.push('# Gegenrichtung: Angriff aus der roten Basis, Nachschub der Verteidiger von der Seeseite.');
+for (const [x, z] of [[-10, -150], [0, -150], [10, -150], [-5, -156], [5, -156], [0, -144], [-10, -144], [10, -144]]) {
+    lines.push(`rev spawn 2 ${x} ${z} 180`);
+}
+[
+    [[-17, 66], [0.5, 70], [23, 66]],
+    [[-25, -5], [-46, 5], [-10, -5]],
+    [[25, -5], [46, 5], [10, -5]],
+].forEach((spots, goal) => {
+    for (const [x, z] of spots) lines.push(`rev botspawn ${goal} ${x} ${z}`);
 });
 
 writeFileSync(new URL('../client/level/coast.txt', import.meta.url), lines.join('\n') + '\n');

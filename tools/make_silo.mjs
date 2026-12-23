@@ -173,7 +173,9 @@ box(bunkerX, gateZ + 10, 5, 3, 2, STEEL);
 box(bunkerX - 16, gateZ + 35, 5, 3, 2, STEEL);
 box(bunkerX - 7, gateZ + 44, 4, 2, 1.3, STEEL);
 box(bunkerX + 8, gateZ + 45, 4, 2, 1.3, STEEL);
-box(bunkerX, gateZ + 51, 48, 3, 1.4, STEEL);
+// Vorwärts bleibt die Silokammer zu; in Gegenrichtung ist sie die Basis mit zwei Ausgängen und Sichtschutz.
+lines.push(`fwd box ${bunkerX} ${gateZ + 51} 48 3 1.4 ${STEEL}`);
+lines.push(`rev box ${bunkerX} ${gateZ + 51} 33 3 3 ${STEEL}`);
 box(bunkerX, gateZ + 75, 53, 4, 26, STEEL);
 box(bunkerX, gateZ + 63, 7, 7, 2, STEEL);
 lines.push(`prop morgenstern ${bunkerX} ${gateZ + 63} 0`);
@@ -203,5 +205,15 @@ stages.forEach(([name, x, z, r, spawnYaw, yaw, guards, reserve], k) => {
     for (const [gx, gz] of guards) lines.push(`guard ${k} ${gx} ${gz} ${yaw}`);
     for (const [bx, bz] of reserve) lines.push(`botspawn ${k} ${bx} ${bz}`);
 });
+
+lines.push('# Gegenrichtung: aus der Silokammer hinunter ins Tal, Nachschub der Verteidiger von der Talseite.');
+for (const [x, z] of [[-9, 71], [-6, 71], [-3, 71], [0, 71], [3, 71], [6, 71], [9, 71], [12, 71]]) lines.push(`rev spawn 4 ${bunkerX + x} ${gateZ + z} 0`);
+[
+    [[-54, 72], [-50, 74]],
+    [[-55, -8], [-52, -10]],
+    [[-15, -78], [-15, -73]],
+    [[48, -44], [53, -44]],
+    [[44, 20], [62, 20]],
+].forEach((spots, k) => spots.forEach(([x, z]) => lines.push(`rev botspawn ${k} ${x} ${z}`)));
 
 writeFileSync(new URL('../client/level/silo.txt', import.meta.url), lines.join('\n') + '\n');

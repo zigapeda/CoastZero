@@ -8,21 +8,28 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use coastzero_server::level::{Level, MAPS, MODES};
+use coastzero_server::rotation::{self, Stop};
 use coastzero_server::server::{NetSim, Server};
-use coastzero_server::sim::{Config, MAX_BOTS, MAX_HUMANS};
+use coastzero_server::sim::{Config, BOTS_PER_PLAYER, MAX_BOTS, MAX_DIFFICULTY, MAX_HUMANS};
 
 const HELP: &str = "Coast Zero – LAN-Server
 
-  --map NAME         Map: coast, flusstal, flugplatz, silo oder stadt (ohne Angabe fragt der Server
-                     im Terminal nach, sonst coast)
+  --map LISTE        Mapreihenfolge, durch Komma getrennt: coast, flusstal, flugplatz,
+                     silo, stadt (ohne Angabe fragt der Server im Terminal nach, sonst coast).
+                     Zusätze je Map, mit Doppelpunkt angehängt:
+                       front | back  Startseite der Menschen (Standard front)
+                       both | once   danach auch die andere Richtung (Standard) oder nicht
+                     Beispiel: --map coast:back,flusstal:once,flugplatz:back:once
   --mode NAME        ordered = Ziele nacheinander (Standard), free = Reihenfolge
                      frei, alle Ziele gleichzeitig offen (fragt ebenfalls nach)
   --port N           UDP-Port (Standard 47800)
   --bind IP          Lausch-Adresse (Standard 0.0.0.0)
-  --bots N|auto      Verteidiger-Bots: feste Zahl 0..48 oder auto (Standard):
-                     8 für eine Person, +3 je weiterer
+  --bots-per-player N  Verteidiger-Bots je Mensch, 1..48 (Standard 3). Die Zahl wächst
+                     und sinkt mit den Spielern, höchstens 48 insgesamt
+  --bots N           stattdessen eine feste Zahl 0..48, egal wie viele mitspielen
   --max-players N    1..16 (Standard 8)
-  --difficulty N     0 = Bots ohne Schaden, 1 = normal, 2 = hart (Standard 1)
+  --difficulty N     0 = Bots ohne Schaden, 1 = normal, 2 = schwer, 3 = extrem
+                     (Standard 1)
   --tickets N        gemeinsamer Nachschub; +10 je weiterer Person (Standard 30)
   --time-limit S     Rundenzeit in Sekunden (Standard 1200)
   --capture-secs S   Einnahmedauer für eine Person (Standard 12)
@@ -31,7 +38,6 @@ const HELP: &str = "Coast Zero – LAN-Server
   --sim-jitter MS    Testhilfe: eingehende Pakete bis zu MS verzögern
   --movement-vectors Bewegungs-Testvektoren ausgeben und beenden
 ";
-
 
 /// Fragt den Host im Terminal; Enter nimmt den ersten Eintrag.
 fn ask(question: &str, options: &[(&'static str, &'static str)]) -> &'static str {
@@ -52,6 +58,23 @@ fn ask(question: &str, options: &[(&'static str, &'static str)]) -> &'static str
             return o.0;
         }
         println!("Bitte 1 bis {} eingeben.", options.len());
+    }
+}
+
+/// Stellt die Mapreihenfolge im Terminal zusammen.
+fn ask_rotation() -> Vec<Stop> {
+    let mut maps: Vec<(&str, &str)> = MAPS.iter().map(|m| (m.id, m.title)).collect();
+    let mut stops = vec![];
+    loop {
+        let id = ask(if stops.is_empty() { "Welche Map?" } else { "Noch eine Map danach?" }, &maps);
+        let Some(map) = MAPS.iter().position(|m| m.id == id) else { return stops };
+        let sides = MAPS[map].sides;
+        let back = ask("Wo starten die Menschen?", &[("front", sides[0]), ("back", sides[1])]) == "back";
+        let both = ask("Danach auch die andere Richtung spielen?", &[("both", "Ja"), ("once", "Nein")]) == "both";
+        if stops.is_empty() {
+            maps.insert(0, ("fertig", "Nein, fertig"));
+        }
+        stops.push(Stop { map, back, both });
     }
 }
 
@@ -76,7 +99,7 @@ fn main() {
         }
         return;
     }
-    let mut cfg = Config { auto_bots: true, bots: MAX_BOTS, ..Config::default() };
+    let mut cfg = Config { bots_per_player: Some(BOTS_PER_PLAYER), bots: MAX_BOTS, ..Config::default() };
     let mut netsim = NetSim::default();
     let (mut bind, mut port, mut stats) = ("0.0.0.0".to_string(), 47800u16, 10u64);
     let (mut map, mut mode, mut vectors) = (None, None, false);
@@ -100,12 +123,10 @@ fn main() {
         }
         match a.as_str() {
             "--map" => {
-                map = MAPS.iter().find(|m| m.id == value).map(|m| m.id);
-                if map.is_none() {
-                    let known: Vec<&str> = MAPS.iter().map(|m| m.id).collect();
-                    eprintln!("--map: unbekannte Map '{value}', möglich: {}", known.join(", "));
-                    exit(2);
-                }
+                map = Some(rotation::parse(&value).unwrap_or_else(|e| {
+                    eprintln!("--map: {e}");
+                    exit(2)
+                }));
             }
             "--mode" => {
                 mode = MODES.iter().find(|m| m.0 == value).map(|m| m.0);
@@ -117,10 +138,11 @@ fn main() {
             "--hosted-ready" => hosted_ready = Some(value),
             "--port" => port = num(&a, &value),
             "--bind" => bind = value,
-            "--bots" if value == "auto" => (cfg.auto_bots, cfg.bots) = (true, MAX_BOTS),
-            "--bots" => (cfg.auto_bots, cfg.bots) = (false, num::<usize>(&a, &value).min(MAX_BOTS)),
+            "--bots" if value == "auto" => (cfg.bots_per_player, cfg.bots) = (Some(BOTS_PER_PLAYER), MAX_BOTS),
+            "--bots" => (cfg.bots_per_player, cfg.bots) = (None, num::<usize>(&a, &value).min(MAX_BOTS)),
+            "--bots-per-player" => (cfg.bots_per_player, cfg.bots) = (Some(num::<usize>(&a, &value).clamp(1, MAX_BOTS)), MAX_BOTS),
             "--max-players" => cfg.max_players = num::<usize>(&a, &value).clamp(1, MAX_HUMANS),
-            "--difficulty" => cfg.difficulty = num::<u8>(&a, &value).min(2),
+            "--difficulty" => cfg.difficulty = num::<u8>(&a, &value).min(MAX_DIFFICULTY),
             "--tickets" => cfg.tickets = num(&a, &value),
             "--time-limit" => cfg.time_limit_s = num(&a, &value),
             "--capture-secs" => cfg.capture_secs = num::<f32>(&a, &value).max(0.5),
@@ -134,35 +156,39 @@ fn main() {
         }
     }
     if vectors {
-        print!("{}", Level::named(map.unwrap_or(MAPS[0].id)).unwrap().movement_vectors());
+        print!("{}", Level::load(map.map_or(0, |stops| stops[0].map), false).movement_vectors());
         return;
     }
     let terminal = hosted_ready.is_none() && stdin().is_terminal() && stdout().is_terminal();
-    let maps: Vec<(&'static str, &'static str)> = MAPS.iter().map(|m| (m.id, m.title)).collect();
-    let choose = |given: Option<&'static str>, question: &str, options: &[(&'static str, &'static str)]| match given {
-        Some(v) => v,
-        None if terminal => ask(question, options),
-        None => options[0].0,
-    };
-    cfg.map = choose(map, "Welche Map?", &maps);
-    let level = Level::named(cfg.map).expect("unbekannte Map");
-    let modes: Vec<_> = level.modes.iter()
-        .map(|id| *MODES.iter().find(|(mode, _)| mode == id).unwrap())
-        .collect();
-    if let Some(mode) = mode {
-        if !level.modes.contains(&mode) {
-            eprintln!("--mode: Map '{}' unterstützt '{mode}' nicht. Möglich: {}", cfg.map, level.modes.join(", "));
-            exit(2);
-        }
+    match map {
+        Some(stops) => cfg.rotation = stops,
+        None if terminal => cfg.rotation = ask_rotation(),
+        None => {}
     }
-    cfg.free_order = if modes.len() == 1 { modes[0].0 } else { choose(mode, "Welcher Modus?", &modes) } == "free";
+    // Der Modus gilt für die ganze Reihenfolge, also muss ihn jede Map erlauben.
+    let levels: Vec<(&str, Level)> = cfg.rotation.iter().map(|s| (MAPS[s.map].id, Level::load(s.map, s.back))).collect();
+    if let Some((id, level)) = mode.and_then(|m| levels.iter().find(|(_, l)| !l.modes.contains(&m))) {
+        eprintln!("--mode: Map '{id}' unterstützt '{}' nicht. Möglich: {}", mode.unwrap_or_default(), level.modes.join(", "));
+        exit(2);
+    }
+    let modes: Vec<_> = MODES.into_iter().filter(|(m, _)| levels.iter().all(|(_, l)| l.modes.contains(m))).collect();
+    cfg.free_order = match (mode, modes.as_slice()) {
+        (Some(m), _) => m == "free",
+        (None, []) => {
+            eprintln!("--map: Diese Maps haben keinen gemeinsamen Modus.");
+            exit(2)
+        }
+        (None, [only]) => only.0 == "free",
+        (None, _) => terminal && ask("Welcher Modus?", &modes) == "free",
+    };
     let addr = if bind.parse::<std::net::Ipv6Addr>().is_ok() {
         format!("[{bind}]:{port}")
     } else {
         format!("{bind}:{port}")
     };
-    let bots = if cfg.auto_bots { "auto".to_string() } else { cfg.bots.to_string() };
-    let summary = format!("Map {} · Modus {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Tickets {}", cfg.map, if cfg.free_order { "frei" } else { "Reihenfolge" }, cfg.max_players, cfg.difficulty, cfg.tickets);
+    let bots = cfg.bots_per_player.map_or(cfg.bots.to_string(), |n| format!("{n} je Spieler"));
+    let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}", l.id(), l.side())).collect();
+    let summary = format!("Maps {} · Modus {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Tickets {}", rounds.join(" → "), if cfg.free_order { "frei" } else { "Reihenfolge" }, cfg.max_players, cfg.difficulty, cfg.tickets);
     let mut server = match Server::bind(&addr, cfg, netsim) {
         Ok(s) => s,
         Err(e) => {

@@ -5,6 +5,7 @@ pub mod combat;
 pub mod gear;
 pub mod round;
 pub mod snapshot;
+pub mod tactics;
 pub mod vehicles;
 
 #[cfg(test)]
@@ -15,6 +16,7 @@ use std::collections::VecDeque;
 use crate::level::*;
 use crate::math::*;
 use crate::nav::Nav;
+use crate::rotation::{self, Leg, Stop};
 
 pub const TICK_RATE: u32 = 30;
 pub const DT: f32 = 1.0 / TICK_RATE as f32;
@@ -22,6 +24,11 @@ pub const TEAM_PLAYERS: u8 = 0;
 pub const TEAM_BOTS: u8 = 1;
 pub const MAX_HUMANS: usize = 16;
 pub const MAX_BOTS: usize = 48;
+/// Standardverhältnis, damit weitere Menschen die Runde nicht leichter machen.
+pub const BOTS_PER_PLAYER: usize = 3;
+pub const MAX_DIFFICULTY: u8 = 3;
+/// Gefallene Bots kommen frühestens danach zurück; so lange kann ein Bot-Sanitäter sie retten.
+pub const BOT_DOWN_SECS: f32 = 12.0;
 pub const FIRST_BOT_ID: u8 = 32;
 /// Positionshistorie für die Lag-Kompensation.
 pub const HISTORY: usize = 16;
@@ -32,6 +39,8 @@ pub const STANCE_JUMP: u8 = 1;
 pub const STANCE_CROUCH: u8 = 2;
 /// So lange bleibt ein zu früher Klick vorgemerkt.
 pub const CLICK_BUFFER: f32 = 0.3;
+/// Sinkgeschwindigkeit am Fallschirm; Gegenstück: CHUTE_SINK in client/scripts/game.gd
+pub const CHUTE_SINK: f32 = 6.0;
 /// So lange liegt ein Gefallener und kann wiederbelebt werden.
 pub const DOWN_SECS: f32 = 20.0;
 /// Wartezeit bis zum Wiedereinstieg, sobald der Ausfall bestätigt oder die Liegezeit um ist.
@@ -41,20 +50,20 @@ pub const SPAWN_BASE: u8 = 1;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Feste Anzahl bzw. bei `auto_bots` die Obergrenze.
+    /// Feste Anzahl bzw. mit `bots_per_player` die Obergrenze.
     pub bots: usize,
-    /// Verteidigung nach Spielerzahl skalieren: 8 Bots solo, +3 je weiterer Person.
-    pub auto_bots: bool,
+    /// So viele Bots je Mensch; None = feste Anzahl.
+    pub bots_per_player: Option<usize>,
     pub max_players: usize,
-    /// 0 = Bots richten keinen Schaden an, 1 = normal, 2 = hart.
+    /// 0 = Bots richten keinen Schaden an, 1 = normal, 2 = schwer, 3 = extrem (siehe `tactics::skill`).
     pub difficulty: u8,
     pub tickets: u32,
     pub time_limit_s: u32,
     /// Sekunden, die eine einzelne Person zum Einnehmen braucht.
     pub capture_secs: f32,
     pub seed: u64,
-    /// Kennung aus `level::MAPS`.
-    pub map: &'static str,
+    /// Mapreihenfolge; nach dem letzten Eintrag beginnt sie von vorn.
+    pub rotation: Vec<Stop>,
     /// Alle Ziele gleichzeitig offen statt eines nach dem anderen.
     pub free_order: bool,
 }
@@ -63,14 +72,14 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             bots: 18,
-            auto_bots: false,
+            bots_per_player: None,
             max_players: 8,
             difficulty: 1,
             tickets: 30,
             time_limit_s: 20 * 60,
             capture_secs: 12.0,
             seed: 1944,
-            map: MAPS[0].id,
+            rotation: vec![Stop { map: 0, back: false, both: true }],
             free_order: false,
         }
     }
@@ -143,11 +152,13 @@ pub struct Soldier {
     pub pitch: f32,
     pub buttons: u8,
     pub vy: f32,
+    /// Hängt am Fallschirm, bis Boden oder Wasser erreicht sind.
+    pub chute: bool,
     pub crouching: bool,
     pub hp: f32,
     pub alive: bool,
     pub respawn_t: f32,
-    /// Restliche Liegezeit; nur bei Menschen.
+    /// Restliche Liegezeit, in der ein Sanitäter des eigenen Teams helfen kann.
     pub down_t: f32,
     pub slot: u8,
     /// Magazine von Hauptwaffe und Pistole.
@@ -159,6 +170,8 @@ pub struct Soldier {
     pub stowed_cd: f32,
     /// Von einem Bewegungssensor erfasst.
     pub spotted: bool,
+    /// Von einem Sensor der Bots erfasst.
+    pub exposed: bool,
     pub reload_t: f32,
     pub cooldown: f32,
     pub ability_cd: f32,
@@ -177,9 +190,19 @@ impl Soldier {
     fn move_on_foot(&mut self, level: &Level, stance: u8) {
         let swimming = self.swimming();
         let scoped = !swimming && self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
-        self.crouching = !swimming && stance & STANCE_CROUCH != 0;
+        self.crouching = !swimming && !self.chute && stance & STANCE_CROUCH != 0;
+        if self.chute {
+            return self.glide(level, self.buttons, scoped);
+        }
         let (buttons, pace) = if self.crouching { (self.buttons & !BTN_SPRINT, 0.5) } else { (self.buttons, 1.0) };
         (self.pos, self.vy) = level.step_foot(self.pos, self.vy, self.yaw, buttons, DT, pace, stance & STANCE_JUMP != 0, scoped);
+    }
+
+    /// Ein Schritt am Fallschirm: lenkbar im Gehtempo, bis Boden oder Wasser erreicht sind.
+    fn glide(&mut self, level: &Level, buttons: u8, scoped: bool) {
+        let vy = self.vy.max(GRAVITY * DT - CHUTE_SINK);
+        (self.pos, self.vy) = level.step_foot(self.pos, vy, self.yaw, buttons & !BTN_SPRINT, DT, 1.0, false, scoped);
+        self.chute = self.vy != 0.0;
     }
 
     /// Im tiefen Wasser: langsamer, ohne Waffen, Ducken und Springen.
@@ -260,6 +283,9 @@ pub const HEAL_COOLDOWN: f32 = 8.0;
 
 pub struct World {
     pub cfg: Config,
+    /// Alle Runden der Mapreihenfolge und die laufende.
+    legs: Vec<Leg>,
+    leg: usize,
     pub level: Level,
     pub nav: Nav,
     pub rng: Rng,
@@ -281,18 +307,16 @@ impl World {
     pub fn new(mut cfg: Config) -> World {
         cfg.bots = cfg.bots.min(MAX_BOTS);
         cfg.max_players = cfg.max_players.clamp(1, MAX_HUMANS);
-        let level = Level::named(cfg.map).expect("unbekannte Map");
+        let legs = rotation::legs(&cfg.rotation);
+        let level = Level::load(legs[0].map, legs[0].reversed);
         let nav = Nav::build(&level);
         let rng = Rng::new(cfg.seed);
-        let mut vehicles: Vec<_> = level.vehicles.iter().map(|s| vehicles::Vehicle::new(*s, &level)).collect();
-        vehicles.extend(level.vehicles.iter().filter(|s| s.restock_secs > 0.0).map(|s| {
-            let mut spare = vehicles::Vehicle::new(*s, &level);
-            spare.wait_for_berth();
-            spare
-        }));
+        let vehicles = vehicles::park(&level);
         let round = round::Round::new(&cfg, 0, level.objectives.len());
         let mut w = World {
             cfg,
+            legs,
+            leg: 0,
             level,
             nav,
             rng,
@@ -309,6 +333,35 @@ impl World {
         };
         w.spawn_all_bots();
         w
+    }
+
+    /// Die laufende Runde der Mapreihenfolge.
+    pub fn leg(&self) -> Leg {
+        self.legs[self.leg]
+    }
+
+    fn next_index(&self) -> usize {
+        (self.leg + 1) % self.legs.len()
+    }
+
+    pub fn next_leg(&self) -> Leg {
+        self.legs[self.next_index()]
+    }
+
+    /// Nächste Runde der Reihenfolge, bei Bedarf auf einer anderen Map oder von der anderen Seite.
+    fn next_round(&mut self) {
+        let before = self.leg();
+        self.leg = self.next_index();
+        let now = self.leg();
+        if now != before {
+            self.level = Level::load(now.map, now.reversed);
+            self.nav = Nav::build(&self.level);
+            self.vehicles = vehicles::park(&self.level);
+            for s in &mut self.soldiers {
+                s.vehicle = None;
+            }
+        }
+        self.restart_round();
     }
 
     pub fn humans(&self) -> usize {
@@ -336,6 +389,7 @@ impl World {
             pitch: 0.0,
             buttons: 0,
             vy: 0.0,
+            chute: false,
             crouching: false,
             hp: 100.0,
             alive: false,
@@ -347,6 +401,7 @@ impl World {
             recharge: [0.0; 2],
             stowed_cd: 0.0,
             spotted: false,
+            exposed: false,
             reload_t: 0.0,
             cooldown: 0.0,
             ability_cd: 0.0,
@@ -421,9 +476,7 @@ impl World {
                     s.ammo[(s.slot != 0) as usize] = gun(s.class, s.slot).magazine;
                 }
             }
-            if s.human.is_some() {
-                s.step_supply();
-            }
+            s.step_supply();
         }
 
         for cd in &mut self.reinforce_cd {
@@ -438,7 +491,13 @@ impl World {
             }
         }
         for i in 0..self.soldiers.len() {
-            if self.soldiers[i].bot.is_some() {
+            let s = &mut self.soldiers[i];
+            let gliding = s.chute;
+            // Bots und Gefallene sinken ohne eigene Steuerung.
+            if gliding && (s.bot.is_some() || !s.alive) {
+                s.glide(&self.level, 0, false);
+            }
+            if s.bot.is_some() && !(gliding && s.alive) {
                 self.run_bot(i);
             }
         }
@@ -446,7 +505,7 @@ impl World {
         self.step_devices();
         self.step_round();
         if std::mem::take(&mut self.restart_pending) {
-            self.restart_round();
+            self.next_round();
         }
 
         let slot = self.tick as usize % HISTORY;
@@ -553,6 +612,7 @@ impl World {
         s.class = want;
         s.pos = v3(spot.x, spot.y, spot.z);
         s.vy = 0.0;
+        s.chute = false;
         s.crouching = false;
         s.yaw = spot.yaw;
         s.pitch = 0.0;

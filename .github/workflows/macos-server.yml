@@ -27,7 +27,7 @@ jobs:
             target=${pair%%:*}
             rustup target add "$target"
             cargo build --locked --release --manifest-path server/Cargo.toml --bin coastzero-server --target "$target"
-            tar -czf "dist/CoastZero-Server-macOS-${pair##*:}.tar.gz" -C "server/target/$target/release" coastzero-server
+            tar -czf "dist/CoastZero-Server-macOS-${pair##*:}.tar.gz" -C "server/target/$target/release" coastzero-server -C "$PWD" LICENSE
           done
       - name: Add to release
         if: startsWith(github.ref, 'refs/tags/')

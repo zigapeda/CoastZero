@@ -10,6 +10,8 @@ class Canvas:
 		hud.paint(self)
 
 
+const BOARD_WIDTH := 520.0
+
 var game: Game
 var menu_open := false
 var _canvas: Canvas
@@ -92,7 +94,10 @@ func paint(c: Control) -> void:
 	var s := game.latest
 	var me := game.me
 	if game._map_open:
-		_deploy(c, size, s, me)
+		if game.overview:
+			_overview(c, size, s)
+		else:
+			_deploy(c, size, s, me)
 		_objectives(c, size, s)
 		_team(c)
 		return
@@ -119,9 +124,11 @@ func paint(c: Control) -> void:
 		var screen_angle := -PI / 2.0 - angle
 		c.draw_arc(mid, 90.0, screen_angle - 0.35, screen_angle + 0.35, 12, Color(1.0, 0.15, 0.1, minf(1.0, game.damage_t)), 9.0)
 
-	if game.banner_t > 0.0:
+	if game.banner_t > 0.0 and s.phase == 0:
 		_text(c, Vector2(mid.x, size.y * 0.24), game.banner, 26, game.banner_color, HORIZONTAL_ALIGNMENT_CENTER)
 	_revive_hint(c, size, me)
+	if game.gliding():
+		_text(c, Vector2(mid.x, size.y * 0.66), "Fallschirm – mit WASD lenken", 20, Color(0.7, 0.9, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
 	var reach := game.vehicle_in_reach()
 	if reach >= 0:
 		var label: String = Game.VEHICLE_NAMES[s.vehicles[reach].type]
@@ -144,12 +151,13 @@ func paint(c: Control) -> void:
 	if s.phase != 0:
 		c.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45))
 		var won: bool = s.phase == 1
-		_text(c, Vector2(mid.x, size.y * 0.38), "SIEG" if won else "NIEDERLAGE", 72, Color(0.6, 0.9, 1.0) if won else Color(1.0, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
-		_text(c, Vector2(mid.x, size.y * 0.38 + 44), "Alle Ziele sind genommen." if won else "Der Angriff ist gescheitert.", 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-		_text(c, Vector2(mid.x, size.y * 0.38 + 84), "Enter – neue Runde (automatisch in %d s)" % s.restart_in, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-		_scoreboard(c, Vector2(mid.x - 200, size.y * 0.38 + 130))
+		_text(c, Vector2(mid.x, size.y * 0.17), "SIEG" if won else "NIEDERLAGE", 72, Color(0.6, 0.9, 1.0) if won else Color(1.0, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.17 + 44), "Alle Ziele sind genommen." if won else "Der Angriff ist gescheitert.", 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.17 + 84), "Als Nächstes: %s" % game.next_round_text(), 22, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.17 + 114), "Enter – weiter (automatisch in %d s)" % s.restart_in, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		_scoreboard(c, Vector2(mid.x - BOARD_WIDTH / 2.0 + 16, size.y * 0.17 + 160))
 	elif Input.is_physical_key_pressed(KEY_TAB):
-		_scoreboard(c, Vector2(mid.x - 200, size.y * 0.25))
+		_scoreboard(c, Vector2(mid.x - BOARD_WIDTH / 2.0 + 16, size.y * 0.25))
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.autopilot == null and not menu_open and s.phase == 0:
 		_text(c, Vector2(mid.x, size.y * 0.6), "Klicken, um zu steuern · Esc öffnet das Menü", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -308,6 +316,43 @@ func _damage_numbers(c: Control) -> void:
 const SPAWN_RADIUS := 15.0
 
 
+func _map_allies(c: Control, s: Dictionary) -> void:
+	for id: int in game.roster:
+		var e: Dictionary = s.entities.get(id, {})
+		if id == game.my_id or e.is_empty() or not (e.alive or e.down):
+			continue
+		var p := _screen(c, e.pos)
+		c.draw_circle(p, 5.0, Color(0.4, 0.75, 1.0) if e.alive else Color(1.0, 0.45, 0.4))
+		_text(c, p + Vector2(0, -8), game.roster[id].name, 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Übersichtskarte (M): Ziele, Verbündete, Fahrzeuge, aufgeklärte Gegner und der eigene Standort.
+func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
+	for id: int in s.vehicles:
+		var v: Dictionary = s.vehicles[id]
+		if v.alive and v.type < Game.FLAK and not game.enemy_vehicle(v):
+			var p := _screen(c, v.pos)
+			c.draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color(0.85, 0.9, 0.8))
+			_text(c, p + Vector2(0, 18), Game.VEHICLE_NAMES[v.type], 12, Color(0.85, 0.9, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
+	for i in game.level.objectives.size():
+		var o: Dictionary = game.level.objectives[i]
+		var p := _screen(c, Vector3(o.x, 0, o.z))
+		var color := Color(0.3, 0.6, 1.0) if game.goal_done(i) else Color(1.0, 0.4, 0.32)
+		# Der Kreis zeigt die Einnahmezone.
+		c.draw_arc(p, p.distance_to(_screen(c, Vector3(o.x + o.radius, 0, o.z))), 0, TAU, 48, color, 3.0 if game.goal_open(i) else 1.5, true)
+		_text(c, p + Vector2(0, 7), game.level.labels[i], 20, color.lightened(0.5), HORIZONTAL_ALIGNMENT_CENTER)
+	_map_allies(c, s)
+	for e: Dictionary in s.entities.values():
+		if e.bot and e.alive and e.spotted:
+			c.draw_circle(_screen(c, e.pos), 5.0, Color(1.0, 0.25, 0.2))
+	var at := _screen(c, game.my_vehicle().pos if game.me.in_vehicle and not game.my_vehicle().is_empty() else game.predicted_position())
+	var ahead := Vector2(-sin(game.yaw), -cos(game.yaw))
+	var across := ahead.orthogonal()
+	c.draw_colored_polygon(PackedVector2Array([at + ahead * 14.0, at - ahead * 8.0 + across * 8.0, at - ahead * 4.0, at - ahead * 8.0 - across * 8.0]), Color(1.0, 0.9, 0.3))
+	_text(c, at + Vector2(0, -18), "Du", 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2(size.x / 2.0, size.y - 22), "%s · M schließt die Karte" % game.level.title(), 18, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+
+
 ## Einstiegskarte: Verbündete, offene Ziele und wählbare Punkte.
 func _deploy(c: Control, size: Vector2, s: Dictionary, me: Dictionary) -> void:
 	for i in game.level.objectives.size():
@@ -317,13 +362,7 @@ func _deploy(c: Control, size: Vector2, s: Dictionary, me: Dictionary) -> void:
 		var p := _screen(c, Vector3(o.x, 0, o.z))
 		c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 0), p + Vector2(0, 9), p + Vector2(-8, 0)]), Color(1.0, 0.45, 0.35))
 		_text(c, p + Vector2(0, 26), "%s %s" % [game.level.labels[i], o.name], 14, Color(1.0, 0.75, 0.65), HORIZONTAL_ALIGNMENT_CENTER)
-	for id: int in game.roster:
-		var e: Dictionary = s.entities.get(id, {})
-		if id == game.my_id or e.is_empty() or not (e.alive or e.down):
-			continue
-		var p := _screen(c, e.pos)
-		c.draw_circle(p, 5.0, Color(0.4, 0.75, 1.0) if e.alive else Color(1.0, 0.45, 0.4))
-		_text(c, p + Vector2(0, -8), game.roster[id].name, 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_map_allies(c, s)
 	var hover := spawn_at(c.get_local_mouse_position())
 	for point in game.spawn_points():
 		var p := _screen(c, point.pos)
@@ -436,15 +475,36 @@ func _goal_marker(c: Control, size: Vector2, i: int) -> void:
 	_text(c, p + Vector2(0, 26), "%s · %d m" % [game.level.labels[i], meters], 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 
 
+## Meiste Abschüsse zuerst, bei Gleichstand weniger Ausfälle.
+static func ranking(roster: Dictionary) -> Array:
+	var ids := roster.keys()
+	ids.sort_custom(func(a: int, b: int) -> bool:
+		var p: Dictionary = roster[a]
+		var q: Dictionary = roster[b]
+		if p.kills != q.kills:
+			return p.kills > q.kills
+		return p.deaths < q.deaths if p.deaths != q.deaths else a < b)
+	return ids
+
+
 func _scoreboard(c: Control, at: Vector2) -> void:
-	c.draw_rect(Rect2(at - Vector2(16, 24), Vector2(432, 40 + game.roster.size() * 24)), Color(0, 0, 0, 0.6))
-	_text(c, at, "Team", 16, Color(0.8, 0.8, 0.8))
-	_text(c, at + Vector2(280, 0), "Gegner", 16, Color(0.8, 0.8, 0.8))
-	_text(c, at + Vector2(360, 0), "Ausfälle", 16, Color(0.8, 0.8, 0.8))
-	var y := 26.0
-	for id: int in game.roster:
+	# Auch 16 Personen sollen unter die Überschrift passen.
+	var row := minf(28.0, (c.size.y - at.y - 50.0) / maxi(1, game.roster.size()))
+	var head := Color(0.8, 0.8, 0.8)
+	c.draw_rect(Rect2(at - Vector2(16, 24), Vector2(BOARD_WIDTH, 40 + game.roster.size() * row)), Color(0, 0, 0, 0.6))
+	_text(c, at + Vector2(40, 0), "Name", 16, head)
+	_text(c, at + Vector2(400, 0), "Abschüsse", 16, head, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(c, at + Vector2(488, 0), "Ausfälle", 16, head, HORIZONTAL_ALIGNMENT_RIGHT)
+	var y := row
+	var place := 0
+	for id: int in ranking(game.roster):
 		var p: Dictionary = game.roster[id]
-		_text(c, at + Vector2(0, y), "%s (%s)" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 3)]], 17)
-		_text(c, at + Vector2(280, y), str(p.kills), 17)
-		_text(c, at + Vector2(360, y), str(p.deaths), 17)
-		y += 24
+		place += 1
+		if id == game.my_id:
+			c.draw_rect(Rect2(at.x - 16, at.y + y - row * 0.7, BOARD_WIDTH, row), Color(1, 1, 1, 0.14))
+		var color := Color(1.0, 0.85, 0.3) if place == 1 and p.kills > 0 else Color.WHITE
+		_text(c, at + Vector2(24, y), "%d." % place, 17, color, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, at + Vector2(40, y), "%s (%s)" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 3)]], 17, color)
+		_text(c, at + Vector2(400, y), str(p.kills), 17, color, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, at + Vector2(488, y), str(p.deaths), 17, color, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += row

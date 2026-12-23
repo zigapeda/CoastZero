@@ -89,12 +89,12 @@ func _ready() -> void:
 		"flugplatz":
 			_steps = [["join", 1], ["shot", "40_basis"],
 				["board", 2],
-				["drive", {"buttons": UP, "secs": 4.0, "yaw": -1.57, "min_alt": 12.0, "name": "Hubschrauber steigt"}], ["leave"],
+				["drive", {"buttons": UP, "secs": 4.0, "yaw": -1.57, "min_alt": 12.0, "name": "Hubschrauber steigt"}], ["leave"], ["glide"],
 				["assault", 0], ["shot", "44_flak"], ["board", 4],
-				["drive", {"buttons": FIRE, "secs": 2.0, "yaw": 0.6, "pitch": 0.5, "name": "Flak feuert"}], ["shot", "48_flakschuetze"], ["leave"], ["assault", 1], ["shot", "45_lager"],
+				["drive", {"buttons": FIRE, "secs": 2.0, "yaw": 0.6, "pitch": 0.5, "name": "Flak feuert"}], ["shot", "48_flakschuetze"], ["leave"], ["assault", 1], ["overview", "62_karte"], ["shot", "45_lager"],
 				["assault", 2], ["shot", "46_rollfeld"], ["board", 3], ["shot", "41_startbahn"],
 				["drive", {"buttons": FWD, "secs": 5.0, "yaw": 0.0, "pitch": 0.3, "min_alt": 12.0, "min_move": 80.0, "name": "Flugzeug startet"}],
-				["shot", "42_luftbild"], ["leave"], ["assault", 3], ["shot", "47_hoehe"], ["phase", 1], ["restart"]]
+				["shot", "42_luftbild"], ["leave"], ["glide"], ["assault", 3], ["shot", "47_hoehe"], ["phase", 1], ["shot", "49_sieg"], ["restart"]]
 		"flug":
 			# Maus bis zum Anschlag: Die Kamera muss trotzdem hinter und über dem Flugzeug bleiben.
 			_steps = [["join", 1], ["board", 3],
@@ -112,6 +112,9 @@ func _ready() -> void:
 		"silo":
 			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_talposten"], ["assault", 1], ["shot", "42_nordkehre"],
 				["assault", 2], ["shot", "43_antennenfeld"], ["assault", 3], ["shot", "44_bunkertor"], ["assault", 4], ["shot", "45_leitstand"], ["phase", 1], ["restart"]]
+		"siloback":
+			_steps = [["join", 1], ["level", "silo", true], ["shot", "80_silokammer"], ["assault", 0], ["shot", "81_leitstand"], ["assault", 1], ["assault", 2],
+				["assault", 3], ["assault", 4], ["shot", "82_talposten"], ["phase", 1], ["restart"]]
 		"frei":
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
@@ -126,6 +129,17 @@ func _ready() -> void:
 				["go", -16.0, 37.5, 1], ["go", -16.0, 28.4, 2], ["go", -13.4, 28.4, 2], ["look", 8.0, 5.0, 25.0], ["shot", "43_oben"],
 				["go", -8.0, 28.4, 0],
 				["assault", 2], ["shot", "44_kirche"], ["phase", 1], ["restart"]]
+		"stadtback":
+			_steps = [["join", 1], ["level", "stadt", true], ["shot", "83_stuetzpunkt_nord"], ["assault", 0], ["shot", "84_kirche"], ["assault", 1], ["assault", 2],
+				["shot", "85_markthalle"], ["phase", 1], ["restart"]]
+		"wechsel":
+			# Küste vom Festland aus gewinnen, danach geht es auf der nächsten Map weiter.
+			_steps = [["join", 1], ["level", "coast", true], ["shot", "70_festland"], ["board", 1],
+				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"],
+				["assault", 0], ["shot", "71_ostbunker"], ["assault", 1], ["assault", 2], ["phase", 1], ["shot", "72_sieg"], ["restart"],
+				["level", "flusstal", true], ["shot", "73_nordostbasis"], ["board", 2],
+				["drive", {"buttons": UP, "secs": 3.0, "yaw": 1.57, "min_alt": 8.0, "name": "Hubschrauber steigt"}], ["leave"], ["glide"],
+				["assault", 0], ["shot", "74_depot"]]
 		"idle":
 			_steps = [["join", 1], ["idle", 600.0]]
 		"perf":
@@ -168,15 +182,15 @@ func _build_grid() -> void:
 				continue
 			if level.has_floors() and level.blocked(p.x, p.y, level.height(p.x, p.y), 0.75):
 				_astar.set_point_solid(Vector2i(x, z), true)
-				continue
-			for b in level.blocks:
-				if b.overhead:
-					continue
-				var lo: Vector3 = b.min
-				var hi: Vector3 = b.max
-				if p.x + 0.8 > lo.x and p.x - 0.8 < hi.x and p.y + 0.8 > lo.z and p.y - 0.8 < hi.z:
-					_astar.set_point_solid(Vector2i(x, z), true)
-					break
+	# Je Quader nur die Zellen darunter; alle Paare zu prüfen dauert auf großen Maps Sekunden.
+	for b in level.blocks:
+		if b.overhead:
+			continue
+		var lo: Vector2 = (Vector2(b.min.x, b.min.z) - Vector2(0.8, 0.8) - _astar.offset) / 2.0
+		var hi: Vector2 = (Vector2(b.max.x, b.max.z) + Vector2(0.8, 0.8) - _astar.offset) / 2.0
+		for x in range(maxi(0, floori(lo.x) + 1), mini(w, ceili(hi.x))):
+			for z in range(maxi(0, floori(lo.y) + 1), mini(h, ceili(hi.y))):
+				_astar.set_point_solid(Vector2i(x, z), true)
 
 
 func _cell(p: Vector2) -> Vector2i:
@@ -395,6 +409,35 @@ func _run_step(step: Array) -> bool:
 				_game.press("use")
 				_cool = 0.8
 			return false
+		"overview":
+			if not _game.overview and not _data.has("photo"):
+				_game.toggle_overview()
+			if _t < 0.5:
+				return false
+			if not _data.has("photo"):
+				_data.photo = true
+				_check(_game.overview and _game.camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "Übersichtskarte offen")
+				_screenshot(step[1])
+			if _t < 0.8:
+				return false
+			_game.overview = false
+			return true
+		"glide":
+			# Mit dem Fallschirm nach vorn steuern, bis der Boden erreicht ist.
+			if not _data.has("top"):
+				_data.top = me.pos.y
+				_data.start = me.pos
+				_data.fixes = _game.stats.corrections
+				_check(_game.gliding(), "Fallschirm offen in %.0f m" % me.pos.y)
+			_data.buttons = FWD
+			if _game.gliding():
+				if _t > 0.8 and not _data.has("photo"):
+					_data.photo = true
+					_game.pitch = 1.0
+					_screenshot("61_fallschirm")
+				return false
+			_check(me.alive and _game.stats.corrections == _data.fixes and _data.start.distance_to(me.pos) > 5.0, "Gelandet nach %.1f s, Korrekturen %d" % [_t, _game.stats.corrections - int(_data.fixes)])
+			return true
 		"drive":
 			return _move_vehicle_done(step[1])
 		"camera":
@@ -433,6 +476,15 @@ func _run_step(step: Array) -> bool:
 				_game.press("restart")
 				_cool = 1.0
 			return false
+		"level":
+			if _t < 1.0:
+				return false
+			var base := _game.level.base_center()
+			var at := Vector2(me.pos.x, me.pos.z)
+			_check(_game.level.id == step[1] and _game.level.reversed == step[2] and at.distance_to(base) < 20.0, "Start auf %s, %s" % [_game.level.title(), _game.level.start_side()])
+			_path = PackedVector2Array()
+			_build_grid()
+			return true
 		"get_hurt":
 			if me.hp < 75:
 				_hurt_hp = me.hp

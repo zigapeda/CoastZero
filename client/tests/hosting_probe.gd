@@ -16,7 +16,7 @@ func _run() -> void:
 
 	var menu: Node = load("res://menu.tscn").instantiate()
 	root.add_child(menu)
-	await menu._start_host("flusstal", "free")
+	await menu._start_host("flusstal:back,coast:once", "free")
 	if menu._game == null:
 		_fail(menu._message.text)
 		return

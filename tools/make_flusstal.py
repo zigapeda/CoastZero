@@ -282,6 +282,11 @@ GUARDS = [
     [(350, 241), (342, 252), (358, 254), (366, 245), (350, 222), (350, 268), (366, 270), (346, 208), (380, 254), (402, 240), (402, 270), (345, 276)],
 ]
 VEHICLES = [(1, 140, 632, 0), (1, 200, 628, -90), (2, 280, 664, 0)]
+# Gegenrichtung: Start in der roten Basis, Nachschub der Verteidiger je Ziel von der anderen Seite
+REV_SPAWNS = [(540, 182), (540, 192), (548, 178), (548, 196), (556, 182), (556, 192), (564, 178), (564, 196)]
+REV_BOTSPAWNS = [[(250, 625), (200, 612)], [(262, 445), (310, 500)], [(130, 325), (190, 475)], [(425, 480), (600, 470)], [(300, 150), (255, 200)]]
+REV_VEHICLES = [("vehicle", 1, 480, 187, 90), ("vehicle", 1, 500, 187, 90), ("vehicle", 2, 498, 134, 90),
+                ("botvehicle", 1, 330, 190, -90), ("botvehicle", 2, 375, 196, -90)]
 
 # Bauplätze ebnen, sonst schweben oder versinken Häuser am Hang
 for x, z, w, d, h, mat in boxes:
@@ -400,9 +405,12 @@ for i in range(len(OBJ)):
     out += [f"spawn {i} {num(x)} {num(z)} {yaw((x, z), objs[i])}" for x, z in (W(*p) for p in SPAWNS[i])]
     out += [f"botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in BOTSPAWNS[i])]
     out += [f"guard {i} {num(x)} {num(z)} {yaw((x, z), middle)}" for x, z in (W(*p) for p in GUARDS[i])]
-out += [f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in VEHICLES]
-out.append("botvehicle 1 36 99 90")
-out.append("botvehicle 2 42 89 90")
+    out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in REV_BOTSPAWNS[i])]
+out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), objs[-1])}" for x, z in (W(*p) for p in REV_SPAWNS)]
+out += [f"fwd vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in VEHICLES]
+out += [f"rev {art} {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for art, k, px, py, a in REV_VEHICLES]
+out.append("fwd botvehicle 1 36 99 90")
+out.append("fwd botvehicle 2 42 89 90")
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "flusstal.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")

@@ -712,7 +712,8 @@ func _props(scenery: Node3D) -> void:
 	for p in level.props:
 		var y := level.height(p.x, p.z)
 		var at := Models.pivot(scenery, Vector3(p.x, y, p.z))
-		var flag := "flag_ours" if p.team == 0 else "flag_theirs"
+		# Die Basen wechseln mit der Richtung den Besitzer.
+		var flag := "flag_ours" if (p.team == 0) != level.reversed else "flag_theirs"
 		match p.kind:
 			"tower":
 				Models.box(at, Vector3(4.4, 0.3, 4.4), Vector3(0, 5.0, 0), "wood")

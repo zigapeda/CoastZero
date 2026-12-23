@@ -178,8 +178,8 @@ impl World {
         s.hp = 0.0;
         s.alive = false;
         s.deaths = s.deaths.saturating_add(1);
-        s.respawn_t = if s.bot.is_some() { 12.0 } else { RESPAWN_SECS };
-        s.down_t = if s.human.is_some() { DOWN_SECS } else { 0.0 };
+        s.respawn_t = if s.bot.is_some() { BOT_DOWN_SECS } else { RESPAWN_SECS };
+        s.down_t = if s.bot.is_some() { BOT_DOWN_SECS } else { DOWN_SECS };
         let (id, pos) = (s.id, s.pos);
         if let Some(a) = self.index_of(attacker) {
             if self.soldiers[a].team != self.soldiers[i].team {

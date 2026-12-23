@@ -50,6 +50,8 @@ if [ "$exports" != macos ]; then
 	rm -rf build/windows/* build/linux/*
 	export_client Windows build/windows/CoastZero.exe build/export-windows.log
 	export_client Linux build/linux/CoastZero.x86_64 build/export-linux.log
+	cp LICENSE build/windows/
+	cp LICENSE build/linux/
 	rm -f build/CoastZero-Windows.tmp.zip
 	(cd build/windows && zip -qr ../CoastZero-Windows.tmp.zip .)
 	mv build/CoastZero-Windows.tmp.zip build/CoastZero-Windows.zip
@@ -62,6 +64,7 @@ fi
 if [ "$exports" != windows-linux ]; then
 	rm -rf build/macos/*
 	export_client macOS build/macos/CoastZero.zip build/export-macos.log
+	zip -qj build/macos/CoastZero.zip LICENSE
 	(cd build/macos && unzip -q CoastZero.zip)
 	cp "build/macos/Coast Zero.app/Contents/Resources/Coast Zero.pck" build/CoastZero-4.8-macOS.pck
 fi

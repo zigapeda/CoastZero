@@ -118,6 +118,23 @@ func _run() -> void:
 	await _tap(KEY_R)
 	_check(float(game.me.reload) > 0.0, "R lädt nach")
 
+	await _wait(2.5)
+	ammo = game.me.ammo
+	var heading: float = game.yaw
+	await _tap(KEY_M)
+	await _wait(0.2)
+	_check(game.overview and game.camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "M öffnet die Karte")
+	var nudge := InputEventMouseMotion.new()
+	nudge.screen_relative = Vector2(60, 0)
+	game._unhandled_input(nudge)
+	_button(MOUSE_BUTTON_LEFT, true)
+	await _wait(0.3)
+	_button(MOUSE_BUTTON_LEFT, false)
+	_check(game.yaw == heading and int(game.me.ammo) == ammo, "auf der Karte wird weder gezielt noch geschossen")
+	await _tap(KEY_M)
+	await _wait(0.2)
+	_check(not game.overview and game.camera.projection == Camera3D.PROJECTION_PERSPECTIVE, "M schließt sie wieder")
+
 	# Befund aus dem Review: Feuer halten, Menü öffnen, loslassen, weiterspielen.
 	await _wait(3.0)
 	_button(MOUSE_BUTTON_LEFT, true)
