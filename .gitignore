@@ -9,3 +9,6 @@ build/
 .env.*
 !.env.example
 client/host_bins/
+
+# Python-Zwischenspeicher der Map-Werkzeuge
+__pycache__/
