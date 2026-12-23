@@ -2185,6 +2185,72 @@ fn stadt_bots_stay_on_their_floor_while_fighting() {
     assert!(upstairs > 60, "kaum Gefechte in oberen Etagen: {upstairs}");
 }
 
+fn mg_nests(w: &World) -> Vec<usize> {
+    (0..w.vehicles.len()).filter(|k| w.vehicles[*k].kind == vehicles::KIND_MG).collect()
+}
+
+/// Je Einnahmepunkt ein MG im Kreis: einsteigen, treffen, nach hinten wieder aussteigen.
+#[test]
+fn stadt_every_objective_has_a_working_mg_nest() {
+    let mut w = world(stadt());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let nests = mg_nests(&w);
+    assert_eq!(nests.len(), w.level.objectives.len());
+    for (stage, k) in nests.into_iter().enumerate() {
+        let (at, o) = (w.vehicles[k].pos, w.level.objectives[stage].clone());
+        assert!((at.x - o.x).hypot(at.z - o.z) < o.radius, "{} liegt außerhalb", o.name);
+        // Aus der Etage darüber geht es nicht.
+        let i = p.i(&w);
+        w.soldiers[i].pos = at.add(v3(0.0, 3.25, 0.0));
+        assert!(!w.board_vehicle(i, k));
+        p.place(&mut w, at.x, at.z - 1.4);
+        assert!(w.board_vehicle(i, k), "{}: kein Einstieg", o.name);
+        let target = add_bot_at(&mut w, at.x, at.z + 4.8);
+        let chest = w.soldiers[target].chest();
+        let (yaw, pitch) = yaw_pitch_to(at.add(v3(0.0, vehicles::muzzle_height(vehicles::KIND_MG), 0.0)), chest);
+        (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (yaw, pitch, BTN_FIRE);
+        p.run(&mut w, 45);
+        assert!(!w.soldiers[target].alive, "{}: über die Säcke hinweg nicht getroffen", o.name);
+        p.cmd.buttons = 0;
+        p.run(&mut w, 1);
+        assert!(w.exit_vehicle(i));
+        let out = p.me(&w).pos;
+        assert!(out.z < at.z && !w.level.overlaps_at(out.x, out.z, out.y, BODY_HALF), "{}: Ausstieg {out:?}", o.name);
+        // Der Weg hinaus ist frei, nach vorn halten die Säcke auf.
+        assert!(w.level.walk_clear(out, out.x, out.z - 1.5).is_some());
+        assert!(w.level.walk_clear(at, at.x, at.z + 2.5).is_none());
+    }
+}
+
+/// Verteidiger bemannen das MG selbst und schießen damit auf Angreifer.
+#[test]
+fn stadt_bots_man_the_mg_nest_of_their_objective() {
+    for stage in 0..3 {
+        let mut w = world(Config { bots: 15, difficulty: 1, ..stadt() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        w.round.stage = stage;
+        w.spawn_all_bots();
+        p.place(&mut w, 0.0, 100.0);
+        let k = mg_nests(&w)[stage];
+        let gunner = (0..30 * 60).find_map(|_| {
+            p.run(&mut w, 1);
+            w.vehicles[k].seats[0]
+        });
+        let gunner = gunner.unwrap_or_else(|| panic!("Ziel {stage}: MG bleibt leer"));
+        let at = w.vehicles[k].pos;
+        p.place(&mut w, at.x, at.z + 4.8);
+        let mut shots = 0;
+        for _ in 0..30 * 12 {
+            // Granaten und Scharfschützen dürfen das Ziel nicht vorzeitig ausschalten.
+            let me = p.i(&w);
+            w.soldiers[me].hp = 1000.0;
+            p.run(&mut w, 1);
+            shots += (w.vehicles[k].seats[0] == Some(gunner) && w.vehicles[k].cooldown > 0.05) as u32;
+        }
+        assert!(shots > 20, "Ziel {stage}: nur {shots} Schüsse");
+    }
+}
+
 #[test]
 fn stadt_bots_reach_the_market_hall() {
     stadt_bots_reach_their_posts(0);

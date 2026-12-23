@@ -16,10 +16,13 @@ const GADGET_MAX := [[2, 1], [2, 1], [0, 2], [0, 2]]
 const FLAK := 4
 const CANNON := 5
 const AA := 6
-const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak", "Festgeschütz", "Flak"]
-const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4, 1.5, 1.5]
+const MG := 7
+## Neigung der MG-Stellung (wie im Server).
+const MG_ARC := Vector2(-0.5, 0.9)
+const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak", "Festgeschütz", "Flak", "MG"]
+const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4, 1.5, 1.5, 0.6]
 const VEHICLE_CAM := [11.0, 10.0, 12.0, 14.0, 3.2]
-const MUZZLE_HEIGHT := [2.0, 2.2, 0.4, 1.0, 0.9, 1.7, 1.7]
+const MUZZLE_HEIGHT := [2.0, 2.2, 0.4, 1.0, 0.9, 1.7, 1.7, 1.25]
 
 const EV_SHOT := 1
 const EV_HIT := 2
@@ -908,6 +911,12 @@ func _update_vehicles(delta: float) -> void:
 		_smoke_vehicle(id, now, delta)
 		var body: Node3D = node.get_node("Body")
 		match b.type:
+			MG:
+				# Der eigene Schütze sieht das MG ohne Verzögerung der Maus folgen.
+				var own_gun: bool = me.in_vehicle and me.vehicle == id
+				var mg: Node3D = body.get_node("Turret")
+				mg.rotation.y = (yaw if own_gun else lerp_angle(a.turret, b.turret, t)) - node.rotation.y
+				(mg.get_node("Gun") as Node3D).rotation.x = clampf(pitch, MG_ARC.x, MG_ARC.y) if own_gun else lerp_angle(a.pitch, b.pitch, t)
 			1, FLAK, CANNON, AA:
 				var turret: Node3D = body.get_node("Turret")
 				turret.rotation.y = lerp_angle(a.turret, b.turret, t) - node.rotation.y
@@ -997,6 +1006,8 @@ func aim_ray() -> Array:
 		dir = dir_from(v.turret, clampf(pitch, -0.2, 0.45))
 	elif v.type == FLAK:
 		dir = dir_from(v.turret, clampf(pitch, -0.12, 1.4))
+	elif v.type == MG:
+		dir = dir_from(yaw, clampf(pitch, MG_ARC.x, MG_ARC.y))
 	elif v.type >= CANNON:
 		dir = dir_from(v.turret, v.pitch)
 	elif v.type == 3:
@@ -1091,7 +1102,11 @@ func _update_camera(delta: float) -> void:
 		var center := vehicle_position(me.vehicle)
 		if center == Vector3.INF:
 			center = v.pos
-		if v.type >= CANNON:
+		if v.type == MG:
+			# Über das Gehäuse hinweg; die Kamera kippt mit dem MG.
+			pitch = clampf(pitch, MG_ARC.x, MG_ARC.y)
+			camera.position = center + Vector3(0, MUZZLE_HEIGHT[MG], 0) + Basis.from_euler(Vector3(pitch, yaw, 0)) * Vector3(0, 0.34, 0.8)
+		elif v.type >= CANNON:
 			camera.position = center + Vector3(0, 2.2, 0)
 		else:
 			var dir := dir_from(yaw, pitch)
@@ -1304,7 +1319,7 @@ func vehicle_in_reach() -> int:
 		if not v.alive or latest.entities.get(v.driver, {}).get("bot", false):
 			continue
 		var d := Vector2(v.pos.x - _pred.x, v.pos.z - _pred.y).length() - float(VEHICLE_RADIUS[v.type])
-		if d <= 2.2 and d < nearest and absf(v.pos.y - me.pos.y) < 3.5:
+		if d <= 2.2 and d < nearest and absf(v.pos.y - me.pos.y) < (1.5 if v.type == MG else 3.5):
 			best = id
 			nearest = d
 	return best

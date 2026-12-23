@@ -3,7 +3,7 @@ extends SceneTree
 ## begehbaren Stellen müssen in beiden etwa gleich weit kommen.
 ## Aufruf: Godot --headless --path client --script res://tests/wall_probe.gd -- [MAP]
 
-const MATS := ["FACADE", "SLAB", "TILE", "STEP", "TOOTH", "HEDGEHOG", "RUBBLE", "HOUSE", "BRICK", "STONE", "STALL", "SANDBAG", "WRECK"]
+const MATS := ["FACADE", "SLAB", "TILE", "STEP", "TOOTH", "HEDGEHOG", "RUBBLE", "HOUSE", "BRICK", "STONE", "STALL", "SANDBAG", "WRECK", "NEST", "POST"]
 
 
 func _init() -> void:
