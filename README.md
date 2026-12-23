@@ -167,9 +167,10 @@ Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level 
 | Taste | Wirkung |
 |---|---|
 | WASD, Shift | laufen, sprinten |
-| Leertaste, C oder Strg halten | springen, ducken (halbes Tempo) |
+| Leertaste, Strg halten | springen (auch durch offene Fenster), ducken (halbes Tempo) |
+| C | hinlegen und wieder aufstehen; auch Leertaste, Strg oder Shift lassen aufstehen. Im Liegen kriecht man (25 % Gehtempo), ist schwerer zu treffen und schießt ruhiger. |
 | Maus, linke Taste | umsehen, schießen |
-| rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Mit Zielfernrohr sind Laufen und Springen gesperrt. |
+| rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Der Karabiner hat ein Zielfernrohr mit kleinem Zoom. Mit dem Scharfschützengewehr geht es nur ganz langsam voran (25 % Gehtempo), das Bild wackelt dabei, und Springen ist gesperrt. |
 | E | ein-/aussteigen (in der Luft: mit dem Fallschirm abspringen, WASD lenkt) |
 | 1 / 2 / 3 / 4 oder Mausrad | Hauptwaffe / Pistole / Ausrüstung 1 / Ausrüstung 2 |
 | Leertaste halten (am Boden) | aufgeben und Einstiegspunkt wählen |
@@ -194,8 +195,22 @@ nur die 3D-Ansicht gröber (mehr Bilder pro Sekunde), Text und Anzeigen bleiben 
 |---|---|---|---|
 | Schütze | Sturmgewehr | Splittergranate (2) | Munitionskiste (1): füllt Magazine und Ausrüstung im Umkreis von 4 m |
 | Scharfschütze | Gewehr mit Zielfernrohr | Claymore (2): zündet, wenn ein Gegner näher als 2,6 m kommt | Bewegungssensor (1): zeigt Gegner im Umkreis von 32 m durch Wände |
-| Sanitäter | Maschinenpistole | Defibrillator: belebt Gefallene ohne Nachschubkosten | Rauchgranate (2): nimmt Bots die Sicht |
-| Mechaniker | Karabiner | Schweißgerät: Schießen halten repariert 8 % je Sekunde | Panzerfaust (2) |
+| Sanitäter | Maschinenpistole | Defibrillator: belebt Gefallene ohne Nachschubkosten | Rauchgranate (2): nimmt Bots die Sicht, raucht erst am Boden |
+| Mechaniker | Karabiner mit kleinem Zielfernrohr | Schweißgerät: Schießen halten repariert 8 % je Sekunde | Panzerfaust (2) |
+
+Jede Waffe hat eine Entfernung, auf die sie vollen Schaden macht; davor und dahinter ist es weniger. Die Anzeige über
+der Munition nennt sie:
+
+| Waffe | voller Schaden | Rückstoß | Durchschlag |
+|---|---|---|---|
+| Maschinenpistole | bis 18 m | gering, unruhig | – |
+| Pistole | bis 15 m | hoch | – |
+| Sturmgewehr | 10–55 m | mittel | 35 % |
+| Karabiner | 35–90 m | sehr gering | 40 % |
+| Scharfschützengewehr | bis 220 m | sehr hoch | 60 % |
+
+Der Rückstoß hebt den Lauf wirklich: mit der Maus gegenhalten, ducken (−25 %) oder hinlegen (−50 %). Durchschlag ist
+der Schaden, der bei der nächsten Person dahinter noch ankommt (höchstens drei Personen); Wände und Fahrzeuge halten jede Kugel auf.
 
 Alle tragen eine Pistole. Verbrauchte Ausrüstung füllt sich nach 25 bis 40 s je Stück von selbst auf.
 Mit gezogenem Schweißgerät zeigen Balken den Zustand der Fahrzeuge in der Nähe. Ab 50 % Schaden

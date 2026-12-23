@@ -324,124 +324,96 @@ static func gun_position(ads_blend: float, recoil: float) -> Vector3:
 	return (hip.lerp(aimed, ads_blend) + Vector3.BACK * recoil * 0.4) * VIEW_SCALE
 
 
+## Mündung der Waffe in der Hand; Maße wie in tools/make_weapons.py.
 static func muzzle_offset(cls: int, slot := 0) -> Vector3:
-	if slot > 0:
-		return Vector3(0, 0.02, -0.26 if slot == 1 else -0.4) * VIEW_SCALE
+	if slot == 1:
+		return Vector3(0, 0.07, -0.22) * VIEW_SCALE
+	if slot > 1:
+		return (LAUNCHER_VIEW + LAUNCHER_TIP) * VIEW_SCALE if cls == 3 and slot == 3 else Vector3(0, 0.02, -0.4) * VIEW_SCALE
 	match cls:
-		1: return Vector3(0, 0.02, -1.02) * VIEW_SCALE
-		2: return Vector3(0, 0.01, -0.38) * VIEW_SCALE
-		3: return Vector3(0, 0.02, -0.55) * VIEW_SCALE
-		_: return Vector3(0, 0.02, -0.67) * VIEW_SCALE
+		1: return Vector3(0, 0.0, -0.98) * VIEW_SCALE
+		2: return Vector3(0, 0.03, -0.4) * VIEW_SCALE
+		3: return Vector3(0, 0.01, -0.5) * VIEW_SCALE
+		_: return Vector3(0, -0.024, -0.56) * VIEW_SCALE
 
 
-## Oberkanten der Kimme und Kornspitze liegen beim Anlegen auf der Kameraachse.
-static func _iron_sights(g: Node3D, front_z: float) -> void:
-	var rear := pivot(g, Vector3(0, SIGHT_HEIGHT, 0.035))
-	box(rear, Vector3(0.052, 0.031, 0.04), Vector3(0, -0.027, 0), "dark")
-	for side: float in [-1.0, 1.0]:
-		box(rear, Vector3(0.018, 0.012, 0.014), Vector3(side * 0.014, -0.006, 0), "dark")
-		box(rear, Vector3(0.003, 0.003, 0.001), Vector3(side * 0.01, -0.004, 0.0075), "white", true)
-	var front := pivot(g, Vector3(0, SIGHT_HEIGHT, front_z))
-	box(front, Vector3(0.027, 0.05, 0.025), Vector3(0, -0.047, 0), "dark")
-	box(front, Vector3(0.007, 0.023, 0.008), Vector3(0, -0.0115, 0), "dark")
-	box(front, Vector3(0.005, 0.007, 0.001), Vector3(0, -0.0035, 0.0045), "fire", true)
+## Modelle aus tools/make_weapons.py: Lauf nach -z, Ursprung am Abzug, Visierlinie auf SIGHT_HEIGHT.
+const GUNS := [
+	preload("res://models/waffen/sturmgewehr.glb"),
+	preload("res://models/waffen/scharfschuetzengewehr.glb"),
+	preload("res://models/waffen/maschinenpistole.glb"),
+	preload("res://models/waffen/karabiner.glb"),
+]
+const PISTOL := preload("res://models/waffen/pistole.glb")
+const LAUNCHER := preload("res://models/waffen/raketenwerfer.glb")
+const ROCKET := preload("res://models/waffen/rakete.glb")
+const GRENADE := preload("res://models/waffen/granate.glb")
+const SMOKE := preload("res://models/waffen/rauchgranate.glb")
+const AMMO := preload("res://models/waffen/munitionskiste.glb")
+const CLAYMORE := preload("res://models/waffen/claymore.glb")
+const SENSOR := preload("res://models/waffen/bewegungsmelder.glb")
+const PADDLE := preload("res://models/waffen/defibrillator.glb")
+const TORCH := preload("res://models/waffen/schweissgeraet.glb")  # aus tools/make_torch.py
+
+
+static func _place(parent: Node3D, scene: PackedScene, at := Vector3.ZERO, size := 1.0) -> Node3D:
+	var n: Node3D = scene.instantiate()
+	n.position = at
+	n.scale = Vector3.ONE * size
+	parent.add_child(n)
+	return n
 
 
 ## Waffenmodell; Ursprung am Abzug.
 static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false, slot := 0) -> Node3D:
 	var g := pivot(parent, at, "Weapon")
 	if slot > 0:
-		_held(g, cls, slot)
-		if first_person:
-			if slot == 1:
-				_iron_sights(g, -0.2)
-			bake(g)
-			g.scale = Vector3.ONE * VIEW_SCALE
-		return g
-	match cls:
-		1:  # Scharfschützengewehr: lang, mit Zielfernrohr
-			box(g, Vector3(0.07, 0.1, 0.7), Vector3(0, 0, -0.1), "wood")
-			box(g, Vector3(0.035, 0.035, 0.6), Vector3(0, 0.02, -0.72), "dark")
-			box(g, Vector3(0.06, 0.06, 0.28), Vector3(0, 0.11, -0.15), "dark")
-		2:  # Sanitäter-MPi: kurz mit Stangenmagazin
-			box(g, Vector3(0.08, 0.11, 0.36), Vector3(0, 0, -0.05), "steel")
-			box(g, Vector3(0.04, 0.04, 0.16), Vector3(0, 0.01, -0.3), "dark")
-			box(g, Vector3(0.05, 0.22, 0.07), Vector3(0, -0.14, -0.08), "dark")
-		3:  # Karabiner: kurz, heller Schaft, gerades Magazin
-			box(g, Vector3(0.08, 0.11, 0.42), Vector3(0, 0, -0.08), "hull")
-			box(g, Vector3(0.045, 0.045, 0.26), Vector3(0, 0.02, -0.42), "dark")
-			box(g, Vector3(0.05, 0.14, 0.08), Vector3(0, -0.11, -0.14), "dark")
-			if not first_person:
-				box(g, Vector3(0.06, 0.08, 0.16), Vector3(0, -0.01, 0.2), "dark")
-		_:
-			box(g, Vector3(0.08, 0.12, 0.55), Vector3(0, 0, -0.1), "dark")
-			box(g, Vector3(0.04, 0.04, 0.3), Vector3(0, 0.02, -0.52), "steel")
-			box(g, Vector3(0.05, 0.16, 0.1), Vector3(0, -0.11, -0.12), "steel")
-			if not first_person:
-				box(g, Vector3(0.07, 0.1, 0.18), Vector3(0, -0.02, 0.26), "wood")
+		_held(g, cls, slot, first_person)
+	else:
+		_place(g, GUNS[cls])
+		if first_person and cls == 0:
+			# Leuchtkorn zwischen den Backen des Korns.
+			box(g, Vector3(0.004, 0.014, 0.004), Vector3(0, SIGHT_HEIGHT - 0.007, -0.29), "fire", true)
 	if first_person:
-		if cls != 1:
-			_iron_sights(g, {2: -0.33, 3: -0.5}.get(cls, -0.59))
 		bake(g)
 		g.scale = Vector3.ONE * VIEW_SCALE
+		# Direkt vor dem Auge immer das volle Netz, nie die vereinfachte Fernstufe.
+		for part: GeometryInstance3D in g.find_children("*", "GeometryInstance3D", true, false):
+			part.lod_bias = 100.0
 	return g
 
 
 ## Pistole oder Ausrüstung in der Hand.
-static func _held(g: Node3D, cls: int, slot: int) -> void:
+static func _held(g: Node3D, cls: int, slot: int, first_person: bool) -> void:
 	if slot == 1:
-		box(g, Vector3(0.05, 0.06, 0.26), Vector3(0, 0.02, -0.1), "dark")
-		box(g, Vector3(0.045, 0.15, 0.07), Vector3(0, -0.07, 0), "wood")
+		_place(g, PISTOL)
 		return
 	# Werfen und Ablegen: verkleinert, damit die Sicht frei bleibt.
-	var small := pivot(g, Vector3(0.03, -0.1, -0.1))
-	small.scale = Vector3.ONE * 0.55
+	var at := Vector3(0.03, -0.1, -0.1)
 	match cls * 2 + slot - 2:
 		0:
-			_grenade(small, "hull")
+			_place(g, GRENADE, at, 0.7)
 		1:
-			_crate(small, 0.4)
+			_place(g, AMMO, at, 0.3)
 		2:
-			_claymore(small)
+			_place(g, CLAYMORE, at, 0.6)
 		3:
-			_sensor(small)
-		4:  # Defibrillator: zwei Paddel
+			_place(g, SENSOR, at, 0.5)
+		4:  # Defibrillator: ein Handgerät je Hand, die Platte zeigt nach vorn
+			# Vor dem Auge mittig statt an der rechten Hüfte wie die Gewehre.
+			var middle := -gun_position(0.0, 0.0).x / VIEW_SCALE if first_person else 0.0
 			for side: float in [-1.0, 1.0]:
-				box(g, Vector3(0.1, 0.14, 0.04), Vector3(side * 0.12, 0, -0.2), "white")
-				box(g, Vector3(0.04, 0.05, 0.12), Vector3(side * 0.12, 0.02, -0.12), "medic")
+				_place(g, PADDLE, Vector3(middle + side * PADDLE_GAP, 0, -0.2)).basis = Basis(Vector3.BACK, -PI / 2) * Basis(Vector3.RIGHT, PI / 2)
 		5:
-			_grenade(small, "white")
-		6:  # Schweißgerät: Griff, Gasflasche, Düse
-			box(g, Vector3(0.05, 0.16, 0.06), Vector3(0, -0.07, 0), "dark")
-			box(g, Vector3(0.09, 0.09, 0.2), Vector3(0, 0.03, -0.05), "enemy")
-			box(g, Vector3(0.03, 0.03, 0.24), Vector3(0, 0.03, -0.26), "steel")
-		7:  # Panzerfaust: Rohr mit Gefechtskopf
-			box(g, Vector3(0.09, 0.09, 0.8), Vector3(0, 0.05, 0.05), "hull")
-			box(g, Vector3(0.15, 0.15, 0.2), Vector3(0, 0.05, -0.42), "wood")
-			box(g, Vector3(0.04, 0.12, 0.05), Vector3(0, -0.05, -0.05), "dark")
-
-
-static func _grenade(p: Node3D, color: String) -> void:
-	box(p, Vector3(0.09, 0.13, 0.09), Vector3.ZERO, color)
-	box(p, Vector3(0.04, 0.05, 0.04), Vector3(0, 0.09, 0), "steel")
-
-
-static func _crate(p: Node3D, f: float) -> void:
-	box(p, Vector3(0.7, 0.4, 0.45) * f, Vector3(0, 0.2, 0) * f, "hull")
-	box(p, Vector3(0.74, 0.08, 0.49) * f, Vector3(0, 0.42, 0) * f, "wood")
-	box(p, Vector3(0.3, 0.14, 0.02) * f, Vector3(0, 0.2, 0.235) * f, "tracer")
-
-
-static func _claymore(p: Node3D) -> void:
-	box(p, Vector3(0.32, 0.18, 0.06), Vector3(0, 0.17, 0), "hull")
-	for side: float in [-1.0, 1.0]:
-		box(p, Vector3(0.02, 0.1, 0.02), Vector3(side * 0.1, 0.05, 0), "dark")
-
-
-static func _sensor(p: Node3D) -> void:
-	box(p, Vector3(0.2, 0.12, 0.2), Vector3(0, 0.06, 0), "dark")
-	box(p, Vector3(0.02, 0.4, 0.02), Vector3(0, 0.3, 0), "steel")
-	box(p, Vector3(0.06, 0.06, 0.06), Vector3(0, 0.5, 0), "fire")
+			_place(g, SMOKE, at, 0.7)
+		6:
+			var torch := _place(g, TORCH, Vector3.ZERO, 1.2)
+			if first_person:  # eingedreht, sonst verdeckt die Flasche die Düse
+				torch.position = Vector3(0.02, -0.05, -0.1)
+				torch.rotation.y = 0.45
+		7:
+			# Auf der rechten Schulter: vor dem Auge läuft das Rohr seitlich am Kopf vorbei.
+			_place(g, LAUNCHER, LAUNCHER_VIEW if first_person else LAUNCHER_AT - WEAPON_AT, 1.0 if first_person else 0.9)
 
 
 ## Was in der Welt liegt oder fliegt; Typen wie in server/src/sim/gear.rs.
@@ -453,9 +425,9 @@ static func device(kind: int, enemy := false) -> Node3D:
 		box(root, Vector3(0.03, 0.7, 0.03), Vector3(0, 0.35, 0), "dark")
 	match kind:
 		0:
-			_grenade(root, "hull")
+			_place(root, GRENADE)
 		1:
-			_grenade(root, "white")
+			_place(root, SMOKE)
 		2:  # Rauchwolke aus mehreren Kugeln, wächst beim Erscheinen
 			for at: Vector3 in [Vector3(0, 1.4, 0), Vector3(2.2, 1.2, 0.6), Vector3(-2.0, 1.3, 0.9), Vector3(0.5, 1.2, -2.2), Vector3(-0.6, 1.1, 2.3), Vector3(0.3, 3.0, 0.2)]:
 				var ball := SphereMesh.new()
@@ -466,15 +438,15 @@ static func device(kind: int, enemy := false) -> Node3D:
 				_instance(root, ball, at, "cloud", true)
 			root.scale = Vector3.ONE * 0.1
 		3:
-			box(root, Vector3(0.12, 0.12, 0.5), Vector3.ZERO, "wood")
-			box(root, Vector3(0.16, 0.16, 0.06), Vector3(0, 0, 0.28), "fire", true)
+			_place(root, ROCKET)
+			box(root, Vector3(0.1, 0.1, 0.08), Vector3(0, 0, 0.28), "fire", true)
 			return root
 		4:
-			_crate(root, 1.3)
+			_place(root, AMMO)
 		5:
-			_claymore(root)
+			_place(root, CLAYMORE)
 		_:
-			_sensor(root)
+			_place(root, SENSOR)
 	bake(root)
 	return root
 
@@ -483,37 +455,44 @@ const SoldierRig := preload("res://scripts/soldier_rig.gd")
 const MEDIC_PACK := preload("res://models/rucksack_medic.glb")
 const ENGINEER_PACK := preload("res://models/rucksack_mechaniker.glb")
 const WEAPON_AT := Vector3(0.12, 1.2, -0.4)
+const PADDLE_GAP := 0.17
+## Werfer vor dem Auge, an der Figur und seine Mündung (im Modell).
+const LAUNCHER_VIEW := Vector3(0.16, 0.0, -0.08)
+const LAUNCHER_AT := Vector3(0.36, 1.45, -0.2)
+const LAUNCHER_TIP := Vector3(0, 0.07, -0.6)
 
 
-## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten an der Rückenlast; Schützen tragen keine.
+## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten am Rucksack (Sanitäter, Mechaniker) und an der Waffe.
 static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true) -> Node3D:
 	var root := Node3D.new()
 	var body := SoldierRig.new()
 	root.add_child(body)
 	body.build(COLORS["enemy"] if bot else null)
 	var gear := pivot(body.upper, Vector3.ZERO, "Gear")
-	if rocket:
-		var tube := cylinder(gear, 0.09, 1.1, Vector3(0.18, 1.35, 0.56), "hull")
-		tube.rotation.z = 0.5
+	if rocket and slot != 3:
+		_place(gear, LAUNCHER, Vector3(0.12, 1.25, 0.66), 0.9).rotation = Vector3(PI / 2, 0, 0.5)
 	match cls:
-		1:  # Umhang
-			box(gear, Vector3(0.62, 0.85, 0.06), Vector3(0, 1.02, 0.41), "hull")
 		2, 3:
 			var pack: Node3D = (MEDIC_PACK if cls == 2 else ENGINEER_PACK).instantiate()
 			pack.scale = Vector3.ONE * 0.72
 			pack.position = Vector3(0, 0.76, 0.38)
 			body.upper.add_child(pack)
 	if armed:
-		weapon(gear, cls, WEAPON_AT, false, slot)
+		body.weapon = pivot(body.upper, Vector3.ZERO, "Weapon")
+		weapon(body.weapon, cls, WEAPON_AT, false, slot)
+		bake(body.weapon)
 	bake(gear)
 	var grip := WEAPON_AT + Vector3(0, -0.05, 0.04)
 	var front := Vector3(-0.02, -0.02, -0.26)
 	if slot == 1:
 		front = Vector3(-0.05, -0.05, 0.0)
 	elif cls == 2 and slot == 2:
-		grip += Vector3(0.12, 0.05, -0.12)
-		front = Vector3(-0.12, 0.0, -0.12)
-	elif slot > 1 and not (cls == 3 and slot == 3):
+		grip += Vector3(PADDLE_GAP, 0.05, -0.12)
+		front = Vector3(-PADDLE_GAP, 0.0, -0.12)
+	elif cls == 3 and slot == 3:
+		grip = LAUNCHER_AT + Vector3(0, -0.11, 0.05)
+		front = LAUNCHER_AT + Vector3(0, -0.11, -0.13) - WEAPON_AT
+	elif slot > 1:
 		front = Vector3(-0.1, -0.06, -0.06)
 	if armed:
 		body.hold(grip, WEAPON_AT + front)

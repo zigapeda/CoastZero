@@ -44,7 +44,11 @@ pub const SWIM_SPRINT: f32 = 4.0;
 pub const BODY_HALF: f32 = 0.4;
 /// Körpergröße für Decken und Stürze; so hohe Stufen steigt man ohne Sprung.
 pub const BODY_HEIGHT: f32 = 1.8;
+/// Mit angezogenen Beinen im Sprung; so passt man durch Fenster (1,5 m).
+pub const TUCK_HEIGHT: f32 = 1.3;
 pub const STEP_UP: f32 = 0.45;
+/// Gehtempo im Zielfernrohr, zusätzlich zum Faktor fürs Zielen.
+pub const SCOPE_PACE: f32 = 0.45;
 /// Von höheren Kanten, etwa Brücken, fällt man, statt hinabzugleiten.
 const MAX_STEP_DOWN: f32 = 0.7;
 const JUMP_SPEED: f32 = 5.5;
@@ -261,9 +265,9 @@ fn overlaps(b: &Block, x: f32, z: f32, half: f32) -> bool {
     x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN
 }
 
-/// Steht der Quader jemandem im Weg, dessen Füße auf Höhe `feet` sind?
-fn obstructs(b: &Block, feet: f32) -> bool {
-    b.max.y > feet + STEP_UP && b.min.y < feet + BODY_HEIGHT - SKIN
+/// Steht der Quader jemandem dieser Größe im Weg, dessen Füße auf Höhe `feet` sind?
+fn obstructs(b: &Block, feet: f32, height: f32) -> bool {
+    b.max.y > feet + STEP_UP && b.min.y < feet + height - SKIN
 }
 
 impl Deck {
@@ -614,7 +618,16 @@ impl Level {
 
     /// Kein Platz zum Stehen auf Höhe `feet`.
     pub fn blocked(&self, x: f32, z: f32, feet: f32, half: f32) -> bool {
-        self.solids.near(x, z).any(|b| obstructs(b, feet) && overlaps(b, x, z, half))
+        self.blocked_for(x, z, feet, half, BODY_HEIGHT)
+    }
+
+    fn blocked_for(&self, x: f32, z: f32, feet: f32, half: f32, height: f32) -> bool {
+        self.solids.near(x, z).any(|b| obstructs(b, feet, height) && overlaps(b, x, z, half))
+    }
+
+    /// Hockt in einer Öffnung, in der man nicht aufrecht stehen kann, etwa im Fenster.
+    pub fn cramped(&self, pos: V3) -> bool {
+        self.blocked(pos.x, pos.z, pos.y, BODY_HALF)
     }
 
     /// Alle Böden übereinander, auf denen man an dieser Stelle stehen kann.
@@ -667,7 +680,7 @@ impl Level {
             }
             let (px, pz) = if a <= l { (a.min(BOAT_PUSH) * across.signum(), 0.0) } else { (0.0, l.min(BOAT_PUSH) * along.signum()) };
             let (s, c) = b.yaw.sin_cos();
-            let (x, z) = self.shift_infantry(pos.x, pos.z, pos.y, c * px + s * pz, c * pz - s * px);
+            let (x, z) = self.shift_infantry(pos.x, pos.z, pos.y, BODY_HEIGHT, c * px + s * pz, c * pz - s * px);
             pos = v3(x, pos.y.max(self.floor_at(x, z, pos.y)), z);
         }
         pos
@@ -746,11 +759,11 @@ impl Level {
     /// Tiefes Wasser sperrt; wer schon drin ist, kommt heraus.
     pub fn slide(&self, x: f32, z: f32, feet: f32, dx: f32, dz: f32, half: f32) -> (f32, f32) {
         let guard = self.grid.is_some() && !self.footprint_deep(x, z, half);
-        self.slide_with(x, z, feet, dx, dz, half, |x, z| guard && self.footprint_deep(x, z, half))
+        self.slide_with(x, z, feet, BODY_HEIGHT, dx, dz, half, |x, z| guard && self.footprint_deep(x, z, half))
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn slide_with(&self, x: f32, z: f32, feet: f32, dx: f32, dz: f32, half: f32, barred: impl Fn(f32, f32) -> bool) -> (f32, f32) {
+    fn slide_with(&self, x: f32, z: f32, feet: f32, height: f32, dx: f32, dz: f32, half: f32, barred: impl Fn(f32, f32) -> bool) -> (f32, f32) {
         let x_old = x;
         let mut x = x + dx;
         if dx != 0.0 {
@@ -760,7 +773,7 @@ impl Level {
                 }
             }
             for b in self.solids.near(x_old, z) {
-                if obstructs(b, feet) && overlaps(b, x, z, half) && !overlaps(b, x_old, z, half) {
+                if obstructs(b, feet, height) && overlaps(b, x, z, half) && !overlaps(b, x_old, z, half) {
                     x = if dx > 0.0 { b.min.x - half } else { b.max.x + half };
                 }
             }
@@ -780,7 +793,7 @@ impl Level {
                 }
             }
             for b in self.solids.near(x_old, z_old) {
-                if obstructs(b, feet) && overlaps(b, x, z, half) && !overlaps(b, x, z_old, half) {
+                if obstructs(b, feet, height) && overlaps(b, x, z, half) && !overlaps(b, x, z_old, half) {
                     z = if dz > 0.0 { b.min.z - half } else { b.max.z + half };
                 }
             }
@@ -808,19 +821,20 @@ impl Level {
     }
 
     /// Ein 30-Hz-Schritt zu Fuß samt Springen, Fallen, Stufen und Decken: (Position, vy).
-    /// `frozen` (Zielfernrohr) sperrt Laufen und Springen, `pace` ist das Tempo (geduckt 0,5).
+    /// `pace` ist das Tempo (geduckt 0,5). In der Luft und in engen Öffnungen zieht man die Beine an.
     #[allow(clippy::too_many_arguments)]
-    pub fn step_foot(&self, pos: V3, mut vy: f32, yaw: f32, buttons: u8, dt: f32, pace: f32, jump: bool, frozen: bool) -> (V3, f32) {
+    pub fn step_foot(&self, pos: V3, mut vy: f32, yaw: f32, buttons: u8, dt: f32, pace: f32, jump: bool) -> (V3, f32) {
+        let height = if vy != 0.0 || self.cramped(pos) { TUCK_HEIGHT } else { BODY_HEIGHT };
         let grounded = vy == 0.0 && pos.y <= self.floor_at(pos.x, pos.z, pos.y) + 0.001;
-        let (mut x, mut z) = if frozen { (pos.x, pos.z) } else { self.move_infantry(pos.x, pos.z, pos.y, yaw, buttons, dt * pace) };
+        let (mut x, mut z) = self.move_sized(pos.x, pos.z, pos.y, height, yaw, buttons, dt * pace);
         let mut floor = self.floor_at(x, z, pos.y);
-        if floor > pos.y && self.blocked(x, z, floor, BODY_HALF) {
+        if floor > pos.y && self.blocked_for(x, z, floor, BODY_HALF, height) {
             // Oben auf der Stufe wäre kein Platz für den Kopf.
             (x, z) = (pos.x, pos.z);
             floor = self.floor_at(x, z, pos.y);
         }
         if grounded {
-            if jump && !frozen && pos.y >= DEEP {
+            if jump && pos.y >= DEEP {
                 vy = JUMP_SPEED;
             } else if pos.y - floor <= if self.solids.boxes.is_empty() { MAX_STEP_DOWN } else { STEP_UP } {
                 return (v3(x, floor, z), 0.0);
@@ -844,6 +858,11 @@ impl Level {
 
     /// Waagerechter Teil eines 30-Hz-Schritts der Fußbewegung von Menschen, auch schwimmend.
     pub fn move_infantry(&self, x: f32, z: f32, feet: f32, yaw: f32, buttons: u8, dt: f32) -> (f32, f32) {
+        self.move_sized(x, z, feet, BODY_HEIGHT, yaw, buttons, dt)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn move_sized(&self, x: f32, z: f32, feet: f32, height: f32, yaw: f32, buttons: u8, dt: f32) -> (f32, f32) {
         let bit = |m: u8| if buttons & m != 0 { 1.0f32 } else { 0.0 };
         let mx = bit(BTN_RIGHT) - bit(BTN_LEFT);
         let mz = bit(BTN_FWD) - bit(BTN_BACK);
@@ -861,13 +880,13 @@ impl Level {
         let step = speed * dt / len;
         let dx = (-s * mz + c * mx) * step;
         let dz = (-c * mz - s * mx) * step;
-        self.shift_infantry(x, z, feet, dx, dz)
+        self.shift_infantry(x, z, feet, height, dx, dz)
     }
 
-    fn shift_infantry(&self, x: f32, z: f32, feet: f32, dx: f32, dz: f32) -> (f32, f32) {
+    fn shift_infantry(&self, x: f32, z: f32, feet: f32, height: f32, dx: f32, dz: f32) -> (f32, f32) {
         // Menschen schwimmen, aber steiler Fels hält auch sie auf.
         let on_rock = self.too_steep(x, z);
-        let (x, z) = self.slide_with(x, z, feet, dx, dz, BODY_HALF, |x, z| !on_rock && self.too_steep(x, z));
+        let (x, z) = self.slide_with(x, z, feet, height, dx, dz, BODY_HALF, |x, z| !on_rock && self.too_steep(x, z));
         (
             x.clamp(self.xmin + BODY_HALF, self.xmax - BODY_HALF),
             z.clamp(self.zmin + BODY_HALF, self.zmax - BODY_HALF),
@@ -916,6 +935,43 @@ impl Level {
             return true;
         }
         self.raycast(a, d.scale(1.0 / len), len) >= len - 0.05
+    }
+
+    /// Fenster: (Mitte auf der Brüstung, Laufrichtung hindurch als Blickwinkel).
+    pub fn windows(&self) -> Vec<(V3, f32)> {
+        let all = &self.solids.boxes;
+        let mut out: Vec<(V3, f32)> = Vec::new();
+        for sill in all {
+            for top in all.iter().filter(|t| (1.45..1.55).contains(&(t.min.y - sill.max.y))) {
+                let (x0, x1) = (sill.min.x.max(top.min.x), sill.max.x.min(top.max.x));
+                let (z0, z1) = (sill.min.z.max(top.min.z), sill.max.z.min(top.max.z));
+                if x1 <= x0 || z1 <= z0 || (x1 - x0).min(z1 - z0) > 0.8 {
+                    continue;
+                }
+                // Brüstung und Sturz laufen oft über mehrere Fenster: die freien Stücke dazwischen suchen.
+                let in_x = x1 - x0 > z1 - z0;
+                let (from, to) = if in_x { (x0, x1) } else { (z0, z1) };
+                let spot = |u: f32| if in_x { v3(u, sill.max.y, (z0 + z1) / 2.0) } else { v3((x0 + x1) / 2.0, sill.max.y, u) };
+                let mut start = None;
+                for k in 0..=((to - from) / 0.05) as i32 + 1 {
+                    let u = from + k as f32 * 0.05;
+                    let at = spot(u);
+                    let free = u < to && !self.blocked_for(at.x, at.z, at.y, BODY_HALF, TUCK_HEIGHT) && self.cramped(at);
+                    match (free, start) {
+                        (true, None) => start = Some(u),
+                        (false, Some(first)) => {
+                            let at = spot((first + u - 0.05) / 2.0);
+                            if u - first > 0.5 && !out.iter().any(|(o, _)| o.sub(at).len() < 0.5) {
+                                out.push((at, if in_x { 0.0 } else { std::f32::consts::FRAC_PI_2 }));
+                            }
+                            start = None;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Referenzbahnen, gegen die der Godot-Client seine Vorhersage prüft.
@@ -975,9 +1031,20 @@ impl Level {
                     yaw = ((seed >> 41) % 628) as f32 / 100.0;
                 }
                 let jump = i % 40 == 20;
-                (pos, vy) = l.step_foot(pos, vy, yaw, buttons, dt, 1.0, jump, false);
+                (pos, vy) = l.step_foot(pos, vy, yaw, buttons, dt, 1.0, jump);
                 pos = l.push_from_boats(&boats, pos);
                 let _ = writeln!(out, "step {yaw} {buttons} {} {} {} {vy} {}", pos.x, pos.z, pos.y, jump as u8);
+            }
+        }
+        // Mit Anlauf durch jedes vierte Fenster, abwechselnd aus beiden Richtungen.
+        for (k, (at, yaw)) in l.windows().into_iter().step_by(4).enumerate() {
+            let yaw = if k % 2 == 0 { yaw } else { yaw + std::f32::consts::PI };
+            let (x, z) = (at.x + yaw.sin() * 2.0, at.z + yaw.cos() * 2.0);
+            let (mut pos, mut vy) = (v3(x, l.floor_at(x, z, at.y - 1.0), z), 0.0f32);
+            let _ = writeln!(out, "start {} {} {}", pos.x, pos.z, pos.y);
+            for i in 0..45 {
+                (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, dt, 1.0, i == 3);
+                let _ = writeln!(out, "step {yaw} {BTN_FWD} {} {} {} {vy} {}", pos.x, pos.z, pos.y, (i == 3) as u8);
             }
         }
         out
@@ -1129,7 +1196,7 @@ mod tests {
                 let (mut pos, mut vy) = (v3(c.x + yaw.sin() * r, flat, c.z + yaw.cos() * r), 0.0);
                 let mut low = flat;
                 for _ in 0..90 {
-                    (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 0.5, false, false);
+                    (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 0.5, false);
                     low = low.min(pos.y);
                     if (pos.x - c.x).hypot(pos.z - c.z) > r && pos.y == flat && low < flat {
                         break;
@@ -1181,7 +1248,7 @@ mod tests {
                     pos = v3(pos.x + yaw.sin(), SWIM_FEET, pos.z + yaw.cos());
                 }
                 for _ in 0..30 * 40 {
-                    (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD | BTN_SPRINT, 1.0 / 30.0, 1.0, false, false);
+                    (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD | BTN_SPRINT, 1.0 / 30.0, 1.0, false);
                     assert!(l.decks.iter().all(|d| d.hull_depth(pos.x, pos.z, BODY_HALF) <= 0.002), "im Rumpf: {pos:?}");
                 }
             }
@@ -1190,7 +1257,7 @@ mod tests {
         let (mut pos, mut vy) = (v3(-18.3, 2.8, 170.0), 0.0);
         for i in 0..300 {
             let yaw = if pos.y > 2.0 && i < 20 { -1.0 } else { 1.0 } * std::f32::consts::FRAC_PI_2;
-            (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false, false);
+            (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);
         }
         assert!(pos.x > -18.0 && pos.y == SWIM_FEET, "{pos:?}");
     }
@@ -1205,7 +1272,7 @@ mod tests {
                 let mut pos = v3(yaw.sin() * 6.0, SWIM_FEET, 120.0 + yaw.cos() * 6.0);
                 let mut vy = 0.0;
                 for _ in 0..200 {
-                    (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD | BTN_SPRINT, 1.0 / 30.0, 1.0, false, false);
+                    (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD | BTN_SPRINT, 1.0 / 30.0, 1.0, false);
                     pos = l.push_from_boats(&[boat], pos);
                     assert!(!boat.contains(pos.x, pos.z, BODY_HALF - 0.01), "im Boot: {pos:?}");
                 }

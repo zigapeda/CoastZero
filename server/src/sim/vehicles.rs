@@ -421,6 +421,7 @@ impl World {
         self.soldiers[i].vehicle = Some((k, seat));
         self.soldiers[i].vy = 0.0;
         self.soldiers[i].chute = false;
+        self.soldiers[i].prone = false;
         // Wer sitzt, ist so niedrig wie ein Hockender.
         self.soldiers[i].crouching = !standing_seat(self.vehicles[k].kind, seat);
         true

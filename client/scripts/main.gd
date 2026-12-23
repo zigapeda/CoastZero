@@ -153,7 +153,7 @@ func _build_menu() -> void:
 	_outline(_message, 6)
 	layout.add_child(_message)
 
-	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · C/Strg ducken\nLinksklick schießen · Rechts halten zum Zielen (Scharfschütze steht still)\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · F1–F4 Klasse\nE ein-/aussteigen · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
+	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · Strg ducken · C hinlegen\nLinksklick schießen · Rechts halten zum Zielen\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · F1–F4 Klasse\nE ein-/aussteigen · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
 	help.add_theme_font_size_override("font_size", 13)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(help, 6)

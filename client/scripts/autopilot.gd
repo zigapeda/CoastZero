@@ -29,6 +29,8 @@ var _lines: PackedStringArray = []
 var _astar := AStarGrid2D.new()
 var _path: PackedVector2Array = []
 var _path_goal := Vector2.INF
+var _dodge_t := 0.0
+var _dodge_side := LevelData.BTN_RIGHT
 var _stuck_t := 0.0
 var _stuck_from := Vector2.ZERO
 var _total := 0.0
@@ -291,10 +293,15 @@ func _walk_to(goal: Vector2, tolerance := 1.5) -> bool:
 	_stuck_t += 1.0 / 30.0
 	if _stuck_t > 1.5:
 		if here.distance_to(_stuck_from) < 0.8:
-			_data.buttons = FWD | LevelData.BTN_LEFT
+			# Festgelaufen: abwechselnd nach links und rechts zurücksetzen, dann neu planen.
+			_dodge_t = 0.7
+			_dodge_side = LevelData.BTN_RIGHT if _dodge_side == LevelData.BTN_LEFT else LevelData.BTN_LEFT
 			_path = PackedVector2Array()
 		_stuck_from = here
 		_stuck_t = 0.0
+	if _dodge_t > 0.0:
+		_dodge_t -= 1.0 / 30.0
+		_data.buttons = LevelData.BTN_BACK | _dodge_side
 	return false
 
 

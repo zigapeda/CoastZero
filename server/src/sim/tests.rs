@@ -1281,11 +1281,10 @@ fn aiming_and_crouching_override_sprint() {
         p.cmd.stance = STANCE_JUMP;
         p.run(&mut w, 1);
         assert!(weapon(class).spread_aim < weapon(class).spread_hip);
-        if class == Class::Sniper {
-            assert_eq!(start, p.me(&w).pos);
-        } else {
-            assert!((start.z - p.me(&w).pos.z - walk * 0.55).abs() < 0.0001);
-        }
+        // Im Zielfernrohr noch langsamer als über Kimme und Korn, und ohne Sprung.
+        let pace = if class == Class::Sniper { 0.55 * SCOPE_PACE } else { 0.55 };
+        assert!((start.z - p.me(&w).pos.z - walk * pace).abs() < 0.0001);
+        assert_eq!(p.me(&w).vy == 0.0, class == Class::Sniper);
         let z = p.me(&w).pos.z;
         p.cmd.buttons = BTN_FWD | BTN_SPRINT;
         p.cmd.stance = STANCE_CROUCH;
@@ -1295,6 +1294,115 @@ fn aiming_and_crouching_override_sprint() {
         assert!(snap.crouching && snap.entities[0].crouching);
         assert_eq!(snap.vy, p.me(&w).vy);
     }
+}
+
+#[test]
+fn guns_have_a_best_distance() {
+    for class in [Class::Rifle, Class::Sniper, Class::Medic, Class::Engineer] {
+        for g in [weapon(class), gun(class, 1)] {
+            let (from, to) = g.sweet;
+            assert!(from < to && to < g.range);
+            assert_eq!((g.power_at(from), g.power_at(to)), (1.0, 1.0));
+            assert!((g.power_at(0.0) - g.close).abs() < 0.001 && (g.power_at(g.range) - g.far).abs() < 0.001);
+        }
+    }
+    // Schaden je Sekunde: nah führt die MP, mittig das Sturmgewehr, weit der Karabiner.
+    let best = |dist: f32| {
+        [Class::Rifle, Class::Medic, Class::Engineer]
+            .into_iter()
+            .max_by(|a, b| {
+                let rate = |c: Class| {
+                    let g = weapon(c);
+                    // Trefferanteil auf eine 0,7 m breite, 1,8 m hohe Figur
+                    let miss = 2.0 * g.spread_aim * dist;
+                    g.damage * g.power_at(dist) / g.interval * (0.7 / miss).min(1.0) * (1.8 / miss).min(1.0)
+                };
+                rate(*a).total_cmp(&rate(*b))
+            })
+            .unwrap()
+    };
+    assert_eq!((best(6.0), best(40.0), best(110.0)), (Class::Medic, Class::Rifle, Class::Engineer));
+}
+
+#[test]
+fn rifle_rounds_pass_through_people_and_lose_power() {
+    // Wand: 0 = keine, 1 = zwischen beiden, 2 = vor beiden. Durch Wände geht keine Kugel.
+    for (class, slot, wall, expected) in [
+        (Class::Sniper, 0, 0, true),
+        (Class::Engineer, 0, 0, true),
+        (Class::Rifle, 0, 0, true),
+        (Class::Medic, 0, 0, false),
+        (Class::Rifle, 1, 0, false),
+        (Class::Sniper, 0, 1, false),
+        (Class::Sniper, 0, 2, false),
+    ] {
+        let mut w = world(Config { bots: 2, difficulty: 0, ..quiet() });
+        w.spawn_all_bots();
+        let mut p = Pilot::join(&mut w, "A", class);
+        p.place(&mut w, 20.0, 70.0);
+        let bots: Vec<usize> = (0..w.soldiers.len()).filter(|i| w.soldiers[*i].bot.is_some()).take(2).collect();
+        for (k, i) in bots.iter().enumerate() {
+            let z = 66.0 - 2.0 * k as f32;
+            let at = v3(20.0, w.level.height(20.0, z), z);
+            let s = &mut w.soldiers[*i];
+            (s.pos, s.history, s.hp) = (at, [at; HISTORY], 1000.0);
+        }
+        let me = w.soldiers.iter().position(|s| s.id == p.id).unwrap();
+        w.soldiers[me].slot = slot;
+        w.soldiers[me].buttons = BTN_UP;
+        let rise = w.soldiers[bots[1]].pos.y + 1.0 - w.soldiers[me].pos.y - EYE;
+        (w.soldiers[me].yaw, w.soldiers[me].pitch) = (0.0, (rise / 6.0).atan());
+        if wall > 0 {
+            let z = if wall == 1 { 65.0 } else { 68.0 };
+            w.level.blocks.push(crate::level::Block { min: v3(15.0, -20.0, z - 0.1), max: v3(25.0, 40.0, z + 0.1), overhead: false });
+        }
+        let tick = w.tick as f32;
+        w.fire_personal(me, true, tick);
+        let lost: Vec<f32> = bots.iter().map(|i| 1000.0 - w.soldiers[*i].hp).collect();
+        if wall == 2 {
+            assert_eq!(lost, [0.0, 0.0]);
+            continue;
+        }
+        assert!(lost[0] > 10.0, "{lost:?}");
+        if expected {
+            assert!(lost[1] > 5.0 && lost[1] < lost[0] * 0.7, "{lost:?}");
+        } else {
+            assert_eq!(lost[1], 0.0);
+        }
+    }
+}
+
+#[test]
+fn lying_down_is_flat_slow_and_steady() {
+    use super::combat::{Damage, Shot, HEAD_FACTOR};
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let start = p.me(&w).pos;
+    let walk = start.z - w.level.move_infantry(start.x, start.z, start.y, 0.0, BTN_FWD, DT).1;
+    p.cmd.buttons = BTN_FWD | BTN_SPRINT;
+    p.cmd.stance = STANCE_PRONE | STANCE_CROUCH;
+    p.run(&mut w, 1);
+    let me = p.me(&w);
+    assert!(me.prone && !me.crouching);
+    assert!((start.z - me.pos.z - walk * PRONE_PACE).abs() < 0.0001);
+    let snap = crate::client::parse_snapshot(&w.snapshot_for(p.id).unwrap()).unwrap();
+    assert!(snap.prone && snap.entities[0].prone && !snap.crouching);
+    // Schüsse von vorn: über den Rücken hinweg daneben, flach in den Kopf, von oben in die Beine.
+    let i = w.index_of(p.id).unwrap();
+    w.soldiers[i].yaw = 0.0;
+    let at = w.soldiers[i].pos;
+    let shot = |from: V3, to: V3| Shot { shooter: 99, team: TEAM_BOTS, origin: from, dir: to.sub(from).norm(), range: 50.0, damage: 10.0, rewind: 0.0, vehicle_damage: 0.0, kind: Damage::Bullet };
+    let front = |h: f32| shot(at.add(v3(0.0, h, -5.0)), at.add(v3(0.0, h, 5.0)));
+    let head = 10.0 * HEAD_FACTOR;
+    for (s, want) in [(front(0.8), 0.0), (front(0.3), head), (shot(at.add(v3(0.0, 4.0, 0.85)), at.add(v3(0.0, 0.0, 0.85))), 10.0)] {
+        w.soldiers[i].hp = 100.0;
+        w.fire(s);
+        assert!((100.0 - w.soldiers[i].hp - want).abs() < 0.01, "{} statt {want}", 100.0 - w.soldiers[i].hp);
+    }
+    // Springen und Aufstehen beenden das Liegen.
+    p.cmd.stance = STANCE_PRONE | STANCE_JUMP;
+    p.run(&mut w, 1);
+    assert!(!p.me(&w).prone);
 }
 
 #[test]
@@ -1918,6 +2026,21 @@ fn smoke_blocks_bot_sight() {
 }
 
 #[test]
+fn smoke_starts_on_the_ground_not_in_the_air() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Medic);
+    p.place(&mut w, 0.0, 52.0);
+    trigger(&mut p, &mut w, 3);
+    w.devices[0].pos.y += 60.0;
+    p.run(&mut w, 60);
+    assert_eq!(w.devices[0].kind, gear::DEV_SMOKE, "zündet nicht in der Luft");
+    p.run(&mut w, 60);
+    let d = &w.devices[0];
+    assert_eq!(d.kind, gear::DEV_CLOUD);
+    assert!((d.pos.y - w.level.height(d.pos.x, d.pos.z)).abs() < 0.3, "Wolke liegt am Boden");
+}
+
+#[test]
 fn only_the_engineer_repairs_and_only_up_to_full() {
     for class in [Class::Engineer, Class::Rifle] {
         let mut w = world(quiet());
@@ -2123,11 +2246,63 @@ fn stadt_hedgehogs_stop_people_but_not_shots_between_the_beams() {
         }
         let (mut pos, mut vy) = (v3(sx, 2.0, sz), 0.0);
         for _ in 0..25 {
-            (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false, false);
+            (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);
         }
         let along = (pos.x - x) * yaw.sin() + (pos.z - z) * yaw.cos();
         assert!(along > 0.0 && pos.y < 2.1, "Richtung {k}: {pos:?}");
     }
+}
+
+/// Jedes Fenster lässt sich mit einem Sprung durchqueren, und danach kommt man wieder zu den Zielen.
+#[test]
+fn stadt_windows_can_be_jumped_through_both_ways() {
+    let w = world(stadt());
+    let l = &w.level;
+    let windows = l.windows();
+    assert!(windows.len() > 60, "nur {} Fenster gefunden", windows.len());
+    let (mut through, mut walked) = (0, 0);
+    let mut stuck = vec![];
+    for (at, yaw) in &windows {
+        for turn in [0.0, std::f32::consts::PI] {
+            let yaw = yaw + turn;
+            let side = |p: V3| (p.x - at.x) * -yaw.sin() + (p.z - at.z) * -yaw.cos();
+            let (x, z) = (at.x + yaw.sin() * 1.6, at.z + yaw.cos() * 1.6);
+            let floor = l.floor_at(x, z, at.y - 1.0);
+            if (floor - (at.y - 1.0)).abs() > 0.1 || l.blocked(x, z, floor, BODY_HALF) {
+                continue; // außen vor einem oberen Stockwerk oder etwas im Weg
+            }
+            for jump in [false, true] {
+                let (mut pos, mut vy) = (v3(x, floor, z), 0.0);
+                for i in 0..60 {
+                    // Kurz vor der Wand abspringen, drüben stehen bleiben.
+                    let keys = if side(pos) < 1.0 { BTN_FWD } else { 0 };
+                    (pos, vy) = l.step_foot(pos, vy, yaw, keys, DT, 1.0, jump && i == 2);
+                }
+                if !jump {
+                    walked += (side(pos) > 0.0) as i32;
+                } else if side(pos) > 0.7 {
+                    through += 1;
+                    // Von Sockeln und Trümmern unter dem Fenster muss man heruntertreten können.
+                    let home = |p: V3| !l.cramped(p) && (0..3).any(|k| w.nav.reachable(k, p));
+                    let free = vy == 0.0 && (home(pos) || (0..8).any(|k| {
+                        let (mut p, mut vy) = (pos, 0.0);
+                        for _ in 0..20 {
+                            (p, vy) = l.step_foot(p, vy, k as f32 * std::f32::consts::FRAC_PI_4, BTN_FWD, DT, 1.0, false);
+                        }
+                        vy == 0.0 && home(p)
+                    }));
+                    if !free {
+                        stuck.push((*at, pos));
+                    }
+                } else {
+                    stuck.push((*at, pos));
+                }
+            }
+        }
+    }
+    assert_eq!(walked, 0, "ohne Sprung hält die Brüstung auf");
+    assert!(stuck.is_empty(), "{through} durch, hängen geblieben: {stuck:?}");
+    assert!(through > 60, "nur {through} Sprünge");
 }
 
 #[test]

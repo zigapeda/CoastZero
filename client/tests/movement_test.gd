@@ -25,7 +25,7 @@ func _init() -> void:
 		elif p[0] == "boat":
 			boats.append({"pos": Vector3(p[1].to_float(), p[2].to_float(), p[3].to_float()), "yaw": p[4].to_float()})
 		elif p[0] == "step":
-			var moved := level.step_foot(pos, feet, vy, p[1].to_float(), p[2].to_int(), 1.0 / 30.0, 1.0, p[7] == "1", false)
+			var moved := level.step_foot(pos, feet, vy, p[1].to_float(), p[2].to_int(), 1.0 / 30.0, 1.0, p[7] == "1")
 			moved = level.push_from_boats(boats, moved[0], moved[1])
 			pos = moved[0]
 			var expected := Vector2(p[3].to_float(), p[4].to_float())

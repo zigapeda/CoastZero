@@ -318,8 +318,12 @@ impl World {
             }
             DEV_SMOKE => {
                 self.roll_device(n);
-                if age >= 1.6 {
+                // Erst am Boden: Eine Wolke in der Luft bliebe dort stehen.
+                let at = self.devices[n].pos.add(v3(0.0, 0.05, 0.0));
+                let drop = self.level.raycast(at, v3(0.0, -1.0, 0.0), 0.5);
+                if age >= 1.6 && drop < 0.5 {
                     let d = &mut self.devices[n];
+                    d.pos.y -= (drop - 0.05).max(0.0);
                     d.kind = DEV_CLOUD;
                     d.age = 0.0;
                 }

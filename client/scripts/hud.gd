@@ -413,6 +413,7 @@ func _loadout(c: Control, size: Vector2, me: Dictionary) -> void:
 	if game.slot < 2 and me.slot == game.slot:
 		var text := "lädt nach …" if me.reload > 0.0 else "Munition %d" % me.ammo
 		_text(c, Vector2(size.x - 16, size.y - 126), text, 24, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, Vector2(size.x - 16, size.y - 154), "am besten " + Game.GUN_SWEET[cls if game.slot == 0 else 4], 14, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## Mit gezogenem Schweißgerät: Zustand aller Fahrzeuge in der Nähe.
