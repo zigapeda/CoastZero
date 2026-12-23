@@ -6,6 +6,7 @@ const LanBrowser = preload("res://scripts/lan_browser.gd")
 const HostedServer = preload("res://scripts/hosted_server.gd")
 const HostMenu = preload("res://scripts/host_menu.gd")
 const Music = preload("res://scripts/music.gd")
+const LicenseDialog = preload("res://scripts/license_dialog.gd")
 const SETTINGS := "user://settings.cfg"
 
 var _options := {}
@@ -129,10 +130,20 @@ func _build_menu() -> void:
 
 	column.add_child(Graphics.new())
 
+	var actions := HBoxContainer.new()
+	column.add_child(actions)
+	var licenses := LicenseDialog.new()
+	_menu.add_child(licenses)
+	var license_button := Button.new()
+	license_button.text = "Lizenzen"
+	license_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	license_button.pressed.connect(func() -> void: licenses.popup_centered_clamped(Vector2i(850, 580)))
+	actions.add_child(license_button)
 	var quit := Button.new()
 	quit.text = "Beenden"
+	quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quit.pressed.connect(func() -> void: get_tree().quit())
-	column.add_child(quit)
+	actions.add_child(quit)
 	column.add_child(preload("res://scripts/update_menu.gd").new())
 
 	_build_multiplayer(columns, config)

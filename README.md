@@ -333,3 +333,11 @@ Copyright © 2026 Coast Zero contributors. Code, Maps und Modelle stehen unter d
 [GNU General Public License, Version 3](LICENSE). Ausgenommen sind die Dateien in `client/sounds/`:
 Für die mit ElevenLabs erzeugten Sounds gelten die Nutzungsbedingungen von ElevenLabs, für die mit Suno
 erzeugte Titelmusik (`title.ogg`) die von Suno.
+
+Die Client-Pakete enthalten im Ordner `licenses/` die MIT-Lizenz von Godot,
+die Hinweise zu den von Godot eingebundenen Drittkomponenten und die
+Namensnennung für das Godot-Symbol im Startbild. Die Dateien stehen auch
+im Quellbaum unter [client/licenses/](client/licenses/NOTICE.txt) und sind
+in der Lobby über **Lizenzen** lesbar. Für den mitgelieferten Server kommen
+die Hinweise der Rust-Standardbibliothek aus der beim Build verwendeten
+Toolchain hinzu. Sie liegen auch den separaten Server-Archiven bei.

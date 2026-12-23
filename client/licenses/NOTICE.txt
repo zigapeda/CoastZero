@@ -1,0 +1,29 @@
+Coast Zero - Client license notices
+
+Coast Zero
+Copyright (c) 2026 Coast Zero contributors. The game code, maps and models
+are licensed under GNU GPL version 3. See LICENSE in the release archive.
+
+Godot Engine 4.8
+The engine is distributed under the MIT license. See Godot-LICENSE.txt.
+Licenses for third-party components bundled with Godot are listed in
+Godot-COPYRIGHT.txt.
+Source: https://github.com/godotengine/godot/tree/4.8-stable
+
+Godot Engine icon in the Coast Zero splash image
+Copyright (c) 2017 Andrea Calabró.
+Licensed under Creative Commons Attribution 4.0 International:
+https://creativecommons.org/licenses/by/4.0/
+Source: https://godotengine.org/press/
+The official color icon was scaled proportionally and placed over the
+AI-generated Coast Zero artwork.
+
+Rust standard library
+The Coast Zero server has no external Cargo dependencies. Its binary
+includes the Rust standard library, primarily under MIT or Apache 2.0.
+The copyright and third-party notices for the build's Rust toolchain
+accompany release binaries as a rust-std-COPYRIGHT HTML file.
+
+Audio
+The sound effects created with ElevenLabs and the title music (title.ogg)
+created with Suno are subject to the respective providers' terms.
