@@ -490,6 +490,8 @@ static func seat_place(kind: int, seat: int, aim: float) -> Vector3:
 
 
 static func _seat_offset(v: Dictionary, seat: int, aim_yaw: float) -> Vector3:
+	if v.type == MG:
+		return Vector3(sin(v.turret) * 0.9, 0.0, cos(v.turret) * 0.9)
 	if v.type >= FLAK:
 		var back := 0.9 if v.type == FLAK else 1.25
 		return Vector3(sin(v.turret) * back, 0.37, cos(v.turret) * back)

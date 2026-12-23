@@ -2229,6 +2229,35 @@ fn stadt_every_objective_has_a_working_mg_nest() {
     }
 }
 
+/// Das MG ist schmal: Kugeln treffen den Schützen dahinter, nur in der Mitte das Gerät.
+#[test]
+fn the_mg_nest_only_shields_its_gunner_behind_the_gun_itself() {
+    let mut w = world(stadt());
+    let k = mg_nests(&w)[0];
+    let at = w.vehicles[k].pos;
+    let gunner = add_bot_at(&mut w, at.x, at.z);
+    w.soldiers[gunner].pos = w.vehicles[k].pos;
+    assert!(w.board_vehicle(gunner, k));
+    // Hoch über der Stadt, damit weder Säcke noch Häuser im Weg sind.
+    w.vehicles[k].pos.y = 60.0;
+    for yaw in [0.0f32, 0.8] {
+        w.vehicles[k].turret_yaw = yaw;
+        w.carry_crew(k);
+        let hit = |side: f32, height: f32| {
+            let origin = w.vehicles[k].pos.add(v3(yaw.cos() * side - yaw.sin() * 10.0, height, -yaw.sin() * side - yaw.cos() * 10.0));
+            let dir = v3(yaw.sin(), 0.0, yaw.cos());
+            w.trace(&combat::Shot { shooter: 200, team: TEAM_PLAYERS, origin, dir, range: 30.0, damage: 10.0, rewind: 0.0, vehicle_damage: 4.0, kind: combat::Damage::Bullet }).0
+        };
+        for (side, height) in [(0.25, 1.2), (-0.25, 1.2), (0.0, 1.6), (0.25, 0.3)] {
+            assert!(matches!(hit(side, height), combat::Target::Soldier(i) if i == gunner), "Schütze bei {side}/{height}");
+        }
+        for height in [0.8, 1.25] {
+            assert!(matches!(hit(0.0, height), combat::Target::Vehicle(n) if n == k), "MG bei {height}");
+        }
+        assert!(matches!(hit(0.9, 1.0), combat::Target::None), "daneben");
+    }
+}
+
 /// Verteidiger bemannen das MG selbst und schießen damit auf Angreifer.
 #[test]
 fn stadt_bots_man_the_mg_nest_of_their_objective() {

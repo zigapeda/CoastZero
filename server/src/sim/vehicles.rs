@@ -104,7 +104,16 @@ fn gun_parts(kind: u8) -> &'static [(V3, V3)] {
         (v3(-0.8, 0.35, -0.8), v3(0.8, 1.03, 0.8)),
         (v3(-0.9, 1.03, -0.6), v3(0.9, 1.68, 0.9)),
     ];
-    if kind == KIND_FLAK { &FLAK } else { &COAST }
+    // Dreibein und Gehäuse; der Schütze steht dahinter fast frei.
+    const MG: [(V3, V3); 2] = [
+        (v3(-0.15, 0.4, -0.15), v3(0.15, 1.13, 0.15)),
+        (v3(-0.12, 1.13, -0.2), v3(0.12, 1.37, 0.4)),
+    ];
+    match kind {
+        KIND_FLAK => &FLAK,
+        KIND_MG => &MG,
+        _ => &COAST,
+    }
 }
 
 /// Teile von Boot, Hubschrauber und Flugzeug, die Kugeln von den Insassen abhalten, passend zu
