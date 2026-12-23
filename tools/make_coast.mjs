@@ -245,5 +245,7 @@ for (const [x, z] of [[-10, -150], [0, -150], [10, -150], [-5, -156], [5, -156],
 });
 
 writeFileSync(new URL('../client/level/coast.txt', import.meta.url), lines.join('\n') + '\n');
-// Büsche nach denselben Regeln wie auf der Insel (tools/bushes.py, nur Python-Standardbibliothek)
-execFileSync('python3', [fileURLToPath(new URL('bushes.py', import.meta.url)), fileURLToPath(new URL('../client/level/coast.txt', import.meta.url))], { stdio: 'inherit' });
+// Begehbare Gebäude, Kulisse und Büsche wie auf der Insel (tools/rooms.py, clutter.py, bushes.py, nur Python-Standardbibliothek)
+for (const tool of ['rooms.py', 'clutter.py', 'bushes.py']) {
+  execFileSync('python3', [fileURLToPath(new URL(tool, import.meta.url)), fileURLToPath(new URL('../client/level/coast.txt', import.meta.url))], { stdio: 'inherit' });
+}

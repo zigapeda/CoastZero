@@ -463,7 +463,9 @@ out.append("fwd botvehicle 2 42 89 90")
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "flusstal.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")
-import bushes  # tools/bushes.py: Büsche nach denselben Regeln wie auf der Insel
+import bushes, clutter, rooms  # tools/rooms.py, clutter.py, bushes.py: begehbare Gebäude, Kulisse und Büsche
+rooms.add_to(path)
+clutter.add_to(path)
 bushes.add_to(path)
 print(f"{len(boxes)} Quader, davon {sum(b[5] == TREE for b in boxes)} Bäume; Höhe {H.min():.1f} bis {H.max():.1f} m; {os.path.getsize(path) // 1024} KB")
 

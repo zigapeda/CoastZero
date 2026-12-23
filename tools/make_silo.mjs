@@ -233,5 +233,7 @@ for (const [x, z] of [[-9, 71], [-6, 71], [-3, 71], [0, 71], [3, 71], [6, 71], [
 ].forEach((spots, k) => spots.forEach(([x, z]) => lines.push(`rev botspawn ${k} ${x} ${z}`)));
 
 writeFileSync(new URL('../client/level/silo.txt', import.meta.url), lines.join('\n') + '\n');
-// Büsche nach denselben Regeln wie auf der Insel (tools/bushes.py, nur Python-Standardbibliothek)
-execFileSync('python3', [fileURLToPath(new URL('bushes.py', import.meta.url)), fileURLToPath(new URL('../client/level/silo.txt', import.meta.url))], { stdio: 'inherit' });
+// Begehbare Gebäude, Kulisse und Büsche wie auf der Insel (tools/rooms.py, clutter.py, bushes.py, nur Python-Standardbibliothek)
+for (const tool of ['rooms.py', 'clutter.py', 'bushes.py']) {
+  execFileSync('python3', [fileURLToPath(new URL(tool, import.meta.url)), fileURLToPath(new URL('../client/level/silo.txt', import.meta.url))], { stdio: 'inherit' });
+}

@@ -220,6 +220,26 @@ func _terrain() -> void:
 			Models.box(self, Vector3(0.3, 2.0, 0.3), Vector3(x, level.height(x, z) + 1.0, z), "roof")
 
 
+## Fensterreihe auf beiden Seiten eines Wandstücks begehbarer Häuser und Baracken, etwa alle 3,5 m.
+func _wall_windows(scenery: Node3D, lo: Vector3, hi: Vector3) -> void:
+	var along_x := hi.x - lo.x >= hi.z - lo.z
+	var length := (hi.x - lo.x) if along_x else (hi.z - lo.z)
+	var count := int(length / 3.5)
+	if count < 1:
+		return
+	var c := (lo + hi) / 2.0
+	var y := level.height(c.x, c.z) + 1.9
+	if y + 0.5 > hi.y:
+		return
+	for k in count:
+		var t := (k + 0.5) / count - 0.5
+		for side: float in [-1.0, 1.0]:
+			if along_x:
+				Models.box(scenery, Vector3(1.3, 0.9, 0.06), Vector3(c.x + t * length, y, c.z + side * ((hi.z - lo.z) / 2.0 + 0.02)), "dark")
+			else:
+				Models.box(scenery, Vector3(0.06, 0.9, 1.3), Vector3(c.x + side * ((hi.x - lo.x) / 2.0 + 0.02), y, c.z + t * length), "dark")
+
+
 func _blocks(scenery: Node3D) -> void:
 	for i in level.blocks.size():
 		var b: Dictionary = level.blocks[i]
@@ -235,9 +255,13 @@ func _blocks(scenery: Node3D) -> void:
 			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
 		if mat != PARKED_PLANE:
 			Models.box(scenery, size, center, BOX_COLORS[mat])
-		if not b.overhead and (mat >= 5 or level.has_grid()):
+		# Wände begehbarer Häuser und Baracken (tools/rooms.py) bekommen keine Dach- und Torteile
+		var wall_piece: bool = mat in [2, 8] and not b.overhead and minf(size.x, size.z) < 1.0
+		if not b.overhead and (mat >= 5 or level.has_grid()) and not wall_piece:
 			_detail(scenery, mat, i, lo, hi)
-		if mat == 2:  # Haus: Dach und Fensterreihe
+		if wall_piece:
+			_wall_windows(scenery, lo, hi)
+		if mat == 2 and not wall_piece:  # Haus: Dach und Fensterreihe
 			Models.box(scenery, Vector3(size.x + 0.7, 0.5, size.z + 0.7), Vector3(center.x, hi.y + 0.25, center.z), "roof")
 			Models.box(scenery, Vector3(size.x * 0.6, 0.35, size.z * 0.6), Vector3(center.x, hi.y + 0.65, center.z), "roof")
 			var win_y := level.height(center.x, center.z) + 2.0

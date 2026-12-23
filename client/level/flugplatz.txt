@@ -391,10 +391,35 @@ p ggggghgggggghgggggggghggggghghhhgggghggggghhggghggggggggggggggggggggggggghghgg
 p ggghhhggghgghghghgghgggggggggggghgghggggggghghghggghggggggggghggggggggggghgggggggggggggghghgggghhgggghgggghgggghggggghhghggggggghggghggggggggggghhggggggggghgggggghggggggghhggghgghhhggghghgggggggghggggggggghgmhghggggggggggghgghhggggghgggggggggggghghggggghgh
 p gggggghgghggghhgghgghgghhgghgggggghggghghgggghggggggghgggghhghggghhhhggggggggggggggggggggghggggggghgggggggghgggghggggggggggggghhggggggggghghggggggggggghhghgggghhhggggghggggggggghgghgghghgggggghgggggggghggggggggggggghggggggghgghggggggghgggghhgggghghghghgggg
 # box cx cz breite tiefe höhe material
-box -167.12 117.64 22 12 5 8
-box -167.12 147.13 22 12 5 8
-box -133.32 168.92 22 12 5 8
-box -170.95 177.9 20 9 4.5 8
+# Begehbar gemacht mit tools/rooms.py: Wände mit Türen, darüber das Dach
+box -173.12 111.89 10 0.5 5 8
+box -161.12 111.89 10 0.5 5 8
+box -173.12 123.39 10 0.5 5 8
+box -161.12 123.39 10 0.5 5 8
+box -177.87 117.64 0.5 11 5 8
+box -156.37 117.64 0.5 11 5 8
+roof -167.12 117.64 22.6 12.6 0.4 11 5
+box -173.12 141.38 10 0.5 5 8
+box -161.12 141.38 10 0.5 5 8
+box -173.12 152.88 10 0.5 5 8
+box -161.12 152.88 10 0.5 5 8
+box -177.87 147.13 0.5 11 5 8
+box -156.37 147.13 0.5 11 5 8
+roof -167.12 147.13 22.6 12.6 0.4 11 5
+box -139.32 163.17 10 0.5 5 8
+box -127.32 163.17 10 0.5 5 8
+box -139.32 174.67 10 0.5 5 8
+box -127.32 174.67 10 0.5 5 8
+box -144.07 168.92 0.5 11 5 8
+box -122.57 168.92 0.5 11 5 8
+roof -133.32 168.92 22.6 12.6 0.4 11 5
+box -176.45 173.65 9 0.5 4.5 8
+box -165.45 173.65 9 0.5 4.5 8
+box -176.45 182.15 9 0.5 4.5 8
+box -165.45 182.15 9 0.5 4.5 8
+box -180.7 177.9 0.5 8 4.5 8
+box -161.2 177.9 0.5 8 4.5 8
+roof -170.95 177.9 20.6 9.6 0.4 11 4.5
 box -168.08 93.92 47.84 1.2 2.6 7
 box -110.35 93.92 24.24 1.2 2.6 7
 box -96.87 95.29 2.73 2.74 2.6 7
@@ -464,7 +489,13 @@ box 59.64 124.05 23.6 0.9 1.1 1
 box 97.59 72.76 14.03 0.9 1.1 1
 box 104.61 81.74 0.9 17.95 1.1 1
 box 65.06 79.17 17 10 4 6
-box 66.34 102.25 21 12 4.5 8
+box 60.59 96.5 9.5 0.5 4.5 8
+box 72.09 96.5 9.5 0.5 4.5 8
+box 60.59 108 9.5 0.5 4.5 8
+box 72.09 108 9.5 0.5 4.5 8
+box 56.09 102.25 0.5 11 4.5 8
+box 76.59 102.25 0.5 11 4.5 8
+roof 66.34 102.25 21.6 12.6 0.4 11 4.5
 box 96.32 80.45 5.5 2.6 2.2 9
 box 59.96 116.35 5.5 2.6 2.2 9
 box -105.98 -26.6 1 44 9.5 11
@@ -477,7 +508,13 @@ box -88.03 18.57 40 1 9.5 11
 box -67.53 21.07 1 6 9.5 11
 box -88.03 61.57 40 1 9.5 11
 box -67.53 59.07 1 6 9.5 11
-box -123.11 -5.45 17 32 5 8
+box -123.11 -21.2 17 0.5 5 8
+box -123.11 10.3 17 0.5 5 8
+box -131.36 -13.7 0.5 14.5 5 8
+box -131.36 2.8 0.5 14.5 5 8
+box -114.86 -13.7 0.5 14.5 5 8
+box -114.86 2.8 0.5 14.5 5 8
+roof -123.11 -5.45 17.6 32.6 0.4 11 5
 box -98.23 -74.04 9 9 20 0
 box -72.08 -87.51 26 16 6 0
 box -70.17 -68.91 11 10 4 0
@@ -1708,97 +1745,134 @@ vehicle 4 -8.93 12.5 0
 vehicle 4 -128.85 -152.89 0
 rev vehicle 1 91.85 -137.51 90
 rev vehicle 1 79.1 -136.23 90
+# Kulisse aus tools/clutter.py: Felsgruppen und Kistenstapel
+box -152.82 149.41 1.2 1.2 1.1 1
+box -151.57 149.41 1.2 1.2 1.1 1
+box -119.02 168.04 1.2 1.2 1.1 1
+box -117.77 168.04 1.2 1.2 2.2 1
+box -171.21 170.1 1.2 1.2 1.1 1
+box -169.96 170.1 1.2 1.2 1.1 1
+box -121.26 13.85 1.2 1.2 1.1 1
+box -120.01 13.85 1.2 1.2 1.1 1
+box 34.35 -23.26 1.34 1.36 1.23 4
+box 33.21 -24.08 2.24 1.94 1.18 4
+box 55.45 -164.53 1.74 1.67 1.04 4
+box 54.76 -163.31 1.41 1.41 1.1 4
+box 56.05 -161.79 1.04 0.75 0.81 4
+box 53.95 -13.95 1.94 1.77 1.38 4
+box 52.67 -14.52 2.39 2.44 1.2 4
+box 166.11 -168.91 1.3 1.17 1.1 4
+box 164.93 -168.16 1.72 1.57 1.21 4
+box -11.85 -151.38 1.67 1.47 1.73 4
+box -11.06 -150.23 1.57 1.5 0.93 4
+box -9.11 -151.94 1.74 1.83 1.21 4
+box -163.88 27.27 1.83 1.64 1.08 4
+box -163.13 28.45 1.68 1.65 0.81 4
+box -161.52 25.76 2.29 1.76 0.72 4
+box 31.52 108.01 2 1.61 1.38 4
+box 30.27 108.64 2.14 2.26 1.72 4
+box 28.73 108.2 2.19 2.06 1.12 4
+box -133.67 -45.99 2.2 2.33 1.77 4
+box -135.05 -46.24 1.03 1.08 0.74 4
+box 84.15 -54.31 1.89 1.41 0.82 4
+box 84.63 -55.62 1.9 1.74 1.42 4
+box 161.65 -28.25 1.48 1.17 1.61 4
+box 161.4 -26.87 2.1 1.87 1.69 4
+box 158.91 -27.68 1.97 1.87 1.48 4
+box 162.63 -57.28 1.55 1.53 1.53 4
+box 163.92 -56.73 1.18 1.28 0.8 4
+box 34.93 158.56 2.27 1.7 1.18 4
+box 33.54 158.41 1.95 2.07 1.67 4
+box 15.78 -158.16 1.57 1.57 1.4 4
+box 14.51 -157.57 1.7 1.77 1.76 4
+# Ende der Kulisse aus tools/clutter.py
 # prop bush x z größe (nur Optik, kein Hindernis)
-prop bush -180.46 148.42 0
-prop bush -138.88 176.67 0
-prop bush -165.57 184.22 0
-prop bush -180.24 -147.35 2
-prop bush -164.72 -86.75 3
-prop bush -32.61 -184.52 1
-prop bush 41.4 -184.39 3
-prop bush 43.85 -182.04 3
-prop bush 51.27 -166.75 3
-prop bush 41.71 -188.24 0
-prop bush 48.34 -187.54 3
-prop bush 45.72 -151.34 0
-prop bush -157.43 47.25 2
-prop bush -156.11 64.49 0
-prop bush -153.79 65.55 0
-prop bush -183.62 54.66 3
-prop bush -178.66 52.08 0
-prop bush -180.24 57.17 1
-prop bush -159.48 61.62 2
-prop bush -164.35 56.82 3
-prop bush -177.76 -10.34 2
-prop bush -187.8 -30.1 0
-prop bush 174.69 -27.02 3
-prop bush 176.44 -28.99 0
-prop bush 183.68 -34.92 1
-prop bush 173.04 -40.64 0
-prop bush 176.27 -17.27 1
-prop bush 171.34 -63.7 0
-prop bush 167.68 -17.32 2
-prop bush 184.38 -47.35 0
-prop bush 167.51 -35.15 3
-prop bush 171.46 -39.1 0
-prop bush 167.63 86.73 0
-prop bush 174.03 88.22 3
-prop bush 184.73 136.77 1
-prop bush 184.52 132.75 0
-prop bush 185.33 181.2 3
-prop bush 176.22 168.67 2
-prop bush 182.88 167.41 1
-prop bush 184.65 100.36 0
-prop bush 179.42 99.2 1
-prop bush 173.02 184.32 0
-prop bush 185.36 83.64 1
-prop bush 178.29 79.84 3
-prop bush 182.3 105.38 2
-prop bush 166.66 104.27 1
-prop bush 171.12 101.74 1
-prop bush 161.5 75.16 2
-prop bush 167.33 145.08 1
-prop bush 187.77 113.79 3
-prop bush 185.56 106.09 2
-prop bush 97.08 172.07 3
-prop bush 111.91 167.67 3
-prop bush 114.62 168.7 3
-prop bush 138.9 180.5 1
-prop bush 132.36 184.49 3
-prop bush 93.11 164.72 3
-prop bush 140.18 162.97 1
-prop bush 139.08 157.01 1
-prop bush 135.17 166.55 3
-prop bush 140.73 171.39 0
-prop bush 89.91 184.99 2
-prop bush 102.33 182.67 1
-prop bush 127.91 176.69 2
-prop bush 131.93 171.87 0
-prop bush 44.03 184.15 2
-prop bush 46.17 179.66 0
-prop bush 43.51 162.43 2
-prop bush 36.22 167.64 1
-prop bush 44.06 173.16 0
-prop bush 27.46 165.46 2
-prop bush 28.56 162.49 3
-prop bush 52.11 174.2 0
-prop bush -128.52 20.59 3
-prop bush -128.32 18.74 1
-prop bush -124.67 22.9 1
-prop bush -125.33 26.8 1
-prop bush 157.35 175.5 1
-prop bush 59.67 146.2 3
-prop bush 42.07 163.79 1
-prop bush -182.75 -82.96 0
-prop bush 84.15 -54.31 0
-prop bush 50.93 -76.71 0
-prop bush 159.23 142.49 0
+prop bush -186.01 -98.89 1
+prop bush -178.46 -145.83 2
+prop bush -183.1 -147.53 2
+prop bush -176.8 -98.31 2
+prop bush 40.9 -184.03 0
+prop bush 38.24 -181.77 1
+prop bush 50.25 -183.77 0
+prop bush 40.33 -157.54 1
+prop bush 43.66 -150.23 3
+prop bush -161.05 65.56 0
+prop bush -160.56 68.8 0
+prop bush -155.84 60.23 0
+prop bush -169.74 62.14 3
+prop bush -175.95 -9.7 2
+prop bush -187.58 -29.4 0
+prop bush 176.71 -65.39 3
+prop bush 177.56 -63.53 0
+prop bush 183.84 -38.79 2
+prop bush 176.67 -46.48 0
+prop bush 178.99 -45.42 0
+prop bush 182.65 -18.99 0
+prop bush 174.17 -20.42 2
+prop bush 170.65 -21.4 1
+prop bush 172.24 -51.27 3
+prop bush 172.91 -35.93 0
+prop bush 169.71 86.61 2
+prop bush 184.68 135.97 3
+prop bush 184.44 180.72 2
+prop bush 176.63 153 3
+prop bush 180.84 170.26 1
+prop bush 186.41 99.52 0
+prop bush 168.54 186.24 2
+prop bush 179.06 83.01 0
+prop bush 184.54 79.18 0
+prop bush 161.75 117.1 3
+prop bush 165.7 113.15 0
+prop bush 166.06 98.21 0
+prop bush 172.46 99.7 3
+prop bush 166.98 80.89 1
+prop bush 166.77 76.87 0
+prop bush 163.63 139.93 3
+prop bush 92.28 175.8 2
+prop bush 98.94 174.54 1
+prop bush 115.43 171.33 1
+prop bush 135.79 179.72 1
+prop bush 102.02 165.07 0
+prop bush 144.55 161.25 1
+prop bush 137.48 157.45 3
+prop bush 148.53 173.09 2
+prop bush 92.3 186.61 1
+prop bush 96.76 184.08 1
+prop bush 102.37 182.18 2
+prop bush 133.5 177.65 1
+prop bush 47.98 187.84 3
+prop bush 45.77 180.14 2
+prop bush 41.71 162.03 3
+prop bush 39.08 172.52 3
+prop bush 41.79 173.55 3
+prop bush 33.21 163.49 1
+prop bush 26.67 167.48 3
+prop bush 48.16 171.62 3
+prop bush 49.34 164.72 1
+prop bush 48.24 158.76 1
+prop bush -129.32 16.05 3
+prop bush -123.76 20.89 0
+prop bush -49.72 -107.51 2
+prop bush 91.02 163.77 2
+prop bush 79.09 184.62 0
+prop bush 86.23 -127.72 3
+prop bush 154.08 181.87 0
+prop bush 117.38 -2 2
+prop bush -179.25 54.4 3
+prop bush -1.28 156 2
+prop bush 98.23 95.73 0
+prop bush -14.29 43.15 3
+prop bush -23.65 -104.28 3
+prop bush 102.9 -113.56 3
+prop bush -45.45 136.71 3
+prop bush -141.78 84.15 2
+prop bush -148.92 54.36 0
 prop bush -140.74 78.7 1
 prop bush -28.31 119.3 2
 prop bush -186.41 -47 1
 prop bush 49.65 65.47 3
 prop bush -12.45 45.13 2
-prop bush 49.19 170.48 1
+prop bush 183.9 119.91 1
 prop bush 113.88 120.67 1
 prop bush 153.76 -87.62 1
 prop bush 77.53 -55.53 3
@@ -1810,20 +1884,17 @@ prop bush -12.01 -111.8 1
 prop bush 94.05 186.09 0
 prop bush -10.63 -62.61 1
 prop bush -57.28 -139.27 1
-prop bush 173.45 -20.73 1
-prop bush -142.35 -23.15 0
+prop bush 54.07 155.63 1
+prop bush 14.27 183.24 0
 prop bush 32.74 -7.88 2
 prop bush 135.91 90.67 2
 prop bush 163.7 -137.09 1
 prop bush 59.21 49.49 3
 prop bush -118.14 51.59 0
 prop bush 50.99 -1.14 3
-prop bush 31.22 -22.91 0
-prop bush 130.78 -11.17 2
-prop bush -171.51 43.16 2
-prop bush -17.21 -188.75 0
-prop bush -58.03 154.39 2
-prop bush 46.48 -122.06 1
+prop bush 83.21 -34.65 3
+prop bush 154.39 -49.59 2
+prop bush -154.48 -50.11 0
 prop bush 144.94 124.08 1
 prop bush -56.24 -119.94 1
 prop bush 39.06 155.47 2
@@ -1845,7 +1916,8 @@ prop bush -123.71 -27.4 0
 prop bush -130.8 -182.35 3
 prop bush 118.68 25.36 3
 prop bush -117.31 -24.02 3
-prop bush 32.73 -123.97 3
+prop bush -152.9 64.88 0
+prop bush -17 167.13 3
 prop bush -152.29 62.03 2
 prop bush -50.68 188.36 0
 prop bush 29.66 -154.24 2
@@ -1857,16 +1929,3 @@ prop bush 33.44 -46.99 3
 prop bush -114.02 54 2
 prop bush -128.81 -66.98 3
 prop bush -79.54 155.68 2
-prop bush -58.32 183.58 3
-prop bush 114.04 -110.48 2
-prop bush -78.17 -113.51 1
-prop bush 58.57 -6.91 1
-prop bush -24.49 -161.67 2
-prop bush -92.9 79.26 2
-prop bush 135.61 -8.22 1
-prop bush -171.98 160.99 2
-prop bush -168.44 17.62 2
-prop bush 99.85 145.41 3
-prop bush -67.44 117.6 1
-prop bush 184.62 73.45 3
-prop bush -150.77 -65.27 0

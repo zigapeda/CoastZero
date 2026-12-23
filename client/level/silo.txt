@@ -170,7 +170,14 @@ p ggggggggggrrrrrrrrrrrrrrrgrggggggggggggggggggggggggggggggggggggggggggggggggggg
 p ggggggggggggrrrrrrrrrrrrgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
 p ggggggggggggrrrrrrrrrrrggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
 # Talposten
-box -60 48 6 8 4 8
+# Begehbar gemacht mit tools/rooms.py: Wände mit Türen, darüber das Dach
+box -60 44.25 6 0.5 4.02 8
+box -60 51.75 6 0.5 4.77 8
+box -62.75 45.75 0.5 2.5 4.17 8
+box -62.75 50.25 0.5 2.5 4.62 8
+box -57.25 45.75 0.5 2.5 4.17 8
+box -57.25 50.25 0.5 2.5 4.62 8
+roof -60 48 6.6 8.6 0.4 11 4.4
 box -56.25 45 0.5 0.5 0.9 3
 box -55.75 45 0.5 0.5 0.9 3
 box -55.25 45 0.5 0.5 0.9 3
@@ -297,7 +304,13 @@ box 3 -80.25 0.5 0.5 0.9 3
 box 3 -79.75 0.5 0.5 0.9 3
 box 3 -79.25 0.5 0.5 0.9 3
 box 3 -78.75 0.5 0.5 0.9 3
-box 24 -76 6 5 3.6 8
+box 22 -78.25 2 0.5 4.17 8
+box 26 -78.25 2 0.5 3.85 8
+box 22 -73.75 2 0.5 4.08 8
+box 26 -73.75 2 0.5 3.71 8
+box 21.25 -76 0.5 4 4.17 8
+box 26.75 -76 0.5 4 3.69 8
+roof 24 -76 6.6 5.6 0.4 11 3.96
 # Abstieg zum Silo
 box 38 -62 3 3 1.9 4
 box 48.25 -48 0.5 0.5 0.9 3
@@ -458,38 +471,53 @@ rev botspawn 3 48 -44
 rev botspawn 3 53 -44
 rev botspawn 4 44 20
 rev botspawn 4 62 20
+# Kulisse aus tools/clutter.py: Felsgruppen und Kistenstapel
+box -58.9 55.3 1.2 1.2 1.1 1
+box -57.65 55.3 1.2 1.2 2.2 1
+box -6.57 61.9 2.2 2.16 1.79 4
+box -6.07 63.21 1.09 0.87 0.86 4
+box -4.12 60.55 1.26 0.89 1.08 4
+box -15.15 -35.8 1.66 1.25 0.95 4
+box -13.76 -35.6 2.17 1.92 1.03 4
+box -73.89 -87.26 1.76 1.61 0.8 4
+box -75.29 -87.24 2.25 1.81 1.7 4
+box -73.99 -84.46 1.02 0.77 1.64 4
+# Ende der Kulisse aus tools/clutter.py
 # prop bush x z größe (nur Optik, kein Hindernis)
-prop bush -81.76 -101.44 3
-prop bush 4.05 44.14 0
-prop bush -80.31 -23.7 1
-prop bush -23.02 104.14 1
-prop bush -25.15 99.73 2
-prop bush 78.39 -54.49 2
-prop bush 81.04 -61 2
-prop bush -21.14 -21.93 1
-prop bush 0.42 83.42 2
-prop bush -6.58 87 3
-prop bush 12.82 -14.14 2
-prop bush 69.07 -88.2 3
-prop bush 66.09 -93.11 1
-prop bush -10.46 52.46 3
-prop bush -17.36 50.19 2
-prop bush 2.48 -46.94 2
-prop bush -78.79 96.06 1
-prop bush -74.64 101.22 2
-prop bush -40.75 -89.78 0
-prop bush -20.42 19.27 2
-prop bush -23.2 97.33 0
-prop bush -84.66 -64.69 3
-prop bush 72 -96.86 0
-prop bush -61.05 -82.16 1
-prop bush -3.93 46.95 2
-prop bush -34.9 -91.78 0
-prop bush -39.93 -96.52 1
-prop bush -23.17 15.87 1
-prop bush 50.56 -96.52 1
-prop bush 24.1 -27.64 2
-prop bush -83.99 -7.18 2
+prop bush -81.95 -101.39 2
+prop bush 0.23 43.31 2
+prop bush -82.59 -25.53 1
+prop bush -80.74 -26.51 3
+prop bush -7.35 11.24 0
+prop bush 82.59 -56.01 3
+prop bush 76.69 -60.94 1
+prop bush -17.02 -24.86 1
+prop bush -19.15 -29.27 2
+prop bush 14.79 -7.09 2
+prop bush 17.44 -13.6 2
+prop bush 65.86 -86.43 1
+prop bush -80.58 18.92 2
+prop bush -69 -74.85 2
+prop bush -11.93 55.3 3
+prop bush -14.91 50.39 1
+prop bush -39.26 -92.34 3
+prop bush -46.16 -94.61 2
+prop bush 6.95 33.68 0
+prop bush 12.25 35.48 1
+prop bush 6.4 80.49 2
+prop bush 20.2 -17.53 2
+prop bush 23.2 -10.23 2
+prop bush 77.03 -91.62 3
+prop bush 71.94 -97.59 3
+prop bush -9 46.64 0
+prop bush 81.24 -11.96 3
+prop bush -32.73 -97.85 2
+prop bush -18.6 4.55 1
+prop bush -19.19 77.98 1
+prop bush -0.34 62.05 0
+prop bush 58.59 -103.07 3
+prop bush -32.77 -50.37 2
+prop bush -62.2 -96.04 2
 prop bush 75.68 -30.64 2
 prop bush 2.6 -88.51 2
 prop bush -32.34 -79.38 2
@@ -508,5 +536,3 @@ prop bush 64.23 -72.33 2
 prop bush -16.51 -17.69 2
 prop bush 58.28 -93.86 0
 prop bush -76.61 -16.18 2
-prop bush 77.84 -50.43 3
-prop bush -41.22 56.78 3
