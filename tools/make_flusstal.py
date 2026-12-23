@@ -154,6 +154,30 @@ def wall(a, b, h, mat, thick=1.2, seg=4.0, skip=()):
             boxes.append((x0 + dx * (i + 0.5), z0 + dz * (i + 0.5), max(abs(dx), thick), max(abs(dz), thick), h, mat))
 
 
+# Sandsäcke: für die Platzwahl zählen die breiten Quader; ausgegeben werden sie als lückenlose Würfelreihe
+# entlang der Mauerlinie bzw. des Ringbogens (siehe sandbag_rows).
+SANDBAG_H = 0.9
+SANDBAG_LINES, SANDBAG_ARCS, SANDBAG_FROM = [], [], set()
+_wall_boxes = wall
+
+
+def wall(a, b, h, mat, thick=1.2, seg=4.0, skip=()):
+    start = len(boxes)
+    _wall_boxes(a, b, h, mat, thick, seg, skip)
+    if mat == SANDBAG:
+        SANDBAG_FROM.update(range(start, len(boxes)))
+        (x0, z0), (x1, z1) = W(*a), W(*b)
+        count = max(1, round(math.hypot(x1 - x0, z1 - z0) / seg))
+        dx, dz = (x1 - x0) / count, (z1 - z0) / count
+        if not skip:
+            SANDBAG_LINES.append(((x0, z0), (x1, z1)))
+            return
+        # Ausgesparte Stücke bleiben Durchgänge.
+        for i in range(count):
+            if i not in skip:
+                SANDBAG_LINES.append(((x0 + dx * i, z0 + dz * i), (x0 + dx * (i + 1), z0 + dz * (i + 1))))
+
+
 def tower(px, py, team):
     x, z = W(px, py)
     for sx in (-1.6, 1.6):
@@ -380,6 +404,31 @@ paint[(np.abs(PX - hx) < 2.6) & (np.abs(PZ - hz) < 0.8)] = "w"
 # ------------------------------------------------------------------ Ausgabe
 
 
+def sandbag_rows(boxes):
+    """Sandsäcke als schmale, lückenlose Reihe halber Würfel (0,5 m, SANDBAG_H hoch); man springt darüber."""
+    cube = lambda x, z: (x, z, 0.5, 0.5, SANDBAG_H, SANDBAG)
+    out = []
+    for i, (x, z, w, d, h, mat) in enumerate(boxes):
+        if mat != SANDBAG:
+            out.append((x, z, w, d, h, mat))
+        elif i not in SANDBAG_FROM:                 # einzelner Sandsackquader: Reihe entlang der längeren Seite
+            length = max(w, d)
+            count = max(1, math.ceil(length / 0.5))
+            for k in range(count):
+                u = (k + 0.5) * length / count - length / 2
+                out.append(cube(x + u, z) if w >= d else cube(x, z + u))
+    for (x0, z0), (x1, z1) in SANDBAG_LINES:          # Abstand unter 0,5 m: die Würfel überlappen ohne Spalt
+        count = max(1, math.ceil(math.hypot(x1 - x0, z1 - z0) / 0.45))
+        out += [cube(x0 + (x1 - x0) * k / count, z0 + (z1 - z0) * k / count) for k in range(count + 1)]
+    for (x, z), r, spans in SANDBAG_ARCS:
+        for a0, a1 in spans:
+            count = max(1, math.ceil(math.radians(a1 - a0) * r / 0.45))
+            for k in range(count + 1):
+                a = math.radians(a0 + (a1 - a0) * k / count)
+                out.append(cube(x + math.cos(a) * r, z + math.sin(a) * r))
+    return out
+
+
 def num(v):
     return f"{round(float(v), 2):g}"
 
@@ -396,7 +445,7 @@ out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]
 out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {m} {m}"]
 out += ["p " + "".join(row) for row in paint]
 out += ["# deck x z länge breite winkel oberkante"] + ["deck " + " ".join(num(v) for v in d) for d in DECKS]
-out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in boxes]
+out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in sandbag_rows(boxes)]
 out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {team}" for k, x, z, team in props]
 objs = [W(o[0], o[1]) for o in OBJ]
 out += [f"obj {i} {num(objs[i][0])} {num(objs[i][1])} {o[2]} {o[3]}" for i, o in enumerate(OBJ)]

@@ -920,10 +920,15 @@ fn plane_takes_off_turns_and_stays_on_the_map() {
     assert!(w.vehicles[k].pos.y > 8.0, "abgehoben: y={}", w.vehicles[k].pos.y);
     p.cmd.pitch = 0.05;
     for _ in 0..900 {
+        // Der Pilot hält auf die Kartenmitte zu, wenn er dem Rand nahe kommt.
+        let at = w.vehicles[k].pos;
+        if at.x.abs() > w.level.xmax - 60.0 || at.z < w.level.zmin + 60.0 || at.z > w.level.zmax - 60.0 {
+            p.cmd.yaw = yaw_pitch_to(at, v3(0.0, at.y, (w.level.zmin + w.level.zmax) / 2.0)).0;
+        }
         p.run(&mut w, 1);
         let v = &w.vehicles[k];
         assert!(v.alive, "abgestürzt bei {:?}", v.pos);
-        assert!(v.pos.x >= w.level.xmin && v.pos.x <= w.level.xmax && v.pos.z >= w.level.zmin && v.pos.z <= w.level.zmax);
+        assert!(v.outside_t < vehicles::OUTSIDE_SECS);
     }
     for _ in 0..300 {
         let v = &w.vehicles[k];
@@ -1354,7 +1359,7 @@ fn rifle_rounds_pass_through_people_and_lose_power() {
         (w.soldiers[me].yaw, w.soldiers[me].pitch) = (0.0, (rise / 6.0).atan());
         if wall > 0 {
             let z = if wall == 1 { 65.0 } else { 68.0 };
-            w.level.blocks.push(crate::level::Block { min: v3(15.0, -20.0, z - 0.1), max: v3(25.0, 40.0, z + 0.1), overhead: false });
+            w.level.blocks.push(crate::level::Block { min: v3(15.0, -20.0, z - 0.1), max: v3(25.0, 40.0, z + 0.1), overhead: false, vault: false });
         }
         let tick = w.tick as f32;
         w.fire_personal(me, true, tick);
@@ -1407,11 +1412,11 @@ fn lying_down_is_flat_slow_and_steady() {
 
 #[test]
 fn grid_maps_can_be_won_and_every_objective_adds_a_spawn() {
-    for (map, back) in [("coast", true), ("flusstal", false), ("flusstal", true), ("flugplatz", false), ("flugplatz", true), ("silo", false), ("silo", true), ("stadt", false), ("stadt", true)] {
+    for (map, back) in [("coast", true), ("flusstal", false), ("flusstal", true), ("flugplatz", false), ("flugplatz", true), ("silo", false), ("silo", true), ("stadt", false), ("stadt", true), ("insel", false), ("insel", true)] {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, back), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let n = w.level.objectives.len();
-        assert_eq!(n, match map { "coast" | "stadt" => 3, "flusstal" | "silo" => 5, _ => 4 });
+        assert_eq!(n, match map { "coast" | "stadt" => 3, "flusstal" | "silo" | "insel" => 5, _ => 4 });
         for k in 0..n {
             assert_eq!((w.round.stage, w.rally_groups().len()), (k, k + 1), "{map}");
             stand_on_objective(&mut w, &mut p, k);
@@ -2993,4 +2998,148 @@ fn in_a_boat_one_drives_and_the_second_man_shoots() {
     gunner.run(&mut w, 10);
     assert!(shots(&w) > 0);
     assert!(w.vehicles[k].speed < -1.0 && w.vehicles[k].aim_yaw == 1.0, "der Schütze lenkt nicht");
+}
+
+#[test]
+fn walkers_cannot_pass_through_a_parked_tank() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_TANK).unwrap();
+    let t = w.vehicles[k].pos;
+    p.place(&mut w, t.x, t.z + 7.0);
+    p.cmd.yaw = 0.0; // vorwärts ist -z, mitten auf den Panzer zu
+    p.cmd.buttons = BTN_FWD;
+    for _ in 0..150 {
+        p.run(&mut w, 1);
+        let at = p.me(&w).pos;
+        assert!(w.vehicles[k].footprint().push(at.x, at.z, at.y, BODY_HALF - 0.1).is_none(), "im Panzer: {at:?}");
+    }
+    assert!(p.me(&w).pos.z < t.z + 6.0, "nicht losgelaufen");
+}
+
+#[test]
+fn fast_vehicles_run_over_enemies_but_only_push_friends() {
+    for enemy in [true, false] {
+        let mut w = world(quiet());
+        let mut driver = Pilot::join(&mut w, "A", Class::Rifle);
+        let mut walker = Pilot::join(&mut w, "B", Class::Rifle);
+        let k = board(&mut w, &mut driver, vehicles::KIND_TANK);
+        let team = driver.me(&w).team;
+        let i = walker.i(&w);
+        w.soldiers[i].team = if enemy { 1 - team } else { team };
+        let (t, yaw) = (w.vehicles[k].pos, w.vehicles[k].yaw);
+        walker.place(&mut w, t.x - yaw.sin() * 14.0, t.z - yaw.cos() * 14.0);
+        driver.cmd.buttons = BTN_FWD;
+        for _ in 0..150 {
+            driver.run(&mut w, 1);
+            walker.send(&mut w);
+        }
+        assert!(w.vehicles[k].speed >= vehicles::RUN_OVER_SPEED, "zu langsam: {}", w.vehicles[k].speed);
+        assert_eq!(walker.me(&w).alive, !enemy, "Gegner überfahren, Kamerad nur beiseitegeschoben");
+        assert_eq!(driver.me(&w).kills, u16::from(enemy));
+    }
+}
+
+#[test]
+fn island_planes_take_off_from_the_airfield_and_out_of_the_hangar() {
+    let w = world(Config { rotation: on("insel", false), ..quiet() });
+    let planes: Vec<usize> = (0..w.vehicles.len()).filter(|k| w.vehicles[*k].kind == vehicles::KIND_PLANE).collect();
+    assert_eq!(planes.len(), 4);
+    for k in planes {
+        let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let home = w.vehicles[k].home;
+        w.round.done[home.needs.unwrap()] = true;
+        p.place(&mut w, home.x, home.z + 3.0);
+        p.cmd.use_ += 1;
+        p.cmd.yaw = home.yaw;
+        p.cmd.pitch = 0.3;
+        p.cmd.buttons = BTN_FWD;
+        for _ in 0..240 {
+            p.run(&mut w, 1);
+            // Halle um (-160.5, 76.4), 42 x 44 m, Wände 9,5 m: Erst draußen darf es steigen.
+            let at = w.vehicles[k].pos;
+            if (at.x + 160.5).abs() < 21.0 && (at.z - 76.4).abs() < 22.0 {
+                assert!(at.y < home_height(&w, k) + 7.0, "durchs Hallendach: {at:?}");
+            }
+        }
+        let v = &w.vehicles[k];
+        assert!(v.alive && v.occupied() && v.pos.y > home_height(&w, k) + 12.0, "Flugzeug {k} bei {:?}: {:?}", (home.x, home.z), v.pos);
+    }
+}
+
+#[test]
+fn aircraft_may_leave_the_battle_area_for_five_seconds() {
+    for back_in_time in [true, false] {
+        let mut w = world(quiet());
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+        p.run(&mut w, 1);
+        // Hoch über dem Meer, Kurs aus dem Kampfgebiet nach Osten (vorwärts ist -z, yaw -90° zeigt nach +x).
+        let y = 40.0;
+        (w.vehicles[k].pos, w.vehicles[k].yaw, w.vehicles[k].speed, w.vehicles[k].pitch) = (v3(w.level.xmax - 5.0, y, 0.0), -std::f32::consts::FRAC_PI_2, 30.0, 0.0);
+        (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (-std::f32::consts::FRAC_PI_2, 0.0, BTN_FWD);
+        let mut outside = 0;
+        for tick in 0..400 {
+            if back_in_time && tick == 10 {
+                p.cmd.yaw = std::f32::consts::FRAC_PI_2; // umkehren, zurück nach Westen
+            }
+            p.run(&mut w, 1);
+            let v = &w.vehicles[k];
+            if !v.alive {
+                break;
+            }
+            assert!(v.pos.x > w.level.xmax - 40.0 || back_in_time, "keine Wand mehr am Rand: {:?}", v.pos);
+            outside += usize::from(!v.in_battle_area(&w.level));
+        }
+        assert!(outside > 30, "war draußen: {outside} Schritte");
+        assert_eq!(w.vehicles[k].alive, back_in_time, "rechtzeitig zurück überlebt, sonst Absturz");
+        assert_eq!(p.me(&w).alive, back_in_time);
+    }
+}
+
+#[test]
+fn planes_drop_bombs_that_blow_up_on_the_ground() {
+    let mut w = world(quiet());
+    let mut pilot = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut target = Pilot::join(&mut w, "B", Class::Rifle);
+    let k = board(&mut w, &mut pilot, vehicles::KIND_PLANE);
+    let team = pilot.me(&w).team;
+    let j = target.i(&w);
+    w.soldiers[j].team = 1 - team;
+    // In 40 m Höhe über dem Meer, Rechtsklick gehalten: höchstens eine Bombe je BOMB_INTERVAL.
+    let start = v3(0.0, 40.0, 60.0);
+    (w.vehicles[k].pos, w.vehicles[k].speed, w.vehicles[k].pitch) = (start, 30.0, 0.0);
+    (pilot.cmd.yaw, pilot.cmd.pitch, pilot.cmd.buttons) = (w.vehicles[k].yaw, 0.0, BTN_FWD | BTN_UP);
+    pilot.run(&mut w, 1);
+    let bombs = |w: &World| w.devices.iter().filter(|d| d.kind == gear::DEV_BOMB).count();
+    assert_eq!(bombs(&w), 1, "Bombe ausgeklinkt");
+    let bomb = w.devices.iter().find(|d| d.kind == gear::DEV_BOMB).unwrap();
+    assert!(bomb.vel.len() > 25.0, "fliegt mit der Fahrt weiter: {:?}", bomb.vel);
+    pilot.run(&mut w, 30);
+    assert!(bombs(&w) <= 1, "nicht schneller als BOMB_INTERVAL");
+    // Höchstens BOMBS je Flugzeug, auch ohne Wartezeit.
+    let mut dropped = 1;
+    for _ in 0..10 {
+        (w.vehicles[k].pos, w.vehicles[k].speed, w.vehicles[k].mg_cooldown) = (start, 30.0, 0.0);
+        let before = w.devices.len();
+        pilot.run(&mut w, 1);
+        dropped += usize::from(w.devices.iter().filter(|d| d.kind == gear::DEV_BOMB).count() > 0 && w.devices.len() > before);
+    }
+    assert_eq!((dropped, w.vehicles[k].bombs), (usize::from(vehicles::BOMBS), 0), "fünf Bomben je Flugzeug");
+    // Eine Bombe genau über dem Gegner trifft ihn.
+    w.devices.clear();
+    pilot.cmd.buttons = BTN_FWD;
+    target.place(&mut w, 10.0, -20.0);
+    let at = target.me(&w).pos;
+    let owner = pilot.id;
+    w.spawn_device(gear::DEV_BOMB, owner, at.add(v3(0.0, 15.0, 0.0)), v3(0.0, -2.0, 0.0));
+    let mut boom = false;
+    for _ in 0..60 {
+        pilot.run(&mut w, 1);
+        target.send(&mut w);
+        boom |= w.events.iter().any(|e| e.kind == EV_EXPLOSION);
+    }
+    assert!(boom && bombs(&w) == 0, "explodiert");
+    assert!(!target.me(&w).alive, "Gegner unter der Bombe");
 }

@@ -79,7 +79,22 @@ const lines = [
     'labels A B C',
     'boatmin 73',
 ];
-const box = (...values) => lines.push(`box ${values.join(' ')}`);
+// Sandsäcke als schmale Reihe halber Würfel (0,5 m, 0,9 m hoch), lückenlos entlang der längeren Seite; man springt darüber.
+const SANDBAG_CUBE = 0.5;
+const round2 = v => Math.round(v * 100) / 100;
+function sandbagRow(x, z, sx, sz, push) {
+    const length = Math.max(sx, sz);
+    const count = Math.max(1, Math.ceil(length / SANDBAG_CUBE));
+    for (let i = 0; i < count; i++) {
+        const u = (i + 0.5) * length / count - length / 2;
+        push(sx >= sz ? round2(x + u) : x, sx >= sz ? z : round2(z + u));
+    }
+}
+const box = (...values) => {
+    const [x, z, sx, sz, , mat] = values;
+    if (mat === 3) sandbagRow(x, z, sx, sz, (cx, cz) => lines.push(`box ${cx} ${cz} 0.5 0.5 0.9 3`));
+    else lines.push(`box ${values.join(' ')}`);
+};
 const roof = (...values) => lines.push(`roof ${values.join(' ')}`);
 const vehicle = (...values) => lines.push(`vehicle ${values.join(' ')}`);
 const botVehicle = (...values) => lines.push(`botvehicle ${values.join(' ')}`);

@@ -141,6 +141,31 @@ def bags(px, py, r, *spans):
             boxes.append((x + math.cos(a) * r, z + math.sin(a) * r, 2.6 if wide else 1.3, 1.3 if wide else 2.6, 1.1, SANDBAG))
 
 
+# Sandsäcke: für die Platzwahl zählen die breiten Quader; ausgegeben werden sie als lückenlose Würfelreihe
+# entlang der Mauerlinie bzw. des Ringbogens (siehe sandbag_rows).
+SANDBAG_H = 0.9
+SANDBAG_LINES, SANDBAG_ARCS, SANDBAG_FROM = [], [], set()
+_wall_boxes = wall
+
+
+def wall(a, b, h, mat, *args, **kw):
+    start = len(boxes)
+    _wall_boxes(a, b, h, mat, *args, **kw)
+    if mat == SANDBAG:
+        SANDBAG_FROM.update(range(start, len(boxes)))
+        SANDBAG_LINES.append((W(*a), W(*b)))
+
+
+_bag_boxes = bags
+
+
+def bags(px, py, r, *spans):
+    start = len(boxes)
+    _bag_boxes(px, py, r, *spans)
+    SANDBAG_FROM.update(range(start, len(boxes)))
+    SANDBAG_ARCS.append((W(px, py), r, spans))
+
+
 def tower(px, py, team):
     x, z = W(px, py)
     for sx in (-1.6, 1.6):
@@ -430,6 +455,31 @@ for p in PADS:
 # ------------------------------------------------------------------ Ausgabe
 
 
+def sandbag_rows(boxes):
+    """Sandsäcke als schmale, lückenlose Reihe halber Würfel (0,5 m, SANDBAG_H hoch); man springt darüber."""
+    cube = lambda x, z: (x, z, 0.5, 0.5, SANDBAG_H, SANDBAG)
+    out = []
+    for i, (x, z, w, d, h, mat) in enumerate(boxes):
+        if mat != SANDBAG:
+            out.append((x, z, w, d, h, mat))
+        elif i not in SANDBAG_FROM:                 # einzelner Sandsackquader: Reihe entlang der längeren Seite
+            length = max(w, d)
+            count = max(1, math.ceil(length / 0.5))
+            for k in range(count):
+                u = (k + 0.5) * length / count - length / 2
+                out.append(cube(x + u, z) if w >= d else cube(x, z + u))
+    for (x0, z0), (x1, z1) in SANDBAG_LINES:          # Abstand unter 0,5 m: die Würfel überlappen ohne Spalt
+        count = max(1, math.ceil(math.hypot(x1 - x0, z1 - z0) / 0.45))
+        out += [cube(x0 + (x1 - x0) * k / count, z0 + (z1 - z0) * k / count) for k in range(count + 1)]
+    for (x, z), r, spans in SANDBAG_ARCS:
+        for a0, a1 in spans:
+            count = max(1, math.ceil(math.radians(a1 - a0) * r / 0.45))
+            for k in range(count + 1):
+                a = math.radians(a0 + (a1 - a0) * k / count)
+                out.append(cube(x + math.cos(a) * r, z + math.sin(a) * r))
+    return out
+
+
 def num(v):
     return f"{round(float(v), 2):g}"
 
@@ -445,7 +495,7 @@ out = ['# Coast Zero – Level "Flugplatz". Erzeugt von tools/make_flugplatz.py,
 out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]
 out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {m} {m}"]
 out += ["p " + "".join(row) for row in paint]
-out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in boxes]
+out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in sandbag_rows(boxes)]
 out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {team}" for k, x, z, team in props]
 objs = [W(o[1], o[2]) for o in OBJ]
 out += [f"obj {i} {num(objs[i][0])} {num(objs[i][1])} {o[3]} {o[4]}" for i, o in enumerate(OBJ)]

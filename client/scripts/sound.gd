@@ -151,7 +151,7 @@ func engine(id: int, type: int, at: Vector3, speed: float, mine: bool) -> void:
 ## Ein Gerät ist neu in der Welt: geworfen, abgefeuert, aufgestellt oder als Rauchwolke.
 func on_device(type: int, at: Vector3) -> void:
 	match type:
-		0, 1:
+		0, 1, Game.DEV_BOMB:
 			_world("throw", at, -14.0)
 		Game.DEV_CLOUD:
 			_world("smoke", at, -10.0)

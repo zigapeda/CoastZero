@@ -6,10 +6,10 @@ extends RefCounted
 const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
-const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt"}
+const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt", "insel": "Insel"}
 ## Startseiten der Menschen, vorwärts und in Gegenrichtung; wie `sides` im Server.
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
-	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"]}
+	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Landungsstrand", "Nordplateau"]}
 const MODE_TITLES := {"ordered": "Reihenfolge der Ziele", "free": "Ziele frei"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
@@ -30,6 +30,8 @@ const HALF := 0.4
 const BODY_HEIGHT := 1.8
 const TUCK_HEIGHT := 1.3
 const STEP_UP := 0.45
+## So niedrige Quader (`box`) überspringt man wie ein Fenster; wie VAULT_HEIGHT im Server.
+const VAULT_HEIGHT := 1.2
 const SCOPE_PACE := 0.45
 const JUMP_SPEED := 5.5
 ## Rumpf eines Landungsboots, wie `Boat` im Server.
@@ -267,6 +269,7 @@ func parse(text: String) -> void:
 			"max": Vector3(cx + sx / 2.0, base + clearance + h, cz + sz / 2.0),
 			"material": p[6].to_int(),
 			"overhead": overhead,
+			"vault": not overhead and h <= VAULT_HEIGHT,
 		})
 	_fill_buckets()
 	for k in solid_min.size():
@@ -301,6 +304,12 @@ func _obstructs(k: int, feet: float, body: float) -> bool:
 ## Boden unter jemandem, dessen Füße auf Höhe `feet` sind.
 func floor_at(x: float, z: float, feet: float) -> float:
 	var y := footing(x, z, feet)
+	for b: Dictionary in _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), []):
+		var hi: Vector3 = b.max
+		var lo: Vector3 = b.min
+		if b.vault and hi.y > y and hi.y <= feet + STEP_UP + SKIN \
+				and x + HALF > lo.x + SKIN and x - HALF < hi.x - SKIN and z + HALF > lo.z + SKIN and z - HALF < hi.z - SKIN:
+			y = hi.y
 	for k in _solids_near(x, z):
 		var top := solid_max[k].y
 		if top > y and top <= feet + STEP_UP and _overlaps(k, x, z, HALF):
@@ -347,31 +356,50 @@ func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, d
 	return [to, y, vy]
 
 
+## Grundriss je Fahrzeugtyp: [Mitte quer, Mitte längs, halbe Breite, halbe Länge, Höhe von, bis]; vorn ist -z.
+## Gegenstück: footprint_parts in server/src/level.rs
+const FOOTPRINTS := {
+	0: [[0.0, 0.0, BOAT_HALF_WIDTH, BOAT_HALF_LEN, 0.0, BOAT_TOP]],
+	1: [[0.0, 0.0, 1.8, 2.5, 0.0, 2.1]],
+	2: [[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
+	3: [[0.0, 0.2, 0.45, 2.3, 0.0, 1.55], [0.0, -0.4, 3.8, 0.65, 0.85, 2.1], [0.0, 2.4, 1.4, 0.4, 1.0, 1.6]],
+}
+
+
 ## Schiebt jemanden zu Fuß oder schwimmend aus Bootsrümpfen; `boats` enthält {pos, yaw}.
-## Liefert [Vector2(x, z), Fußhöhe]; Gegenstück: push_from_boats in server/src/level.rs
 func push_from_boats(boats: Array, pos: Vector2, feet: float) -> Array:
-	for b: Dictionary in boats:
-		var at: Vector3 = b.pos
-		if feet + STEP_UP >= at.y + BOAT_TOP or feet + BODY_HEIGHT <= at.y:
-			continue
-		var s := sin(b.yaw as float)
-		var c := cos(b.yaw as float)
+	return push_from_vehicles(boats, pos, feet)
+
+
+## Schiebt jemanden zu Fuß oder schwimmend aus Fahrzeugen; `vehicles` enthält {pos, yaw, type} (ohne type: Boot).
+## Liefert [Vector2(x, z), Fußhöhe]; Gegenstück: push_from_vehicles in server/src/level.rs
+func push_from_vehicles(vehicles: Array, pos: Vector2, feet: float) -> Array:
+	for v: Dictionary in vehicles:
+		var at: Vector3 = v.pos
+		var s := sin(v.yaw as float)
+		var c := cos(v.yaw as float)
 		var dx := pos.x - at.x
 		var dz := pos.y - at.z
 		var across := c * dx - s * dz
 		var along := s * dx + c * dz
-		var deep_x := BOAT_HALF_WIDTH + HALF - absf(across)
-		var deep_z := BOAT_HALF_LEN + HALF - absf(along)
-		if deep_x <= SKIN or deep_z <= SKIN:
-			continue
-		var px := 0.0
-		var pz := 0.0
-		if deep_x <= deep_z:
-			px = minf(deep_x, BOAT_PUSH) * (1.0 if across >= 0.0 else -1.0)
-		else:
-			pz = minf(deep_z, BOAT_PUSH) * (1.0 if along >= 0.0 else -1.0)
-		pos = _inside(slide(pos.x, pos.y, feet, c * px + s * pz, c * pz - s * px, HALF))
-		feet = maxf(feet, floor_at(pos.x, pos.y, feet))
+		for part: Array in FOOTPRINTS.get(int(v.get("type", 0)), []):
+			if feet + STEP_UP >= at.y + float(part[5]) or feet + BODY_HEIGHT <= at.y + float(part[4]):
+				continue
+			var off_x: float = across - float(part[0])
+			var off_z: float = along - float(part[1])
+			var deep_x: float = float(part[2]) + HALF - absf(off_x)
+			var deep_z: float = float(part[3]) + HALF - absf(off_z)
+			if deep_x <= SKIN or deep_z <= SKIN:
+				continue
+			var px := 0.0
+			var pz := 0.0
+			if deep_x <= deep_z:
+				px = minf(deep_x, BOAT_PUSH) * (1.0 if off_x >= 0.0 else -1.0)
+			else:
+				pz = minf(deep_z, BOAT_PUSH) * (1.0 if off_z >= 0.0 else -1.0)
+			pos = _inside(slide(pos.x, pos.y, feet, c * px + s * pz, c * pz - s * px, HALF))
+			feet = maxf(feet, floor_at(pos.x, pos.y, feet))
+			break
 	return [pos, feet]
 
 
@@ -541,6 +569,11 @@ func _hull_stop(old: Vector2, new: Vector2, feet: float, half: float) -> Vector2
 	return new
 
 
+## Niedrige Quader halten nur auf, solange die Füße tiefer sind (wie `stops` im Server).
+func _stops(b: Dictionary, feet: float) -> bool:
+	return not b.vault or (b.max as Vector3).y > feet + STEP_UP + SKIN
+
+
 ## Liefert (x, z) nach achsweiser Verschiebung mit Quaderkollision.
 func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, body := BODY_HEIGHT) -> Vector2:
 	var near: Array = _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), [])
@@ -552,7 +585,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, b
 		for b: Dictionary in near:
 			var lo: Vector3 = b.min
 			var hi: Vector3 = b.max
-			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN:
+			if _stops(b, feet) and nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN:
 				nx = lo.x - half if dx > 0.0 else hi.x + half
 		for k in solids:
 			if _obstructs(k, feet, body) and _overlaps(k, nx, z, half) and not _overlaps(k, x, z, half):
@@ -565,7 +598,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, b
 		for b: Dictionary in near:
 			var lo: Vector3 = b.min
 			var hi: Vector3 = b.max
-			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and nz + half > lo.z + SKIN and nz - half < hi.z - SKIN:
+			if _stops(b, feet) and nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and nz + half > lo.z + SKIN and nz - half < hi.z - SKIN:
 				nz = lo.z - half if dz > 0.0 else hi.z + half
 		for k in solids:
 			if _obstructs(k, feet, body) and _overlaps(k, nx, nz, half) and not _overlaps(k, nx, z, half):

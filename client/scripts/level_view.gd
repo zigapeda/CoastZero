@@ -2,7 +2,7 @@ class_name LevelView
 extends Node3D
 ## Sichtbares Level: Gelände, Wasser, Quader, Flaggen, Himmel.
 
-const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "wood", "canvas", "stone", "stone", "hull", "stone",
+const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "bark", "canvas", "stone", "stone", "hull", "stone",
 	"steel", "enemy", "concrete", "dark", ""]
 ## Material ohne eigenen Quader: abgestelltes Flugzeug
 const PARKED_PLANE := 15
@@ -16,6 +16,8 @@ const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222")
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
 	"k": Color("45454b"), "l": Color("7d7c81"), "t": Color("5d5c61"), "r": Color("77736b")}
 const BORDER := 80.0
+## So weit reichen Boden und Meer, etwa die Sichtweite.
+const HORIZON := 1000.0
 ## Halbe Kante des Quadrats um einen Trichter, in Radien
 const CRATER_REACH := 2.25
 
@@ -67,35 +69,89 @@ var water: MeshInstance3D
 var clouds: Node3D = preload("res://scripts/clouds.gd").new()
 
 
+## Himmel: Verlauf vom Horizont nach oben, dazu eine eckige Sonne wie die Blockwolken mit warmem Schein.
+const SKY_SHADER := """
+shader_type sky;
+uniform vec3 top_color : source_color;
+uniform vec3 horizon_color : source_color;
+uniform float sun_size = 0.045;
+
+void sky() {
+	float up = clamp(EYEDIR.y, 0.0, 1.0);
+	vec3 color = mix(horizon_color, top_color, 1.0 - pow(1.0 - up, 6.0));
+	if (LIGHT0_ENABLED) {
+		vec3 s = LIGHT0_DIRECTION;
+		vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), s));
+		vec3 above = cross(s, right);
+		float facing = dot(EYEDIR, s);
+		vec2 q = vec2(dot(EYEDIR, right), dot(EYEDIR, above)) / max(facing, 0.001);
+		float edge = max(abs(q.x), abs(q.y));
+		if (facing > 0.0) {
+			// Warmweiße Scheibe, außen ein weicher, goldener Schein
+			vec3 sun = vec3(1.0, 0.95, 0.78);
+			float r = length(q);
+			vec3 glow = vec3(0.95, 0.7, 0.35) * exp(-r * 30.0) + vec3(0.32, 0.24, 0.12) * exp(-r * 5.0);
+			color = edge < sun_size ? sun : color + glow * facing;
+		}
+	}
+	COLOR = color;
+}
+"""
+
+
 func _environment() -> void:
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("a9c3d4")
+	var horizon := Color("a9c3d4")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("9fb0bd")
-	env.ambient_light_energy = 0.42
-	env.fog_enabled = true
-	env.fog_light_color = Color("a9c3d4")
-	env.fog_density = 0.0028
+	env.ambient_light_color = Color("9fb0c4")
+	env.ambient_light_energy = 0.36
+	env.fog_density = 0.0032
 	if level.sky.size() == 2:
-		env.background_color = Color(level.sky[0])
-		env.fog_light_color = Color(level.sky[0])
+		horizon = Color(level.sky[0])
 		env.fog_density = level.sky[1].to_float()
 		env.ambient_light_color = Color("b9bac2")
-		env.ambient_light_energy = 0.5
+		env.ambient_light_energy = 0.45
+	# Himmel mit Verlauf: oben tiefer blau, am Horizont in der Farbe des Dunstes, damit die Ferne in ihm aufgeht.
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = Shader.new()
+	sky_mat.shader.code = SKY_SHADER
+	sky_mat.set_shader_parameter("top_color", Color("5d8fc4"))
+	sky_mat.set_shader_parameter("horizon_color", horizon)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY  # nur einmal berechnet, der Himmel steht still
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.background_color = horizon
+	# Luftperspektive: Je weiter weg, desto heller und blasser; zur Sonne hin leuchtet der Dunst.
+	env.fog_enabled = true
+	env.fog_light_color = horizon
+	env.fog_sun_scatter = 0.18
+	env.fog_sky_affect = 0.0
+	# Filmisches Tonemapping hebt Licht und Schatten voneinander ab, ohne dass Helles ausbrennt.
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.9
+	env.tonemap_white = 6.0
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.15
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(-0.85, 0.65, 0)
-	sun.light_energy = 0.62
+	sun.light_color = Color("ffe8c6")  # warme Sonne, kühle Schatten
+	sun.light_energy = 0.85
 	sun.shadow_enabled = true
-	# Eine Schattenkarte genügt und kostet einen Bruchteil der vier Kaskaden.
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 90.0 if level.has_floors() else 60.0
+	# Zwei Schattenkarten: scharf in der Nähe, dazu Schatten bis weit ins Gelände für die Tiefe.
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_split_1 = 0.25
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_max_distance = 160.0
+	sun.directional_shadow_fade_start = 0.85
 	if level.has_floors():
 		# Stadt: Sonne von vorn links, damit die Hoffassaden Licht bekommen
 		sun.rotation = Vector3(-0.8, -0.4, 0)
-		sun.light_energy = 0.55
+		sun.light_energy = 0.85
 	add_child(sun)
 
 
@@ -108,8 +164,8 @@ func swell(at: Vector3) -> float:
 func _strip(z0: float, z1: float, color: String) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var x0 := level.xmin - 60.0
-	var x1 := level.xmax + 60.0
+	var x0 := level.xmin - HORIZON
+	var x1 := level.xmax + HORIZON
 	var a := Vector3(x0, level.height(0.0, z0), z0)
 	var b := Vector3(x1, level.height(0.0, z0), z0)
 	var c := Vector3(x1, level.height(0.0, z1), z1)
@@ -125,11 +181,11 @@ func _strip(z0: float, z1: float, color: String) -> void:
 
 
 func _terrain() -> void:
-	var cuts: Array[float] = [level.zmin - 60.0]
+	var cuts: Array[float] = [level.zmin - HORIZON]
 	for p in level.heights:
 		if p.x > cuts[-1]:
 			cuts.append(p.x)
-	for extra: float in [-100.0, 18.0, level.zmax + 60.0]:
+	for extra: float in [-100.0, 18.0, level.zmax + HORIZON]:
 		if not cuts.has(extra):
 			cuts.append(extra)
 	cuts.sort()
@@ -142,11 +198,11 @@ func _terrain() -> void:
 			color = "grass"
 		_strip(cuts[i], cuts[i + 1], color)
 	var water := PlaneMesh.new()
-	water.size = Vector2(level.xmax - level.xmin + 400.0, 300.0)
+	water.size = Vector2(level.xmax - level.xmin + HORIZON * 2.0, level.zmax - level.waterline + HORIZON)
 	water.material = Models.material("water")
 	var sea := MeshInstance3D.new()
 	sea.mesh = water
-	sea.position = Vector3(0, 0, level.waterline + 150.0)
+	sea.position = Vector3((level.xmin + level.xmax) / 2.0, 0, level.waterline + water.size.y / 2.0)
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sea)
 	for s in level.strips:
@@ -464,14 +520,17 @@ func _box_hedgehog(scenery: Node3D, foot: Vector3, size: Vector3) -> void:
 
 ## Gelände aus dem Höhenraster als ein Mesh; Bodenfarben als grob gerasterte Textur.
 func _grid_terrain() -> void:
-	var xs := PackedFloat32Array([level.xmin - BORDER])
-	var zs := PackedFloat32Array([level.zmin - BORDER])
+	# Außen eine Reihe bis zum Horizont, damit man aus der Luft auch jenseits des Kampfgebiets Boden sieht.
+	var xs := PackedFloat32Array([level.xmin - HORIZON, level.xmin - BORDER])
+	var zs := PackedFloat32Array([level.zmin - HORIZON, level.zmin - BORDER])
 	for i in level.grid_nx:
 		xs.append(level.grid_origin.x + i * level.grid_cell)
 	for i in level.grid_nz:
 		zs.append(level.grid_origin.y + i * level.grid_cell)
 	xs.append(level.xmax + BORDER)
 	zs.append(level.zmax + BORDER)
+	xs.append(level.xmax + HORIZON)
+	zs.append(level.zmax + HORIZON)
 	# Rund um Trichter bleibt ein Quadrat frei, das `_craters` füllt.
 	var holes: Array[Rect2] = []
 	for c in level.craters:
@@ -711,6 +770,16 @@ func _props(scenery: Node3D) -> void:
 		# Die Basen wechseln mit der Richtung den Besitzer.
 		var flag := "flag_ours" if (p.team == 0) != level.reversed else "flag_theirs"
 		match p.kind:
+			"bush":  # Busch aus Blätterblöcken, `team` ist die Größe (0-3); kein Hindernis
+				var r: float = 1.1 + p.team * 0.35
+				var turn: float = fmod(p.x * 7.3 + p.z * 3.1, TAU)
+				at.rotation.y = turn
+				for k in 3 + p.team % 2:  # Triebe aus dem Boden, im Laub sichtbar
+					var a: float = k * TAU / (3 + p.team % 2) + turn
+					_branch(at, Vector3(0, 0, 0), Vector3(cos(a) * r * 0.5, r * 0.62, sin(a) * r * 0.4), 0.12)  # endet im unteren Block
+				Models.box(at, Vector3(r * 1.7, r * 0.75, r * 1.3), Vector3(0, r * 0.37, 0), "bush_dark")
+				Models.box(at, Vector3(r * 1.1, r * 0.65, r * 1.4), Vector3(r * 0.3, r * 0.8, -r * 0.15), "bush")
+				Models.box(at, Vector3(r * 0.7, r * 0.5, r * 0.7), Vector3(-r * 0.35, r * 0.95, r * 0.25), "bush_dark" if int(turn * 10) % 2 == 0 else "bush")
 			"tower":
 				Models.box(at, Vector3(4.4, 0.3, 4.4), Vector3(0, 5.0, 0), "wood")
 				for side: float in [-1.0, 1.0]:
@@ -794,6 +863,12 @@ func _hangar_roof(at: Node3D) -> void:
 
 
 ## Aufbauten, die nur zur Optik gehören; die Kollision ist immer der Quader.
+## Ast als gedrehter Rindenblock von `from` nach `to`; im Laub durch die Lücken zu sehen.
+func _branch(parent: Node3D, from: Vector3, to: Vector3, thick: float) -> void:
+	var part := Models.box(parent, Vector3(thick, thick, from.distance_to(to) + thick), (from + to) / 2.0, "bark")
+	part.basis = Basis.looking_at(to - from, Vector3.UP if absf((to - from).normalized().y) < 0.99 else Vector3.RIGHT)
+
+
 func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) -> void:
 	var size := hi - lo
 	var c := (lo + hi) / 2.0
@@ -804,8 +879,23 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 			for side: float in [-1.0, 1.0]:
 				Models.box(scenery, Vector3(size.x * 0.6, 0.6, 0.1), Vector3(c.x, floor_y + 2.0, c.z + side * (size.z / 2.0 + 0.02)), "dark")
 				Models.box(scenery, Vector3(0.1, 0.6, size.z * 0.6), Vector3(c.x + side * (size.x / 2.0 + 0.02), floor_y + 2.0, c.z), "dark")
-		5:  # Baum: Krone in Blöcken, Größe wechselt mit der Nummer
+		5:  # Baum: Äste vom Stamm in die Krone, Krone in Blöcken, Größe wechselt mit der Nummer
 			var r := 4.6 + (index * 7 % 5) * 0.35
+			var rng := RandomNumberGenerator.new()
+			rng.seed = index
+			var turn := rng.randf() * TAU
+			# Äste bleiben in der Hauptkrone (r × 3,4 × r um floor_y + 5), damit nichts herausragt.
+			var reach := r / 2.0 - 0.6
+			var inside := func(q: Vector3) -> Vector3:
+				return Vector3(clampf(q.x, c.x - reach, c.x + reach), minf(q.y, floor_y + 6.2), clampf(q.z, c.z - reach, c.z + reach))
+			for k in 5:
+				var a := turn + k * TAU / 5.0 + rng.randf_range(-0.3, 0.3)
+				var out := Vector3(cos(a), 0, sin(a))
+				var from := Vector3(c.x, floor_y + rng.randf_range(3.4, 4.6), c.z)
+				var to: Vector3 = inside.call(from + out * r * rng.randf_range(0.3, 0.4) + Vector3(0, rng.randf_range(0.8, 1.4), 0))
+				_branch(scenery, from, to, 0.3)
+				var tip: Vector3 = inside.call(to + out.rotated(Vector3.UP, rng.randf_range(-0.9, 0.9)) * r * 0.15 + Vector3(0, rng.randf_range(0.3, 0.7), 0))
+				_branch(scenery, to, tip, 0.16)
 			var leaf := "leaf" if index % 3 != 0 else "leaf_dark"
 			Models.box(scenery, Vector3(r, 3.4, r), Vector3(c.x, floor_y + 5.0, c.z), leaf)
 			Models.box(scenery, Vector3(r * 0.65, 1.5, r * 0.65), Vector3(c.x + 0.3, floor_y + 7.3, c.z - 0.2), "leaf")

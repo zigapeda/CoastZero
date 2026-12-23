@@ -2,7 +2,7 @@ extends SceneTree
 ## Bilder voll besetzter Fahrzeuge ohne Server: sitzen die Figuren richtig im Modell?
 ## Aufruf: Godot --path client --script res://tests/crew_shots.gd -- ORDNER
 
-const NAMES := {0: "boot", 2: "hubschrauber", 3: "flugzeug"}
+const NAMES := {0: "boot", 1: "panzer", 2: "hubschrauber", 3: "flugzeug"}
 
 
 func _init() -> void:
@@ -28,7 +28,7 @@ func _run() -> void:
 	for kind: int in NAMES:
 		var car := Models.vehicle(kind)
 		root.add_child(car)
-		for seat in Game.SEATS[kind].size():
+		for seat in Game.SEATS.get(kind, []).size():  # Panzer: Besatzung unsichtbar im Inneren
 			var stands: bool = kind == 0 and seat < 2
 			var crew: bool = seat in [0, Game.gunner_seat(kind)]
 			var aim := 0.0 if crew else (PI / 2 if seat % 2 == (0 if kind == 0 else 1) else -PI / 2)

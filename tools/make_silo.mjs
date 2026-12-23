@@ -115,7 +115,21 @@ for (let j = 0; j < pz; j++) {
     lines.push('p ' + row);
 }
 
-const box = (x, z, sx, sz, h, mat) => lines.push(`box ${x} ${z} ${sx} ${sz} ${h} ${mat}`);
+// Sandsäcke als schmale Reihe halber Würfel (0,5 m, 0,9 m hoch), lückenlos entlang der längeren Seite; man springt darüber.
+const SANDBAG_CUBE = 0.5;
+const round2 = v => Math.round(v * 100) / 100;
+function sandbagRow(x, z, sx, sz, push) {
+    const length = Math.max(sx, sz);
+    const count = Math.max(1, Math.ceil(length / SANDBAG_CUBE));
+    for (let i = 0; i < count; i++) {
+        const u = (i + 0.5) * length / count - length / 2;
+        push(sx >= sz ? round2(x + u) : x, sx >= sz ? z : round2(z + u));
+    }
+}
+const box = (x, z, sx, sz, h, mat) => {
+    if (mat === SANDBAG) sandbagRow(x, z, sx, sz, (cx, cz) => lines.push(`box ${cx} ${cz} 0.5 0.5 0.9 ${mat}`));
+    else lines.push(`box ${x} ${z} ${sx} ${sz} ${h} ${mat}`);
+};
 const [SANDBAG, BOULDER, TREE, WALL, HUT, STEEL, HEDGEHOG] = [3, 4, 5, 7, 8, 11, 16];
 const dish = (x, z, turn) => {
     box(x, z, 5, 5, 2, STEEL);
