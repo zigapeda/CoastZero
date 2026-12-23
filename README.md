@@ -202,6 +202,17 @@ Alle tragen eine Pistole. Verbrauchte Ausrüstung füllt sich nach 25 bis 40 s j
 Mit gezogenem Schweißgerät zeigen Balken den Zustand der Fahrzeuge in der Nähe. Ab 50 % Schaden
 raucht ein Fahrzeug, unter 25 % Zustand brennt es sichtbar; Schaden entsteht dadurch nicht.
 
+Plätze (in der Reihenfolge des Einsteigens):
+
+| Fahrzeug | Plätze | Insassen |
+|---|---|---|
+| Boot | 8 | Fahrer ohne Waffe, Schütze am Buggeschütz, 6 Mitfahrer mit eigenen Waffen; alle treffbar |
+| Panzer | 3 | Fahrer mit Kanone und Turm-MG, 2 Mitfahrer ohne Schussmöglichkeit; unsichtbar und geschützt |
+| Hubschrauber | 3 | Pilot mit Bordgeschütz, 2 Mitfahrer mit eigenen Waffen; alle treffbar |
+| Flugzeug | 1 | Pilot mit Bordgeschütz; treffbar |
+
+Bordwände halten Kugeln ab. Explosionen treffen Insassen offener Fahrzeuge mit halber Wirkung.
+
 Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken; im Panzer feuert
 die linke Maustaste die Kanone und die rechte das Turm-MG gegen Fußtruppen. **Hubschrauber** WASD fliegen,
 Leertaste steigen, C sinken. **Flugzeug** W halten (hebt am Ende der Anlaufstrecke selbst ab),

@@ -35,6 +35,8 @@ pub const HISTORY: usize = 16;
 pub const MAX_REWIND_TICKS: f32 = 8.0;
 pub const EYE: f32 = 1.6;
 pub const CROUCH_DROP: f32 = 0.55;
+/// Höhe der Trefferbox im Stehen.
+pub const BODY_HEIGHT: f32 = 1.85;
 pub const STANCE_JUMP: u8 = 1;
 pub const STANCE_CROUCH: u8 = 2;
 /// So lange bleibt ein zu früher Klick vorgemerkt.
@@ -582,7 +584,9 @@ impl World {
         let gadget = s.slot >= 2;
         let swimming = s.swimming();
         match s.vehicle {
-            Some((v, 0)) => self.drive_input(v, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot),
+            Some((v, seat)) if seat == 0 || seat == vehicles::gunner_seat(self.vehicles[v].kind) => {
+                self.crew_input(v, seat, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot)
+            }
             Some((v, _)) if self.vehicles[v].kind == vehicles::KIND_TANK => {}
             _ if swimming => {}
             _ if gadget => self.use_gadget(i, shot),

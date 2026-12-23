@@ -1159,13 +1159,18 @@ fn boat_helicopter_and_plane_guns_hit_bots_and_passengers_can_shoot() {
     for kind in [vehicles::KIND_BOAT, vehicles::KIND_HELI, vehicles::KIND_PLANE] {
         let mut w = world(Config { difficulty: 0, ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        // Das Buggeschütz im Boot bedient der zweite Mann.
+        if kind == vehicles::KIND_BOAT {
+            let mut driver = Pilot::join(&mut w, "B", Class::Rifle);
+            board(&mut w, &mut driver, kind);
+        }
         let k = board(&mut w, &mut p, kind);
         let at = w.vehicles[k].pos;
         let yaw = w.vehicles[k].yaw;
         let dir = if kind == vehicles::KIND_HELI { v3(-1.0, 0.0, 0.0) } else { dir_from(yaw, 0.0) };
         let bot = add_bot_at(&mut w, at.x + dir.x * 14.0, at.z + dir.z * 14.0);
         let target = w.soldiers[bot].pos.add(v3(0.0, 1.0, 0.0));
-        let muzzle = at.add(v3(0.0, vehicles::muzzle_height(kind), 0.0));
+        let muzzle = w.vehicles[k].muzzle();
         let (ay, ap) = yaw_pitch_to(muzzle, target);
         if kind == vehicles::KIND_PLANE {
             // Am Boden zeigt die Flugzeugwaffe entlang des Rumpfs.
@@ -1181,8 +1186,10 @@ fn boat_helicopter_and_plane_guns_hit_bots_and_passengers_can_shoot() {
 
     let mut w = world(Config { difficulty: 0, ..quiet() });
     let mut driver = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut gunner = Pilot::join(&mut w, "G", Class::Rifle);
     let mut guest = Pilot::join(&mut w, "B", Class::Rifle);
     board(&mut w, &mut driver, vehicles::KIND_BOAT);
+    board(&mut w, &mut gunner, vehicles::KIND_BOAT);
     board(&mut w, &mut guest, vehicles::KIND_BOAT);
     let ammo = guest.me(&w).ammo[0];
     guest.cmd.buttons = BTN_FIRE;
@@ -2563,4 +2570,101 @@ fn rifle_fire_reaches_the_visible_body_of_a_gunner() {
             }
         }
     }
+}
+
+/// Besetzt ein Fahrzeug bis auf den letzten Platz, hoch in der Luft und ohne Deckung ringsum.
+fn full_vehicle(kind: u8) -> (World, usize, Vec<usize>) {
+    let mut w = world(quiet());
+    let k = w.vehicles.iter().position(|v| v.kind == kind).unwrap();
+    let mut crew = vec![];
+    for n in 0..vehicles::spec(kind).seats {
+        let id = w.add_human(&format!("P{n}"), Class::Rifle).unwrap();
+        let i = w.index_of(id).unwrap();
+        w.soldiers[i].pos = w.vehicles[k].pos;
+        assert!(w.board_vehicle(i, k));
+        crew.push(i);
+    }
+    (w, k, crew)
+}
+
+fn bullet_at(w: &World, i: usize, from: V3) -> combat::Target {
+    let s = &w.soldiers[i];
+    let head = s.pos.add(v3(0.0, BODY_HEIGHT - s.stance_drop() - 0.2, 0.0));
+    let origin = head.add(from);
+    w.trace(&combat::Shot {
+        shooter: 200, team: TEAM_BOTS, origin, dir: head.sub(origin).norm(), range: 60.0, damage: 10.0, rewind: 0.0, vehicle_damage: 4.0, kind: combat::Damage::Bullet,
+    }).0
+}
+
+#[test]
+fn crews_of_open_vehicles_can_be_hit_but_a_tank_protects_them() {
+    for (kind, seats) in [(vehicles::KIND_BOAT, 8), (vehicles::KIND_HELI, 3), (vehicles::KIND_PLANE, 1), (vehicles::KIND_TANK, 3)] {
+        let (mut w, k, crew) = full_vehicle(kind);
+        assert_eq!(crew.len(), seats);
+        // In Schräglage müssen die Insassen genauso sitzen wie im gedrehten Modell.
+        for (pitch, roll) in [(0.0, 0.0), (0.2, 0.0), (0.0, -0.25)] {
+            let v = &mut w.vehicles[k];
+            (v.pos.y, v.yaw, v.pitch, v.roll) = (40.0, 0.7, pitch, roll);
+            w.vehicles[k].speed = 0.0;
+            w.carry_crew(k);
+            for i in &crew {
+                // Von links, rechts und hinten; mindestens eine Seite ist frei.
+                let hit = [0.0f32, 1.57, 3.14, 4.71].iter().any(|a| {
+                    let from = v3((a + 0.7).sin() * 12.0, 2.0, (a + 0.7).cos() * 12.0);
+                    matches!(bullet_at(&w, *i, from), combat::Target::Soldier(n) if n == *i)
+                });
+                assert_eq!(hit, kind != vehicles::KIND_TANK, "Fahrzeug {kind}, Sitz {:?}", w.soldiers[*i].vehicle);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_hull_stops_bullets_and_shells_hit_the_vehicle_first() {
+    let (mut w, k, crew) = full_vehicle(vehicles::KIND_BOAT);
+    w.vehicles[k].pos.y = 40.0;
+    w.carry_crew(k);
+    let feet = w.soldiers[crew[2]].pos.add(v3(0.0, 0.3, 0.0));
+    let side = w.vehicles[k].yaw;
+    let origin = feet.add(v3(-side.cos() * 10.0, 0.0, side.sin() * 10.0));
+    let mut shot = combat::Shot { shooter: 200, team: TEAM_BOTS, origin, dir: feet.sub(origin).norm(), range: 60.0, damage: 10.0, rewind: 0.0, vehicle_damage: 4.0, kind: combat::Damage::Bullet };
+    assert!(matches!(w.trace(&shot).0, combat::Target::Vehicle(n) if n == k), "Bordwand");
+    shot.origin.y += 0.8;
+    assert!(matches!(w.trace(&shot).0, combat::Target::Soldier(_)), "über die Bordwand");
+    for kind in [combat::Damage::Shell, combat::Damage::Flak] {
+        shot.kind = kind;
+        assert!(matches!(w.trace(&shot).0, combat::Target::Vehicle(n) if n == k), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_pilot_shot_in_the_air_falls_out_and_the_seat_is_free() {
+    let (mut w, k, crew) = full_vehicle(vehicles::KIND_HELI);
+    w.vehicles[k].pos.y += 25.0;
+    w.carry_crew(k);
+    w.kill(crew[0], 0);
+    assert_eq!(w.vehicles[k].seats[0], None);
+    let s = &w.soldiers[crew[0]];
+    assert!(!s.alive && s.chute && !s.crouching && s.vehicle.is_none());
+    assert_eq!(w.soldiers[crew[1]].vehicle, Some((k, 1)), "die anderen bleiben an Bord");
+}
+
+#[test]
+fn in_a_boat_one_drives_and_the_second_man_shoots() {
+    let mut w = world(Config { difficulty: 0, ..quiet() });
+    let mut driver = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut gunner = Pilot::join(&mut w, "B", Class::Rifle);
+    let k = board(&mut w, &mut driver, vehicles::KIND_BOAT);
+    board(&mut w, &mut gunner, vehicles::KIND_BOAT);
+    let shots = |w: &World| w.events.iter().filter(|e| e.kind == EV_SHOT).count();
+    driver.cmd.buttons = BTN_FIRE | BTN_BACK;
+    driver.cmd.shot += 1;
+    driver.run(&mut w, 10);
+    assert_eq!(shots(&w), 0, "der Fahrer hat keine Waffe");
+    assert!(w.vehicles[k].speed < -1.0);
+    gunner.cmd.buttons = BTN_FIRE | BTN_FWD;
+    gunner.cmd.yaw = 1.0;
+    gunner.run(&mut w, 10);
+    assert!(shots(&w) > 0);
+    assert!(w.vehicles[k].speed < -1.0 && w.vehicles[k].aim_yaw == 1.0, "der Schütze lenkt nicht");
 }

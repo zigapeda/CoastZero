@@ -16,6 +16,28 @@ pub fn fixed_gun(kind: u8) -> bool {
     matches!(kind, KIND_FLAK | KIND_CANNON | KIND_AA)
 }
 
+/// Im Panzer sitzt man geschützt, in Boot, Hubschrauber und Flugzeug offen und treffbar.
+pub fn open_crew(kind: u8) -> bool {
+    matches!(kind, KIND_BOAT | KIND_HELI | KIND_PLANE)
+}
+
+/// Dieser Sitz bedient die Bordwaffe. Im Boot ist es der zweite Mann, sonst der Fahrer.
+pub fn gunner_seat(kind: u8) -> usize {
+    if kind == KIND_BOAT { 1 } else { 0 }
+}
+
+/// Wer steht, sitzt nicht: Bootsführer und Bordschütze.
+fn standing_seat(kind: u8, seat: usize) -> bool {
+    !open_crew(kind) || kind == KIND_BOAT && seat < 2
+}
+
+/// Drehpunkt des Buggeschützes im Boot; der Schütze steht dahinter und geht beim Schwenken mit.
+const BOAT_GUN: V3 = v3(0.0, 1.6, -1.8);
+const BOAT_GUNNER_BACK: f32 = 0.75;
+/// Boden, auf dem Fahrer und Schütze stehen; die Bänke sind erhöht, damit man über die Bordwand sieht.
+const BOAT_DECK: f32 = 0.4;
+const BOAT_BENCH: f32 = 0.65;
+
 pub const PLANE_TAKEOFF: f32 = 22.0;
 const PLANE_MAX: f32 = 34.0;
 /// Drehraten des Flugzeugs in rad/s: Es folgt der Maus träge.
@@ -53,9 +75,9 @@ pub struct Spec {
 
 pub fn spec(kind: u8) -> Spec {
     match kind {
-        KIND_BOAT => Spec { hp: 400.0, seats: 6, radius: 2.4, height: 1.8, interval: 0.16, damage: 14.0 },
+        KIND_BOAT => Spec { hp: 400.0, seats: 8, radius: 2.4, height: 1.8, interval: 0.16, damage: 14.0 },
         KIND_TANK => Spec { hp: 600.0, seats: 3, radius: 2.3, height: 2.6, interval: 2.5, damage: 140.0 },
-        KIND_HELI => Spec { hp: 300.0, seats: 4, radius: 2.2, height: 2.6, interval: 0.1, damage: 16.0 },
+        KIND_HELI => Spec { hp: 300.0, seats: 3, radius: 2.2, height: 2.6, interval: 0.1, damage: 16.0 },
         KIND_CANNON => Spec { hp: 500.0, seats: 1, radius: 1.5, height: 2.0, interval: 2.5, damage: 155.0 },
         KIND_AA => Spec { hp: 350.0, seats: 1, radius: 1.5, height: 2.0, interval: 0.12, damage: 28.0 },
         KIND_FLAK => Spec { hp: 500.0, seats: 1, radius: 1.4, height: 1.8, interval: 0.2, damage: 30.0 },
@@ -73,6 +95,34 @@ fn gun_parts(kind: u8) -> &'static [(V3, V3)] {
         (v3(-0.9, 1.03, -0.6), v3(0.9, 1.68, 0.9)),
     ];
     if kind == KIND_FLAK { &FLAK } else { &COAST }
+}
+
+/// Teile von Boot, Hubschrauber und Flugzeug, die Kugeln von den Insassen abhalten, passend zu
+/// `Models.vehicle` im Client. Vorn ist -z; Scheiben und Tragflächen halten nichts ab.
+fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
+    // Boden, Bordwände, Bugklappe, Steuerstand, Motor
+    const BOAT: [(V3, V3); 6] = [
+        (v3(-1.6, -0.1, -3.5), v3(1.6, 0.4, 3.5)),
+        (v3(-1.65, 0.4, -3.0), v3(-1.45, 1.4, 3.4)),
+        (v3(1.45, 0.4, -3.0), v3(1.65, 1.4, 3.4)),
+        (v3(-1.45, 0.2, -3.75), v3(1.45, 1.5, -3.25)),
+        (v3(-0.45, 0.4, 1.75), v3(0.45, 1.4, 2.0)),
+        (v3(-0.8, 0.4, 2.95), v3(0.8, 1.1, 3.45)),
+    ];
+    // Boden, Nase, Rückwand, Dach
+    const HELI: [(V3, V3); 4] = [
+        (v3(-0.95, 0.35, -2.3), v3(0.95, 0.55, 1.5)),
+        (v3(-0.9, 0.5, -2.3), v3(0.9, 0.95, -1.9)),
+        (v3(-0.95, 0.55, 0.45), v3(0.95, 2.05, 1.35)),
+        (v3(-0.95, 2.0, -1.9), v3(0.95, 2.25, 1.3)),
+    ];
+    const PLANE: [(V3, V3); 1] = [(v3(-0.45, 0.65, -2.1), v3(0.45, 1.55, 2.5))];
+    match kind {
+        KIND_BOAT => &BOAT,
+        KIND_HELI => &HELI,
+        KIND_PLANE => &PLANE,
+        _ => &[],
+    }
 }
 
 pub struct Vehicle {
@@ -135,6 +185,18 @@ impl Vehicle {
         self.seats.iter().any(|s| s.is_some())
     }
 
+    /// Der Sitz wechselt den Besitzer: gehaltene Tasten des Vorgängers gelten nicht weiter.
+    fn release(&mut self, seat: usize) {
+        let gunner = gunner_seat(self.kind);
+        if seat == 0 {
+            self.buttons &= if gunner == 0 { 0 } else { BTN_FIRE };
+        }
+        if seat == gunner {
+            self.buttons &= !BTN_FIRE;
+            self.fire_request = 0.0;
+        }
+    }
+
     pub fn wait_for_berth(&mut self) {
         self.alive = false;
         self.respawn_t = self.home.restock_secs;
@@ -152,13 +214,47 @@ impl Vehicle {
     pub fn ray_hit(&self, origin: V3, dir: V3, kind: Damage) -> Option<f32> {
         if !fixed_gun(self.kind) || kind == Damage::Shell {
             let (min, max) = self.hit_box();
-            return ray_aabb(origin, dir, min, max);
+            let hull = if kind == Damage::Bullet { self.hull_hit(origin, dir) } else { None };
+            return ray_aabb(origin, dir, min, max).into_iter().chain(hull).min_by(f32::total_cmp);
         }
         // In Lafettenkoordinaten drehen: -z zeigt das Rohr entlang, der Schütze steht bei +z.
         let (s, c) = self.turret_yaw.sin_cos();
         let turn = |v: V3| v3(c * v.x - s * v.z, v.y, s * v.x + c * v.z);
         let (o, d) = (turn(origin.sub(self.pos)), turn(dir));
         gun_parts(self.kind).iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp)
+    }
+
+    /// Wo eine Kugel an der Bordwand hängen bleibt, statt einen Insassen dahinter zu treffen.
+    pub fn hull_hit(&self, origin: V3, dir: V3) -> Option<f32> {
+        let (o, d) = (self.to_local(origin.sub(self.pos)), self.to_local(dir));
+        hull_parts(self.kind).iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp)
+    }
+
+    /// Aus Fahrzeugkoordinaten (vorn = -z) in Weltrichtung drehen, wie Godots `rotation`.
+    fn to_world(&self, v: V3) -> V3 {
+        let (s, c) = self.roll.sin_cos();
+        let v = v3(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
+        let (s, c) = self.pitch.sin_cos();
+        let v = v3(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
+        let (s, c) = self.yaw.sin_cos();
+        v3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z)
+    }
+
+    fn to_local(&self, v: V3) -> V3 {
+        let (s, c) = self.yaw.sin_cos();
+        let v = v3(c * v.x - s * v.z, v.y, s * v.x + c * v.z);
+        let (s, c) = self.pitch.sin_cos();
+        let v = v3(v.x, c * v.y + s * v.z, -s * v.y + c * v.z);
+        let (s, c) = self.roll.sin_cos();
+        v3(c * v.x + s * v.y, -s * v.x + c * v.y, v.z)
+    }
+
+    /// Mündung der Bordwaffe.
+    pub fn muzzle(&self) -> V3 {
+        if self.kind == KIND_BOAT {
+            return self.pos.add(self.to_world(BOAT_GUN));
+        }
+        self.pos.add(v3(0.0, muzzle_height(self.kind), 0.0))
     }
 
     pub fn aim_point(&self) -> V3 {
@@ -170,15 +266,23 @@ impl Vehicle {
             let back = if self.kind == KIND_FLAK { 0.9 } else { 1.25 };
             return v3(self.turret_yaw.sin() * back, 0.37, self.turret_yaw.cos() * back);
         }
-        // (rechts, hoch, vorn) in Fahrzeugkoordinaten
-        let (r, u, f) = match self.kind {
-            KIND_BOAT => [(0.0, 0.6, -2.0), (-0.8, 0.5, 1.2), (0.8, 0.5, 1.2), (-0.8, 0.5, 0.0), (0.8, 0.5, 0.0), (0.0, 0.5, 1.8)][seat],
-            KIND_TANK => [(0.0, 1.2, 0.0), (-0.8, 1.2, -1.2), (0.8, 1.2, -1.2)][seat],
-            KIND_HELI => [(0.0, 0.6, 1.2), (-0.9, 0.5, -0.2), (0.9, 0.5, -0.2), (0.0, 0.5, -0.8)][seat],
-            _ => (0.0, 0.6, 0.0),
+        // Füße in Fahrzeugkoordinaten: (rechts, hoch, -vorn)
+        let at = match (self.kind, seat) {
+            (KIND_BOAT, 0) => v3(0.0, BOAT_DECK, 2.4),
+            (KIND_BOAT, 1) => {
+                let aim = self.aim_yaw - self.yaw;
+                v3(BOAT_GUN.x + aim.sin() * BOAT_GUNNER_BACK, BOAT_DECK, BOAT_GUN.z + aim.cos() * BOAT_GUNNER_BACK)
+            }
+            // Je drei Mitfahrer auf den Bänken links und rechts.
+            (KIND_BOAT, _) => v3(if seat % 2 == 0 { -0.95 } else { 0.95 }, BOAT_BENCH, -0.5 + 0.9 * (seat / 2 - 1) as f32),
+            (KIND_HELI, 0) => v3(0.0, 0.55, -1.0),
+            (KIND_HELI, _) => v3(if seat == 1 { -0.6 } else { 0.6 }, 0.55, 0.05),
+            (KIND_PLANE, _) => v3(0.0, 0.85, 0.85),
+            _ => v3(0.0, 1.2, 0.0),
         };
-        let (s, c) = (self.yaw.sin(), self.yaw.cos());
-        v3(c * r - s * f, u, -s * r - c * f)
+        // Die Trefferbox bleibt senkrecht: In Schräglage muss ihre Mitte stimmen, nicht die Füße.
+        let middle = v3(0.0, (BODY_HEIGHT - if standing_seat(self.kind, seat) { 0.0 } else { CROUCH_DROP }) / 2.0, 0.0);
+        self.to_world(at.add(middle)).sub(middle)
     }
 }
 
@@ -194,7 +298,13 @@ pub fn park(level: &Level) -> Vec<Vehicle> {
 }
 
 impl World {
+    /// Unerreichbar im Panzer.
     pub fn protected_occupant(&self, s: &Soldier) -> bool {
+        s.vehicle.is_some_and(|(k, _)| self.vehicles[k].kind == KIND_TANK)
+    }
+
+    /// Fährt in einem beweglichen Fahrzeug mit; Bots zielen dann auf das Fahrzeug.
+    pub fn aboard(&self, s: &Soldier) -> bool {
         s.vehicle.is_some_and(|(k, _)| !fixed_gun(self.vehicles[k].kind))
     }
 
@@ -204,22 +314,29 @@ impl World {
 
     pub fn vacate_seat(&mut self, i: usize) {
         if let Some((v, seat)) = self.soldiers[i].vehicle.take() {
+            self.soldiers[i].crouching = false;
             self.vehicles[v].seats[seat] = None;
-            if seat == 0 {
-                self.vehicles[v].buttons = 0;
-                self.vehicles[v].fire_request = 0.0;
-            }
+            self.vehicles[v].release(seat);
+        }
+    }
+
+    /// Eingaben eines Fahrers oder Bordschützen; im Boot teilen sich zwei Leute die Aufgaben.
+    pub fn crew_input(&mut self, v: usize, seat: usize, buttons: u8, yaw: f32, pitch: f32, shot: bool) {
+        let gunner = gunner_seat(self.vehicles[v].kind);
+        if gunner == 0 {
+            return self.drive_input(v, buttons, yaw, pitch, shot);
+        }
+        let v = &mut self.vehicles[v];
+        if seat == 0 {
+            v.buttons = v.buttons & BTN_FIRE | buttons & !BTN_FIRE;
+        } else if seat == gunner {
+            let buttons = v.buttons & !BTN_FIRE | buttons & BTN_FIRE;
+            drive(v, buttons, yaw, pitch.clamp(-0.5, 1.0), shot);
         }
     }
 
     pub fn drive_input(&mut self, v: usize, buttons: u8, yaw: f32, pitch: f32, shot: bool) {
-        let v = &mut self.vehicles[v];
-        v.buttons = buttons;
-        v.aim_yaw = yaw;
-        v.aim_pitch = pitch;
-        if shot {
-            v.fire_request = CLICK_BUFFER;
-        }
+        drive(&mut self.vehicles[v], buttons, yaw, pitch, shot);
     }
 
     pub fn toggle_vehicle(&mut self, i: usize) {
@@ -266,14 +383,15 @@ impl World {
         };
         self.vehicles[k].seats[seat] = Some(id);
         self.vehicles[k].idle_t = 0.0;
-        if seat == 0 {
-            self.vehicles[k].buttons = 0;
-            self.vehicles[k].fire_request = 0.0;
+        self.vehicles[k].release(seat);
+        if seat == gunner_seat(self.vehicles[k].kind) {
+            self.vehicles[k].aim_yaw = self.vehicles[k].yaw;
         }
         self.soldiers[i].vehicle = Some((k, seat));
         self.soldiers[i].vy = 0.0;
         self.soldiers[i].chute = false;
-        self.soldiers[i].crouching = false;
+        // Wer sitzt, ist so niedrig wie ein Hockender.
+        self.soldiers[i].crouching = !standing_seat(self.vehicles[k].kind, seat);
         true
     }
 
@@ -312,6 +430,14 @@ impl World {
                 .find(|(x, z)| clear(*x, *z))
         };
         spot.map(|(x, z)| v3(x, p.y, z))
+    }
+
+    /// Ein im Fahrzeug Gefallener sinkt aus der Höhe am Schirm, sonst liegt er sofort am Boden.
+    pub fn drop_body(&mut self, i: usize) {
+        let at = self.soldiers[i].pos;
+        let floor = self.level.height(at.x, at.z).max(SWIM_FEET);
+        let high = at.y - floor > CHUTE_MIN;
+        self.put_down(i, v3(at.x, if high { at.y } else { floor }, at.z), high);
     }
 
     /// Setzt den Ausgestiegenen ab; in der Luft öffnet sich der Fallschirm.
@@ -419,6 +545,7 @@ impl World {
         for s in &mut self.soldiers {
             if s.vehicle.is_some_and(|(v, _)| v == k) {
                 s.vehicle = None;
+                s.crouching = false;
             }
         }
         self.vehicles[k] = Vehicle::new(home, &self.level);
@@ -477,7 +604,7 @@ impl World {
         }
     }
 
-    fn carry_crew(&mut self, k: usize) {
+    pub(super) fn carry_crew(&mut self, k: usize) {
         for seat in 0..self.vehicles[k].seats.len() {
             let Some(id) = self.vehicles[k].seats[seat] else { continue };
             let Some(i) = self.index_of(id) else {
@@ -765,7 +892,7 @@ impl World {
         let v = &mut self.vehicles[k];
         let request = v.fire_request > 0.0;
         v.fire_request = (v.fire_request - DT).max(0.0);
-        let Some(driver) = v.seats[0] else { return };
+        let Some(driver) = v.seats[gunner_seat(v.kind)] else { return };
         let s = spec(v.kind);
         let held = v.buttons & BTN_FIRE != 0;
         let auto = !matches!(v.kind, KIND_TANK | KIND_CANNON);
@@ -779,7 +906,7 @@ impl World {
             KIND_PLANE => (v.yaw, v.pitch),
             _ => (v.aim_yaw, v.aim_pitch),
         };
-        let origin = v.pos.add(v3(0.0, muzzle_height(v.kind), 0.0));
+        let origin = v.muzzle();
         let kind = v.kind;
         let dir = dir_from(yaw, pitch);
         let range = if matches!(kind, KIND_CANNON | KIND_AA) { 310.0 } else { 200.0 };
@@ -825,7 +952,16 @@ pub fn muzzle_height(kind: u8) -> f32 {
         KIND_HELI => 0.4,
         KIND_PLANE => 1.0,
         KIND_FLAK => 0.9,
-        _ => 2.0,
+        _ => BOAT_GUN.y,
+    }
+}
+
+fn drive(v: &mut Vehicle, buttons: u8, yaw: f32, pitch: f32, shot: bool) {
+    v.buttons = buttons;
+    v.aim_yaw = yaw;
+    v.aim_pitch = pitch;
+    if shot {
+        v.fire_request = CLICK_BUFFER;
     }
 }
 

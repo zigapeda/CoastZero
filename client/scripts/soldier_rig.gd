@@ -12,7 +12,7 @@ const LIFT := 0.14
 const PALM := 0.1
 ## Beim Schwimmen kippt der Rumpf um diesen Punkt: Kopf und Trefferzone bleiben beisammen.
 const NECK := Vector3(0, 1.5, 0)
-enum Mode { FOOT, SWIM, CHUTE }
+enum Mode { FOOT, SWIM, CHUTE, SIT }
 
 const RECOLOR := "
 shader_type spatial;
@@ -132,6 +132,9 @@ func animate(delta: float, velocity: Vector3, crouching: bool, mode := Mode.FOOT
 	if mode == Mode.CHUTE:
 		_hang(delta)
 		return
+	if mode == Mode.SIT:
+		_sit()
+		return
 	var gait := clampf(speed / 3.0, 0.0, 1.0) if speed > 0.4 else 0.0
 	var crouch := 1.0 if crouching else 0.0
 	if _posed and gait == 0.0 and _gait == 0.0 and _crouch == crouch:
@@ -197,6 +200,16 @@ func _look_ahead(angle: float) -> void:
 	var rest := _skeleton.get_bone_global_rest(_head)
 	var neck := _skeleton.get_bone_global_rest(_skeleton.get_bone_parent(_head)).basis
 	_set_rotation(_head, neck, Basis(Vector3.RIGHT, -angle) * rest.basis)
+
+
+## Auf Bank oder Sitz: Hüfte tief, Füße vorn am Boden. So niedrig wie die Trefferbox im Server.
+func _sit() -> void:
+	if _posed:
+		return
+	_posed = true
+	upper.transform = Transform3D(Basis.IDENTITY, Vector3(0, -CROUCH_DROP, 0))
+	for i in 2:
+		_reach(_legs[i], (_legs[i].end as Transform3D).origin + _to_model(Vector3(0, CROUCH_DROP, -0.4)), Vector3(0, 0.3, 1), true)
 
 
 ## Am Fallschirm baumeln die Beine leicht angewinkelt.

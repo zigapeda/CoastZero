@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|schwimmen|frei|wechsel|all]    Ergebnisse: build/test/
+# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|wechsel|all]    Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
 # PACK=Pfad/zur/Datei.pck                prüft die Daten eines Exports (z. B. Windows).
 set -u
@@ -82,6 +82,13 @@ run() {
 		start_server flug --map coast --bots 8 --difficulty 0
 		client flug-a flug rifle Anna || status=1
 		stop_server; show "$OUT/flug-a.log" ;;
+	besatzung)
+		start_server besatzung --map coast --bots 8 --difficulty 0
+		client besatzung-a besatzung_fahrer rifle Anna & a=$!
+		client besatzung-b besatzung_schuetze medic Ben & b=$!
+		client besatzung-c besatzung_gast rifle Cem & c=$!
+		wait $a || status=1; wait $b || status=1; wait $c || status=1
+		stop_server; show "$OUT/besatzung-a.log" "$OUT/besatzung-b.log" "$OUT/besatzung-c.log" ;;
 	stadt)
 		start_server stadt --map stadt --bots 12 --difficulty 0 --capture-secs 3
 		client stadt-a stadt rifle Anna || status=1
@@ -145,7 +152,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; run flug; run schwimmen; run frei; run wechsel ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; run flug; run besatzung; run schwimmen; run frei; run wechsel ;;
 *) run "$1" ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

@@ -106,6 +106,13 @@ func _ready() -> void:
 				["drive", {"buttons": FWD, "secs": 4.0, "yaw": -PI / 2.0, "pitch": 1.3, "min_alt": 8.0, "name": "Steigflug"}], ["camera"], ["shot", "50_steigen"],
 				["drive", {"buttons": FWD, "secs": 1.5, "yaw": 1.5, "pitch": 0.0, "name": "Kurve"}], ["camera"], ["shot", "51_kurve"],
 				["drive", {"buttons": FWD, "secs": 0.8, "yaw": 1.5, "pitch": -1.3, "name": "Sinkflug"}], ["camera"], ["shot", "52_sinken"]]
+		"besatzung_fahrer", "besatzung_schuetze", "besatzung_gast":
+			# Drei Leute in einem Boot: Der erste fährt, der zweite hat das Buggeschütz, der dritte seine eigene Waffe.
+			var seat := ["besatzung_fahrer", "besatzung_schuetze", "besatzung_gast"].find(scenario)
+			var name_: String = ["Boot fährt", "Buggeschütz feuert", "Mitfahrer feuert"][seat]
+			_steps = [["join", 3], ["board", 0, seat], ["crew", 3],
+				["drive", {"buttons": BACK if seat == 0 else FIRE, "secs": 3.0, "yaw": [0.0, 0.5, -1.2][seat], "pitch": -0.05, "min_move": 4.0, "name": name_}],
+				["fired", seat > 0], ["shot", "9%d_besatzung" % seat], ["idle", 2.0]]
 		"flak":
 			_steps = [["join", 1], ["board", 4], ["drive", {"buttons": 0, "secs": 1.5, "yaw": 0.8, "pitch": -0.1, "name": "Flak bemannt"}], ["shot", "60_flak_flach"],
 				["drive", {"buttons": FIRE, "secs": 1.5, "yaw": 0.8, "pitch": 0.7, "name": "Flak feuert"}], ["shot", "61_flak_hoch"], ["leave"]]
@@ -369,13 +376,13 @@ func _run_step(step: Array) -> bool:
 			return _t > 0.6
 		"board":
 			if me.in_vehicle:
-				_check(me.seat == 0, "Einsteigen %s (Sitz %d)" % [Game.VEHICLE_NAMES[int(step[1])], me.seat])
+				_check(me.seat == (step[2] if step.size() > 2 else 0), "Einsteigen %s (Sitz %d)" % [Game.VEHICLE_NAMES[int(step[1])], me.seat])
 				return true
 			var target := -1
 			var best := INF
 			for id: int in _game.latest.vehicles:
 				var v: Dictionary = _game.latest.vehicles[id]
-				if v.type == int(step[1]) and v.alive and v.driver == 0:
+				if v.type == int(step[1]) and v.alive and (v.crew == step[2] if step.size() > 2 else v.driver == 0):
 					var d := Vector2(v.pos.x - _game._pred.x, v.pos.z - _game._pred.y).length()
 					if d < best:
 						best = d
@@ -459,6 +466,24 @@ func _run_step(step: Array) -> bool:
 			return true
 		"drive":
 			return _move_vehicle_done(step[1])
+		"crew":
+			if _game.my_vehicle().get("crew", 0) < int(step[1]):
+				return false
+			# Die Anzeige läuft dem Serverstand kurz hinterher.
+			_data.full = _data.get("full", _t)
+			if _t < _data.full + 0.5:
+				return false
+			var aboard := 0
+			for id: int in _game._soldiers:
+				var body: Node3D = _game._soldiers[id].node
+				if _game.latest.entities[id].seated and body.visible and body.position.distance_to(_game.vehicle_position(me.vehicle)) < 4.0:
+					aboard += 1
+			_check(aboard == int(step[1]), "%d Insassen sichtbar an Bord" % aboard)
+			return true
+		"fired":
+			var fired: bool = _game.latest.entities[_game.my_id].firing
+			_check(fired == step[1], "eigene Waffe %s" % ("feuert" if fired else "schweigt"))
+			return true
 		"camera":
 			var plane: Node3D = _game._vehicles[me.vehicle]
 			var offset := Basis.from_euler(Vector3(plane.rotation.x, plane.rotation.y, 0)).inverse() * (_game.camera.position - plane.position)

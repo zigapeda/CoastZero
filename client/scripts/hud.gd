@@ -170,6 +170,8 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 		return
 	var at := mid
 	if me.in_vehicle:
+		if not game.seat_armed():
+			return
 		var ray := game.aim_ray()
 		var origin: Vector3 = ray[0]
 		var dir: Vector3 = ray[1]
@@ -262,14 +264,18 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 		_text(c, Vector2(size.x - 16, y - 26), "%s · Zustand %d %%" % [Game.VEHICLE_NAMES[v.type], v.hp], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 		_text(c, Vector2(size.x - 16, y), "Maus zielen · Links feuern · E verlassen", 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 		return
-	var seat := "Fahrer" if me.seat == 0 else "Mitfahrer"
+	var seat := "Mitfahrer"
+	if me.seat == 0:
+		seat = "Pilot" if v.type in [2, 3] else "Fahrer"
+	elif me.seat == Game.gunner_seat(v.type):
+		seat = "Bordschütze"
 	var title := "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew] if v.type != 4 else "Flak · Richtschütze"
 	_text(c, Vector2(size.x - 16, y - 50), title, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	var state := "Zustand %d %%" % v.hp
 	if v.type != 4:
 		state += "  ·  Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.x, v.pos.z)))
 	_text(c, Vector2(size.x - 16, y - 26), state, 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-	var help: String = ["W/S Fahrt · A/D Ruder · Maus zielen · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
+	var help: String = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
 		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · E abspringen",
 		"Maus richten · Klick halten feuert · E aussteigen"][v.type]
 	if me.seat != 0:

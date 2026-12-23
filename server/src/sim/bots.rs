@@ -290,13 +290,27 @@ impl World {
         match foe {
             Foe::Soldier(id) => {
                 let s = &self.soldiers[self.index_of(id)?];
-                (s.alive && !self.protected_occupant(s)).then(|| s.chest())
+                (s.alive && !self.aboard(s)).then(|| s.chest())
             }
             Foe::Vehicle(v) => {
                 let vehicle = &self.vehicles[v];
                 (vehicle.alive && self.vehicle_team(v) == Some(TEAM_PLAYERS)).then(|| vehicle.aim_point())
             }
         }
+    }
+
+    /// Jeder dritte Bot zielt bei offenen Fahrzeugen auf die Insassen statt auf den Rumpf,
+    /// knapp über die Bordwand und reihum auf einen anderen.
+    fn crew_point(&self, bot: u8, foe: Foe) -> Option<V3> {
+        let Foe::Vehicle(k) = foe else { return None };
+        let v = &self.vehicles[k];
+        if bot % 3 != 0 || !v.alive || !vehicles::open_crew(v.kind) || self.vehicle_team(k) != Some(TEAM_PLAYERS) {
+            return None;
+        }
+        let crew: Vec<u8> = v.seats.iter().flatten().copied().collect();
+        let turn = bot as usize / 3 + self.tick as usize / 90;
+        let s = &self.soldiers[self.index_of(crew[turn % crew.len()])?];
+        Some(s.pos.add(v3(0.0, if s.crouching { 1.1 } else { 1.25 }, 0.0)))
     }
 
     /// Am Sammelpunkt unbehelligt, solange der Mensch nicht schießt.
@@ -310,7 +324,7 @@ impl World {
     fn sensed(&self, i: usize) -> Option<V3> {
         let pos = self.soldiers[i].pos;
         self.soldiers.iter()
-            .filter(|o| o.exposed && o.alive && o.team == TEAM_PLAYERS && !self.protected_occupant(o) && !self.sheltered(o))
+            .filter(|o| o.exposed && o.alive && o.team == TEAM_PLAYERS && !self.aboard(o) && !self.sheltered(o))
             .map(|o| (o.pos.sub(pos).len(), o.chest()))
             .filter(|(d, _)| *d < LEASH)
             .min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1)
@@ -326,7 +340,7 @@ impl World {
         let view = if s.class == Class::Sniper { SNIPER_VIEW_RANGE } else { VIEW_RANGE };
         let mut found: Vec<(f32, Foe, V3)> = vec![];
         for o in &self.soldiers {
-            if o.team != TEAM_PLAYERS || !o.alive || self.protected_occupant(o) || self.sheltered(o) {
+            if o.team != TEAM_PLAYERS || !o.alive || self.aboard(o) || self.sheltered(o) {
                 continue;
             }
             let p = o.chest();
@@ -591,7 +605,7 @@ impl World {
         let s = &self.soldiers[i];
         let (pos, id, yaw) = (s.pos, s.id, s.yaw);
         let b = s.bot.as_ref().unwrap();
-        let point = b.foe.and_then(|f| self.foe_point(f));
+        let point = b.foe.and_then(|f| self.crew_point(id, f).or_else(|| self.foe_point(f)));
         let (foe, unseen) = (b.foe, b.unseen_t);
         let (Some(point), Some(foe)) = (point, foe) else {
             let b = self.soldiers[i].bot.as_mut().unwrap();

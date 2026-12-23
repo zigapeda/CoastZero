@@ -9,7 +9,7 @@ const COLORS := {
 	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
 	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
-	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
+	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "pane": Color(0.62, 0.82, 0.88, 0.28), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
 	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
 	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
 	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
@@ -521,8 +521,19 @@ static func vehicle(kind: int) -> Node3D:
 			box(body, Vector3(0.2, 1.0, 6.4), Vector3(1.55, 0.9, 0.2), "hull")
 			var ramp := box(body, Vector3(2.9, 1.4, 0.18), Vector3(0, 0.9, -3.5), "hull")
 			ramp.rotation.x = -0.25
-			box(body, Vector3(1.6, 1.2, 1.1), Vector3(0, 1.0, 2.9), "hull")
-			box(body, Vector3(0.12, 0.12, 0.9), Vector3(0, 2.0, 2.3), "dark")
+			for side: float in [-1.0, 1.0]:
+				box(body, Vector3(0.9, 0.25, 2.9), Vector3(1.0 * side, 0.525, 0.2), "steel")
+				box(body, Vector3(0.42, 0.38, 2.5), Vector3(0.97 * side, 0.84, 0.4), "wood")
+			box(body, Vector3(1.6, 0.7, 0.5), Vector3(0, 0.75, 3.2), "hull")
+			box(body, Vector3(0.9, 1.0, 0.25), Vector3(0, 0.9, 1.87), "hull")
+			box(body, Vector3(0.6, 0.06, 0.1), Vector3(0, 1.45, 1.98), "dark")
+			cylinder(body, 0.07, 1.1, Vector3(0, 0.95, -1.8), "steel", 8)
+			var mount := pivot(body, Vector3(0, 1.6, -1.8), "Turret")
+			var gun := pivot(mount, Vector3.ZERO, "Gun")
+			box(gun, Vector3(0.16, 0.2, 0.7), Vector3(0, 0, -0.05), "dark")
+			box(gun, Vector3(0.07, 0.07, 1.0), Vector3(0, 0.03, -0.85), "steel")
+			box(gun, Vector3(0.22, 0.2, 0.26), Vector3(0.18, -0.02, -0.1), "hull")
+			box(gun, Vector3(0.5, 0.05, 0.05), Vector3(0, -0.05, 0.32), "dark")
 		1:  # Panzer
 			for side in [-1.0, 1.0]:
 				box(body, Vector3(0.8, 0.8, 5.0), Vector3(1.4 * side, 0.4, 0), "dark")
@@ -537,8 +548,15 @@ static func vehicle(kind: int) -> Node3D:
 			box(gun, Vector3(0.24, 0.24, 2.8), Vector3(0, 0, -1.4), "steel")
 			box(gun, Vector3(0.34, 0.34, 0.4), Vector3(0, 0, -2.7), "dark")
 		2:  # Hubschrauber
-			box(body, Vector3(1.9, 0.2, 3.0), Vector3(0, 0.45, 0), "hull")
-			box(body, Vector3(1.8, 1.0, 1.2), Vector3(0, 1.0, -1.7), "glass")
+			box(body, Vector3(1.9, 0.2, 3.8), Vector3(0, 0.45, -0.4), "hull")
+			box(body, Vector3(1.8, 0.45, 0.4), Vector3(0, 0.73, -2.1), "hull")
+			box(body, Vector3(0.8, 0.12, 0.25), Vector3(0, 0.98, -1.85), "dark")
+			box(body, Vector3(1.7, 1.05, 0.04), Vector3(0, 1.47, -2.0), "pane")
+			box(body, Vector3(0.45, 0.38, 0.42), Vector3(0, 0.74, -0.95), "dark")
+			box(body, Vector3(0.45, 0.7, 0.08), Vector3(0, 1.1, -0.66), "dark")
+			for side: float in [-1.0, 1.0]:
+				box(body, Vector3(0.08, 1.1, 0.08), Vector3(0.88 * side, 1.47, -1.85), "hull")
+				box(body, Vector3(0.45, 0.38, 0.42), Vector3(0.6 * side, 0.74, 0.15), "dark")
 			box(body, Vector3(1.9, 1.5, 0.9), Vector3(0, 1.3, 0.9), "hull")
 			box(body, Vector3(1.9, 0.25, 3.2), Vector3(0, 2.1, -0.3), "hull")
 			box(body, Vector3(0.4, 0.4, 3.6), Vector3(0, 1.5, 3.0), "hull")
@@ -580,6 +598,11 @@ static func vehicle(kind: int) -> Node3D:
 				box(guns, Vector3(0.18, 0.4, 0.3), Vector3(side, 0.35, 0.1), "steel")
 		_:  # Flugzeug: Doppeldecker-Silhouette
 			box(body, Vector3(0.9, 0.9, 4.6), Vector3(0, 1.1, 0.2), "hull")
+			# Offenes Cockpit: Rand und Windschutz um den Piloten.
+			for side: float in [-1.0, 1.0]:
+				box(body, Vector3(0.08, 0.1, 1.0), Vector3(0.38 * side, 1.59, 0.85), "dark")
+				box(body, Vector3(0.84, 0.1, 0.08), Vector3(0, 1.59, 0.85 + 0.5 * side), "dark")
+			box(body, Vector3(0.6, 0.3, 0.03), Vector3(0, 1.75, 0.36), "pane")
 			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 0.95, -0.4), "linen")
 			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 2.0, -0.5), "linen")
 			for side in [-1.0, 1.0]:
