@@ -90,6 +90,9 @@ var id := ""
 var reversed := false
 ## Plätze in der Basis, nur für die Einstiegskarte.
 var base_spots: Array[Vector2] = []
+## Zweite Basis, etwa das Kriegsschiff der Küste; ohne sie leer.
+var second_base_spots: Array[Vector2] = []
+var second_base_name := ""
 var _buckets := {}
 var _solid_buckets := {}
 var _no_solids := PackedInt32Array()
@@ -220,7 +223,10 @@ func parse(text: String) -> void:
 			"obj":
 				objectives.append({"x": p[2].to_float(), "z": p[3].to_float(), "radius": p[4].to_float(), "name": " ".join(p.slice(5))})
 			"spawn":
-				if reversed or p[1].to_int() == 0:
+				if p.size() > 5:
+					second_base_name = " ".join(p.slice(5))
+					second_base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
+				elif reversed or p[1].to_int() == 0:
 					base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
 			"vehicle", "botvehicle", "reservevehicle":
 				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(),
@@ -366,10 +372,18 @@ func _fill_buckets() -> void:
 
 
 func base_center() -> Vector2:
+	return _center(base_spots)
+
+
+func second_base_center() -> Vector2:
+	return _center(second_base_spots)
+
+
+func _center(spots: Array[Vector2]) -> Vector2:
 	var sum := Vector2.ZERO
-	for at in base_spots:
+	for at in spots:
 		sum += at
-	return sum / maxi(1, base_spots.size())
+	return sum / maxi(1, spots.size())
 
 
 ## Begehbare Höhe: Gelände oder Brücke darüber.
@@ -509,9 +523,10 @@ func line_of_sight(a: Vector3, b: Vector3) -> bool:
 					seen[k] = true
 					if AABB(solid_min[k], solid_max[k] - solid_min[k]).intersects_segment(a, b) != null:
 						return false
-	var steps := int(a.distance_to(b) / 2.0) + 1
-	for i in range(1, steps):
-		var p := a.lerp(b, float(i) / steps)
+	# Dieselben Stellen wie Level::raycast auf dem Server, sonst verdeckt eine Kuppe nur dort den Schuss.
+	var length := a.distance_to(b)
+	for i in range(1, ceili(length / 2.0)):
+		var p := a.lerp(b, i * 2.0 / length)
 		if p.y < height(p.x, p.z):
 			return false
 	return true

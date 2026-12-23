@@ -377,6 +377,7 @@ box 43 170 8 15 4.5 8
 box 43 177 2 2 8.5 7
 fwd reservevehicle 0 -52 151 0 18
 fwd vehicle 0 -12 151 0
+fwd vehicle 0 29 174 0
 fwd vehicle 1 21 54 0
 fwd reservevehicle 2 -24 201 0 22
 fwd reservevehicle 3 -34 210 0 25
@@ -551,10 +552,13 @@ obj 1 -62 -74 15 Westbunker
 obj 2 60 -74 15 Ostbunker
 spawn 0 -43 153 90
 spawn 0 -40 147 90
+spawn 0 37 160 90 Kriegsschiff
 spawn 0 -21 150 -90
 spawn 0 -24 145 -90
+spawn 0 41 158 90 Kriegsschiff
 spawn 0 -40 159 90
 spawn 0 -23 160 -90
+spawn 0 37 182 90 Kriegsschiff
 spawn 1 -62 -74 0
 spawn 2 60 -74 0
 guard 0 0 21 180

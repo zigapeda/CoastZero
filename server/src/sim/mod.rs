@@ -45,8 +45,10 @@ pub const CHUTE_SINK: f32 = 6.0;
 pub const DOWN_SECS: f32 = 20.0;
 /// Wartezeit bis zum Wiedereinstieg, sobald der Ausfall bestätigt oder die Liegezeit um ist.
 pub const RESPAWN_SECS: f32 = 6.0;
-/// `Cmd::spawn`: 1 = Basis, k + 2 = erobertes Ziel k, 0 = noch nichts gewählt.
+/// `Cmd::spawn`: 1 = Basis, 2 = zweite Basis, falls die Map eine hat, danach
+/// die eroberten Ziele (siehe `World::goal_spawn`), 0 = noch nichts gewählt.
 pub const SPAWN_BASE: u8 = 1;
+pub const SPAWN_SECOND_BASE: u8 = 2;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -140,6 +142,7 @@ pub struct Human {
     pub wanted_spawn: u8,
     /// Ticks in Folge mit mehr als einem wartenden Kommando.
     pub backlog: u32,
+    pub sent: snapshot::Sent,
 }
 
 pub struct Soldier {
@@ -512,6 +515,7 @@ impl World {
         for s in &mut self.soldiers {
             s.history[slot] = s.pos;
         }
+        self.note_changes();
     }
 
     fn run_human(&mut self, i: usize) {

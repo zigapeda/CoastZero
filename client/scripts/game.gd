@@ -80,6 +80,8 @@ var slot := 0
 var _was_alive := false
 ## Gewählter Einstiegspunkt: 1 Basis, k + 2 erobertes Ziel k, 0 noch keiner.
 var spawn_choice := 0
+## Kennungen der Einstiegspunkte, zugleich ihre Zifferntasten: 1 ist die Basis, danach siehe first_goal().
+const SECOND_BASE := 2
 ## Fortschritt beim Halten der Leertaste, um den Ausfall zu bestätigen.
 var confirm_hold := 0.0
 const CONFIRM_SECS := 0.5
@@ -274,16 +276,26 @@ func deploying() -> bool:
 
 
 ## Wählbare Einstiegspunkte als {id, name, pos}; Gegenstück zu rally_groups auf dem Server.
+## Die vordersten stehen hinten.
 func spawn_points() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var base := level.base_center()
-	out.append({"id": 1, "name": "Basis", "pos": Vector3(base.x, level.height(base.x, base.y), base.y)})
+	var two := not level.second_base_spots.is_empty()
+	if two:
+		var other := level.second_base_center()
+		out.append({"id": SECOND_BASE, "name": level.second_base_name, "pos": Vector3(other.x, level.height(other.x, other.y), other.y)})
+	out.append({"id": 1, "name": level.start_side() if two else "Basis", "pos": Vector3(base.x, level.height(base.x, base.y), base.y)})
 	for i in level.objectives.size():
 		if not goal_done(i):
 			continue
 		var o: Dictionary = level.objectives[i]
-		out.append({"id": i + 2, "name": "%s %s" % [level.labels[i], o.name], "pos": Vector3(o.x, level.height(o.x, o.z), o.z)})
+		out.append({"id": i + first_goal(), "name": "%s %s" % [level.labels[i], o.name], "pos": Vector3(o.x, level.height(o.x, o.z), o.z)})
 	return out
+
+
+## Kennung des ersten Ziels: gleich hinter der letzten Basis.
+func first_goal() -> int:
+	return 2 if level.second_base_spots.is_empty() else SECOND_BASE + 1
 
 
 func choose_spawn(id: int) -> void:
@@ -378,6 +390,7 @@ func _on_snapshot(s: Dictionary) -> void:
 	if (s.level_hash != level.hash_value or s.reversed != level.reversed) and not _change_level(s):
 		_leave("Die nächste Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
 		return
+	_complete_snapshot(s)
 	latest = s
 	me = s.me
 	snapshots.append(s)
@@ -418,6 +431,57 @@ func _on_snapshot(s: Dictionary) -> void:
 		for id: int in _seen_events.keys():
 			if s.tick - int(_seen_events[id]) > 90:
 				_seen_events.erase(id)
+
+
+## Unverändertes schickt der Server nur ab und zu: aus dem vorigen Stand ergänzen, Insassen auf ihre Plätze setzen.
+func _complete_snapshot(s: Dictionary) -> void:
+	if not snapshots.is_empty():
+		var before: Dictionary = snapshots[-1]
+		for id: int in before.vehicles:
+			if not s.vehicles.has(id):
+				s.vehicles[id] = before.vehicles[id]
+		for id: int in before.devices:
+			if not s.devices.has(id) and ((s.slots >> id) & 1) != 0:
+				s.devices[id] = before.devices[id]
+	var drivers := {}
+	var crews := {}
+	for id: int in s.entities:
+		var e: Dictionary = s.entities[id]
+		if not e.seated:
+			continue
+		crews[e.vehicle] = int(crews.get(e.vehicle, 0)) + 1
+		if e.seat == 0:
+			drivers[e.vehicle] = id
+		if s.vehicles.has(e.vehicle):
+			var v: Dictionary = s.vehicles[e.vehicle]
+			e.pos = v.pos + _seat_offset(v, e.seat)
+	for id: int in s.vehicles:
+		var v: Dictionary = s.vehicles[id]
+		var driver := int(drivers.get(id, 0))
+		var crew := int(crews.get(id, 0))
+		if v.driver != driver or v.crew != crew:
+			# Ältere Snapshots teilen sich den Eintrag.
+			v = v.duplicate()
+			v.driver = driver
+			v.crew = crew
+			s.vehicles[id] = v
+
+
+## Gegenstück zu Vehicle::seat_offset auf dem Server; die Plätze stehen als (rechts, hoch, vorn).
+const SEATS := {
+	0: [Vector3(0, 0.6, -2), Vector3(-0.8, 0.5, 1.2), Vector3(0.8, 0.5, 1.2), Vector3(-0.8, 0.5, 0), Vector3(0.8, 0.5, 0), Vector3(0, 0.5, 1.8)],
+	1: [Vector3(0, 1.2, 0), Vector3(-0.8, 1.2, -1.2), Vector3(0.8, 1.2, -1.2)],
+	2: [Vector3(0, 0.6, 1.2), Vector3(-0.9, 0.5, -0.2), Vector3(0.9, 0.5, -0.2), Vector3(0, 0.5, -0.8)],
+}
+
+
+static func _seat_offset(v: Dictionary, seat: int) -> Vector3:
+	if v.type >= FLAK:
+		var back := 0.9 if v.type == FLAK else 1.25
+		return Vector3(sin(v.turret) * back, 0.37, cos(v.turret) * back)
+	var places: Array = SEATS.get(v.type, [])
+	var at: Vector3 = places[seat] if seat < places.size() else Vector3(0, 0.6, 0)
+	return Vector3(at.x, at.y, -at.z).rotated(Vector3.UP, v.yaw)
 
 
 ## Serverstand übernehmen und unbestätigte Kommandos neu abspielen.
@@ -540,7 +604,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					choose_spawn(key - KEY_1 + 1)
 				else:
 					select_slot(key - KEY_1)
-			KEY_5, KEY_6:
+			KEY_5, KEY_6, KEY_7:
 				if deploying():
 					choose_spawn(key - KEY_1 + 1)
 			KEY_F1, KEY_F2, KEY_F3, KEY_F4:
@@ -671,6 +735,21 @@ func _bracket() -> Array:
 	var span: float = newer.tick - older.tick
 	var t := 0.0 if span <= 0.0 else clampf((render_tick - older.tick) / span, 0.0, 1.0)
 	return [older, newer, t]
+
+
+## Wie _bracket, aber für ein einzelnes Fahrzeug oder Gerät: der letzte echte Stand vor render_tick
+## und der nächste danach. Dazwischen liegende Snapshots können ihn nur wiederholen.
+func _samples(field: String, id: int, older: Dictionary, newer: Dictionary) -> Array:
+	var a: Dictionary = older[field].get(id, newer[field][id])
+	for s: Dictionary in snapshots:
+		if s.tick < newer.tick:
+			continue
+		if not s[field].has(id):
+			break
+		var b: Dictionary = s[field][id]
+		if b.tick > a.tick:
+			return [a, b, clampf((render_tick - a.tick) / float(b.tick - a.tick), 0.0, 1.0)]
+	return [a, a, 0.0]
 
 
 func _lerp_pos(a: Vector3, b: Vector3, t: float) -> Vector3:
@@ -805,22 +884,25 @@ func _update_vehicles(delta: float) -> void:
 	var br := _bracket()
 	var older: Dictionary = br[0]
 	var newer: Dictionary = br[1]
-	var t: float = br[2]
 	for id: int in newer.vehicles:
-		var b: Dictionary = newer.vehicles[id]
-		var a: Dictionary = older.vehicles.get(id, b)
+		# `now` gilt für Zustand und Besatzung, a und b nur für die Bewegung.
+		var now: Dictionary = newer.vehicles[id]
+		var pair := _samples("vehicles", id, older, newer)
+		var a: Dictionary = pair[0]
+		var b: Dictionary = pair[1]
+		var t: float = pair[2]
 		if not _vehicles.has(id):
 			var node := Models.vehicle(b.type)
 			add_child(node)
 			_vehicles[id] = node
 		var node: Node3D = _vehicles[id]
-		node.visible = b.alive and not (_map_open and enemy_vehicle(b))
+		node.visible = now.alive and not (_map_open and enemy_vehicle(now))
 		node.position = _lerp_pos(a.pos, b.pos, t)
-		if b.alive and b.driver != 0 and b.type < FLAK:
-			var span := maxf(0.001, float(newer.tick - older.tick) / 30.0)
+		if now.alive and now.driver != 0 and b.type < FLAK:
+			var span := maxf(1.0, b.tick - a.tick) / 30.0
 			sound.engine(id, b.type, node.position, a.pos.distance_to(b.pos) / span, me.in_vehicle and me.vehicle == id)
 		node.rotation = Vector3(0.0 if b.type >= FLAK else lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
-		_smoke_vehicle(id, b, delta)
+		_smoke_vehicle(id, now, delta)
 		var body: Node3D = node.get_node("Body")
 		match b.type:
 			1, FLAK, CANNON, AA:
@@ -838,11 +920,11 @@ func _update_vehicles(delta: float) -> void:
 				mount.rotation.y = lerp_angle(a.turret, b.turret, t)
 				(mount.get_node("Gun") as Node3D).rotation.x = clampf(pitch, -0.12, 1.4) if own else lerp_angle(a.pitch, b.pitch, t)
 			2:
-				if b.driver != 0:
+				if now.driver != 0:
 					(body.get_node("Rotor") as Node3D).rotate_y(delta * 22.0)
 					(body.get_node("TailRotor") as Node3D).rotate_x(delta * 30.0)
 			3:
-				if b.driver != 0:
+				if now.driver != 0:
 					(body.get_node("Prop") as Node3D).rotate_z(delta * 35.0)
 
 
@@ -864,7 +946,6 @@ func _smoke_vehicle(id: int, v: Dictionary, delta: float) -> void:
 
 func _update_devices(_delta: float) -> void:
 	var br := _bracket()
-	var older: Dictionary = br[0].devices
 	var newer: Dictionary = br[1].devices
 	for id: int in newer:
 		var b: Dictionary = newer[id]
@@ -879,8 +960,8 @@ func _update_devices(_delta: float) -> void:
 			_devices[id] = rec
 			sound.on_device(b.type, b.pos)
 		var node: Node3D = rec.node
-		var a: Dictionary = older.get(id, b)
-		var to: Vector3 = _lerp_pos(a.pos, b.pos, br[2])
+		var pair := _samples("devices", id, br[0], br[1])
+		var to: Vector3 = _lerp_pos(pair[0].pos, pair[1].pos, pair[2])
 		if b.type == DEV_ROCKET and node.position.distance_to(to) > 0.05:
 			var way := to - node.position
 			node.look_at_from_position(to, to + way, Vector3.RIGHT if absf(way.normalized().y) > 0.99 else Vector3.UP)
@@ -946,7 +1027,7 @@ static func dir_from(y: float, p: float) -> Vector3:
 
 ## Ausfall bestätigen, Karte öffnen und schließen, Maus freigeben.
 func _update_deploy(delta: float) -> void:
-	if me.alive or (spawn_choice >= 2 and not goal_done(spawn_choice - 2)):
+	if me.alive or (spawn_choice >= first_goal() and not goal_done(spawn_choice - first_goal())):
 		spawn_choice = 0
 	var holding: bool = autopilot == null and down() and latest.tickets > 0 and not hud.menu_open and Input.is_physical_key_pressed(KEY_SPACE)
 	if not holding:

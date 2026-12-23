@@ -87,6 +87,7 @@ pub struct Vehicle {
     pub aim_pitch: f32,
     /// Vorgemerkter Klick in Sekunden Restgültigkeit.
     pub fire_request: f32,
+    pub news: snapshot::News,
 }
 
 impl Vehicle {
@@ -114,6 +115,7 @@ impl Vehicle {
             aim_yaw: home.yaw,
             aim_pitch: 0.0,
             fire_request: 0.0,
+            news: Default::default(),
         }
     }
 

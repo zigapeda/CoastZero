@@ -3,7 +3,7 @@ extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
 const MAGIC := 0x5A43
-const VERSION := 9
+const VERSION := 10
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -18,8 +18,10 @@ const ROSTER := 13
 const SERVER_INFO := 14
 const DISCOVER_BYTES := 32
 
+## Ein Insasse nennt statt der Position (6 Byte) nur Fahrzeug und Sitz (1 Byte).
 const ENTITY_BYTES := 13
-const VEHICLE_BYTES := 18
+const SEATED_BYTES := 8
+const VEHICLE_BYTES := 16
 const EVENT_BYTES := 18
 const DEVICE_BYTES := 8
 
@@ -187,7 +189,8 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (20 + Fortschritt) + Eigenzustand (36) + vier Zähler
+	# Kopf (20 + Fortschritt) + Eigenzustand (36) + vier Zähler; Fahrzeuge und Geräte sind
+	# unvollständig, _complete_snapshot in game.gd ergänzt sie.
 	if _left(b) < 60 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
@@ -243,27 +246,36 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 
 	var entities := {}
 	var n := b.get_u8()
-	if _left(b) < n * ENTITY_BYTES + 1:
-		return {}
 	for i in n:
+		if _left(b) < SEATED_BYTES:
+			return {}
 		var id := b.get_u8()
 		var f := b.get_u8()
 		var hp := b.get_u8()
-		var pos := _pos(b)
+		var pos := Vector3.ZERO
+		var place := -1
+		if (f & 64) != 0:
+			place = b.get_u8()
+		elif _left(b) < ENTITY_BYTES - 3:
+			return {}
+		else:
+			pos = _pos(b)
 		var yaw := _angle(b)
 		var pitch := _tilt(b)
 		var extra := b.get_u8()
 		entities[id] = {
 			"alive": (f & 1) != 0, "bot": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
-			"alert": (f & 32) != 0, "seated": (f & 64) != 0, "rocket": (f & 128) != 0,
+			"alert": (f & 32) != 0, "seated": place >= 0, "vehicle": place >> 3, "seat": place & 7, "rocket": (f & 128) != 0,
 			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "crouching": (extra & 1) != 0,
 			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0,
 		}
 	s.entities = entities
 
 	var vehicles := {}
+	if _left(b) < 1:
+		return {}
 	n = b.get_u8()
-	if _left(b) < n * VEHICLE_BYTES + 1:
+	if _left(b) < n * VEHICLE_BYTES + 9:
 		return {}
 	for i in n:
 		var id := b.get_u8()
@@ -275,11 +287,11 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		var pitch := _tilt(b)
 		var roll := _tilt(b)
 		var turret := _angle(b)
-		var driver := b.get_u8()
-		var crew := b.get_u8()
-		vehicles[id] = {"type": vkind, "alive": alive, "hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "roll": roll, "turret": turret, "driver": driver, "crew": crew}
+		vehicles[id] = {"type": vkind, "alive": alive, "hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "roll": roll, "turret": turret, "driver": 0, "crew": 0, "tick": s.tick}
 	s.vehicles = vehicles
 
+	# Bitmaske der belegten Geräteplätze
+	s.slots = b.get_64()
 	var devices := {}
 	n = b.get_u8()
 	if _left(b) < n * DEVICE_BYTES + 1:
@@ -287,7 +299,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	for i in n:
 		var id := b.get_u8()
 		var dkind := b.get_u8()
-		devices[id] = {"type": dkind & 0x7F, "bot": (dkind & 0x80) != 0, "pos": _pos(b)}
+		devices[id] = {"type": dkind & 0x7F, "bot": (dkind & 0x80) != 0, "pos": _pos(b), "tick": s.tick}
 	s.devices = devices
 
 	var events: Array = []

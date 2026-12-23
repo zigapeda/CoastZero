@@ -117,6 +117,7 @@ box(43, 177, 2, 2, 8.5, 7);
 lines.push(
     'fwd reservevehicle 0 -52 151 0 18',
     'fwd vehicle 0 -12 151 0',
+    'fwd vehicle 0 29 174 0',
     'fwd vehicle 1 21 54 0',
     'fwd reservevehicle 2 -24 201 0 22',
     'fwd reservevehicle 3 -34 210 0 25',
@@ -198,9 +199,13 @@ for (const x of [-17, 17]) {
 }
 
 lines.push('obj 0 0 21 15 Strandkopf', 'obj 1 -62 -74 15 Westbunker', 'obj 2 60 -74 15 Ostbunker');
-for (const [x, z, yaw] of [[-43, 153, 90], [-40, 147, 90], [-21, 150, -90], [-24, 145, -90], [-40, 159, 90], [-23, 160, -90]]) {
-    lines.push(`spawn 0 ${x} ${z} ${yaw}`);
-}
+// Die Plätze gehen der Reihe nach an die Spieler: je zwei auf den Träger, einer aufs Kriegsschiff.
+const carrierSpots = [[-43, 153, 90], [-40, 147, 90], [-21, 150, -90], [-24, 145, -90], [-40, 159, 90], [-23, 160, -90]];
+const warshipSpots = [[37, 160, 90], [41, 158, 90], [37, 182, 90]];
+warshipSpots.forEach((spot, i) => {
+    for (const own of carrierSpots.slice(i * 2, i * 2 + 2)) lines.push(`spawn 0 ${own.join(' ')}`);
+    lines.push(`spawn 0 ${spot.join(' ')} Kriegsschiff`);
+});
 lines.push('spawn 1 -62 -74 0', 'spawn 2 60 -74 0');
 const guards = [
     [[0, 21], [-10, 19], [6, 15], [9, 28], [-7, 28], [0, 11], [-8, 11], [10, 22]],

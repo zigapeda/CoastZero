@@ -4,11 +4,100 @@ use super::*;
 use crate::proto::{Writer, MAX_PACKET, ROSTER, SNAPSHOT};
 
 const EVENT_BYTES: usize = 18;
+pub const VEHICLE_BYTES: usize = 16;
+pub const DEVICE_BYTES: usize = 8;
+/// So viele Ereignisse finden immer Platz, auch wenn viel anderes ansteht.
+const RESERVED_EVENTS: usize = 8;
+/// Änderungen gehen so viele Ticks in Folge mit, damit ein verlorenes Paket nicht auffällt.
+const URGENT_TICKS: u32 = 3;
+/// Unverändertes wird höchstens so oft aufgefrischt.
+const REFRESH_TICKS: u32 = 8;
+
+/// Zuletzt gemeldeter Stand eines Fahrzeugs oder Geräts und der Tick seiner letzten Änderung.
+#[derive(Clone, Debug, Default)]
+pub struct News {
+    record: Vec<u8>,
+    changed: u32,
+}
+
+impl News {
+    fn note(&mut self, record: Vec<u8>, tick: u32) {
+        if self.record != record {
+            self.record = record;
+            self.changed = tick;
+        }
+    }
+
+    /// Dringlichkeit für einen Client, der den Stand zuletzt bei `sent` bekam. None: noch nicht nötig.
+    /// Sie wächst mit der Wartezeit, deshalb kommt auch bei Platzmangel alles reihum dran.
+    fn urgency(&self, sent: Option<u32>, tick: u32) -> Option<u32> {
+        let Some(sent) = sent else { return Some(u32::MAX) };
+        let age = tick.wrapping_sub(sent).min(10_000);
+        let unseen = self.changed.wrapping_sub(sent) as i32 > 0;
+        if unseen || tick.wrapping_sub(self.changed) < URGENT_TICKS {
+            return Some(age * 4);
+        }
+        (age >= REFRESH_TICKS).then_some(age)
+    }
+}
+
+/// Wann ein Client jedes Fahrzeug und jeden Geräteplatz zuletzt bekam.
+#[derive(Default)]
+pub struct Sent {
+    vehicles: Vec<Option<u32>>,
+    devices: Vec<Option<u32>>,
+}
+
+fn vehicle_record(k: usize, v: &vehicles::Vehicle) -> Vec<u8> {
+    let mut w = Writer(Vec::with_capacity(VEHICLE_BYTES));
+    w.u8(k as u8);
+    w.u8(v.kind);
+    w.u8(v.alive as u8);
+    w.u8((v.hp / vehicles::spec(v.kind).hp * 100.0).ceil().clamp(0.0, 100.0) as u8);
+    w.pos(v.pos);
+    w.angle(v.yaw);
+    w.tilt(v.pitch);
+    w.tilt(v.roll);
+    w.angle(v.turret_yaw);
+    w.0
+}
+
+fn device_record(d: &gear::Device) -> Vec<u8> {
+    let mut w = Writer(Vec::with_capacity(DEVICE_BYTES));
+    w.u8(d.id);
+    // Bit 7: Gerät der Bots
+    w.u8(d.kind | (d.team == TEAM_BOTS) as u8 * 0x80);
+    w.pos(d.pos);
+    w.0
+}
 
 impl World {
-    pub fn snapshot_for(&self, id: u8) -> Option<Vec<u8>> {
-        let me = &self.soldiers[self.index_of(id)?];
-        let h = me.human.as_ref()?;
+    /// Merkt sich am Ende jedes Schritts, was sich an Fahrzeugen und Geräten geändert hat.
+    pub fn note_changes(&mut self) {
+        for (k, v) in self.vehicles.iter_mut().enumerate() {
+            let record = vehicle_record(k, v);
+            v.news.note(record, self.tick);
+        }
+        for d in &mut self.devices {
+            let record = device_record(d);
+            d.news.note(record, self.tick);
+        }
+    }
+
+    /// Soldaten und besetzte Fahrzeuge stehen in jedem Snapshot, alles andere nur bei Änderungen
+    /// und sonst reihum. Der Client behält, was er schon kennt.
+    pub fn snapshot_for(&mut self, id: u8) -> Option<Vec<u8>> {
+        let i = self.index_of(id)?;
+        let mut sent = std::mem::take(&mut self.soldiers[i].human.as_mut()?.sent);
+        let packet = self.write_snapshot(i, &mut sent);
+        self.soldiers[i].human.as_mut()?.sent = sent;
+        Some(packet)
+    }
+
+    fn write_snapshot(&self, i: usize, sent: &mut Sent) -> Vec<u8> {
+        let me = &self.soldiers[i];
+        let id = me.id;
+        let h = me.human.as_ref().unwrap();
         let mut w = Writer::packet(SNAPSHOT);
         let r = &self.round;
         w.u32(self.tick);
@@ -70,41 +159,66 @@ impl World {
                 | (s.vehicle.is_some() as u8) << 6
                 | (rocket as u8) << 7);
             w.u8(s.hp.ceil().clamp(0.0, 255.0) as u8);
-            w.pos(s.pos);
+            // Insassen: statt der Position nur Fahrzeug (Bit 3..7) und Sitz (Bit 0..2).
+            match s.vehicle {
+                Some((v, seat)) => w.u8((v as u8) << 3 | seat as u8),
+                None => w.pos(s.pos),
+            }
             w.angle(s.yaw);
             w.tilt(s.pitch);
             // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm
             w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3 | ((!s.alive && s.human.is_some() && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5);
         }
 
-        w.u8(self.vehicles.len() as u8);
-        for (k, v) in self.vehicles.iter().enumerate() {
-            w.u8(k as u8);
-            w.u8(v.kind);
-            w.u8(v.alive as u8);
-            w.u8((v.hp / vehicles::spec(v.kind).hp * 100.0).ceil().clamp(0.0, 100.0) as u8);
-            w.pos(v.pos);
-            w.angle(v.yaw);
-            w.tilt(v.pitch);
-            w.tilt(v.roll);
-            w.angle(v.turret_yaw);
-            w.u8(v.seats[0].unwrap_or(0));
-            w.u8(v.seats.iter().flatten().count() as u8);
+        let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;
+        // Drei Zähler, die Belegung der Geräteplätze und der feste Anteil für Ereignisse.
+        let reserved = 3 + 8 + self.events.iter().filter(recent).count().min(RESERVED_EVENTS) * EVENT_BYTES;
+        let mut room = MAX_PACKET.saturating_sub(w.0.len() + reserved);
+        sent.vehicles.resize(self.vehicles.len(), None);
+        sent.devices.resize(gear::MAX_DEVICES, None);
+
+        let mut cars: Vec<usize> = (0..self.vehicles.len()).filter(|k| self.vehicles[*k].occupied()).collect();
+        room = room.saturating_sub(cars.len() * VEHICLE_BYTES);
+        let mut gadgets: Vec<usize> = vec![];
+        // (Dringlichkeit, Fahrzeug?, Index)
+        let mut waiting: Vec<(u32, bool, usize)> = vec![];
+        for (k, v) in self.vehicles.iter().enumerate().filter(|(_, v)| !v.occupied()) {
+            waiting.extend(v.news.urgency(sent.vehicles[k], self.tick).map(|u| (u, true, k)));
+        }
+        for (n, d) in self.devices.iter().enumerate() {
+            // Raketen sind am schnellsten und springen sonst sichtbar.
+            let weight = if d.kind == gear::DEV_ROCKET { 3 } else { 1 };
+            waiting.extend(d.news.urgency(sent.devices[d.id as usize], self.tick).map(|u| (u.saturating_mul(weight), false, n)));
+        }
+        waiting.sort_by(|a, b| b.cmp(a));
+        for (_, vehicle, k) in waiting {
+            let size = if vehicle { VEHICLE_BYTES } else { DEVICE_BYTES };
+            if size <= room {
+                room -= size;
+                if vehicle { cars.push(k) } else { gadgets.push(k) }
+            }
         }
 
-        w.u8(self.devices.len() as u8);
-        for d in &self.devices {
-            w.u8(d.id);
-            // Bit 7: Gerät der Bots
-            w.u8(d.kind | (d.team == TEAM_BOTS) as u8 * 0x80);
-            w.pos(d.pos);
+        w.u8(cars.len() as u8);
+        for k in cars {
+            sent.vehicles[k] = Some(self.tick);
+            w.0.extend(vehicle_record(k, &self.vehicles[k]));
+        }
+        // Belegte Plätze stehen immer vollständig da: Was hier fehlt, ist verschwunden.
+        let slots = self.devices.iter().fold(0u64, |m, d| m | 1 << d.id);
+        w.u32(slots as u32);
+        w.u32((slots >> 32) as u32);
+        w.u8(gadgets.len() as u8);
+        for n in gadgets {
+            let d = &self.devices[n];
+            sent.devices[d.id as usize] = Some(self.tick);
+            w.0.extend(device_record(d));
         }
 
         // Ereignisse füllen den Restplatz. Zielwechsel haben Vorrang vor Kampfeffekten.
         let room = MAX_PACKET.saturating_sub(w.0.len() + 1) / EVENT_BYTES;
         let mine = |e: &&Event| e.kind != EV_CAPTURE
             && ((e.a == id && e.kind != EV_VEHICLE_HIT) || (matches!(e.kind, EV_HIT | EV_REVIVE | EV_VEHICLE_HIT) && e.b == id) || e.kind == EV_EXPLOSION);
-        let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;
         let chosen: Vec<&Event> = self
             .events
             .iter()
@@ -125,7 +239,7 @@ impl World {
             w.pos(e.from);
             w.pos(e.to);
         }
-        Some(w.0)
+        w.0
     }
 
     pub fn roster(&self) -> Vec<u8> {

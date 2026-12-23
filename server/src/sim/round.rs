@@ -108,25 +108,46 @@ impl World {
         self.round.ended_t = 0.0;
     }
 
-    /// Wählbare Standorte mit Kennung (siehe `SPAWN_BASE`): die Basis und je erobertem Ziel einer.
+    /// Wählbare Standorte mit Kennung (siehe `SPAWN_BASE`): die Basis, auf manchen Maps eine zweite,
+    /// und je erobertem Ziel einer.
     /// Am Ziel dienen dessen Posten als geprüfte Plätze; `spawn`-Zeilen der Map gelten nur für Stufe 0.
     pub fn rally_groups(&self) -> Vec<(u8, Vec<Spot>)> {
-        let mut groups = vec![(SPAWN_BASE, self.level.spawns.iter().copied().filter(|p| p.stage == 0).collect::<Vec<Spot>>())];
+        let (second, first): (Vec<Spot>, Vec<Spot>) = self.base_spots().into_iter().partition(|p| p.second_base);
+        let mut groups = vec![(SPAWN_BASE, first)];
+        if !second.is_empty() {
+            groups.push((SPAWN_SECOND_BASE, second));
+        }
         for (k, o) in self.level.objectives.iter().enumerate().filter(|(k, _)| self.round.done[*k]) {
             let posts: Vec<Spot> = self.level.guards.iter().copied().filter(|g| g.stage == k).collect();
             let inside: Vec<Spot> = posts.iter().copied().filter(|g| (g.x - o.x).hypot(g.z - o.z) <= o.radius).collect();
-            groups.push((k as u8 + SPAWN_BASE + 1, if inside.is_empty() { posts } else { inside }));
+            groups.push((self.goal_spawn(k), if inside.is_empty() { posts } else { inside }));
         }
         groups
+    }
+
+    /// Kennung von Ziel `k` als Einstiegspunkt: gleich hinter der letzten Basis.
+    pub fn goal_spawn(&self, k: usize) -> u8 {
+        let two = self.level.spawns.iter().any(|p| p.stage == 0 && p.second_base);
+        k as u8 + 1 + if two { SPAWN_SECOND_BASE } else { SPAWN_BASE }
+    }
+
+    /// Alle Plätze beider Basen in der Reihenfolge der Map.
+    fn base_spots(&self) -> Vec<Spot> {
+        self.level.spawns.iter().copied().filter(|p| p.stage == 0).collect()
     }
 
     pub fn near_rally(&self, pos: V3, r: f32) -> bool {
         self.rally_groups().iter().flat_map(|g| &g.1).any(|p| (p.x - pos.x).hypot(p.z - pos.z) < r)
     }
 
-    /// Plätze für Neuzugänge und den Rundenbeginn: möglichst weit vorn.
+    /// Plätze für Neuzugänge und den Rundenbeginn: möglichst weit vorn. Ohne Wahl verteilt
+    /// die Reihenfolge der `spawn`-Zeilen die Spieler auf beide Basen.
     pub fn rally_for(&self, i: usize) -> Vec<Spot> {
         let mut groups: Vec<Vec<Spot>> = self.rally_groups().into_iter().map(|g| g.1).collect();
+        if self.goal_spawn(0) > SPAWN_SECOND_BASE {
+            groups.remove(1);
+        }
+        groups[0] = self.base_spots();
         if !self.round.free_order {
             return self.facing_front(groups.pop().unwrap());
         }

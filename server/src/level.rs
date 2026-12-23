@@ -88,6 +88,8 @@ pub struct Spot {
     pub y: f32,
     pub z: f32,
     pub yaw: f32,
+    /// Gehört zur zweiten Basis (`spawn`-Zeile mit Namen am Ende).
+    pub second_base: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -380,13 +382,13 @@ impl Level {
                     radius: num(4)?,
                     name: p[5..].join(" "),
                 }),
-                "spawn" => l.spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: num(4)?.to_radians() }),
-                "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: 0.0 }),
+                "spawn" => l.spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: num(4)?.to_radians(), second_base: p.len() > 5 }),
+                "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: 0.0, second_base: false }),
                 "guard" => {
                     // Blickrichtung ist optional; ohne Angabe nach Süden.
                     let yaw = if p.len() > 4 { num(4)?.to_radians() } else { std::f32::consts::PI };
                     let y = if p.len() > 5 { num(5)? } else { f32::NAN };
-                    l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, y, z: num(3)?, yaw })
+                    l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, y, z: num(3)?, yaw, second_base: false })
                 }
                 "vehicle" | "botvehicle" | "reservevehicle" => l.vehicles.push(VehicleSpot {
                     kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians(),
