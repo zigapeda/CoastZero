@@ -149,6 +149,10 @@ impl World {
         // Bomben im eigenen Flugzeug, sonst 0; Zehntelsekunden außerhalb des Kampfgebiets.
         w.u8(me.vehicle.map_or(0, |(v, _)| self.vehicles[v].bombs));
         w.u8(me.vehicle.map_or(0, |(v, _)| (self.vehicles[v].outside_t * 10.0).ceil().min(255.0) as u8));
+        // Ersatzmunition der Waffe in der Hand (255 = unbegrenzt) und Klasse der Hauptwaffe.
+        let reserve = if me.slot >= 2 { 0 } else if me.bot.is_some() { 255 } else { me.reserve[(me.slot == 1) as usize].min(254) };
+        w.u8(reserve as u8);
+        w.u8(me.primary as u8);
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);

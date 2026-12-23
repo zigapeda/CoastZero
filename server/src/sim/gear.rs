@@ -58,6 +58,17 @@ pub const DEV_CLAYMORE: u8 = 5;
 pub const DEV_SENSOR: u8 = 6;
 /// Fliegerbombe: fällt mit dem Schwung des Flugzeugs und explodiert beim Aufschlag.
 pub const DEV_BOMB: u8 = 7;
+/// Liegengebliebene Hauptwaffe eines Gefallenen: `DEV_WEAPON` + Klasse der Waffe (8 bis 11).
+pub const DEV_WEAPON: u8 = 8;
+/// So lange liegt eine Waffe, und höchstens so viele liegen zugleich.
+const WEAPON_SECS: f32 = 60.0;
+const MAX_WEAPONS: usize = 12;
+/// Reichweite zum Aufheben, waagerecht.
+pub const PICKUP_REACH: f32 = 2.0;
+
+pub fn is_weapon(kind: u8) -> bool {
+    (DEV_WEAPON..DEV_WEAPON + 4).contains(&kind)
+}
 
 pub const CLOUD_RADIUS: f32 = 4.5;
 const CLOUD_SECS: f32 = 14.0;
@@ -91,6 +102,9 @@ pub struct Device {
     pub age: f32,
     /// Zeit bis zur nächsten Ausgabe der Munitionskiste.
     pub timer: f32,
+    /// Patronen einer liegenden Waffe im Magazin und als Ersatz.
+    pub rounds: u16,
+    pub spare: u16,
     pub news: snapshot::News,
 }
 
@@ -98,12 +112,36 @@ impl Soldier {
     /// Volle Ausstattung der aktuellen Klasse.
     pub fn equip(&mut self) {
         self.slot = 0;
+        self.dropped = false;
+        self.primary = self.class;
         self.ammo = [gun(self.class, 0).magazine, gun(self.class, 1).magazine];
+        self.reserve = [spare(self.class, 0), spare(self.class, 1)];
         self.reload_t = 0.0;
         self.stowed_cd = 0.0;
         for k in 0..2 {
             (self.charges[k], self.recharge[k]) = supply(gadget(self.class, k as u8 + 2));
         }
+    }
+
+    /// Gibt es Patronen zum Nachladen der Waffe in der Hand?
+    pub fn can_reload(&self) -> bool {
+        self.bot.is_some() || self.slot >= 2 || self.reserve[(self.slot != 0) as usize] > 0
+    }
+
+    /// Nachladen beendet: Das Magazin füllt sich aus der Ersatzmunition, bei Bots ganz.
+    pub fn finish_reload(&mut self) {
+        let k = (self.slot != 0) as usize;
+        let need = gun(self.primary, self.slot).magazine.saturating_sub(self.ammo[k]);
+        let take = if self.bot.is_some() { need } else { need.min(self.reserve[k]) };
+        self.ammo[k] += take;
+        if self.bot.is_none() {
+            self.reserve[k] -= take;
+        }
+    }
+
+    /// Magazin und Ersatz der Hauptwaffe, für eine Waffe, die liegen bleibt.
+    pub fn primary_rounds(&self) -> (u16, u16) {
+        (self.ammo[0].min(gun(self.primary, 0).magazine), if self.bot.is_some() { spare(self.primary, 0) } else { self.reserve[0] })
     }
 
     pub fn select_slot(&mut self, slot: u8) {
@@ -220,11 +258,59 @@ impl World {
         while self.devices.iter().any(|d| d.id == self.next_device) {
             self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
         }
-        self.devices.push(Device { id: self.next_device, kind, owner, team, power, pos, vel, age: 0.0, timer: 0.0, news: Default::default() });
+        self.devices.push(Device { id: self.next_device, kind, owner, team, power, pos, vel, age: 0.0, timer: 0.0, rounds: 0, spare: 0, news: Default::default() });
         self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
     }
 
-    fn revive_nearby(&mut self, medic: u8, team: u8, pos: V3) {
+    /// Legt eine Hauptwaffe mit Magazin und Ersatz auf den Boden; die älteste weicht, wenn zu viele liegen.
+    /// `owner` ist der Gefallene, dem sie gehört (0 = getauscht): Steht er wieder auf, nimmt er sie zurück.
+    pub(super) fn drop_weapon(&mut self, class: Class, (rounds, spare): (u16, u16), pos: V3, owner: u8) {
+        if rounds + spare == 0 || self.level.too_deep(pos.x, pos.z) {
+            return;
+        }
+        if self.devices.iter().filter(|d| is_weapon(d.kind)).count() >= MAX_WEAPONS {
+            let old = self.devices.iter().position(|d| is_weapon(d.kind)).unwrap();
+            self.devices.remove(old);
+        }
+        let ground = v3(pos.x, self.level.height(pos.x, pos.z), pos.z);
+        self.spawn_device(DEV_WEAPON + class as u8, 0, ground, v3(0.0, 0.0, 0.0));
+        let d = self.devices.last_mut().unwrap();
+        (d.rounds, d.spare, d.owner, d.team) = (rounds, spare, owner, TEAM_PLAYERS);
+    }
+
+    /// Benutzen-Taste neben einer liegenden Waffe: tauschen gegen die eigene Hauptwaffe. true, wenn getauscht.
+    pub fn pick_up_weapon(&mut self, i: usize) -> bool {
+        let s = &self.soldiers[i];
+        // Ein Fahrzeug in Reichweite geht vor, sonst ließe es sich neben einer Waffe nicht besteigen.
+        if !s.alive || s.vehicle.is_some() || s.bot.is_some() || self.vehicle_in_reach(i).is_some() {
+            return false;
+        }
+        let pos = s.pos;
+        let found = self
+            .devices
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| is_weapon(d.kind) && d.pos.sub(pos).len_xz() <= PICKUP_REACH && (d.pos.y - pos.y).abs() < 2.0)
+            .map(|(n, d)| (d.pos.sub(pos).len_xz(), n))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, n)) = found else {
+            return false;
+        };
+        let d = self.devices.remove(n);
+        let s = &mut self.soldiers[i];
+        let (own, own_rounds) = (s.primary, (s.ammo[0], s.reserve[0]));
+        s.primary = Class::from_u8(d.kind - DEV_WEAPON);
+        // Magazin und Ersatz bleiben, wie sie lagen: Tauschen ersetzt kein Nachladen.
+        (s.ammo[0], s.reserve[0]) = (d.rounds, d.spare);
+        s.select_slot(0);
+        s.reload_t = 0.0;
+        s.cooldown = DRAW;
+        s.stowed_cd = 0.0;
+        self.drop_weapon(own, own_rounds, d.pos, 0);
+        true
+    }
+
+    pub(super) fn revive_nearby(&mut self, medic: u8, team: u8, pos: V3) {
         // Ohne Nachschub bleibt Hilfe jederzeit möglich, einen anderen Weg zurück gibt es nicht.
         let last_hope = self.round.tickets_left() == 0;
         let found = self
@@ -248,6 +334,14 @@ impl World {
             b.stand_up(o.pos);
         }
         let (id, at) = (o.id, o.pos);
+        // Die beim Fallen liegen gebliebene Waffe: noch da, nimmt er sie zurück; schon getauscht, steht er ohne Munition auf.
+        if let Some(n) = self.devices.iter().position(|d| is_weapon(d.kind) && d.owner == id) {
+            self.devices.remove(n);
+        } else if self.soldiers[k].human.is_some() && self.soldiers[k].dropped {
+            self.soldiers[k].ammo[0] = 0;
+            self.soldiers[k].reserve[0] = 0;
+        }
+        self.soldiers[k].dropped = false;
         self.event(EV_REVIVE, medic, id, at, at);
     }
 
@@ -387,7 +481,8 @@ impl World {
                         if s.team != team || !s.alive || s.vehicle.is_some() || s.pos.sub(pos).len() > AMMO_RADIUS {
                             continue;
                         }
-                        s.ammo = [gun(s.class, 0).magazine, gun(s.class, 1).magazine];
+                        s.ammo = [gun(s.primary, 0).magazine, gun(s.primary, 1).magazine];
+                        s.reserve = [spare(s.primary, 0), spare(s.primary, 1)];
                         s.reload_t = 0.0;
                         for k in 0..2 {
                             let g = gadget(s.class, k as u8 + 2);
@@ -410,6 +505,7 @@ impl World {
                 // Bot-Claymores verfallen, damit alte Stellungen nicht vermint bleiben.
                 !near && (team == TEAM_PLAYERS || age < 90.0)
             }
+            k if is_weapon(k) => age < WEAPON_SECS,
             _ => {
                 for s in &mut self.soldiers {
                     let found = s.alive && s.team != team && s.pos.sub(pos).len_xz() < SENSOR_RADIUS;

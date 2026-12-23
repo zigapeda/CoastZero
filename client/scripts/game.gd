@@ -40,6 +40,8 @@ const EV_VEHICLE_HIT := 10
 const DEV_CLOUD := 2
 const DEV_ROCKET := 3
 const DEV_BOMB := 7
+## Liegende Hauptwaffe eines Gefallenen: DEV_WEAPON + Klasse der Waffe (DEV_WEAPON in server/src/sim/gear.rs)
+const DEV_WEAPON := 8
 
 var host := "127.0.0.1"
 var port := 47800
@@ -580,7 +582,7 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var buttons: int = cmd.buttons
 	var aiming := (buttons & LevelData.BTN_UP) != 0
 	var swims := _feet < LevelData.DEEP
-	var locked: bool = aiming and me.cls == 1 and cmd.slot == 0 and not swims
+	var locked: bool = aiming and me.gun == 1 and cmd.slot == 0 and not swims
 	var prone: bool = (cmd.stance & PRONE) != 0 and (cmd.stance & JUMP) == 0 and not _chute and _vy == 0.0 and _feet > PRONE_MIN
 	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims and not _chute and not prone
 	if _chute:
@@ -613,7 +615,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and captured:
 		var motion := event as InputEventMouseMotion
-		var factor: float = sensitivity * (SCOPES[me.cls][1] if scoped else (PLANE_MOUSE if flying() else 1.0))
+		var factor: float = sensitivity * (SCOPES[me.gun][1] if scoped and SCOPES.has(me.gun) else (PLANE_MOUSE if flying() else 1.0))
 		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
 		# Im Flugzeug wie ein Steuerknüppel: Maus zurückziehen hebt die Nase.
 		var stick := -1.0 if flying() else 1.0
@@ -746,7 +748,7 @@ func _physics_process(_delta: float) -> void:
 		buttons = _keys()
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
 	_aiming = on_foot and not swimming() and (buttons & LevelData.BTN_UP) != 0
-	scoped = _aiming and SCOPES.has(me.cls) and slot == 0
+	scoped = _aiming and SCOPES.has(me.gun) and slot == 0
 	var stance := 0
 	if on_foot and _captured() and autopilot == null:
 		if _jump_requested:
@@ -1217,7 +1219,7 @@ func _update_camera(delta: float) -> void:
 	var mine: Dictionary = latest.entities.get(my_id, {})
 	var v := my_vehicle()
 	var fov := 78.0
-	if me.in_vehicle or not me.alive or slot > 1 or (SCOPES.has(me.cls) and slot == 0):
+	if me.in_vehicle or not me.alive or slot > 1 or (SCOPES.has(me.gun) and slot == 0):
 		ads_blend = 0.0
 	else:
 		ads_blend = move_toward(ads_blend, 1.0 if _aiming else 0.0, delta * 6.0)
@@ -1266,8 +1268,8 @@ func _update_camera(delta: float) -> void:
 		if _chutes.has(my_id):
 			_chutes[my_id].position = Vector3(p.x, feet, p.y)
 			_chutes[my_id].rotation.y = yaw
-		fov = SCOPES[me.cls][0] if scoped else lerpf(78.0, 62.0, ads_blend)
-		_show_gun(me.cls, slot)
+		fov = SCOPES[me.gun][0] if scoped and SCOPES.has(me.gun) else lerpf(78.0, 62.0, ads_blend)
+		_show_gun(me.gun if slot == 0 else me.cls, slot)  # Ausrüstung bleibt die der Klasse
 		var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0
 		gun.visible = not scoped and not empty and not swimming()
 		gun.position = Models.gun_position(ads_blend, _recoil)
@@ -1291,7 +1293,7 @@ func _ducks_through(at: Vector2, feet: float) -> bool:
 
 ## Wer im Scharfschützen-Zoom läuft, zielt unruhig; im Stehen beruhigt es sich wieder.
 func _update_sway(delta: float) -> void:
-	var speed := (_pred - _prev_pred).length() / DT if scoped and me.cls == 1 else 0.0
+	var speed := (_pred - _prev_pred).length() / DT if scoped and me.gun == 1 else 0.0
 	_sway_blend = move_toward(_sway_blend, clampf(speed / 1.2, 0.0, 1.0), delta * 3.0)
 	_sway_t = fmod(_sway_t + delta * 5.5, TAU)
 	sway = Vector2(sin(_sway_t), sin(_sway_t * 2.0 + 0.6)) * SWAY * _sway_blend
@@ -1316,10 +1318,10 @@ func _on_event(e: Dictionary) -> void:
 			var from: Vector3 = e.from
 			var heavy: bool = e.b == 1
 			if e.a == my_id and not me.in_vehicle:
-				from = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls, slot))
-				_recoil = 0.12 if me.cls == 1 and slot == 0 else 0.035
+				from = camera.global_transform * (gun.position + Models.muzzle_offset(me.gun if slot == 0 else me.cls, slot))
+				_recoil = 0.12 if me.gun == 1 and slot == 0 else 0.035
 				if autopilot == null:
-					var push: Vector2 = KICK[me.cls if slot == 0 else 4]
+					var push: Vector2 = KICK[me.gun if slot == 0 else 4]
 					kick += Vector2(randf_range(-push.x, push.x), push.y) * (0.5 if me.prone else 0.75 if me.crouching else 1.0)
 			elif from.y < 2.6:  # Schüsse vom Boot beginnen auf der Welle.
 				from.y += view.swell(from)
@@ -1372,7 +1374,7 @@ func _on_event(e: Dictionary) -> void:
 			stats.repairs += 1
 			var tip: Vector3 = e.from.lerp(e.to, 0.45)
 			if e.a == my_id:
-				tip = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls, slot))
+				tip = camera.global_transform * (gun.position + Models.muzzle_offset(me.gun if slot == 0 else me.cls, slot))
 			for i in 3:
 				_burst(tip + Vector3(randf_range(-0.12, 0.12), randf_range(-0.1, 0.12), randf_range(-0.12, 0.12)), 0.06, "tracer", 0.18)
 		EV_CAPTURE when e.b == 1:
@@ -1472,6 +1474,23 @@ func vehicle_locked(id: int) -> int:
 
 
 ## Fahrzeug in Einstiegsreichweite (für den Hinweis), sonst -1.
+## Nächste liegende Waffe in Reichweite zum Aufheben (wie PICKUP_REACH im Server), sonst -1.
+func weapon_in_reach() -> int:
+	if not alive() or me.in_vehicle:
+		return -1
+	var best := -1
+	var nearest := 2.0
+	for id: int in latest.devices:
+		var d: Dictionary = latest.devices[id]
+		if d.type < DEV_WEAPON or d.type >= DEV_WEAPON + 4:
+			continue
+		var gap := Vector2(d.pos.x - _pred.x, d.pos.z - _pred.y).length()
+		if gap <= nearest and absf(d.pos.y - me.pos.y) < 2.0:
+			best = id
+			nearest = gap
+	return best
+
+
 func vehicle_in_reach() -> int:
 	if not alive() or me.in_vehicle:
 		return -1

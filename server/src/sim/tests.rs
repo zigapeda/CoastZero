@@ -3143,3 +3143,80 @@ fn planes_drop_bombs_that_blow_up_on_the_ground() {
     assert!(boom && bombs(&w) == 0, "explodiert");
     assert!(!target.me(&w).alive, "Gegner unter der Bombe");
 }
+
+#[test]
+fn primary_ammo_runs_out_and_needs_a_new_weapon() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "R", Class::Rifle);
+    p.place(&mut w, 22.0, 66.0);
+    let i = p.i(&w);
+    assert_eq!((w.soldiers[i].ammo[0], w.soldiers[i].reserve[0]), (30, 120));
+    // Leer schießen und nachladen, bis nichts mehr da ist.
+    p.cmd.buttons = BTN_FIRE;
+    p.run(&mut w, 30 * 40);
+    let s = p.me(&w);
+    assert_eq!((s.ammo[0], s.reserve[0], s.reload_t > 0.0), (0, 0, false), "leer und kein Nachladen");
+    // Pistole hat ihren eigenen Vorrat.
+    assert_eq!((s.ammo[1], s.reserve[1]), (12, 36));
+    // Die Munitionskiste füllt wieder auf.
+    let i = p.i(&w);
+    w.soldiers[i].equip();
+    assert_eq!(p.me(&w).reserve[0], 120);
+}
+
+#[test]
+fn fallen_soldiers_drop_their_weapon_and_it_can_be_swapped() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "M", Class::Medic);
+    p.place(&mut w, 22.0, 66.0);
+    let bot = add_bot_at(&mut w, 23.0, 66.0);
+    w.soldiers[bot].class = Class::Sniper;
+    w.soldiers[bot].primary = Class::Sniper;
+    w.soldiers[bot].ammo[0] = 5;
+    w.kill(bot, 0);
+    let drop = w.devices.iter().find(|d| gear::is_weapon(d.kind)).expect("Waffe liegt");
+    assert_eq!((drop.kind, drop.rounds, drop.spare), (gear::DEV_WEAPON + Class::Sniper as u8, 5, 20));
+    // Ein paar Schuss verbraucht, dann tauschen.
+    let i = p.i(&w);
+    w.soldiers[i].ammo[0] = 10;
+    w.soldiers[i].reserve[0] = 6;
+    p.cmd.use_ += 1;
+    p.run(&mut w, 1);
+    let s = p.me(&w);
+    assert_eq!((s.primary, s.class, s.ammo[0], s.reserve[0]), (Class::Sniper, Class::Medic, 5, 20));
+    let left = w.devices.iter().find(|d| gear::is_weapon(d.kind)).expect("eigene Waffe liegt jetzt dort");
+    assert_eq!((left.kind, left.rounds, left.spare), (gear::DEV_WEAPON + Class::Medic as u8, 10, 6));
+    // Mit der aufgehobenen Waffe wird geschossen, wie sie ist.
+    assert_eq!(gun(s.primary, 0).magazine, 5);
+    // Wiederaufstehen am Sammelpunkt gibt die eigene Waffe zurück.
+    let i = p.i(&w);
+    w.soldiers[i].equip();
+    assert_eq!((p.me(&w).primary, p.me(&w).reserve[0]), (Class::Medic, 128));
+}
+
+#[test]
+fn a_revived_soldier_takes_back_his_weapon_or_stands_up_empty() {
+    let mut w = world(quiet());
+    let mut a = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut b = Pilot::join(&mut w, "B", Class::Engineer);
+    a.place(&mut w, 22.0, 66.0);
+    b.place(&mut w, 30.0, 66.0);
+    let ia = a.i(&w);
+    w.kill(ia, 0);
+    assert!(w.devices.iter().any(|d| gear::is_weapon(d.kind) && d.owner == a.id));
+    let medic = w.soldiers[b.i(&w)].id;
+    w.revive_nearby(medic, w.soldiers[ia].team, w.soldiers[ia].pos);
+    assert!(w.soldiers[ia].alive && !w.devices.iter().any(|d| gear::is_weapon(d.kind)), "Waffe zurückgenommen, keine Kopie");
+    assert_eq!(w.soldiers[ia].reserve[0], 120);
+    // Diesmal tauscht jemand vorher: Dann steht er ohne Munition auf, und keine Waffe entsteht doppelt.
+    w.kill(ia, 0);
+    let at = w.soldiers[ia].pos;
+    b.place(&mut w, at.x, at.z);
+    b.cmd.use_ += 1;
+    b.run(&mut w, 1);
+    assert_eq!(b.me(&w).primary, Class::Rifle);
+    w.revive_nearby(medic, w.soldiers[ia].team, at);
+    let s = &w.soldiers[ia];
+    assert!(s.alive && s.ammo[0] == 0 && s.reserve[0] == 0);
+    assert_eq!(w.devices.iter().filter(|d| gear::is_weapon(d.kind)).count(), 1, "nur der getauschte Karabiner liegt");
+}

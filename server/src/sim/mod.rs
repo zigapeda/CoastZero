@@ -175,6 +175,12 @@ pub struct Soldier {
     pub slot: u8,
     /// Magazine von Hauptwaffe und Pistole.
     pub ammo: [u16; 2],
+    /// Ersatzmunition dazu; Bots laden unbegrenzt nach.
+    pub reserve: [u16; 2],
+    /// Hauptwaffe in der Hand: anfangs die der Klasse, nach dem Aufheben die eines Gefallenen.
+    pub primary: Class,
+    /// Hat beim Fallen seine Hauptwaffe liegen lassen.
+    pub dropped: bool,
     /// Vorrat der Ausrüstung und Sekunden bis zum nächsten Stück.
     pub charges: [u8; 2],
     pub recharge: [f32; 2],
@@ -317,6 +323,14 @@ pub fn weapon(class: Class) -> Weapon {
     }
 }
 
+/// Ersatzmagazine zu Beginn: Hauptwaffe und Pistole.
+pub const SPARE_MAGAZINES: [u16; 2] = [4, 3];
+
+/// Volle Ersatzmunition einer Waffe im Slot 0 (Hauptwaffe `class`) oder 1 (Pistole).
+pub fn spare(class: Class, slot: u8) -> u16 {
+    gun(class, slot).magazine * SPARE_MAGAZINES[(slot != 0) as usize]
+}
+
 /// Schusswaffe im Slot: 0 Hauptwaffe der Klasse, sonst die Pistole.
 pub fn gun(class: Class, slot: u8) -> Weapon {
     if slot == 0 {
@@ -446,6 +460,9 @@ impl World {
             down_t: 0.0,
             slot: 0,
             ammo: [weapon(class).magazine, gun(class, 1).magazine],
+            reserve: [spare(class, 0), spare(class, 1)],
+            primary: class,
+            dropped: false,
             charges: [0; 2],
             recharge: [0.0; 2],
             stowed_cd: 0.0,
@@ -522,7 +539,7 @@ impl World {
             if s.reload_t > 0.0 {
                 s.reload_t -= DT;
                 if s.reload_t <= 0.0 {
-                    s.ammo[(s.slot != 0) as usize] = gun(s.class, s.slot).magazine;
+                    s.finish_reload();
                 }
             }
             s.step_supply();
@@ -621,7 +638,7 @@ impl World {
         }
         self.try_switch_class(i);
         self.soldiers[i].select_slot(cmd.slot);
-        if use_ {
+        if use_ && !self.pick_up_weapon(i) {
             self.toggle_vehicle(i);
         }
         if self.soldiers[i].vehicle.is_none() {
@@ -632,8 +649,8 @@ impl World {
             self.heal_pulse(i);
         }
         let s = &mut self.soldiers[i];
-        if reload && s.slot < 2 && s.reload_t <= 0.0 && s.ammo[s.slot as usize] < gun(s.class, s.slot).magazine {
-            s.reload_t = gun(s.class, s.slot).reload;
+        if reload && s.slot < 2 && s.reload_t <= 0.0 && s.ammo[s.slot as usize] < gun(s.primary, s.slot).magazine && s.can_reload() {
+            s.reload_t = gun(s.primary, s.slot).reload;
         }
         let gadget = s.slot >= 2;
         let swimming = s.swimming();

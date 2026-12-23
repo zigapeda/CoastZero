@@ -466,6 +466,12 @@ static func device(kind: int, enemy := false) -> Node3D:
 			_place(root, AMMO)
 		5:
 			_place(root, CLAYMORE)
+		8, 9, 10, 11:  # liegende Hauptwaffe, auf der Seite, dazu ein heller Rahmen zum Finden
+			var lying := weapon(root, kind - 8, Vector3(0, 0.06, 0))
+			lying.rotation = Vector3(0, 0.6, PI / 2.0)
+			box(root, Vector3(0.9, 0.02, 0.06), Vector3(0, 0.01, 0.35), "brass")
+			box(root, Vector3(0.9, 0.02, 0.06), Vector3(0, 0.01, -0.35), "brass")
+			return root
 		_:
 			_place(root, SENSOR)
 	bake(root)

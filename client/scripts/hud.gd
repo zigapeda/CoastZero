@@ -130,6 +130,10 @@ func paint(c: Control) -> void:
 	_battle_area(c, size, me)
 	if game.gliding():
 		_text(c, Vector2(mid.x, size.y * 0.66), "Fallschirm – mit WASD lenken", 20, Color(0.7, 0.9, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
+	var pickup := game.weapon_in_reach() if game.vehicle_in_reach() < 0 else -1
+	if pickup >= 0:
+		var kind: int = s.devices[pickup].type - Game.DEV_WEAPON
+		_text(c, Vector2(mid.x, size.y * 0.76), "E – %s aufheben (tauscht deine Hauptwaffe)" % Game.GUN_NAMES[kind], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	var reach := game.vehicle_in_reach()
 	if reach >= 0:
 		var label: String = Game.VEHICLE_NAMES[s.vehicles[reach].type]
@@ -414,7 +418,8 @@ func spawn_at(at: Vector2) -> int:
 ## Die vier Slots rechts unten; der gewählte ist hervorgehoben.
 func _loadout(c: Control, size: Vector2, me: Dictionary) -> void:
 	var cls := clampi(me.cls, 0, 3)
-	var names := [Game.GUN_NAMES[cls], "Pistole", Game.GADGET_NAMES[cls][0], Game.GADGET_NAMES[cls][1]]
+	var held := clampi(me.gun, 0, 3)  # Hauptwaffe in der Hand, auch eine aufgehobene
+	var names := [Game.GUN_NAMES[held], "Pistole", Game.GADGET_NAMES[cls][0], Game.GADGET_NAMES[cls][1]]
 	for i in 4:
 		var active := i == game.slot
 		var info := ""
@@ -430,9 +435,13 @@ func _loadout(c: Control, size: Vector2, me: Dictionary) -> void:
 			color = Color(1.0, 0.55, 0.45) if active else Color(0.55, 0.55, 0.55)
 		_text(c, Vector2(size.x - 16, size.y - 96 + i * 21), "%s%s  %d" % [names[i], info, i + 1], 18 if active else 15, color, HORIZONTAL_ALIGNMENT_RIGHT)
 	if game.slot < 2 and me.slot == game.slot:
-		var text := "lädt nach …" if me.reload > 0.0 else "Munition %d" % me.ammo
-		_text(c, Vector2(size.x - 16, size.y - 126), text, 24, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(c, Vector2(size.x - 16, size.y - 154), "am besten " + Game.GUN_SWEET[cls if game.slot == 0 else 4], 14, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+		var spare: String = "∞" if me.reserve == 255 else str(me.reserve)
+		var text := "lädt nach …" if me.reload > 0.0 else "Munition %d / %s" % [me.ammo, spare]
+		var dry: bool = me.ammo == 0 and me.reserve == 0 and me.reload <= 0.0
+		if dry:
+			text = "Leer – Waffe eines Gefallenen aufheben (E) oder Munitionskiste" if game.slot == 0 else "Pistole leer"
+		_text(c, Vector2(size.x - 16, size.y - 126), text, 20 if dry else 24, Color(1.0, 0.55, 0.45) if dry else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, Vector2(size.x - 16, size.y - 154), "am besten " + Game.GUN_SWEET[held if game.slot == 0 else 4], 14, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## Mit gezogenem Schweißgerät: Zustand aller Fahrzeuge in der Nähe.

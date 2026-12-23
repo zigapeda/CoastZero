@@ -174,7 +174,7 @@ Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level 
 | C | hinlegen und wieder aufstehen; auch Leertaste, Strg oder Shift lassen aufstehen. Im Liegen kriecht man (25 % Gehtempo), ist schwerer zu treffen und schießt ruhiger. |
 | Maus, linke Taste | umsehen, schießen |
 | rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Der Karabiner hat ein Zielfernrohr mit kleinem Zoom. Mit dem Scharfschützengewehr geht es nur ganz langsam voran (25 % Gehtempo), das Bild wackelt dabei, und Springen ist gesperrt. |
-| E | ein-/aussteigen (in der Luft: mit dem Fallschirm abspringen, WASD lenkt) |
+| E | ein-/aussteigen (in der Luft: mit dem Fallschirm abspringen, WASD lenkt); neben einer liegenden Waffe: aufheben |
 | 1 / 2 / 3 / 4 oder Mausrad | Hauptwaffe / Pistole / Ausrüstung 1 / Ausrüstung 2 |
 | Leertaste halten (am Boden) | aufgeben und Einstiegspunkt wählen |
 | F oder Q | Sanitäter: Teamheilung im Umkreis von 9 m |
@@ -196,10 +196,15 @@ nur die 3D-Ansicht gröber (mehr Bilder pro Sekunde), Text und Anzeigen bleiben 
 
 | Klasse | Hauptwaffe | Taste 3 | Taste 4 |
 |---|---|---|---|
-| Schütze | Sturmgewehr | Splittergranate (2) | Munitionskiste (1): füllt Magazine und Ausrüstung im Umkreis von 4 m |
+| Schütze | Sturmgewehr | Splittergranate (2) | Munitionskiste (1): füllt Magazine, Ersatzmunition und Ausrüstung im Umkreis von 4 m |
 | Scharfschütze | Gewehr mit Zielfernrohr | Claymore (2): zündet, wenn ein Gegner näher als 2,6 m kommt | Bewegungssensor (1): zeigt Gegner im Umkreis von 32 m durch Wände |
 | Sanitäter | Maschinenpistole | Defibrillator: belebt Gefallene ohne Nachschubkosten | Rauchgranate (2): nimmt Bots die Sicht, raucht erst am Boden |
 | Mechaniker | Karabiner mit kleinem Zielfernrohr | Schweißgerät: Schießen halten repariert 8 % je Sekunde | Panzerfaust (2) |
+
+**Munition:** Zur Hauptwaffe gibt es vier Ersatzmagazine, zur Pistole drei. Ist alles verschossen, hilft nur
+eine Munitionskiste, der Wiedereinstieg oder eine andere Waffe: Wer zu Fuß fällt, lässt seine Hauptwaffe mit
+den restlichen Patronen liegen, 60 Sekunden lang. Mit E tauscht man die eigene Hauptwaffe dagegen; die
+Klasse und ihre Ausrüstung bleiben. Bots laden unbegrenzt nach und heben nichts auf.
 
 Jede Waffe hat eine Entfernung, auf die sie vollen Schaden macht; davor und dahinter ist es weniger. Die Anzeige über
 der Munition nennt sie:

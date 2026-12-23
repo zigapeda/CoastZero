@@ -440,6 +440,12 @@ impl World {
     }
 
     fn enter_vehicle(&mut self, i: usize) {
+        let Some(k) = self.vehicle_in_reach(i) else { return };
+        self.board_vehicle(i, k);
+    }
+
+    /// Nächstes Fahrzeug, das dieser Soldat mit der Benutzen-Taste besteigen würde.
+    pub fn vehicle_in_reach(&self, i: usize) -> Option<usize> {
         let pos = self.soldiers[i].pos;
         let best = self
             .vehicles
@@ -450,8 +456,7 @@ impl World {
             .map(|(k, v)| ((v.pos.x - pos.x).hypot(v.pos.z - pos.z) - spec(v.kind).radius, k))
             .filter(|(d, _)| *d <= ENTER_REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, k)) = best else { return };
-        self.board_vehicle(i, k);
+        best.map(|(_, k)| k)
     }
 
     pub fn board_vehicle(&mut self, i: usize, k: usize) -> bool {

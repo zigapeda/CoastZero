@@ -255,6 +255,13 @@ impl World {
     }
 
     pub fn kill(&mut self, i: usize, attacker: u8) {
+        // Wer zu Fuß fällt, lässt seine Hauptwaffe liegen.
+        let s = &self.soldiers[i];
+        if s.alive && s.vehicle.is_none() && !s.chute {
+            let (class, rounds, pos, id) = (s.primary, s.primary_rounds(), s.pos, s.id);
+            self.drop_weapon(class, rounds, pos, id);
+            self.soldiers[i].dropped = true;
+        }
         let fell = self.aboard(&self.soldiers[i]);
         self.vacate_seat(i);
         if fell {
@@ -318,13 +325,17 @@ impl World {
         }
         let s = &self.soldiers[i];
         let slot = s.slot as usize;
-        let w = gun(s.class, s.slot);
+        let w = gun(s.primary, s.slot);
         let held = s.buttons & BTN_FIRE != 0;
         if !(s.queued_shot > 0.0 || (w.auto && held)) || s.cooldown > 0.0 || s.reload_t > 0.0 {
             return;
         }
         if s.ammo[slot] == 0 {
-            self.soldiers[i].reload_t = w.reload;
+            // Leer und nichts mehr zum Nachladen: tauschen, Pistole nehmen oder Munitionskiste suchen.
+            if s.can_reload() {
+                self.soldiers[i].reload_t = w.reload;
+            }
+            self.soldiers[i].queued_shot = 0.0;
             return;
         }
         let aiming = s.buttons & BTN_UP != 0;
@@ -340,7 +351,7 @@ impl World {
         s.cooldown = w.interval + s.cooldown.max(-DT);
         s.fired_t = 0.0;
         s.queued_shot = 0.0;
-        if s.ammo[slot] == 0 {
+        if s.ammo[slot] == 0 && s.can_reload() {
             s.reload_t = w.reload;
         }
         self.fire_gun(Shot { shooter: id, team, origin, dir: dir_from(yaw, pitch), range: w.range, damage: w.damage, rewind, vehicle_damage: w.damage * BULLET_BASE, kind: Damage::Bullet }, &w);
