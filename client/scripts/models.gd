@@ -553,9 +553,63 @@ static func swim_arm() -> Node3D:
 	return root
 
 
+## Eine Lage des Kreuzerrumpfs, vorn (-z) in Stufen spitz wie das Deck (LevelData.half_width_at).
+static func _cruiser_layer(body: Node3D, length: float, width: float, y: float, h: float, color: String, bow: float) -> void:
+	var straight := length - bow
+	box(body, Vector3(width, h, straight), Vector3(0, y, bow / 2.0), color)
+	var steps := int(ceil(bow / 1.2))
+	for i in steps:
+		var a := length / 2.0 - straight - bow * i / steps
+		var b := length / 2.0 - straight - bow * (i + 1) / steps
+		var w := width * (1.0 - (i + 0.5) / steps)
+		box(body, Vector3(maxf(w, 0.2), h, a - b), Vector3(0, y, (a + b) / 2.0), color)
+
+
+## Kreuzer, 58 × 16 m, Mitte auf Deckhöhe, Bug nach -z. Aufbauten wie footprint_parts(8) im Server.
+static func _cruiser(body: Node3D) -> void:
+	var length := 58.0
+	var width := 16.0
+	var bow := length * LevelData.BOW_SHARE
+	_cruiser_layer(body, length, width, -0.25, 0.5, "steel", bow)
+	_cruiser_layer(body, length - 0.4, width - 0.4, -1.45, 2.0, "steel", bow)
+	_cruiser_layer(body, length - 0.6, width - 0.6, -2.72, 1.0, "enemy_dark", bow)
+	_cruiser_layer(body, length * 0.93, width * 0.86, -3.9, 1.8, "dark", bow * 0.93)
+	for side: float in [-1.0, 1.0]:
+		box(body, Vector3(0.16, 0.035, length - 2 - bow), Vector3(side * (width / 2 - 0.85), 0.02, bow / 2.0), "white")
+		box(body, Vector3(0.17, 0.75, 17), Vector3(side * (width / 2 - 0.3), 0.37, 6.0), "steel")
+	# Brücke, Brückenhaus mit Fenstern, Schornstein, Mast, Ankerspill
+	box(body, Vector3(8.0, 4.5, 11.6), Vector3(0, 2.25, 3.48), "stone")
+	box(body, Vector3(5.12, 2.5, 3.0), Vector3(0, 5.75, 1.98), "steel")
+	box(body, Vector3(4.6, 0.7, 0.06), Vector3(0, 6.2, 0.47), "dark")
+	for i in 4:
+		box(body, Vector3(1.3, 0.8, 0.06), Vector3(-2.4 + i * 1.6, 3.0, -2.35), "dark")
+	box(body, Vector3(3.0, 8.5, 3.0), Vector3(0, 4.25, 11.6), "stone")
+	box(body, Vector3(3.2, 0.5, 3.2), Vector3(0, 8.3, 11.6), "dark")
+	box(body, Vector3(0.6, 12.0, 0.6), Vector3(0, 6.0, -4.64), "steel")
+	box(body, Vector3(5.0, 0.2, 0.2), Vector3(0, 10.5, -4.64), "steel")
+	box(body, Vector3(3.2, 1.0, 1.6), Vector3(0, 0.5, -24.0), "steel")
+	# Zwei Türme: vorn und achtern, Rohre zeigen in Ruhe nach außen; der Client dreht "Turret" und "Turret2".
+	for n in 2:
+		var at := -16.0 if n == 0 else 18.56
+		var turret := pivot(body, Vector3(0, 0, at), "Turret" if n == 0 else "Turret2")
+		box(turret, Vector3(4.2, 1.8, 4.2), Vector3(0, 0.9, 0), "steel")
+		box(turret, Vector3(3.4, 0.4, 3.0), Vector3(0, 1.95, 0.2), "dark")
+		var gun := pivot(turret, Vector3(0, 1.3, -1.6), "Gun")
+		for side: float in [-0.5, 0.5]:
+			box(gun, Vector3(0.32, 0.32, 5.0), Vector3(side, 0, -2.5), "dark")
+
+
 static func vehicle(kind: int) -> Node3D:
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO, "Body")
+	if kind == 8:
+		_cruiser(body)
+		bake(body, ["Turret", "Turret2"], true)
+		for name in ["Turret", "Turret2"]:
+			var t := body.get_node(name) as Node3D
+			bake(t, ["Gun"], true)
+			bake(t.get_node("Gun"), [], true)
+		return root
 	match kind:
 		0:  # Landungsboot: flacher Rumpf, Bugklappe, Bordwände
 			box(body, Vector3(3.2, 0.5, 7.0), Vector3(0, 0.15, 0), "steel")

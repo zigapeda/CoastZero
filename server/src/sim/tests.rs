@@ -2115,7 +2115,7 @@ fn the_rotation_changes_side_and_map_and_starts_over() {
         assert!(w.snapshot_for(p.id).unwrap().len() <= MAX_PACKET);
         starts.push((at.x, at.z));
         // Wer beim Wechsel im Fahrzeug sitzt, steht danach draußen.
-        let k = w.vehicles.iter().position(|v| v.alive && !v.home.defender).unwrap();
+        let k = w.vehicles.iter().position(|v| v.alive && !v.home.defender && v.kind != vehicles::KIND_CRUISER).unwrap();
         let at = w.vehicles[k].pos;
         p.place(&mut w, at.x, at.z);
         let i = p.i(&w);
@@ -3219,4 +3219,118 @@ fn a_revived_soldier_takes_back_his_weapon_or_stands_up_empty() {
     let s = &w.soldiers[ia];
     assert!(s.alive && s.ammo[0] == 0 && s.reserve[0] == 0);
     assert_eq!(w.devices.iter().filter(|d| gear::is_weapon(d.kind)).count(), 1, "nur der getauschte Karabiner liegt");
+}
+
+fn cruiser(w: &World) -> usize {
+    w.vehicles.iter().position(|v| v.kind == vehicles::KIND_CRUISER).expect("Kreuzer auf der Küste")
+}
+
+#[test]
+fn a_cruiser_sails_and_carries_whoever_stands_on_deck() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let d = w.vehicles[k].deck.unwrap();
+    let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+    let mut sailor = Pilot::join(&mut w, "M", Class::Rifle);
+    let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+    captain.place(&mut w, helm.x, helm.z);
+    assert_eq!(w.level.height(helm.x, helm.z), w.level.decks[d].y, "Steuerstand liegt an Deck");
+    let stern = w.vehicles[k].flat_world(v3(4.0, 0.0, 24.0));
+    sailor.place(&mut w, stern.x, stern.z);
+    captain.cmd.use_ += 1;
+    captain.run(&mut w, 1);
+    assert_eq!(captain.me(&w).vehicle.map(|v| v.0), Some(k), "an Bord gegangen");
+    let (start, yaw0) = (w.vehicles[k].pos, w.vehicles[k].yaw);
+    captain.cmd.buttons = BTN_FWD | BTN_LEFT;
+    for _ in 0..30 * 12 {
+        captain.send(&mut w);
+        sailor.run(&mut w, 1);
+    }
+    let v = &w.vehicles[k];
+    let moved = v.pos.sub(start).len_xz();
+    assert!(moved > 5.0 && (v.yaw - yaw0).abs() > 0.05, "fährt und dreht: {moved} m");
+    let deck = w.level.decks[d];
+    assert!((deck.x - v.pos.x).abs() < 0.01 && (deck.z - v.pos.z).abs() < 0.01, "Deck fährt mit");
+    // Der Matrose steht noch an derselben Stelle des Schiffs.
+    let want = v.flat_world(v3(4.0, 0.0, 24.0));
+    let at = sailor.me(&w).pos;
+    assert!(at.sub(want).len_xz() < 0.2 && (at.y - deck.y).abs() < 0.01, "mitgenommen: {at:?} statt {want:?}");
+}
+
+#[test]
+fn both_cruiser_turrets_meet_at_the_crosshair_and_reload() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+    let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+    captain.place(&mut w, helm.x, helm.z);
+    captain.cmd.use_ += 1;
+    captain.run(&mut w, 1);
+    // Ein Punkt auf dem Wasser seitlich voraus, so dass beide Türme hinkommen.
+    let v = &w.vehicles[k];
+    let eye = v.pos.add(v3(0.0, vehicles::CRUISER_EYE, 0.0));
+    let aim = v.flat_world(v3(-120.0, -v.pos.y, -60.0));
+    let (yaw, pitch) = yaw_pitch_to(eye, aim);
+    captain.cmd.yaw = yaw;
+    captain.cmd.pitch = pitch;
+    captain.run(&mut w, 30 * 8);
+    let v = &w.vehicles[k];
+    assert!(v.target.sub(aim).len() < 3.0, "Ziel {:?} statt {aim:?}", v.target);
+    for (n, along) in vehicles::CRUISER_TURRETS.into_iter().enumerate() {
+        let pivot = v.flat_world(v3(0.0, 1.3, along));
+        let (want, _) = yaw_pitch_to(pivot, v.target);
+        let has = if n == 0 { v.turret_yaw } else { v.turret2_yaw };
+        assert!(wrap_angle(want - has).abs() < 0.01, "Turm {n} zielt daneben: {want} statt {has}");
+    }
+    let id = captain.id;
+    let mut salvo = |w: &mut World, wait: usize| {
+        captain.run(w, wait);
+        let count = |w: &World| w.events.iter().filter(|e| e.kind == EV_SHOT && e.a == id).count();
+        let before = count(w);
+        captain.cmd.shot += 1;
+        captain.run(w, 1);
+        count(w) - before
+    };
+    assert_eq!(salvo(&mut w, 0), 2, "beide Türme feuern zusammen");
+    assert_eq!(salvo(&mut w, 30), 0, "erst nach dem Nachladen wieder");
+    assert_eq!(salvo(&mut w, 30 * 6), 2);
+}
+
+#[test]
+fn ship_spawns_follow_the_cruiser() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let home = w.vehicles[k].home;
+    let spot = Spot { stage: 0, x: home.x - 6.0, y: f32::NAN, z: home.z, yaw: 0.0, second_base: true };
+    assert_eq!(w.ship_spot(spot).map(|s| (s.x, s.z)), Some((spot.x, spot.z)));
+    w.vehicles[k].pos.x += 30.0;
+    let moved = w.ship_spot(spot).unwrap();
+    assert!((moved.x - (spot.x + 30.0)).abs() < 0.01 && moved.y == w.level.decks[w.vehicles[k].deck.unwrap()].y);
+    w.destroy_vehicle(k);
+    assert!(w.ship_spot(spot).is_none(), "versenkt: kein Platz an Deck");
+    let land = Spot { x: 0.0, z: 0.0, ..spot };
+    assert!(w.ship_spot(land).is_some());
+}
+
+#[test]
+fn a_sunk_cruiser_respawns_on_its_own_deck_and_nobody_spawns_in_the_sea() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let d = w.vehicles[k].deck;
+    let p = Pilot::join(&mut w, "S", Class::Rifle);
+    let i = p.i(&w);
+    // Weit weg gefahren und versenkt: Beim Neuerscheinen gehört ihm dasselbe Deck, am Liegeplatz.
+    w.vehicles[k].pos.x += 200.0;
+    w.level.decks[d.unwrap()].x += 200.0;
+    w.destroy_vehicle(k);
+    let home = w.vehicles[k].home;
+    let spot = Spot { stage: 0, x: home.x - 6.0, y: f32::NAN, z: home.z, yaw: 0.0, second_base: true };
+    w.spawn_at(i, vec![spot]);
+    let pos = p.me(&w).pos;
+    // Der Träger ist ein festes Deck im Meer, er zählt als Boden.
+    assert!(!w.on_ship(Spot { x: pos.x, z: pos.z, ..spot }) && w.level.height(pos.x, pos.z) > 0.0, "Schiff versenkt: Einstieg an Land oder auf dem Träger, nicht im Meer");
+    w.reset_vehicle(k);
+    assert_eq!(w.vehicles[k].deck, d, "eigenes Deck behalten");
+    let deck = w.level.decks[d.unwrap()];
+    assert!(deck.active && (deck.x - home.x).abs() < 0.01 && (deck.z - home.z).abs() < 0.01, "Deck wieder am Liegeplatz");
 }

@@ -180,6 +180,16 @@ pub fn footprint_parts(kind: u8) -> &'static [[f32; 6]] {
         2 => &[[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
         // Rumpf, Tragflächen, Höhenleitwerk
         3 => &[[0.0, 0.2, 0.45, 2.3, 0.0, 1.55], [0.0, -0.4, 3.8, 0.65, 0.85, 2.1], [0.0, 2.4, 1.4, 0.4, 1.0, 1.6]],
+        // Kreuzer: Aufbauten an Deck (Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill); den Rumpf hält das Deck
+        8 => &[
+            [0.0, 3.48, 4.0, 5.8, 0.0, 4.5],
+            [0.0, 1.98, 2.56, 1.5, 0.0, 7.0],
+            [0.0, 11.6, 1.5, 1.5, 0.0, 8.5],
+            [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],
+            [0.0, -16.0, 2.1, 2.1, 0.0, 1.8],
+            [0.0, 18.56, 2.1, 2.1, 0.0, 1.8],
+            [0.0, -24.0, 1.6, 0.8, 0.0, 1.0],
+        ],
         _ => &[],
     }
 }
@@ -227,6 +237,8 @@ pub struct Deck {
     pub hull: bool,
     /// Länge des spitz zulaufenden Bugs in Fahrtrichtung (+Länge); 0 bei Trägern und Brücken.
     pub bow: f32,
+    /// Ein versenkter Kreuzer trägt niemanden, bis er wieder an seinem Platz liegt.
+    pub active: bool,
 }
 
 /// Freistehende Quader mit Ober- und Unterseite (Wände, Decken, Stufen) samt Suchfeldern.
@@ -347,7 +359,15 @@ impl Deck {
         }
     }
 
-    fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
+    /// Halbe Breite an der Längslage `u` (zum Bug positiv), für den Kreuzerrumpf.
+    pub fn half_width_at_bow(&self, u: f32) -> f32 {
+        self.half_width_at(u)
+    }
+
+    pub fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
+        if !self.active {
+            return false;
+        }
         let (u, v) = self.local(x, z);
         u.abs() <= self.half_len + margin && v.abs() <= self.half_width_at(u) + margin
     }
@@ -360,6 +380,9 @@ impl Deck {
 
     /// Wie tief ein Grundriss (halbe Kante `half`) im Schiffsrumpf steckt; negativ heißt daneben.
     fn hull_depth(&self, x: f32, z: f32, half: f32) -> f32 {
+        if !self.active {
+            return -1.0;
+        }
         if self.bow > 0.0 {
             let (u, v) = self.local(x, z);
             // Am Bug zählt die breitere hintere Kante des Grundrisses.
@@ -581,7 +604,7 @@ impl Level {
                 "crater" => l.craters.push(Crater { x: num(1)?, z: num(2)?, radius: num(3)?, depth: num(4)? }),
                 "deck" => {
                     let a = num(5)?.to_radians();
-                    l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")), bow: if p.get(7) == Some(&"warship") { num(3)? * BOW_SHARE } else { 0.0 } });
+                    l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")), bow: if p.get(7) == Some(&"warship") { num(3)? * BOW_SHARE } else { 0.0 }, active: true });
                 }
                 "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None })),
                 "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false }),
@@ -794,7 +817,7 @@ impl Level {
     }
 
     /// Geländehöhe samt Granattrichtern.
-    fn ground(&self, x: f32, z: f32) -> f32 {
+    pub fn ground(&self, x: f32, z: f32) -> f32 {
         self.terrain(x, z) + self.craters.iter().map(|c| c.offset(x, z)).sum::<f32>()
     }
 

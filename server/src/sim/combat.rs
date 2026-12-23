@@ -88,8 +88,17 @@ impl World {
         self.trace_past(shot, &[])
     }
 
+    /// Wie `trace`, aber am eigenen Fahrzeug `own` vorbei (die Kreuzertürme schießen über das eigene Deck).
+    pub fn trace_except(&self, shot: &Shot, own: usize) -> (Target, f32) {
+        self.trace_full(shot, &[], Some(own))
+    }
+
     /// Wie `trace`, aber durch die Figuren in `passed` hindurch.
     fn trace_past(&self, shot: &Shot, passed: &[usize]) -> (Target, f32) {
+        self.trace_full(shot, passed, None)
+    }
+
+    fn trace_full(&self, shot: &Shot, passed: &[usize], own: Option<usize>) -> (Target, f32) {
         let mut best = self.level.raycast(shot.origin, shot.dir, shot.range);
         let mut target = Target::None;
         // Fahrzeuge, an deren Wand die Kugel vorbei einen Insassen trifft.
@@ -126,18 +135,20 @@ impl World {
                 }
             }
         }
-        if shot.vehicle_damage > 0.0 {
-            for (i, v) in self.vehicles.iter().enumerate() {
-                if !v.alive || open & 1 << i != 0 || !v.seats.iter().flatten().any(|id| {
-                    self.index_of(*id).is_some_and(|s| self.soldiers[s].team != shot.team)
-                }) {
-                    continue;
-                }
-                if let Some(t) = v.ray_hit(shot.origin, shot.dir, shot.kind) {
-                    if t < best {
-                        best = t;
-                        target = Target::Vehicle(i);
-                    }
+        for (i, v) in self.vehicles.iter().enumerate() {
+            if !v.alive || open & 1 << i != 0 || own == Some(i) {
+                continue;
+            }
+            let hostile = shot.vehicle_damage > 0.0
+                && v.seats.iter().flatten().any(|id| self.index_of(*id).is_some_and(|s| self.soldiers[s].team != shot.team));
+            // Rumpf und Aufbauten eines Kreuzers decken immer, auch unbemannt; Schaden nimmt er nur mit Gegnern an Bord.
+            if !hostile && v.kind != vehicles::KIND_CRUISER {
+                continue;
+            }
+            if let Some(t) = v.ray_hit(shot.origin, shot.dir, shot.kind) {
+                if t < best {
+                    best = t;
+                    target = if hostile { Target::Vehicle(i) } else { Target::None };
                 }
             }
         }

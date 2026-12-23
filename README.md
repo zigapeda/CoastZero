@@ -121,7 +121,8 @@ gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge außer der MG-Stellung
 
 **Küste:** Die Angreifer starten auf dem Flugzeugträger. Auf dem Flugdeck stehen ein Flugzeug und ein
 Hubschrauber, an den Seiten liegen zwei Landungsboote. Sobald ein Startplatz frei ist, kann dort nach
-  18 bis 25 Sekunden ein Ersatzfahrzeug erscheinen. Träger und Begleitschiff bleiben fest verankert.
+  18 bis 25 Sekunden ein Ersatzfahrzeug erscheinen. Der Träger bleibt fest verankert; der Kreuzer daneben
+läuft vorn spitz zu und lässt sich steuern (siehe unten).
 Zwei Aufgänge führen vom Strand zu den begehbaren Bunkern. Hinter ihnen liegt der gegnerische
 Nachschubstützpunkt außerhalb der Einnahmeziele. Festgeschütze und Flak auf Schiffen und an Bunkern
 lassen sich mit E besetzen, mit der Maus richten und per Linksklick abfeuern.
@@ -232,6 +233,7 @@ Plätze (in der Reihenfolge des Einsteigens):
 | Panzer | 3 | Fahrer mit Kanone und Turm-MG, 2 Mitfahrer ohne Schussmöglichkeit; unsichtbar und geschützt |
 | Hubschrauber | 3 | Pilot mit Bordgeschütz, 2 Mitfahrer mit eigenen Waffen; alle treffbar |
 | Flugzeug | 1 | Pilot mit Bordgeschütz; treffbar |
+| Kreuzer | 1 | Kapitän mit beiden Geschütztürmen; das Deck bleibt begehbar |
 
 Bordwände halten Kugeln ab. Explosionen treffen Insassen offener Fahrzeuge mit halber Wirkung.
 
@@ -239,6 +241,11 @@ Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken; im Panzer feuert
 die linke Maustaste die Kanone und die rechte das Turm-MG gegen Fußtruppen. **Hubschrauber** WASD fliegen,
 Leertaste steigen, C sinken. **Flugzeug** W halten (hebt am Ende der Anlaufstrecke selbst ab),
 dann mit der Maus lenken wie mit einem Steuerknüppel (zurückziehen steigt, vorschieben sinkt), S langsamer, die rechte Maustaste klinkt eine Bombe aus (5 je Flugzeug, eine alle 4 s, ab 6 m Höhe); landen kann es nicht, mit E springt man ab.
+**Kreuzer** (Küste, Insel): Am Steuerstand vor der Brücke mit E das Kommando übernehmen. W/S verstellen die Fahrt, sie bleibt
+nach dem Loslassen eingestellt (bis 7 m/s voraus, 2,5 m/s zurück), A/D legen das Ruder. Beide Türme drehen gemeinsam auf den Punkt
+im Fadenkreuz, jeder in seinem Schwenkbereich; ein Linksklick feuert die Salve, sobald beide ausgerichtet sind.
+Danach laden die Türme 6 s nach. Wer an Deck steht, fährt mit, ebenso die Einstiegspunkte an Bord.
+Wird der Kreuzer versenkt, erscheint er später wieder an seinem Liegeplatz.
 **MG-Stellung** (Stadt) mit E bemannen, Maus zielen, Schießen halten; ab mittlerer Schwierigkeit setzen sich auch Bots daran.
 **Flak** (Flugplatz) mit E bemannen, Maus richten, Schießen halten. Unbemannte Geschütze bedient ein
 danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber; ohne ihn schweigen sie.

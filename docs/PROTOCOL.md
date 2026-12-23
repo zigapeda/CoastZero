@@ -46,6 +46,10 @@ Fahrzeuge werden ca. 100 ms verzögert interpoliert. Für Handwaffen spult der S
 dargestellten Tick zurück (höchstens 8 Ticks). Fahrzeuge werden nicht vorhergesagt.
 Die Fahrzeugarten 4 (Flugplatz-Flak), 5 (Festgeschütz) und 6 (Küstenflak) sind ortsfest.
 Ihr Nickfeld trägt die Rohrneigung. Drehwinkel des Unterbaus und Turmwinkel bleiben getrennt.
+Art 8 ist der Kreuzer. Er liegt immer waagerecht: Sein Nickfeld trägt die Rohrerhöhung beider Türme, sein
+Rollfeld den hinteren Turm, halbiert und relativ zur Gegenrichtung des vorderen (`(t2 − t1 − π) / 2`).
+Seine Position ist die Mitte des Kriegsschiffdecks, das mit ihm fährt; der Client verschiebt das Deck
+auf die neueste Lage und nimmt die eigene Figur an Deck in der Vorhersage mit.
 
 **Vertrauen:** Für ein LAN unter Bekannten gedacht. Der Server begrenzt Bewegung, Kadenz, Kommandorate
 und Rückspulzeit; es gibt keine Verschlüsselung oder Anmeldung. Nicht ins Internet freigeben.

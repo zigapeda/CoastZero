@@ -734,6 +734,8 @@ func _paint_image() -> Image:
 ## Brücken: Fahrbahn, bei Holz mit Bohlen und Geländer, dazu Pfeiler bis zum Flussbett.
 func _decks(scenery: Node3D) -> void:
 	for d in level.decks:
+		if d.cruiser >= 0:  # Kreuzer zeichnet sein Fahrzeugmodell, das Deck fährt mit
+			continue
 		var length: float = d.half_len * 2.0
 		var width: float = d.half_width * 2.0
 		var stone := width > 10.0

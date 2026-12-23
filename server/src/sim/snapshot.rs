@@ -56,8 +56,16 @@ fn vehicle_record(k: usize, v: &vehicles::Vehicle) -> Vec<u8> {
     w.u8((v.hp / vehicles::spec(v.kind).hp * 100.0).ceil().clamp(0.0, 100.0) as u8);
     w.pos(v.pos);
     w.angle(v.yaw);
-    w.tilt(v.pitch);
-    w.tilt(v.roll);
+    if v.kind == vehicles::KIND_CRUISER {
+        // Der Kreuzer liegt waagerecht: statt Neigung die Rohrerhöhungen (je 4 Bit, vorn oben) und den hinteren
+        // Turm relativ zum vorderen, gegenüber der Gegenrichtung und halbiert, damit ±π in `tilt` passt.
+        let step = |p: f32| (((p - vehicles::CRUISER_PITCH.0) / (vehicles::CRUISER_PITCH.1 - vehicles::CRUISER_PITCH.0)) * 15.0).round().clamp(0.0, 15.0) as u8;
+        w.u8(step(v.gun_pitch) << 4 | step(v.gun_pitch2));
+        w.tilt(wrap_angle(v.turret2_yaw - v.turret_yaw - std::f32::consts::PI) / 2.0);
+    } else {
+        w.tilt(v.pitch);
+        w.tilt(v.roll);
+    }
     w.angle(v.turret_yaw);
     w.0
 }

@@ -47,6 +47,8 @@ const SOLID_MARGIN := 0.8
 const SKIN := 0.001
 ## Anteil des spitzen Bugs an der Länge eines Kriegsschiffs (BOW_SHARE im Server)
 const BOW_SHARE := 0.3
+## Fahrzeugart Kreuzer (KIND_CRUISER im Server)
+const CRUISER := 8
 
 const BTN_FWD := 1
 const BTN_BACK := 2
@@ -217,7 +219,8 @@ func parse(text: String) -> void:
 				decks.append({"x": p[1].to_float(), "z": p[2].to_float(), "half_len": p[3].to_float() / 2.0, "half_width": p[4].to_float() / 2.0,
 					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle, "style": p[7] if p.size() > 7 else "",
 					"hull": p.size() > 7 and p[7] in ["carrier", "warship"],
-					"bow": p[3].to_float() * BOW_SHARE if p.size() > 7 and p[7] == "warship" else 0.0})
+					"bow": p[3].to_float() * BOW_SHARE if p.size() > 7 and p[7] == "warship" else 0.0,
+					"active": true, "cruiser": -1})
 			"prop":
 				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int()})
 			"labels":
@@ -252,6 +255,7 @@ func parse(text: String) -> void:
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
 	if reversed:
 		_reverse_goals()
+	_bind_cruisers()
 	if has_grid():
 		wade = zmax - HALF
 	for p in boxes:
@@ -366,6 +370,9 @@ const FOOTPRINTS := {
 	1: [[0.0, 0.0, 1.8, 2.5, 0.0, 2.1]],
 	2: [[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
 	3: [[0.0, 0.2, 0.45, 2.3, 0.0, 1.55], [0.0, -0.4, 3.8, 0.65, 0.85, 2.1], [0.0, 2.4, 1.4, 0.4, 1.0, 1.6]],
+	# Kreuzer: Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill (footprint_parts im Server)
+	8: [[0.0, 3.48, 4.0, 5.8, 0.0, 4.5], [0.0, 1.98, 2.56, 1.5, 0.0, 7.0], [0.0, 11.6, 1.5, 1.5, 0.0, 8.5], [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],
+		[0.0, -16.0, 2.1, 2.1, 0.0, 1.8], [0.0, 18.56, 2.1, 2.1, 0.0, 1.8], [0.0, -24.0, 1.6, 0.8, 0.0, 1.0]],
 }
 
 
@@ -466,9 +473,58 @@ func height(x: float, z: float) -> float:
 		var dx: float = x - d.x
 		var dz: float = z - d.z
 		var u: float = dx * d.cos + dz * d.sin
-		if absf(u) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= half_width_at(d, u):
+		if d.active and absf(u) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= half_width_at(d, u):
 			y = maxf(y, d.y)
 	return y
+
+
+## Jeder Kreuzer (Fahrzeug 8) gehört zum nächsten Kriegsschiffdeck, wie im Server (`Vehicle::new`).
+## Das Deck fährt dann mit ihm (`move_deck`) und wird mit ihm gezeichnet, nicht als feste Kulisse.
+func _bind_cruisers() -> void:
+	for id in vehicle_homes.size():
+		var home: Dictionary = vehicle_homes[id]
+		if home.type != CRUISER:
+			continue
+		var best := -1
+		var nearest := INF
+		for n in decks.size():
+			var gap := Vector2(decks[n].x - home.x, decks[n].z - home.z).length()
+			if decks[n].bow > 0.0 and gap < nearest:
+				best = n
+				nearest = gap
+		if best >= 0:
+			decks[best].cruiser = id
+
+
+## Deck eines Kreuzers auf seine Lage setzen; `yaw` wie beim Fahrzeug (vorn = -z).
+func move_deck(vehicle: int, pos: Vector2, yaw: float, active: bool) -> void:
+	for d in decks:
+		if d.cruiser == vehicle:
+			var a := -yaw - PI / 2.0
+			d.x = pos.x
+			d.z = pos.y
+			d.cos = cos(a)
+			d.sin = sin(a)
+			d.angle = a
+			d.active = active
+
+
+## Deck des Kreuzers, auf dem jemand mit Füßen auf `feet` steht oder springt, sonst {}.
+func deck_under(pos: Vector2, feet: float) -> Dictionary:
+	for d in decks:
+		if d.cruiser >= 0 and d.active and feet > d.y - 0.3 and feet < d.y + 4.0 and on_deck(d, pos.x, pos.y, 0.3):
+			return d
+	return {}
+
+
+## Liegt der Punkt auf dem Deck (wie Deck::contains im Server)?
+func on_deck(d: Dictionary, x: float, z: float, margin: float) -> bool:
+	if not d.active:
+		return false
+	var dx: float = x - d.x
+	var dz: float = z - d.z
+	var u: float = dx * d.cos + dz * d.sin
+	return absf(u) <= d.half_len + margin and absf(dz * d.cos - dx * d.sin) <= half_width_at(d, u) + margin
 
 
 ## Halbe Deckbreite an der Längslage `u`; am Bug von Kriegsschiffen läuft sie spitz zu (Deck::half_width_at).
@@ -556,6 +612,8 @@ func _hull_half(d: Dictionary) -> Vector2:
 
 ## Wie tief ein Grundriss im Schiffsrumpf steckt (Deck::hull_depth); negativ heißt daneben.
 func _hull_depth(d: Dictionary, x: float, z: float, half: float) -> float:
+	if not d.active:
+		return -1.0
 	if d.bow > 0.0:
 		var dx: float = x - d.x
 		var dz: float = z - d.z

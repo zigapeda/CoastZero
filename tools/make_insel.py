@@ -408,25 +408,10 @@ for px, py in [(300, 330), (480, 260), (240, 420), (550, 410), (360, 470), (175,
         box(px + rnd.uniform(-6, 6), py + rnd.uniform(-6, 6), s, s * rnd.uniform(0.7, 1.2), rnd.uniform(0.9, 2.2), ROCK)
 
 # Kriegsschiffe vor den Stränden (Deck mit Rumpf, wie auf der Küste)
-SHIPS = [(470, 600, 58, 16, 0), (552, 648, 70, 18, 0)]
+SHIPS = [(470, 600, 58, 16, 0), (552, 648, 58, 16, 0)]   # Kreuzer sind alle 58 × 16 m
 
 
-def ship_superstructure(px, py, length, width):
-    """Aufbauten eines Kriegsschiffs längs der x-Achse, Bug im Osten: Brücke, Schornstein, Mast und zwei Geschütztürme.
-    Wie auf der Küste stehen sie als Quader auf dem Deck; die Rohre schweben als `roof` darüber."""
-    x, z = W(px, py)
-    boxes.append((x - length * 0.06, z, length * 0.2, width * 0.5, 4.5, BARRACK))      # Brücke
-    boxes.append((x - length * 0.06 + 1.5, z, 3.0, width * 0.32, 7.0, STEEL))          # Brückenhaus
-    boxes.append((x - length * 0.2, z, 3.0, 3.0, 8.5, WALL))                           # Schornstein
-    boxes.append((x + length * 0.08, z, 0.6, 0.6, 12.0, STEEL))                        # Mast
-    for side in (1, -1):                                                               # Geschütztürme vorn und hinten
-        tx = x + side * length * 0.32
-        boxes.append((tx, z, 4.2, 4.2, 1.8, STEEL))
-        ROOFS.append((tx + side * 3.6, z, 4.0, 0.6, 0.6, STEEL, 1.1))
-    boxes.append((x + length * 0.38, z, 2.0, width * 0.3, 1.0, STEEL))                 # Ankerspill am Bug
-
-for ship in SHIPS:
-    ship_superstructure(*ship[:4])
+# Die Kriegsschiffe sind Kreuzer (Fahrzeug 8): Aufbauten zeichnet und prüft das Spiel selbst, sie fahren mit ihrem Deck.
 
 # ------------------------------------------------------------------ Ziele, Sammelpunkte, Posten
 OBJ = [("A", 108, 628, 13, "Vulkangipfel"), ("B", 275, 474, 15, "Flugfeld Süd"), ("C", 410, 322, 14, "Motoyama"),
@@ -712,6 +697,7 @@ out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), objs[-1])}" fo
 out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
 # Panzer, Hubschrauber und Landungsboote der Blauen fehlen in der Gegenrichtung.
 own = VEHICLES[:5]
+out += [f"vehicle 8 {num(W(px, py)[0])} {num(W(px, py)[1])} {-(angle + 90)}" for px, py, _, _, angle in SHIPS]
 out += [("fwd " if v in own else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]
 out += [f"rev vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in REV_VEHICLES]
 out += [f"{side} botvehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for side, k, px, py, a in BOT_VEHICLES]

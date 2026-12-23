@@ -21,10 +21,15 @@ const AA := 6
 const MG := 7
 ## Neigung der MG-Stellung (wie im Server).
 const MG_ARC := Vector2(-0.5, 0.9)
-const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak", "Festgeschütz", "Flak", "MG"]
-const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4, 1.5, 1.5, 0.6]
+const CRUISER := 8
+const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak", "Festgeschütz", "Flak", "MG", "Kreuzer"]
+const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4, 1.5, 1.5, 0.6, 2.5]
+## Kreuzer (wie im Server): Steuerstand vor der Brücke, Kamera über dem Schiff, Nachladezeit der Türme.
+const CRUISER_HELM := Vector3(0, 0, -3.3)
+const CRUISER_EYE := 14.0
+const CRUISER_RELOAD := 6.0
 const VEHICLE_CAM := [11.0, 10.0, 12.0, 14.0, 3.2]
-const MUZZLE_HEIGHT := [1.6, 2.2, 0.4, 1.0, 0.9, 1.7, 1.7, 1.25]
+const MUZZLE_HEIGHT := [1.6, 2.2, 0.4, 1.0, 0.9, 1.7, 1.7, 1.25, CRUISER_EYE]
 
 const EV_SHOT := 1
 const EV_HIT := 2
@@ -151,6 +156,10 @@ var _was_vehicle := 255
 var _soldiers := {}
 var _vehicles := {}
 var _vehicle_smoke := {}
+## Letzte Fahrt (m/s) und Drehung (rad/s) jedes Kreuzers, für das Mitfahren an Deck.
+var _ship_motion := {}
+## Neueste Lage jedes Kreuzers: [Mitte (x, z), Drehung, schwimmt].
+var _ship_base := {}
 var _devices := {}
 var _effects: Array[Dictionary] = []
 ## Zählt erzeugte Wolken; nur für den Ausrüstungstest.
@@ -512,6 +521,8 @@ static func seat_place(kind: int, seat: int, aim: float) -> Vector3:
 
 
 static func _seat_offset(v: Dictionary, seat: int, aim_yaw: float) -> Vector3:
+	if v.type == CRUISER:
+		return Vector3(0, 4.6, 1.98).rotated(Vector3.UP, v.yaw)
 	if v.type == MG:
 		return Vector3(sin(v.turret) * 0.9, 0.0, cos(v.turret) * 0.9)
 	if v.type >= FLAK:
@@ -554,8 +565,9 @@ func _reconcile() -> void:
 	_vy = me.vy
 	_chute = me.chute
 	if predicting:
-		for c: Dictionary in _pending:
-			replay = _predict_step(replay, c)
+		for k in _pending.size():
+			_decks_ahead(k)
+			replay = _carry(_predict_step(replay, _pending[k]))
 	if not predicting or not _was_predicting:
 		_pred = replay
 		_prev_feet = _feet
@@ -575,6 +587,26 @@ func _reconcile() -> void:
 			_smooth = Vector2.ZERO
 		_pred = replay
 	_was_predicting = predicting
+
+
+## Decks der Kreuzer so viele Ticks nach dem neuesten Snapshot, wie die Vorhersage voraus ist.
+func _decks_ahead(ahead: int) -> void:
+	for id: int in _ship_base:
+		var base: Array = _ship_base[id]
+		var motion: Array = _ship_motion.get(id, [Vector2.ZERO, 0.0])
+		level.move_deck(id, base[0] + motion[0] * DT * ahead, base[1] + motion[1] * DT * ahead, base[2])
+
+
+## Ein fahrender Kreuzer nimmt mit, wer an Deck steht (move_deck im Server), hier mit seiner letzten Fahrt und Drehung.
+func _carry(pos: Vector2) -> Vector2:
+	var deck := level.deck_under(pos, _feet)
+	if deck.is_empty() or not _ship_motion.has(deck.cruiser):
+		return pos
+	var motion: Array = _ship_motion[deck.cruiser]
+	var turn: float = motion[1] * DT
+	var r := pos - Vector2(deck.x, deck.z)
+	var to: Vector2 = Vector2(deck.x, deck.z) + motion[0] * DT
+	return to + Vector2(cos(turn) * r.x + sin(turn) * r.y, -sin(turn) * r.x + cos(turn) * r.y)
 
 
 ## Gleiche Reihenfolge wie auf dem Server, auch beim Wiederholen offener Eingaben.
@@ -777,7 +809,8 @@ func _physics_process(_delta: float) -> void:
 	if _was_predicting:
 		_prev_feet = _feet
 		var walking := _vy == 0.0
-		_pred = _predict_step(_pred, cmd)
+		_decks_ahead(_pending.size() - 1)
+		_pred = _carry(_predict_step(_pred, cmd))
 		# Stufen und der Tritt auf eine Fensterbrüstung heben den Blick weich an.
 		if level.has_floors() and _vy == 0.0 and (walking or _feet > _prev_feet):
 			_step_offset = clampf(_step_offset + _prev_feet - _feet, -0.6, 0.6)
@@ -837,7 +870,7 @@ func _update_soldiers(delta: float) -> void:
 	var t: float = br[2]
 	var gunners := {}
 	for v: Dictionary in newer.vehicles.values():
-		if v.alive and v.type >= FLAK and v.driver != 0:
+		if v.alive and v.type >= FLAK and v.type != CRUISER and v.driver != 0:
 			gunners[v.driver] = true
 	for id: int in newer.entities:
 		var b: Dictionary = newer.entities[id]
@@ -998,7 +1031,7 @@ func _update_vehicles(delta: float) -> void:
 		if now.alive and now.driver != 0 and b.type < FLAK:
 			var span := maxf(1.0, b.tick - a.tick) / 30.0
 			sound.engine(id, b.type, node.position, a.pos.distance_to(b.pos) / span, me.in_vehicle and me.vehicle == id)
-		node.rotation = Vector3(0.0 if b.type >= FLAK else lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
+		node.rotation = Vector3(0.0 if b.type >= FLAK else lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), 0.0 if b.type == CRUISER else lerp_angle(a.roll, b.roll, t))
 		if b.type == 0 and view.water != null:  # Das Boot liegt auf der Welle, der Server kennt nur ruhiges Wasser.
 			node.quaternion = Quaternion(Vector3.UP, view.water.slope(node.position.x, node.position.z)) * node.quaternion
 			node.position.y += view.swell(node.position)
@@ -1030,6 +1063,26 @@ func _update_vehicles(delta: float) -> void:
 				var own: bool = me.in_vehicle and me.vehicle == id
 				mount.rotation.y = lerp_angle(a.turret, b.turret, t)
 				(mount.get_node("Gun") as Node3D).rotation.x = clampf(pitch, -0.12, 1.4) if own else lerp_angle(a.pitch, b.pitch, t)
+			CRUISER:
+				node.rotation.x = 0.0
+				# Begehbar ist das Deck an der neuesten Lage, wie beim Server; wer darauf steht, sieht das Schiff auch dort.
+				var span := maxf(1.0, b.tick - a.tick) * DT
+				_ship_motion[id] = [Vector2(b.pos.x - a.pos.x, b.pos.z - a.pos.z) / span, wrapf(b.yaw - a.yaw, -PI, PI) / span]
+				_ship_base[id] = [Vector2(now.pos.x, now.pos.z), float(now.yaw), bool(now.alive)]
+				level.move_deck(id, Vector2(now.pos.x, now.pos.z), now.yaw, now.alive)
+				var latest_pose: bool = (me.in_vehicle and me.vehicle == id) or level.deck_under(_pred, _feet).get("cruiser", -1) == id
+				if latest_pose:
+					node.position = now.pos
+					node.rotation.y = now.yaw
+				# Beide Türme: der vordere absolut, der hintere halbiert relativ zur Gegenrichtung (siehe snapshot.rs).
+				# Den hinteren Turm je Snapshot entschlüsseln, erst dann interpolieren.
+				var rear := func(v: Dictionary) -> float: return v.turret + v.roll * 2.0 + PI
+				var yaws: Array[float] = [now.turret, rear.call(now)] if latest_pose else [lerp_angle(a.turret, b.turret, t), lerp_angle(rear.call(a), rear.call(b), t)]
+				var lifts: Array[float] = [now.pitch, now.pitch2] if latest_pose else [lerpf(a.pitch, b.pitch, t), lerpf(a.pitch2, b.pitch2, t)]
+				for n in 2:
+					var tower: Node3D = body.get_node("Turret" if n == 0 else "Turret2")
+					tower.rotation.y = yaws[n] - node.rotation.y
+					(tower.get_node("Gun") as Node3D).rotation.x = lifts[n]
 			2:
 				if now.driver != 0:
 					(body.get_node("Rotor") as Node3D).rotate_y(delta * 22.0)
@@ -1148,11 +1201,21 @@ func aim_ray() -> Array:
 		dir = dir_from(v.turret, clampf(pitch, -0.12, 1.4))
 	elif v.type == MG:
 		dir = dir_from(yaw, clampf(pitch, MG_ARC.x, MG_ARC.y))
+	elif v.type == CRUISER:
+		dir = dir_from(yaw, clampf(pitch, -0.6, 0.3))
 	elif v.type >= CANNON:
 		dir = dir_from(v.turret, v.pitch)
 	elif v.type == 3:
 		dir = dir_from(v.yaw, v.pitch)
 	return [origin + Vector3(0, MUZZLE_HEIGHT[v.type], 0), dir]
+
+
+## Abstand zum Einsteigen wie Vehicle::reach_from im Server: beim Kreuzer zum Steuerstand.
+func reach_from(v: Dictionary, at: Vector2) -> float:
+	if v.type == CRUISER:
+		var helm: Vector3 = v.pos + CRUISER_HELM.rotated(Vector3.UP, v.yaw)
+		return Vector2(helm.x - at.x, helm.z - at.y).length()
+	return Vector2(v.pos.x - at.x, v.pos.z - at.y).length() - float(VEHICLE_RADIUS[v.type])
 
 
 ## Steuert die eigene Figur gerade ein Flugzeug?
@@ -1243,7 +1306,13 @@ func _update_camera(delta: float) -> void:
 		var center := vehicle_position(me.vehicle)
 		if center == Vector3.INF:
 			center = v.pos
-		if v.type == MG:
+		if v.type == CRUISER:
+			# Kapitän: hoch über dem Schiff, hinter dem Fadenkreuz; beide Türme richten sich auf dessen Ziel.
+			# Die Kamera liegt auf dem Zielstrahl des Servers; flacher als 0,3 bleibt sie über dem Deck.
+			pitch = clampf(pitch, -0.6, 0.3)
+			camera.position = center + Vector3(0, CRUISER_EYE, 0) - dir_from(yaw, pitch) * 34.0
+			camera.rotation = Vector3(pitch, yaw, 0)
+		elif v.type == MG:
 			# Über das Gehäuse hinweg; die Kamera kippt mit dem MG.
 			pitch = clampf(pitch, MG_ARC.x, MG_ARC.y)
 			camera.position = center + Vector3(0, MUZZLE_HEIGHT[MG], 0) + Basis.from_euler(Vector3(pitch, yaw, 0)) * Vector3(0, 0.34, 0.8)
@@ -1500,7 +1569,7 @@ func vehicle_in_reach() -> int:
 		var v: Dictionary = latest.vehicles[id]
 		if not v.alive or latest.entities.get(v.driver, {}).get("bot", false):
 			continue
-		var d := Vector2(v.pos.x - _pred.x, v.pos.z - _pred.y).length() - float(VEHICLE_RADIUS[v.type])
+		var d := reach_from(v, _pred)
 		if d <= 2.2 and d < nearest and absf(v.pos.y - me.pos.y) < (1.5 if v.type == MG else 3.5):
 			best = id
 			nearest = d

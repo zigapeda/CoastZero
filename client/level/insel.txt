@@ -649,7 +649,7 @@ p ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
 p ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
 # Kriegsschiffe: deck x z länge breite winkel höhe
 deck 142.46 215.29 58 16 0 2.8 warship
-deck 229.63 266.58 70 18 0 2.8 warship
+deck 229.63 266.58 58 16 0 2.8 warship
 # box cx cz breite tiefe höhe material
 box -186.29 188.92 7 0.5 3.4 7
 box -177.29 188.92 7 0.5 3.4 7
@@ -1045,20 +1045,6 @@ box 26.13 74.76 2.5 2.52 1.54 4
 box -172.07 129.9 1.68 1.43 1.02 4
 box -167.42 125.09 1.63 1.22 1.9 4
 box -175.89 120.41 1.66 1.19 2.04 4
-box 138.98 215.29 11.6 8 4.5 8
-box 140.48 215.29 3 5.12 7 11
-box 130.86 215.29 3 3 8.5 7
-box 147.1 215.29 0.6 0.6 12 11
-box 161.02 215.29 4.2 4.2 1.8 11
-box 123.9 215.29 4.2 4.2 1.8 11
-box 164.5 215.29 2 4.8 1 11
-box 225.43 266.58 14 9 4.5 8
-box 226.93 266.58 3 5.76 7 11
-box 215.63 266.58 3 3 8.5 7
-box 235.23 266.58 0.6 0.6 12 11
-box 252.03 266.58 4.2 4.2 1.8 11
-box 207.23 266.58 4.2 4.2 1.8 11
-box 256.23 266.58 2 5.4 1 11
 box -164.84 -3.42 0.9 0.9 6 5
 box -167.85 -28.56 0.9 0.9 6 5
 box -105.63 -29.78 0.9 0.9 6 5
@@ -1454,10 +1440,6 @@ roof 9.57 -126.61 6.6 6.6 0.4 0 2.3
 roof 108.44 -254.82 26.6 20.6 0.4 0 4
 roof 129.7 -286.88 18.6 18.6 0.4 0 3.6
 roof 87.18 -222.77 14.6 14.6 0.4 0 3.4
-roof 164.62 215.29 4 0.6 0.6 11 1.1
-roof 120.3 215.29 4 0.6 0.6 11 1.1
-roof 255.63 266.58 4 0.6 0.6 11 1.1
-roof 203.63 266.58 4 0.6 0.6 11 1.1
 # prop art x z seite (nur Optik)
 prop mast -129.7 215.29 0
 prop tower -206.25 191.79 0
@@ -1952,6 +1934,8 @@ rev spawn 4 153.39 -242.7 138
 rev spawn 4 152.74 -254.25 141
 rev spawn 4 162.54 -246.81 136
 # vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]
+vehicle 8 142.46 215.29 -90
+vehicle 8 229.63 266.58 -90
 fwd vehicle 1 -127.57 142.64 -60
 fwd vehicle 1 -110.56 133.02 -60
 fwd vehicle 2 -197.74 156.53 -60

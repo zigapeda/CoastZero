@@ -198,7 +198,7 @@ func _reload_ring(c: Control, mid: Vector2, me: Dictionary) -> void:
 	var v := game.my_vehicle()
 	var full := 0.0
 	if not v.is_empty():
-		full = 2.5 if v.type in [1, Game.CANNON] and me.seat == 0 else 0.0
+		full = Game.CRUISER_RELOAD if v.type == Game.CRUISER else 2.5 if v.type in [1, Game.CANNON] and me.seat == 0 else 0.0
 	elif me.cls == 1 and game.slot == 0:
 		full = 1.2
 	if not me.alive or full == 0.0 or me.cooldown <= 0.05:
@@ -265,26 +265,29 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 		elif me.alive:
 			_loadout(c, size, me)
 		return
-	if v.type >= Game.CANNON:
+	if v.type >= Game.CANNON and v.type != Game.CRUISER:
 		_text(c, Vector2(size.x - 16, y - 26), "%s · Zustand %d %%" % [Game.VEHICLE_NAMES[v.type], v.hp], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 		_text(c, Vector2(size.x - 16, y), "Maus zielen · Links feuern · E verlassen", 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 		return
 	var seat := "Mitfahrer"
 	if me.seat == 0:
-		seat = "Pilot" if v.type in [2, 3] else "Fahrer"
+		seat = "Pilot" if v.type in [2, 3] else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
 	elif me.seat == Game.gunner_seat(v.type):
 		seat = "Bordschütze"
 	var title := "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew] if v.type != 4 else "Flak · Richtschütze"
 	_text(c, Vector2(size.x - 16, y - 50), title, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	var state := "Zustand %d %%" % v.hp
-	if v.type != 4:
+	if v.type == Game.CRUISER:
+		state += "  ·  %s" % ("lädt nach %.0f s" % me.cooldown if me.cooldown > 0.05 else "Türme feuerbereit")
+	elif v.type != 4:
 		state += "  ·  Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.x, v.pos.z)))
 	if v.type == 3 and me.seat == 0:
 		state += "  ·  Bomben %d/5" % me.get("bombs", 0)
 	_text(c, Vector2(size.x - 16, y - 26), state, 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	var help: String = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
 		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · Rechts Bombe · E abspringen",
-		"Maus richten · Klick halten feuert · E aussteigen"][v.type]
+		"Maus richten · Klick halten feuert · E aussteigen"][v.type] if v.type <= 4 else \
+		"W/S Fahrt · A/D Ruder · Maus zielen · Links Salve (beide Türme) · E verlassen"
 	if me.seat != 0:
 		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Maus zielen · Klick schießen · E aussteigen"
 	_text(c, Vector2(size.x - 16, y), help, 15, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)

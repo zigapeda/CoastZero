@@ -685,6 +685,13 @@ impl World {
     }
 
     pub fn spawn_at(&mut self, i: usize, spots: Vec<Spot>) {
+        // Plätze an Deck eines Kreuzers fahren mit ihm; liegt er versenkt, bleiben sie leer.
+        let mut aboard: Vec<Spot> = spots.iter().filter_map(|s| self.ship_spot(*s)).collect();
+        if aboard.is_empty() {
+            // Alle gewählten Schiffe sind versenkt: an einen Platz der Basis, der nicht an Deck liegt.
+            aboard = self.level.spawns.iter().copied().filter(|p| p.stage == 0 && !self.on_ship(*p)).collect();
+        }
+        let spots = if aboard.is_empty() { spots } else { aboard };
         let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];
         let s = &mut self.soldiers[i];
         let want = s.human.as_ref().map(|h| Class::from_u8(h.wanted_class)).unwrap_or(s.class);
