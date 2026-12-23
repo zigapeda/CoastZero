@@ -225,6 +225,8 @@ pub struct Deck {
     pub y: f32,
     /// Schiff statt Brücke: Unter dem Deck sitzt ein massiver Rumpf. Schiffe liegen im rechten Winkel.
     pub hull: bool,
+    /// Länge des spitz zulaufenden Bugs in Fahrtrichtung (+Länge); 0 bei Trägern und Brücken.
+    pub bow: f32,
 }
 
 /// Freistehende Quader mit Ober- und Unterseite (Wände, Decken, Stufen) samt Suchfeldern.
@@ -326,11 +328,28 @@ fn obstructs(b: &Block, feet: f32, height: f32) -> bool {
     b.max.y > feet + STEP_UP && b.min.y < feet + height - SKIN
 }
 
+/// Anteil des spitzen Bugs an der Länge eines Kriegsschiffs; der Client rechnet genauso.
+pub const BOW_SHARE: f32 = 0.3;
+
 impl Deck {
-    fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
+    /// Längs- und Querlage eines Punkts im Schiff.
+    fn local(&self, x: f32, z: f32) -> (f32, f32) {
         let (dx, dz) = (x - self.x, z - self.z);
-        (dx * self.cos + dz * self.sin).abs() <= self.half_len + margin
-            && (dz * self.cos - dx * self.sin).abs() <= self.half_width + margin
+        (dx * self.cos + dz * self.sin, dz * self.cos - dx * self.sin)
+    }
+
+    /// Halbe Breite an der Längslage `u`: Am Bug läuft sie gerade bis zur Spitze zu.
+    fn half_width_at(&self, u: f32) -> f32 {
+        if self.bow > 0.0 && u > self.half_len - self.bow {
+            self.half_width * ((self.half_len - u) / self.bow).max(0.0)
+        } else {
+            self.half_width
+        }
+    }
+
+    fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
+        let (u, v) = self.local(x, z);
+        u.abs() <= self.half_len + margin && v.abs() <= self.half_width_at(u) + margin
     }
 
     /// Halbe Kantenlängen des Schiffsrumpfs in x und z.
@@ -341,6 +360,11 @@ impl Deck {
 
     /// Wie tief ein Grundriss (halbe Kante `half`) im Schiffsrumpf steckt; negativ heißt daneben.
     fn hull_depth(&self, x: f32, z: f32, half: f32) -> f32 {
+        if self.bow > 0.0 {
+            let (u, v) = self.local(x, z);
+            // Am Bug zählt die breitere hintere Kante des Grundrisses.
+            return (self.half_len + half - u.abs()).min(self.half_width_at(u - half) + half - v.abs());
+        }
         let (hx, hz) = self.hull_half();
         (hx + half - (x - self.x).abs()).min(hz + half - (z - self.z).abs())
     }
@@ -357,6 +381,19 @@ impl Deck {
         }
         if before > SKIN {
             return old;
+        }
+        if self.bow > 0.0 {
+            // Schräge Bordwand am Bug: die Stelle an der Wand halbierend suchen, je Aufruf bewegt sich nur eine Achse.
+            let (mut lo, mut hi) = (0.0f32, 1.0f32);
+            for _ in 0..24 {
+                let t = (lo + hi) / 2.0;
+                if self.hull_depth(old.0 + (new.0 - old.0) * t, old.1 + (new.1 - old.1) * t, half) > SKIN {
+                    hi = t;
+                } else {
+                    lo = t;
+                }
+            }
+            return (old.0 + (new.0 - old.0) * lo, old.1 + (new.1 - old.1) * lo);
         }
         // Von außen: genau bis an die Wand, je Aufruf bewegt sich nur eine Achse.
         let (hx, hz) = self.hull_half();
@@ -544,7 +581,7 @@ impl Level {
                 "crater" => l.craters.push(Crater { x: num(1)?, z: num(2)?, radius: num(3)?, depth: num(4)? }),
                 "deck" => {
                     let a = num(5)?.to_radians();
-                    l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")) });
+                    l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")), bow: if p.get(7) == Some(&"warship") { num(3)? * BOW_SHARE } else { 0.0 } });
                 }
                 "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None })),
                 "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false }),
@@ -1351,6 +1388,24 @@ mod tests {
             (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);
         }
         assert!(pos.x > -18.0 && pos.y == SWIM_FEET, "{pos:?}");
+    }
+
+    #[test]
+    fn warships_run_to_a_point_at_the_bow_but_carriers_stay_square() {
+        for (m, l) in both_directions() {
+            for d in l.decks.iter().filter(|d| d.hull) {
+                let at = |u: f32, v: f32| (d.x + u * d.cos - v * d.sin, d.z + u * d.sin + v * d.cos);
+                let (bx, bz) = at(d.half_len - 0.5, 0.0);
+                let (cx, cz) = at(d.half_len - 0.5, d.half_width - 0.5);
+                let (sx, sz) = at(-d.half_len + 0.5, d.half_width - 0.5);
+                assert!(d.contains(bx, bz, 0.0) && d.contains(sx, sz, 0.0), "{}: Bugspitze und Heck sind Deck", m.id);
+                assert_eq!(d.contains(cx, cz, 0.0), d.bow == 0.0, "{}: Bugecke nur beim Träger", m.id);
+                assert_eq!(d.hull_depth(cx, cz, 0.0) > 0.0, d.bow == 0.0, "{}: Rumpf an der Bugecke", m.id);
+            }
+            let bows: Vec<f32> = l.decks.iter().filter(|d| d.hull).map(|d| d.bow).collect();
+            assert!(bows.iter().all(|b| *b >= 0.0), "{}: {bows:?}", m.id);
+        }
+        assert!(Level::builtin().decks.iter().any(|d| d.bow > 0.0) && Level::builtin().decks.iter().any(|d| d.hull && d.bow == 0.0));
     }
 
     #[test]

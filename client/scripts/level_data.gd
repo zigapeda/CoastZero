@@ -45,6 +45,8 @@ const SOLID_BUCKET := 2.0
 const SOLID_MARGIN := 0.8
 ## Bloßes Berühren zählt nicht; so entscheiden f32 (Server) und f64 (Client) gleich.
 const SKIN := 0.001
+## Anteil des spitzen Bugs an der Länge eines Kriegsschiffs (BOW_SHARE im Server)
+const BOW_SHARE := 0.3
 
 const BTN_FWD := 1
 const BTN_BACK := 2
@@ -214,7 +216,8 @@ func parse(text: String) -> void:
 				var angle := deg_to_rad(p[5].to_float())
 				decks.append({"x": p[1].to_float(), "z": p[2].to_float(), "half_len": p[3].to_float() / 2.0, "half_width": p[4].to_float() / 2.0,
 					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle, "style": p[7] if p.size() > 7 else "",
-					"hull": p.size() > 7 and p[7] in ["carrier", "warship"]})
+					"hull": p.size() > 7 and p[7] in ["carrier", "warship"],
+					"bow": p[3].to_float() * BOW_SHARE if p.size() > 7 and p[7] == "warship" else 0.0})
 			"prop":
 				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int()})
 			"labels":
@@ -462,9 +465,17 @@ func height(x: float, z: float) -> float:
 	for d in decks:
 		var dx: float = x - d.x
 		var dz: float = z - d.z
-		if absf(dx * d.cos + dz * d.sin) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= d.half_width:
+		var u: float = dx * d.cos + dz * d.sin
+		if absf(u) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= half_width_at(d, u):
 			y = maxf(y, d.y)
 	return y
+
+
+## Halbe Deckbreite an der Längslage `u`; am Bug von Kriegsschiffen läuft sie spitz zu (Deck::half_width_at).
+static func half_width_at(d: Dictionary, u: float) -> float:
+	if d.bow > 0.0 and u > d.half_len - d.bow:
+		return d.half_width * maxf((d.half_len - u) / d.bow, 0.0)
+	return d.half_width
 
 
 ## Worauf Menschen stehen oder schwimmen, abhängig von ihrer jetzigen Fußhöhe.
@@ -545,6 +556,12 @@ func _hull_half(d: Dictionary) -> Vector2:
 
 ## Wie tief ein Grundriss im Schiffsrumpf steckt (Deck::hull_depth); negativ heißt daneben.
 func _hull_depth(d: Dictionary, x: float, z: float, half: float) -> float:
+	if d.bow > 0.0:
+		var dx: float = x - d.x
+		var dz: float = z - d.z
+		var u: float = dx * d.cos + dz * d.sin
+		var v: float = dz * d.cos - dx * d.sin
+		return minf(d.half_len + half - absf(u), half_width_at(d, u - half) + half - absf(v))  # hintere Kante zählt
 	var size := _hull_half(d)
 	return minf(size.x + half - absf(x - d.x), size.y + half - absf(z - d.z))
 
@@ -560,6 +577,18 @@ func _hull_stop(old: Vector2, new: Vector2, feet: float, half: float) -> Vector2
 			continue
 		if before > SKIN:
 			new = old
+			continue
+		if d.bow > 0.0:  # schräge Bordwand am Bug: halbierend suchen wie Deck::hull_stop
+			var lo := 0.0
+			var hi := 1.0
+			for i in 24:
+				var t := (lo + hi) / 2.0
+				var at: Vector2 = old + (new - old) * t  # in Vector2 gerundet wie im Server
+				if _hull_depth(d, at.x, at.y, half) > SKIN:
+					hi = t
+				else:
+					lo = t
+			new = old + (new - old) * lo
 			continue
 		var size := _hull_half(d)
 		if new.x != old.x:

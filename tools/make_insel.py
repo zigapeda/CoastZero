@@ -423,7 +423,7 @@ def ship_superstructure(px, py, length, width):
         tx = x + side * length * 0.32
         boxes.append((tx, z, 4.2, 4.2, 1.8, STEEL))
         ROOFS.append((tx + side * 3.6, z, 4.0, 0.6, 0.6, STEEL, 1.1))
-    boxes.append((x + length * 0.45, z, 2.0, width * 0.3, 1.0, STEEL))                 # Ankerspill am Bug
+    boxes.append((x + length * 0.38, z, 2.0, width * 0.3, 1.0, STEEL))                 # Ankerspill am Bug
 
 for ship in SHIPS:
     ship_superstructure(*ship[:4])
