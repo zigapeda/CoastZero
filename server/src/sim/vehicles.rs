@@ -11,9 +11,16 @@ pub const KIND_PLANE: u8 = 3;
 pub const KIND_FLAK: u8 = 4;
 pub const KIND_CANNON: u8 = 5;
 pub const KIND_AA: u8 = 6;
+/// Schweres MG auf Dreibein hinter Sandsäcken; das einzige Geschütz auf Maps mit Etagen.
+pub const KIND_MG: u8 = 7;
 
 pub fn fixed_gun(kind: u8) -> bool {
-    matches!(kind, KIND_FLAK | KIND_CANNON | KIND_AA)
+    matches!(kind, KIND_FLAK | KIND_CANNON | KIND_AA | KIND_MG)
+}
+
+/// So viel Höhenunterschied ist beim Einsteigen erlaubt; ans MG kommt niemand durch die Decke.
+fn reach_height(kind: u8) -> f32 {
+    if kind == KIND_MG { 1.5 } else { 3.5 }
 }
 
 /// Im Panzer sitzt man geschützt, in Boot, Hubschrauber und Flugzeug offen und treffbar.
@@ -51,6 +58,8 @@ const ENTER_REACH: f32 = 2.2;
 /// Turm-MG des Panzers gegen Fußtruppen, unabhängig von der Kanone.
 const MG_INTERVAL: f32 = 0.1;
 const MG_DAMAGE: f32 = 18.0;
+/// Neigung der MG-Stellung (wie im Client).
+pub const MG_ARC: (f32, f32) = (-0.5, 0.9);
 /// Die Flak steht auf einem Betonsockel dieser Höhe.
 const FLAK_BASE: f32 = 1.0;
 const FLAK_RANGE: f32 = 130.0;
@@ -80,6 +89,7 @@ pub fn spec(kind: u8) -> Spec {
         KIND_HELI => Spec { hp: 300.0, seats: 3, radius: 2.2, height: 2.6, interval: 0.1, damage: 16.0 },
         KIND_CANNON => Spec { hp: 500.0, seats: 1, radius: 1.5, height: 2.0, interval: 2.5, damage: 155.0 },
         KIND_AA => Spec { hp: 350.0, seats: 1, radius: 1.5, height: 2.0, interval: 0.12, damage: 28.0 },
+        KIND_MG => Spec { hp: 300.0, seats: 1, radius: 0.6, height: 1.3, interval: 0.1, damage: 17.0 },
         KIND_FLAK => Spec { hp: 500.0, seats: 1, radius: 1.4, height: 1.8, interval: 0.2, damage: 30.0 },
         _ => Spec { hp: 700.0, seats: 1, radius: 2.4, height: 2.0, interval: 0.09, damage: 16.0 },
     }
@@ -262,6 +272,9 @@ impl Vehicle {
     }
 
     fn seat_offset(&self, seat: usize) -> V3 {
+        if self.kind == KIND_MG {
+            return v3(self.turret_yaw.sin() * 0.9, 0.0, self.turret_yaw.cos() * 0.9);
+        }
         if fixed_gun(self.kind) {
             let back = if self.kind == KIND_FLAK { 0.9 } else { 1.25 };
             return v3(self.turret_yaw.sin() * back, 0.37, self.turret_yaw.cos() * back);
@@ -353,7 +366,7 @@ impl World {
             .vehicles
             .iter()
             .enumerate()
-            .filter(|(k, v)| v.alive && (v.pos.y - pos.y).abs() < 3.5
+            .filter(|(k, v)| v.alive && (v.pos.y - pos.y).abs() < reach_height(v.kind)
                 && self.vehicle_team(*k).is_none_or(|team| team == self.soldiers[i].team))
             .map(|(k, v)| ((v.pos.x - pos.x).hypot(v.pos.z - pos.z) - spec(v.kind).radius, k))
             .filter(|(d, _)| *d <= ENTER_REACH)
@@ -367,7 +380,7 @@ impl World {
         let v = &self.vehicles[k];
         let (id, pos) = (s.id, s.pos);
         let reach = if v.kind == KIND_FLAK && s.bot.is_some() { FLAK_CREW_REACH } else { spec(v.kind).radius + ENTER_REACH };
-        if s.vehicle.is_some() || !v.alive || (v.pos.y - pos.y).abs() >= 3.5
+        if s.vehicle.is_some() || !v.alive || (v.pos.y - pos.y).abs() >= reach_height(v.kind)
             || v.pos.sub(pos).len_xz() > reach
             || self.vehicle_team(k).is_some_and(|team| team != s.team)
         {
@@ -458,6 +471,10 @@ impl World {
         let mut candidates = vec![];
         if airborne {
             candidates.push((v.pos.x, v.pos.z));
+        }
+        if v.kind == KIND_MG {
+            // Hinter dem Geschütz ist der Sandsackring offen.
+            candidates.push((v.pos.x + s * r, v.pos.z + c * r));
         }
         for dist in [r, r + 2.0, r + 5.0, r + 9.0] {
             // links, rechts, vorn, hinten
@@ -585,6 +602,14 @@ impl World {
                 KIND_HELI => self.step_heli(k),
                 KIND_PLANE => self.step_plane(k),
                 KIND_FLAK => self.step_flak(k),
+                KIND_MG => {
+                    let v = &mut self.vehicles[k];
+                    if v.seats[0].is_some() {
+                        v.turret_yaw = turn_towards(v.turret_yaw, v.aim_yaw, 12.0 * DT);
+                        v.gun_pitch = v.aim_pitch.clamp(MG_ARC.0, MG_ARC.1);
+                        v.pitch = v.gun_pitch;
+                    }
+                }
                 _ => {
                     let v = &mut self.vehicles[k];
                     if v.seats[0].is_some() {
@@ -902,7 +927,7 @@ impl World {
         v.cooldown = s.interval + v.cooldown.max(-DT);
         v.fire_request = 0.0;
         let (yaw, pitch) = match v.kind {
-            KIND_TANK | KIND_FLAK | KIND_CANNON | KIND_AA => (v.turret_yaw, v.gun_pitch),
+            KIND_TANK | KIND_FLAK | KIND_CANNON | KIND_AA | KIND_MG => (v.turret_yaw, v.gun_pitch),
             KIND_PLANE => (v.yaw, v.pitch),
             _ => (v.aim_yaw, v.aim_pitch),
         };
@@ -949,6 +974,7 @@ pub fn muzzle_height(kind: u8) -> f32 {
     match kind {
         KIND_TANK => 2.2,
         KIND_CANNON | KIND_AA => 1.7,
+        KIND_MG => 1.25,
         KIND_HELI => 0.4,
         KIND_PLANE => 1.0,
         KIND_FLAK => 0.9,

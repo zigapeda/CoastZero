@@ -62,7 +62,7 @@ void vertex() {
 	side = NORMAL;
 }
 void fragment() {
-	ALBEDO = texture(paint, UV).rgb * grain(int(round(texture(kinds, UV).r * 255.0)) - 1);
+	ALBEDO = COLOR.rgb * texture(paint, UV).rgb * grain(int(round(texture(kinds, UV).r * 255.0)) - 1);
 	ROUGHNESS = 1.0;
 }
 "
@@ -90,7 +90,7 @@ static func layer(color: String) -> Vector2:
 	return Vector2(LAYERS.get(color, NONE), 0)
 
 
-## Boden einer Map: `paint` färbt, `codes` wählt je Feld die Textur.
+## Boden einer Map: `paint` färbt, `codes` wählt je Feld die Textur. Vertexfarben dunkeln ab (Ruß an Trichtern).
 static func ground(paint: Texture2D, codes: PackedByteArray, size: Vector2i) -> ShaderMaterial:
 	var kinds := {}
 	for key: String in GROUND:

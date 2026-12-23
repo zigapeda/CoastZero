@@ -132,7 +132,8 @@ func _ready() -> void:
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
 		"stadt":
 			# Markthalle und Platz, dann die Blickpunkte aus docs/konzepte/map-stadt, zuletzt die Kirche
-			_steps = [["join", 1], ["assault", 0], ["shot", "39_markthalle"], ["assault", 1], ["walk", 1.0, 52.0], ["look", 0.0, 6.6, 14.0], ["shot", "40_strasse"],
+			_steps = [["join", 1], ["assault", 0], ["shot", "39_markthalle"], ["assault", 1],
+				["board", 7], ["drive", {"buttons": FIRE, "secs": 1.5, "yaw": PI, "pitch": 0.0, "name": "MG feuert"}], ["shot", "45_mg"], ["leave"], ["walk", 0.0, 35.0], ["walk", 1.0, 52.0], ["look", 0.0, 6.6, 14.0], ["shot", "40_strasse"],
 				["walk", -3.0, 36.0], ["look", 5.0, 6.2, 22.0], ["shot", "41_platz"],
 				["walk", 1.0, 53.0], ["go", 1.0, 65.0, 0], ["look", 0.0, 5.5, 20.0], ["shot", "42_haus"], ["go", 1.0, 53.0, 0],
 				["walk", -8.0, 24.25], ["go", -14.0, 24.25, 0], ["go", -21.0, 24.25, 0], ["go", -21.0, 37.5, 0],

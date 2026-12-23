@@ -136,7 +136,7 @@ func paint(c: Control) -> void:
 		if needs >= 0:
 			_text(c, Vector2(mid.x, size.y * 0.72), "%s gesperrt – erst %s %s erobern" % [label, game.level.labels[needs], game.level.objectives[needs].name], 22, Color(1.0, 0.75, 0.65), HORIZONTAL_ALIGNMENT_CENTER)
 		else:
-			_text(c, Vector2(mid.x, size.y * 0.72), ("E – %s bemannen" if s.vehicles[reach].type == 4 else "E – %s besteigen") % label, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+			_text(c, Vector2(mid.x, size.y * 0.72), ("E – %s bemannen" if s.vehicles[reach].type >= Game.FLAK else "E – %s besteigen") % label, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	if not me.alive and s.phase == 0:
 		var line := "Warte auf einen Sanitäter – noch %.0f s" % ceilf(me.down)
 		if s.tickets == 0:
