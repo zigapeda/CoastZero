@@ -127,6 +127,7 @@ func paint(c: Control) -> void:
 	if game.banner_t > 0.0 and s.phase == 0:
 		_text(c, Vector2(mid.x, size.y * 0.24), game.banner, 26, game.banner_color, HORIZONTAL_ALIGNMENT_CENTER)
 	_revive_hint(c, size, me)
+	_battle_area(c, size, me)
 	if game.gliding():
 		_text(c, Vector2(mid.x, size.y * 0.66), "Fallschirm – mit WASD lenken", 20, Color(0.7, 0.9, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
 	var reach := game.vehicle_in_reach()
@@ -274,9 +275,11 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 	var state := "Zustand %d %%" % v.hp
 	if v.type != 4:
 		state += "  ·  Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.x, v.pos.z)))
+	if v.type == 3 and me.seat == 0:
+		state += "  ·  Bomben %d/5" % me.get("bombs", 0)
 	_text(c, Vector2(size.x - 16, y - 26), state, 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	var help: String = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
-		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · E abspringen",
+		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · Rechts Bombe · E abspringen",
 		"Maus richten · Klick halten feuert · E aussteigen"][v.type]
 	if me.seat != 0:
 		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Maus zielen · Klick schießen · E aussteigen"
@@ -292,6 +295,22 @@ func _revive_hint(c: Control, size: Vector2, me: Dictionary) -> void:
 			continue
 		_text(c, Vector2(size.x / 2.0, size.y * 0.66), ("Klick – %s wiederbeleben" if game.slot == 2 else "3 – Defibrillator für %s ziehen") % game.roster[id].name, 22, Color(0.5, 1.0, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 		return
+
+
+## Gegenstück: OUTSIDE_SECS in server/src/sim/vehicles.rs; die verstrichene Zeit schickt der Server mit (me.outside).
+const OUTSIDE_SECS := 8.0
+
+
+## Warnung mit Countdown, solange das eigene Flugzeug oder der Hubschrauber außerhalb des Kampfgebiets ist.
+func _battle_area(c: Control, size: Vector2, me: Dictionary) -> void:
+	var outside: float = me.get("outside", 0.0)
+	if not me.alive or not me.in_vehicle or outside <= 0.0:
+		return
+	var left := maxf(0.0, OUTSIDE_SECS - outside)
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 8.0)
+	c.draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.05, 0.0, 0.10 + 0.08 * pulse))
+	_text(c, Vector2(size.x / 2.0, size.y * 0.3), "Du verlässt das Kampfgebiet!", 34, Color(1.0, 0.4, 0.3), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2(size.x / 2.0, size.y * 0.3 + 40), "Kehr um – noch %.0f s" % ceilf(left), 26, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _medic_alive() -> bool:

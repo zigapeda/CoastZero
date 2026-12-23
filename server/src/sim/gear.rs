@@ -56,6 +56,8 @@ pub const DEV_ROCKET: u8 = 3;
 pub const DEV_AMMO: u8 = 4;
 pub const DEV_CLAYMORE: u8 = 5;
 pub const DEV_SENSOR: u8 = 6;
+/// Fliegerbombe: fällt mit dem Schwung des Flugzeugs und explodiert beim Aufschlag.
+pub const DEV_BOMB: u8 = 7;
 
 pub const CLOUD_RADIUS: f32 = 4.5;
 const CLOUD_SECS: f32 = 14.0;
@@ -65,6 +67,10 @@ const SENSOR_RADIUS: f32 = 32.0;
 const CLAYMORE_TRIGGER: f32 = 2.6;
 const CLAYMORE_ARM: f32 = 1.5;
 const ROCKET_DAMAGE: f32 = 150.0;
+const BOMB_DAMAGE: f32 = 220.0;
+pub const BOMB_RADIUS: f32 = 15.0;
+const FRAG_RADIUS: f32 = 5.0;
+const ROCKET_RADIUS: f32 = 4.5;
 const REVIVE_REACH: f32 = 2.6;
 const REVIVE_HP: f32 = 60.0;
 const WELD_REACH: f32 = 2.2;
@@ -202,7 +208,7 @@ impl World {
         v3(x, l.floor_at(x, z, pos.y), z)
     }
 
-    fn spawn_device(&mut self, kind: u8, owner: u8, pos: V3, vel: V3) {
+    pub(super) fn spawn_device(&mut self, kind: u8, owner: u8, pos: V3, vel: V3) {
         if self.devices.len() >= MAX_DEVICES {
             // Geräte der Bots weichen zuerst.
             let old = self.devices.iter().position(|d| d.team == TEAM_BOTS).unwrap_or(0);
@@ -313,7 +319,7 @@ impl World {
                 if age < 2.4 {
                     return true;
                 }
-                self.explode(self.devices[n].pos, 6.5, 130.0 * power, team, owner, None);
+                self.explode(self.devices[n].pos, FRAG_RADIUS, 130.0 * power, team, owner, None);
                 false
             }
             DEV_SMOKE => {
@@ -344,10 +350,33 @@ impl World {
                     if let Some(v) = direct {
                         self.hit_vehicle(v, shot.vehicle_damage, shot.kind, owner, center);
                     }
-                    self.explode(center, vehicles::SHELL_SPLASH, ROCKET_DAMAGE * power, team, owner, direct);
+                    self.explode(center, ROCKET_RADIUS, ROCKET_DAMAGE * power, team, owner, direct);
                     return false;
                 }
                 d.pos = pos.add(dir.scale(len));
+                true
+            }
+            DEV_BOMB => {
+                let vel = d.vel;
+                let len = vel.len() * DT;
+                let dir = vel.norm();
+                let shot = Shot { shooter: owner, team, origin: pos, dir, range: len, damage: 0.0, rewind: 0.0, vehicle_damage: BOMB_DAMAGE * combat::SHELL_BASE * power, kind: combat::Damage::Shell };
+                let (target, dist) = self.trace(&shot);
+                // Am Wasserspiegel zündet sie; was erst dahinter läge, trifft sie nicht direkt.
+                let water = if dir.y < 0.0 && pos.y > 0.0 { pos.y / -dir.y } else { f32::INFINITY };
+                let stop = dist.min(water);
+                if stop < len || age > 20.0 {
+                    let center = pos.add(dir.scale((stop.min(len) - 0.3).max(0.0)));
+                    let direct = if let (combat::Target::Vehicle(v), true) = (target, dist <= water) { Some(v) } else { None };
+                    if let Some(v) = direct {
+                        self.hit_vehicle(v, shot.vehicle_damage, shot.kind, owner, center);
+                    }
+                    self.explode(center, BOMB_RADIUS, BOMB_DAMAGE * power, team, owner, direct);
+                    return false;
+                }
+                let d = &mut self.devices[n];
+                d.pos = pos.add(dir.scale(len));
+                d.vel.y -= GRAVITY * DT;
                 true
             }
             DEV_AMMO => {

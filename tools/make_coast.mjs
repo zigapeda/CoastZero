@@ -1,6 +1,8 @@
 // Erzeugt die Höhen- und Farbraster sowie die Bauten der Küste.
 // Aufruf aus dem Projektordner: node tools/make_coast.mjs
 import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const xmin = -156;
 const xmax = 156;
@@ -79,7 +81,22 @@ const lines = [
     'labels A B C',
     'boatmin 73',
 ];
-const box = (...values) => lines.push(`box ${values.join(' ')}`);
+// Sandsäcke als schmale Reihe halber Würfel (0,5 m, 0,9 m hoch), lückenlos entlang der längeren Seite; man springt darüber.
+const SANDBAG_CUBE = 0.5;
+const round2 = v => Math.round(v * 100) / 100;
+function sandbagRow(x, z, sx, sz, push) {
+    const length = Math.max(sx, sz);
+    const count = Math.max(1, Math.ceil(length / SANDBAG_CUBE));
+    for (let i = 0; i < count; i++) {
+        const u = (i + 0.5) * length / count - length / 2;
+        push(sx >= sz ? round2(x + u) : x, sx >= sz ? z : round2(z + u));
+    }
+}
+const box = (...values) => {
+    const [x, z, sx, sz, , mat] = values;
+    if (mat === 3) sandbagRow(x, z, sx, sz, (cx, cz) => lines.push(`box ${cx} ${cz} 0.5 0.5 0.9 3`));
+    else lines.push(`box ${values.join(' ')}`);
+};
 const roof = (...values) => lines.push(`roof ${values.join(' ')}`);
 const vehicle = (...values) => lines.push(`vehicle ${values.join(' ')}`);
 const botVehicle = (...values) => lines.push(`botvehicle ${values.join(' ')}`);
@@ -228,3 +245,7 @@ for (const [x, z] of [[-10, -150], [0, -150], [10, -150], [-5, -156], [5, -156],
 });
 
 writeFileSync(new URL('../client/level/coast.txt', import.meta.url), lines.join('\n') + '\n');
+// Begehbare Gebäude, Kulisse und Büsche wie auf der Insel (tools/rooms.py, clutter.py, bushes.py, nur Python-Standardbibliothek)
+for (const tool of ['rooms.py', 'clutter.py', 'bushes.py']) {
+  execFileSync('python3', [fileURLToPath(new URL(tool, import.meta.url)), fileURLToPath(new URL('../client/level/coast.txt', import.meta.url))], { stdio: 'inherit' });
+}

@@ -69,7 +69,8 @@ const FLAK_SPREAD: f32 = 0.03;
 /// Flak ist für Luftziele gebaut; Soldaten trifft nur dieser Anteil.
 const FLAK_VS_SOLDIER: f32 = 0.65;
 /// Panzerbrechende Einschläge wirken auf Soldaten nur aus der Nähe.
-pub const SHELL_SPLASH: f32 = 3.0;
+/// Sprengradien (m): Bombe 15 (gear::BOMB_RADIUS) > Panzergranate 6 > Handgranate 5 > Rakete 4,5.
+pub const SHELL_SPLASH: f32 = 6.0;
 /// Kennzeichen für Flakfeuer in `Event::b` von EV_SHOT.
 const SHOT_FLAK: u8 = 2;
 
@@ -118,6 +119,22 @@ fn gun_parts(kind: u8) -> &'static [(V3, V3)] {
 
 /// Teile von Boot, Hubschrauber und Flugzeug, die Kugeln von den Insassen abhalten, passend zu
 /// `Models.vehicle` im Client. Vorn ist -z; Scheiben und Tragflächen halten nichts ab.
+/// Flugzeuge und Hubschrauber dürfen das Kampfgebiet so lange (s) verlassen; danach stürzen sie ab.
+/// Gegenstück: OUTSIDE_SECS in client/scripts/hud.gd. Die feste Grenze liegt weiter draußen, als ein
+/// Flugzeug in dieser Zeit fliegt (PLANE_MAX), und innerhalb der Positionen im Snapshot (±655 m).
+pub const OUTSIDE_SECS: f32 = 8.0;
+pub const OUTSIDE_MARGIN: f32 = 300.0;
+
+/// Abstand zwischen zwei Bomben (s) und Mindesthöhe über Grund (m) für den Abwurf.
+pub const BOMB_INTERVAL: f32 = 4.0;
+/// Bomben je Flugzeug; Nachschub gibt es erst mit dem nächsten Flugzeug.
+pub const BOMBS: u8 = 5;
+const BOMB_MIN_HEIGHT: f32 = 6.0;
+
+/// Ab dieser Fahrt (m/s) überfährt ein Fahrzeug Gegner zu Fuß, statt sie nur beiseitezuschieben.
+pub const RUN_OVER_SPEED: f32 = 5.0;
+const RUN_OVER_DAMAGE: f32 = 500.0;
+
 fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
     // Boden, Bordwände, Bugklappe, Steuerstand, Motor
     const BOAT: [(V3, V3); 6] = [
@@ -163,6 +180,10 @@ pub struct Vehicle {
     pub cooldown: f32,
     pub mg_cooldown: f32,
     pub idle_t: f32,
+    /// Sekunden außerhalb des Kampfgebiets; nach OUTSIDE_SECS ist die Maschine verloren.
+    pub outside_t: f32,
+    /// Verbleibende Bomben im Flugzeug; ein neues Flugzeug kommt mit BOMBS.
+    pub bombs: u8,
     pub buttons: u8,
     pub aim_yaw: f32,
     pub aim_pitch: f32,
@@ -192,12 +213,23 @@ impl Vehicle {
             cooldown: 0.0,
             mg_cooldown: 0.0,
             idle_t: 0.0,
+            outside_t: 0.0,
+            bombs: if home.kind == KIND_PLANE { BOMBS } else { 0 },
             buttons: 0,
             aim_yaw: home.yaw,
             aim_pitch: 0.0,
             fire_request: 0.0,
             news: Default::default(),
         }
+    }
+
+    /// Ob das Fahrzeug über dem Kampfgebiet ist; draußen läuft der Countdown (`outside_t`).
+    pub fn in_battle_area(&self, l: &Level) -> bool {
+        self.pos.x >= l.xmin && self.pos.x <= l.xmax && self.pos.z >= l.zmin && self.pos.z <= l.zmax
+    }
+
+    pub fn footprint(&self) -> Footprint {
+        Footprint { pos: self.pos, yaw: self.yaw, kind: self.kind }
     }
 
     fn boat(&self) -> Boat {
@@ -327,6 +359,35 @@ impl World {
     /// Rümpfe aller Boote im Wasser, ohne das Boot `except`.
     pub fn boats(&self, except: Option<usize>) -> Vec<Boat> {
         self.vehicles.iter().enumerate().filter(|(k, v)| v.kind == KIND_BOAT && v.alive && Some(*k) != except).map(|(_, v)| v.boat()).collect()
+    }
+
+    /// Grundrisse aller Fahrzeuge, durch die man nicht läuft, ohne das Fahrzeug `except`.
+    pub fn footprints(&self, except: Option<usize>) -> Vec<Footprint> {
+        let solid = |v: &Vehicle| v.alive && !footprint_parts(v.kind).is_empty();
+        self.vehicles.iter().enumerate().filter(|(k, v)| solid(v) && Some(*k) != except).map(|(_, v)| v.footprint()).collect()
+    }
+
+    /// Wer zu Fuß vor ein schnelles, gelenktes Fahrzeug gerät, wird überfahren; der Fahrer bekommt den Abschuss.
+    /// Eigene Leute schiebt es nur beiseite (`push_from_vehicles`).
+    fn run_over(&mut self, k: usize) {
+        let v = &self.vehicles[k];
+        let fast = v.speed.abs().max(v.vel.x.hypot(v.vel.z)) >= RUN_OVER_SPEED;
+        let (Some(driver), true) = (v.seats[0], fast && !footprint_parts(v.kind).is_empty()) else { return };
+        let Some(d) = self.index_of(driver) else { return };
+        let (team, from, fp) = (self.soldiers[d].team, v.pos, v.footprint());
+        // Nur wer im Weg steht: Berührung und vor dem Fahrzeug in Fahrtrichtung, nicht daneben oder dahinter.
+        let way = if v.vel.x.hypot(v.vel.z) > 0.5 { v3(v.vel.x, 0.0, v.vel.z) } else { dir_from(v.yaw, 0.0).scale(v.speed) };
+        let ahead = |p: V3| {
+            let (ox, oz) = (p.x - from.x, p.z - from.z);
+            // innerhalb von 60° um die Fahrtrichtung
+            ox * way.x + oz * way.z > 0.5 * ox.hypot(oz) * way.x.hypot(way.z)
+        };
+        let hit = |s: &Soldier| s.alive && s.vehicle.is_none() && s.team != team && ahead(s.pos) && fp.push(s.pos.x, s.pos.z, s.pos.y, BODY_HALF).is_some();
+        let victims: Vec<usize> = (0..self.soldiers.len()).filter(|&i| hit(&self.soldiers[i])).collect();
+        for i in victims {
+            let at = self.soldiers[i].chest();
+            self.damage_soldier(i, RUN_OVER_DAMAGE, driver, from, at);
+        }
     }
 
     /// Unerreichbar im Panzer.
@@ -515,8 +576,10 @@ impl World {
                 }
             }
         }
-        let boats = self.boats(None);
-        candidates.retain(|(x, z)| boats.iter().all(|b| !b.contains(*x, *z, BODY_HALF)));
+        let parked = self.footprints(if airborne { Some(k) } else { None });
+        // Auf der Höhe, auf der man dort landet: Ein Hubschrauber hoch darüber sperrt nichts.
+        let feet = |x: f32, z: f32| if airborne { self.level.height(x, z).max(0.0) } else { self.level.floor_at(x, z, v.pos.y + 0.5) };
+        candidates.retain(|(x, z)| parked.iter().all(|f| f.push(*x, *z, feet(*x, *z), BODY_HALF).is_none()));
         let near = |x: f32, z: f32| airborne || (v.pos.x - x).hypot(v.pos.z - z) <= 16.0;
         let land = candidates.iter().find(|(x, z)| self.standable(*x, *z) && near(*x, *z));
         // Kein Ufer in der Nähe: schwimmen.
@@ -643,11 +706,33 @@ impl World {
             if !self.vehicles[k].alive {
                 continue;
             }
+            if matches!(self.vehicles[k].kind, KIND_HELI | KIND_PLANE) && self.left_battle_area(k) {
+                continue;
+            }
+            self.run_over(k);
+            self.drop_bomb(k);
             self.vehicle_weapon(k);
             self.tank_mg(k);
             self.carry_crew(k);
             self.return_abandoned(k);
         }
+    }
+
+    /// Zählt die Zeit außerhalb des Kampfgebiets; nach OUTSIDE_SECS stürzt die Maschine samt Besatzung ab.
+    fn left_battle_area(&mut self, k: usize) -> bool {
+        let v = &mut self.vehicles[k];
+        v.outside_t = if v.in_battle_area(&self.level) { 0.0 } else { v.outside_t + DT };
+        if v.outside_t < OUTSIDE_SECS {
+            return false;
+        }
+        let crew: Vec<u8> = v.seats.iter().flatten().copied().collect();
+        for id in crew {
+            if let Some(i) = self.index_of(id) {
+                self.kill(i, id);
+            }
+        }
+        self.destroy_vehicle(k);
+        true
     }
 
     pub(super) fn carry_crew(&mut self, k: usize) {
@@ -700,9 +785,12 @@ impl World {
         let z = (v.pos.z + dz).clamp(l.boatmin, l.zmax - 3.0);
         // Wer nach dem Wiedereinsetzen schon in einem anderen Boot steckt, darf heraus.
         let others: Vec<Boat> = self.boats(Some(k)).into_iter().filter(|b| !b.overlaps(&v.boat())).collect();
+        // Wer schon aufgelaufen ist, darf sich vom Ufer lösen, aber nicht weiter hinauf.
+        let aground = l.boat_draft(&v.boat());
         let clear = |x: f32, z: f32, yaw: f32| {
             let boat = Boat { pos: v3(x, 0.0, z), yaw };
-            !l.overlaps_block(x, z, 2.0) && !l.boat_hits_deck(&boat) && !others.iter().any(|b| b.overlaps(&boat))
+            let draft = l.boat_draft(&boat);
+            (draft < crate::level::BOAT_SHORE || draft <= aground) && !l.overlaps_block(x, z, 2.0) && !l.boat_hits_deck(&boat) && !others.iter().any(|b| b.overlaps(&boat))
         };
         // Am Hindernis erst ohne Drehung, dann entlanggleiten, zuletzt nur drehen.
         let (px, pz) = (v.pos.x, v.pos.z);
@@ -780,8 +868,8 @@ impl World {
         let vz = approach(v.vel.z, want.z, 10.0 * DT);
         let lift = if piloted { (bit(BTN_UP) - bit(BTN_DOWN)) * 8.0 } else { -5.0 };
         let vy = approach(v.vel.y, lift, 16.0 * DT);
-        let mut x = (v.pos.x + vx * DT).clamp(l.xmin + 3.0, l.xmax - 3.0);
-        let mut z = (v.pos.z + vz * DT).clamp(l.zmin + 3.0, l.zmax - 3.0);
+        let mut x = (v.pos.x + vx * DT).clamp(l.xmin - OUTSIDE_MARGIN, l.xmax + OUTSIDE_MARGIN);
+        let mut z = (v.pos.z + vz * DT).clamp(l.zmin - OUTSIDE_MARGIN, l.zmax + OUTSIDE_MARGIN);
         // Hindernisse, die höher als die Flughöhe sind, blockieren.
         if l.blocks.iter().any(|b| v.pos.y < b.max.y && x + 1.8 > b.min.x && x - 1.8 < b.max.x && z + 1.8 > b.min.z && z - 1.8 < b.max.z) {
             x = v.pos.x;
@@ -800,6 +888,7 @@ impl World {
     fn step_plane(&mut self, k: usize) {
         let v = &self.vehicles[k];
         let piloted = v.seats[0].is_some();
+        let bot_pilot = v.seats[0].and_then(|id| self.index_of(id)).is_some_and(|i| self.soldiers[i].bot.is_some());
         let (gas, _) = Self::throttle(v.buttons);
         let l = &self.level;
         let ground = l.height(v.pos.x, v.pos.z).max(0.0);
@@ -817,9 +906,9 @@ impl World {
         let mut pitch = 0.0;
         if piloted && airborne {
             let mut want = v.aim_yaw;
-            // Am Kartenrand automatisch zur Mitte drehen.
+            // Bots drehen am Kartenrand von selbst zur Mitte; Menschen warnt der Countdown.
             let margin = 30.0;
-            if v.pos.x < l.xmin + margin || v.pos.x > l.xmax - margin || v.pos.z < l.zmin + margin || v.pos.z > l.zmax - margin {
+            if bot_pilot && (v.pos.x < l.xmin + margin || v.pos.x > l.xmax - margin || v.pos.z < l.zmin + margin || v.pos.z > l.zmax - margin) {
                 want = yaw_pitch_to(v.pos, v3((l.xmin + l.xmax) / 2.0, v.pos.y, (l.zmin + l.zmax) / 2.0)).0;
             }
             yaw = turn_towards(yaw, want, PLANE_TURN * DT);
@@ -831,9 +920,11 @@ impl World {
         let mut z = v.pos.z - yaw.cos() * pitch.cos() * speed * DT;
         let mut y = v.pos.y + climb * DT;
         let floor = l.height(x, z).max(0.0);
-        let hard_edge = x < l.xmin + 2.0 || x > l.xmax - 2.0 || z < l.zmin + 2.0 || z > l.zmax - 2.0;
-        x = x.clamp(l.xmin + 2.0, l.xmax - 2.0);
-        z = z.clamp(l.zmin + 2.0, l.zmax - 2.0);
+        // Feste Grenze erst weit draußen; davor läuft der Countdown (left_battle_area).
+        let edge = OUTSIDE_MARGIN;
+        let hard_edge = x < l.xmin - edge || x > l.xmax + edge || z < l.zmin - edge || z > l.zmax + edge;
+        x = x.clamp(l.xmin - edge, l.xmax + edge);
+        z = z.clamp(l.zmin - edge, l.zmax + edge);
         let mut crash = hard_edge && !airborne && speed > 10.0;
         crash |= l.blocks.iter().any(|b| y < b.max.y && x > b.min.x - 1.0 && x < b.max.x + 1.0 && z > b.min.z - 1.0 && z < b.max.z + 1.0) && speed > 5.0;
         if airborne && y <= floor + 0.4 {
@@ -923,6 +1014,21 @@ impl World {
         let dir = dir_from(yaw + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD), pitch + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD));
         // Die Granate zerlegt sich auf Höhe des Ziels, auch wenn sie danebengeht.
         self.fire_as(Shot { shooter: gunner_id, team: TEAM_BOTS, origin: muzzle, dir, range: dist + 3.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: Damage::Flak }, SHOT_FLAK);
+    }
+
+    /// Rechtsklick im Flugzeug: Bombe unter dem Rumpf ausklinken, sie fliegt mit seiner Fahrt weiter.
+    fn drop_bomb(&mut self, k: usize) {
+        let v = &mut self.vehicles[k];
+        let Some(pilot) = v.seats[0] else { return };
+        let high = v.pos.y > self.level.height(v.pos.x, v.pos.z).max(0.0) + BOMB_MIN_HEIGHT;
+        if v.kind != KIND_PLANE || v.buttons & BTN_UP == 0 || v.mg_cooldown > 0.0 || !high || v.bombs == 0 {
+            return;
+        }
+        v.mg_cooldown = BOMB_INTERVAL;
+        v.bombs -= 1;
+        let forward = dir_from(v.yaw, v.pitch);
+        let (at, vel) = (v.pos.add(v3(0.0, -0.4, 0.0)), forward.scale(v.speed).add(v3(0.0, -2.0, 0.0)));
+        self.spawn_device(gear::DEV_BOMB, pilot, at, vel);
     }
 
     fn tank_mg(&mut self, k: usize) {

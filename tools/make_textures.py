@@ -3,7 +3,7 @@
 
 Aufruf: python tools/make_textures.py ORDNER      (braucht Pillow)
 Jede Kachel wird auf ihr Pixelraster heruntergerechnet und mit harten Kanten in den Bogen gesetzt.
-Reihenfolge wie LAYERS in client/scripts/surfaces.gd.
+Reihenfolge wie LAYERS in client/scripts/surfaces.gd. Die Vorlagen für "busch" und "rinde" liegen in tools/textures/ (erzeugt mit Codex).
 """
 import pathlib
 import sys
@@ -16,7 +16,7 @@ TILES = {
     "gras": (80, 80, 1), "sand": (80, 80, 1), "erde": (80, 80, 1), "fels": (64, 64, 1),
     "beton": (40, 40, 0.6), "asphalt": (80, 80, 0.5), "holz": (160, 80, 1), "stoff": (160, 160, 1),
     "dach": (160, 160, 1), "putz": (80, 80, 0.55), "metall": (160, 160, 1), "laub": (64, 64, 1.2),
-    "sandsack": (128, 128, 1),
+    "sandsack": (128, 128, 1), "busch": (64, 64, 1.2), "rinde": (64, 64, 1.1),
 }
 
 

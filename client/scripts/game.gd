@@ -39,6 +39,7 @@ const EV_VEHICLE_HIT := 10
 
 const DEV_CLOUD := 2
 const DEV_ROCKET := 3
+const DEV_BOMB := 7
 
 var host := "127.0.0.1"
 var port := 47800
@@ -592,8 +593,8 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	_feet = moved[1]
 	_vy = moved[2]
 	_chute = _chute and _vy != 0.0
-	var boats: Array = latest.vehicles.values().filter(func(v: Dictionary) -> bool: return v.type == 0 and v.alive)
-	moved = level.push_from_boats(boats, moved[0], _feet)
+	var parked: Array = latest.vehicles.values().filter(func(v: Dictionary) -> bool: return LevelData.FOOTPRINTS.has(int(v.type)) and v.alive)
+	moved = level.push_from_vehicles(parked, moved[0], _feet)
 	_feet = moved[1]
 	return moved[0]
 
@@ -723,9 +724,9 @@ func _keys() -> int:
 	if _fire_held:
 		b |= LevelData.BTN_FIRE
 	if not me.is_empty() and me.in_vehicle:
-		# Im Panzer feuert dasselbe Bit das Turm-MG.
-		var tank: bool = my_vehicle().get("type", -1) == 1
-		if _aim_held if tank else Input.is_physical_key_pressed(KEY_SPACE):
+		# Im Panzer feuert dasselbe Bit das Turm-MG, im Flugzeug klinkt es eine Bombe aus.
+		var by_mouse: bool = int(my_vehicle().get("type", -1)) in [1, 3]
+		if _aim_held if by_mouse else Input.is_physical_key_pressed(KEY_SPACE):
 			b |= LevelData.BTN_UP
 		if Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C):
 			b |= LevelData.BTN_DOWN
@@ -1086,11 +1087,12 @@ func _update_devices(_delta: float) -> void:
 		var to: Vector3 = _lerp_pos(pair[0].pos, pair[1].pos, pair[2]) + rec.shift
 		rec.shift *= exp(-_delta * 6.0)
 		rec.size = lerpf(1.0, rec.size, exp(-_delta * 10.0))
-		if b.type == DEV_ROCKET and node.position.distance_to(to) > 0.05:
+		if (b.type == DEV_ROCKET or b.type == DEV_BOMB) and node.position.distance_to(to) > 0.05:
+			# Raketen und Bomben zeigen in Flugrichtung.
 			var way := to - node.position
 			node.look_at_from_position(to, to + way, Vector3.RIGHT if absf(way.normalized().y) > 0.99 else Vector3.UP)
 			node.scale = Vector3.ONE * rec.size
-			if camera.position.distance_to(to) > 3.0:
+			if b.type == DEV_ROCKET and camera.position.distance_to(to) > 3.0:
 				_burst(to, 0.35, "haze", 0.5)
 		node.position = to
 		if b.type == DEV_CLOUD:
@@ -1354,8 +1356,10 @@ func _on_event(e: Dictionary) -> void:
 			while feed.size() > 5:
 				feed.pop_front()
 		EV_EXPLOSION:
-			_burst(e.to, 3.2, "fire", 0.45)
-			_burst(e.to + Vector3(0, 1.0, 0), 2.0, "smoke", 0.8)
+			# `value` ist der Radius; über dem der Handgranate (5 m) wächst der Feuerball mit, bis gut doppelt so groß (Bombe, 15 m).
+			var big := clampf(float(e.value) / 5.0, 1.0, 2.3)
+			_burst(e.to, 3.2 * big, "fire", 0.45 * sqrt(big))
+			_burst(e.to + Vector3(0, 1.0 * big, 0), 2.0 * big, "smoke", 0.8 * sqrt(big))
 		EV_HEAL:
 			stats.heals += 1
 			_burst(e.from + Vector3(0, 0.5, 0), 9.0, "heal", 0.6)
