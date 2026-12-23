@@ -803,7 +803,7 @@ func _update_soldiers(delta: float) -> void:
 		var pos := _lerp_pos(a.pos, b.pos, t)
 		# Von oben sind nur aufgeklärte Gegner zu sehen.
 		node.visible = id != my_id and (not b.seated or gunner) and not (_map_open and b.bot and not b.spotted)
-		node.position = pos
+		node.position = pos + Vector3(0, view.swell(pos) if swims else 0.0, 0)
 		node.rotation.y = lerp_angle(a.yaw, b.yaw, t)
 		var body: Models.SoldierRig = node.get_node("Body")
 		body.rotation.x = 0.0 if b.alive else PI / 2.0
@@ -902,6 +902,9 @@ func _update_vehicles(delta: float) -> void:
 			var span := maxf(1.0, b.tick - a.tick) / 30.0
 			sound.engine(id, b.type, node.position, a.pos.distance_to(b.pos) / span, me.in_vehicle and me.vehicle == id)
 		node.rotation = Vector3(0.0 if b.type >= FLAK else lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), lerp_angle(a.roll, b.roll, t))
+		if b.type == 0 and view.water != null:  # Das Boot liegt auf der Welle, der Server kennt nur ruhiges Wasser.
+			node.quaternion = Quaternion(Vector3.UP, view.water.slope(node.position.x, node.position.z)) * node.quaternion
+			node.position.y += view.swell(node.position)
 		_smoke_vehicle(id, now, delta)
 		var body: Node3D = node.get_node("Body")
 		match b.type:
@@ -1093,7 +1096,7 @@ func _update_camera(delta: float) -> void:
 		else:
 			var dir := dir_from(yaw, pitch)
 			var at: Vector3 = center + Vector3(0, 3.6, 0) - dir * float(VEHICLE_CAM[v.type])
-			at.y = maxf(at.y, maxf(level.height(at.x, at.z), 0.0) + 1.0)
+			at.y = maxf(at.y, maxf(level.height(at.x, at.z), view.swell(at)) + 1.0)
 			camera.position = at
 		camera.rotation = Vector3(pitch, yaw, 0)
 	elif me.alive:
@@ -1102,6 +1105,8 @@ func _update_camera(delta: float) -> void:
 		_eye = move_toward(_eye, 1.05 if me.crouching else EYE, delta * 5.0)
 		_step_offset *= exp(-delta * 14.0)
 		camera.position = Vector3(p.x, feet + _eye + _step_offset, p.y)
+		if swimming():
+			camera.position.y += view.swell(camera.position)
 		camera.rotation = Vector3(pitch + _recoil * 0.3, yaw, 0)
 		if _chutes.has(my_id):
 			_chutes[my_id].position = Vector3(p.x, feet, p.y)
@@ -1140,6 +1145,8 @@ func _on_event(e: Dictionary) -> void:
 			if e.a == my_id and not me.in_vehicle:
 				from = camera.global_transform * (gun.position + Models.muzzle_offset(me.cls, slot))
 				_recoil = 0.12 if me.cls == 1 and slot == 0 else 0.035
+			elif from.y < 2.6:  # Schüsse vom Boot beginnen auf der Welle.
+				from.y += view.swell(from)
 			_tracer(from, e.to, heavy)
 			if e.b == 2:  # Sprengwolke der Flak
 				_burst(e.to, 1.1, "soot", 0.9, 0.4)
