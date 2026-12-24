@@ -388,7 +388,7 @@ impl World {
             Job::Repair(k) => self.repairable(k).then(|| (self.vehicles[k].pos, spec(self.vehicles[k].kind).radius + 1.5)),
         };
         let Some((at, reach)) = place.filter(|_| t < limit) else {
-            self.end_job(i, Mode::Return);
+            self.end_job(i, Mode::Move);
             return false;
         };
         if at.sub(pos).len_xz() > reach {
@@ -397,7 +397,7 @@ impl World {
         }
         if matches!(job, Job::Heal(_)) {
             self.bot_heal_now(i);
-            self.end_job(i, Mode::Return);
+            self.end_job(i, Mode::Move);
             return true;
         }
         let s = &mut self.soldiers[i];
@@ -411,7 +411,7 @@ impl World {
             self.weld(i);
         } else {
             self.use_gadget(i, true);
-            self.end_job(i, Mode::Return);
+            self.end_job(i, Mode::Move);
         }
         true
     }

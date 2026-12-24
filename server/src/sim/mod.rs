@@ -3,6 +3,7 @@
 pub mod bots;
 pub mod combat;
 pub mod gear;
+pub mod goals;
 pub mod round;
 pub mod snapshot;
 pub mod tactics;
@@ -363,6 +364,8 @@ pub struct World {
     restart_pending: bool,
     /// Wartezeit bis zum nächsten Bot-Nachschub je Ziel.
     pub reinforce_cd: [f32; MAX_OBJECTIVES],
+    /// Wartezeit bis zum nächsten Sturmtrupp, siehe `goals`.
+    raid_cd: f32,
     pub devices: Vec<gear::Device>,
     next_device: u8,
     /// Umgefahrene Bäume dieser Runde: Tick und Nummer in `Level::trees`
@@ -394,6 +397,7 @@ impl World {
             next_event: 1,
             restart_pending: false,
             reinforce_cd: [0.0; MAX_OBJECTIVES],
+            raid_cd: 0.0,
             devices: vec![],
             next_device: 0,
             felled: vec![],
@@ -556,6 +560,7 @@ impl World {
         if self.tick % TICK_RATE == 0 && self.round.playing() {
             self.sync_bots();
         }
+        self.step_orders();
         for i in 0..self.soldiers.len() {
             if self.soldiers[i].human.is_some() {
                 self.run_human(i);

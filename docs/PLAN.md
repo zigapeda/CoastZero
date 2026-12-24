@@ -29,6 +29,10 @@ Kein Account, keine Cloud, Beitritt per LAN-IP.
 ## Bots
 - Server-seitig, Verteidiger an Zielen. Zustände: Wache/Patrouille → Alarm (Reaktionszeit) →
   Gefecht (Sichtlinie gegen Boxen, Streuung, Feuerstöße, Seitwärtsschritte) → Suchen → Rückkehr.
+- Aufträge (`server/src/sim/goals.rs`), zweimal pro Sekunde zentral verteilt: Ziel verteidigen >
+  Ziel zurückerobern > Fahrzeug holen > Position beziehen. Wichtigeres unterbricht, Erledigtes
+  führt zum nächsten Auftrag. Rückeroberung in Trupps zu dritt: sammeln, dann gemeinsam stürmen.
+  Verteidiger kommen nach Zahl der Angreifer, nicht alle. Im Übungsmodus (0) bleiben alle auf Posten.
 - Navigation: A* auf 2-m-Gitter, Pfade gecacht, höchstens wenige A*-Läufe pro Tick.
   Wahrnehmung gestaffelt mit ca. 5 Hz.
 - Verständlichkeit: sichtbares „!“ bei Alarm, Tracer, Richtungsanzeige bei Treffern.

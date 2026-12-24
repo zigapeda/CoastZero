@@ -1,6 +1,8 @@
 use super::*;
 use crate::proto::MAX_PACKET;
 
+mod goals;
+
 fn world(cfg: Config) -> World {
     World::new(cfg)
 }
