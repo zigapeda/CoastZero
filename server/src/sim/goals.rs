@@ -68,13 +68,13 @@ impl World {
 
     /// Das verlorene Ziel, das Rot gerade zurückerobern kann.
     pub fn raid_target(&self) -> Option<usize> {
-        self.round.counter_target.filter(|_| self.cfg.difficulty > 0 && self.round.counter_delay <= RAID_LEAD)
+        self.round.counter_target.filter(|_| self.cfg.difficulty > PRACTICE && self.round.counter_delay <= RAID_LEAD)
     }
 
     /// Wohin eine Fahrzeugbesatzung fährt: das eigene Ziel, ein bedrohtes in der Nähe oder mit dem Sturmtrupp.
     pub fn crew_stage(&self, i: usize) -> usize {
         let (own, pos) = (self.brain(i).stage, self.soldiers[i].pos);
-        if self.cfg.difficulty == 0 || self.threatened(own) {
+        if self.cfg.difficulty == DUMMY || self.threatened(own) {
             return own;
         }
         let far = |k: usize| (self.level.objectives[k].x - pos.x).hypot(self.level.objectives[k].z - pos.z);
@@ -191,9 +191,9 @@ impl World {
             && (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) <= 3.0
     }
 
-    /// Verteilt die Aufträge. Im Übungsmodus bleiben die Bots auf ihren Posten.
+    /// Verteilt die Aufträge. Attrappen bleiben auf ihren Posten.
     pub fn step_orders(&mut self) {
-        if self.cfg.difficulty == 0 || !self.round.playing() || self.tick % ORDER_EVERY != 0 {
+        if self.cfg.difficulty == DUMMY || !self.round.playing() || self.tick % ORDER_EVERY != 0 {
             return;
         }
         self.finish_goals();

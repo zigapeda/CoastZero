@@ -35,7 +35,7 @@ Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.
 
 - **Karten und Modus.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. Standard ist `front:both`. Mit `--mode free` können alle Ziele gleichzeitig angegriffen werden, sofern alle gewählten Karten den Modus unterstützen.
 - **Verbindung.** Gib eingehenden UDP-Verkehr für Port 47800 in der Server-Firewall frei. Die Gäste treten über die LAN-Liste oder die im Terminal ausgegebene Verbindungsadresse bei. Bei einem abweichenden `--port` geben sie den Port beim Direktbeitritt mit an oder stellen den LAN-Suchport darauf ein.
-- **Einstellungen.** `--difficulty 0` startet den Übungsmodus, `1` ist Normal, `2` Schwer und `3` Extrem. Mit `--bots-per-player` stellst du die Zahl der Bots pro Person ein (Standard 3). `--max-players` erlaubt bis zu 16 Personen. `--help` listet alle Karten-IDs und Optionen.
+- **Einstellungen.** `--difficulty` geht von `0` bis `5`: `0` Dummys (Bots bleiben auf ihren Posten, kein Schaden), `1` Übung (volle Bot-KI, kein Schaden), `2` Einfach, `3` Normal (Standard), `4` Schwer und `5` Extrem. Mit `--bots-per-player` stellst du die Zahl der Bots pro Person ein (Standard 3). `--max-players` erlaubt bis zu 16 Personen. `--help` listet alle Karten-IDs und Optionen.
 - **Updates.** Lade das neue Server-Archiv separat herunter und starte daraus dieselbe Version, die die Gäste verwenden.
 
 ## Lizenz

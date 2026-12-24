@@ -327,7 +327,7 @@ impl World {
         s.down_t = 0.0;
         s.equip();
         s.bot.as_mut().unwrap().stand_up(s.pos);
-        if self.cfg.difficulty > 0 {
+        if self.cfg.difficulty > DUMMY {
             self.go_home(i); // inzwischen kann dort ein anderer stehen
         }
     }
@@ -466,7 +466,7 @@ impl World {
             let steady = if self.soldiers[i].class == Class::Sniper { 0.5 } else { 0.0 };
             let reaction = skill(self.cfg.difficulty).reaction + steady + self.rng.range(0.0, 0.3);
             // Die Hälfte geht Sensormeldungen nach, die anderen halten den Posten.
-            let hint = if seen.is_none() && id % 2 == 0 && self.cfg.difficulty > 0 { self.sensed(i) } else { None };
+            let hint = if seen.is_none() && id % 2 == 0 && self.cfg.difficulty > DUMMY { self.sensed(i) } else { None };
             let point = seen.and_then(|f| self.foe_point(f));
             let wrecked = matches!(self.soldiers[i].bot.as_ref().unwrap().foe, Some(Foe::Vehicle(v)) if !self.vehicles[v].alive);
             let b = self.soldiers[i].bot.as_mut().unwrap();
@@ -744,7 +744,7 @@ impl World {
         let (guard, post) = b.spot;
         let advance = b.goal.urgent() && self.soldiers[i].class != Class::Sniper && point.sub(pos).len_xz() > ADVANCE_MIN
             && (post.0 - pos.x).hypot(post.1 - pos.z) > 3.0 && !self.holds_back(i);
-        let free = self.cfg.difficulty > 0 && b.reaction <= 0.0 && b.pause > 0.24;
+        let free = self.cfg.difficulty > DUMMY && b.reaction <= 0.0 && b.pause > 0.24;
         if free && advance {
             let p = self.nav.next_step(guard, pos);
             self.bot_walk(i, p.x, p.z, 0.1);
@@ -809,7 +809,7 @@ impl World {
         let (target, dist) = self.trace(&shot);
         let end = eye.add(dir.scale(dist));
         self.event(EV_SHOT, id, 1, eye, end);
-        if self.cfg.difficulty == 0 {
+        if self.cfg.difficulty <= PRACTICE {
             self.event(EV_EXPLOSION, id, 0, end, end);
             return;
         }
@@ -828,7 +828,7 @@ impl World {
     fn bot_pace(&self, i: usize) -> f32 {
         let s = &self.soldiers[i];
         let b = s.bot.as_ref().unwrap();
-        if self.cfg.difficulty == 0 {
+        if self.cfg.difficulty == DUMMY {
             return BOT_SPEED;
         }
         let pace = match (b.mode, b.goal) {

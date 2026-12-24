@@ -23,8 +23,8 @@ fn first_objective_lost(w: &mut World) {
 }
 
 #[test]
-fn bots_keep_moving_between_posts_but_stand_still_in_practice_mode() {
-    for (difficulty, moving) in [(0u8, false), (1, true)] {
+fn bots_keep_moving_between_posts_but_dummies_stand_still() {
+    for (difficulty, moving) in [(DUMMY, false), (PRACTICE, true), (NORMAL, true)] {
         let mut w = world(Config { bots: 12, difficulty, rotation: on("coast", false), ..Config::default() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let mut seen: Vec<std::collections::HashSet<usize>> = vec![Default::default(); w.soldiers.len()];
@@ -43,7 +43,7 @@ fn bots_keep_moving_between_posts_but_stand_still_in_practice_mode() {
 
 #[test]
 fn an_attack_calls_a_bot_back_from_its_way_to_the_helicopter() {
-    let mut w = world(Config { bots: 8, difficulty: 1, rotation: on("coast", false), ..Config::default() });
+    let mut w = world(Config { bots: 8, difficulty: NORMAL, rotation: on("coast", false), ..Config::default() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let heli = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_HELI).unwrap();
     let walker = (0..30 * 30).find_map(|_| {
@@ -70,7 +70,7 @@ fn an_attack_calls_a_bot_back_from_its_way_to_the_helicopter() {
 
 #[test]
 fn defenders_enter_the_attacked_circle_but_not_all_at_once() {
-    let mut w = world(Config { bots: 18, difficulty: 1, rotation: on("flusstal", false), ..Config::default() });
+    let mut w = world(Config { bots: 18, difficulty: NORMAL, rotation: on("flusstal", false), ..Config::default() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     w.round.progress[0] = 0.4;
     p.run(&mut w, 20);
@@ -89,7 +89,7 @@ fn defenders_enter_the_attacked_circle_but_not_all_at_once() {
 
 #[test]
 fn three_bots_gather_before_they_storm_a_lost_objective() {
-    let mut w = world(Config { bots: 8, difficulty: 1, ..Config::default() });
+    let mut w = world(Config { bots: 8, difficulty: NORMAL, ..Config::default() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     first_objective_lost(&mut w);
     let o = w.level.objectives[0].clone();
@@ -131,7 +131,7 @@ fn orders_never_strand_a_bot_on_any_map() {
         for (map, back) in runs {
             s.spawn(move || {
                 let id = MAPS[map].id;
-                let mut w = world(Config { bots: 18, difficulty: 1, rotation: on(id, back), ..Config::default() });
+                let mut w = world(Config { bots: 18, difficulty: NORMAL, rotation: on(id, back), ..Config::default() });
                 let mut p = Pilot::join(&mut w, "A", Class::Rifle);
                 if w.level.counterattacks {
                     first_objective_lost(&mut w);
@@ -164,4 +164,26 @@ fn orders_never_strand_a_bot_on_any_map() {
             });
         }
     });
+}
+
+#[test]
+fn practice_bots_fight_for_objectives_but_never_hurt_anyone() {
+    let mut w = world(Config { bots: 18, difficulty: PRACTICE, rotation: on("flusstal", false), ..Config::default() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    stand_on_objective(&mut w, &mut p, 0);
+    let mut defended = false;
+    for _ in 0..30 * 60 {
+        p.run(&mut w, 1);
+        defended |= !squad(&w, Goal::Defend(0)).is_empty();
+        assert_eq!(p.me(&w).hp, 100.0);
+    }
+    assert!(defended, "niemand verteidigt");
+    // Auch Überfahren zählt als Schaden durch Bots.
+    let (me, bot) = (p.i(&w), w.soldiers.iter().position(|s| s.bot.is_some()).unwrap());
+    let (id, at) = (w.soldiers[bot].id, w.soldiers[me].pos);
+    w.damage_soldier(me, 500.0, id, at, at);
+    assert_eq!(p.me(&w).hp, 100.0);
+    w.cfg.difficulty = EASY;
+    w.damage_soldier(me, 500.0, id, at, at);
+    assert!(!p.me(&w).alive);
 }

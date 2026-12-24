@@ -32,11 +32,12 @@ Kein Account, keine Cloud, Beitritt per LAN-IP.
 - Aufträge (`server/src/sim/goals.rs`), zweimal pro Sekunde zentral verteilt: Ziel verteidigen >
   Ziel zurückerobern > Fahrzeug holen > Position beziehen. Wichtigeres unterbricht, Erledigtes
   führt zum nächsten Auftrag. Rückeroberung in Trupps zu dritt: sammeln, dann gemeinsam stürmen.
-  Verteidiger kommen nach Zahl der Angreifer, nicht alle. Im Übungsmodus (0) bleiben alle auf Posten.
+  Verteidiger kommen nach Zahl der Angreifer, nicht alle. Dummys (0) bleiben auf Posten.
 - Navigation: A* auf 2-m-Gitter, Pfade gecacht, höchstens wenige A*-Läufe pro Tick.
   Wahrnehmung gestaffelt mit ca. 5 Hz.
 - Verständlichkeit: sichtbares „!“ bei Alarm, Tracer, Richtungsanzeige bei Treffern.
-- `--bots 0..48`, `--difficulty 0..3` (0 = schießen ohne Schaden, für Tests).
+- `--bots 0..48`, `--difficulty 0..5`: 0 Dummys (stehen, kein Schaden, für Tests), 1 Übung
+  (volle KI, kein Schaden, keine Gegenangriffe), 2 einfach, 3 normal, 4 schwer, 5 extrem.
 
 ## Runde
 - Landungszone (Meer/Strand) → Ziel A (Strandstellung) → B (Dorf) → C (Höhenbatterie), nacheinander.

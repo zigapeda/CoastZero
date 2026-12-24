@@ -118,16 +118,16 @@ run() {
 		client wechsel-a wechsel rifle Anna || status=1
 		stop_server; show "$OUT/wechsel-a.log" ;;
 	heal)
-		start_server heal --bots 1 --difficulty 1
+		start_server heal --bots 1 --difficulty 3
 		pair heal heal_medic medic heal_rifle rifle || status=1
 		stop_server; show "$OUT/heal-a.log" "$OUT/heal-b.log" ;;
 	revive)
-		start_server revive --bots 1 --difficulty 1
+		start_server revive --bots 1 --difficulty 3
 		pair revive revive_medic medic revive_down rifle || status=1
 		stop_server; show "$OUT/revive-a.log" "$OUT/revive-b.log" ;;
 	death)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
-		start_server death --bots 14 --difficulty 2
+		start_server death --bots 14 --difficulty 4
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=death >"$OUT/death.log" 2>&1 || status=1
 		stop_server; show "$OUT/death.log" ;;
 	selbst)
@@ -138,7 +138,7 @@ run() {
 			stop_server; show "$OUT/selbst-$map.log"
 		done ;;
 	defeat)
-		start_server defeat --bots 14 --difficulty 2 --tickets 0
+		start_server defeat --bots 14 --difficulty 4 --tickets 0
 		client defeat-a defeat rifle Anna || status=1
 		stop_server; show "$OUT/defeat-a.log" ;;
 	input)

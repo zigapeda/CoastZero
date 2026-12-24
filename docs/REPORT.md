@@ -20,7 +20,7 @@ Alle vier sind spielbar (Ein-/Aussteigen und Steuerung in Regeltests und mit ech
 - **Zwei Godot-Clients in einer Runde** (`tools/e2e.sh`, Projekt, exportierte macOS-App und
   Windows-Datenpaket auf macOS): gegenseitige Sicht, Panzer, Boot, Hubschrauber, Flugzeug, drei Ziele,
   Sieg, Niederlage, Neustart, Teamheilung. Ein Lauf mit 5 % Verlust + 40 ms Jitter und einer mit
-  Bot-Schaden (Schwierigkeit 1) bestanden ebenfalls (nur Projektstand).
+  Bot-Schaden (Schwierigkeit Normal) bestanden ebenfalls (nur Projektstand).
 - **Zielfernrohr, Tastatur, Maus:** eingespeiste Eingabeereignisse (`tools/e2e.sh input`, Projektstand).
 - **Darstellung:** Screenshots aus Fensterläufen (`build/shots/`).
 
@@ -59,8 +59,8 @@ Das Maximum ist ein einzelner Ausreißer; die Ursache wurde nicht untersucht.
 - Kein Ton. Keine Animationen außer Beinschwung, Rotor und Propeller.
 - Kein Springen; Quader sind nicht begehbar. Zu Fuß läuft man durch Fahrzeuge hindurch.
 - Keine LAN-Suche (IP eingeben).
-- Balance: Ohne zu schießen durch den mittleren Durchlass zu laufen, ist auf Schwierigkeit 1
-  tödlich. Für einen entspannten ersten Versuch `--difficulty 0`.
+- Balance: Ohne zu schießen durch den mittleren Durchlass zu laufen, ist auf Schwierigkeit Normal
+  tödlich. Für einen entspannten ersten Versuch `--difficulty 1`.
 
 ## Beratung durch Claude Opus 5.6
 

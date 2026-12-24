@@ -47,7 +47,7 @@ func _run() -> void:
 	sent.clear()
 	fixed.host_requested.connect(func(rotation: String, mode: String, bots: int, difficulty: int) -> void: sent.append_array([rotation, mode, bots, difficulty]))
 	fixed._host.pressed.emit()
-	_expect(str(sent), str(["coast:front:both,silo:back:once", "ordered", 3, 1]))
+	_expect(str(sent), str(["coast:front:both,silo:back:once", "ordered", 3, 3]))
 	if not _failed:
 		print("ok   Mapreihenfolge im Hostmenü")
 	quit(1 if _failed else 0)

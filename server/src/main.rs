@@ -28,7 +28,8 @@ const HELP: &str = "Coast Zero – LAN-Server
                      und sinkt mit den Spielern, höchstens 48 insgesamt
   --bots N           stattdessen eine feste Zahl 0..48, egal wie viele mitspielen
   --max-players N    1..16 (Standard 8)
-  --difficulty N     0 = Bots ohne Schaden, 1 = normal, 2 = schwer, 3 = extrem
+  --difficulty N     0 = Dummys (stehen, kein Schaden), 1 = Übung (volle KI, kein Schaden),
+                     2 = einfach, 3 = normal, 4 = schwer, 5 = extrem
                      (Standard 1)
   --tickets N        gemeinsamer Nachschub; +10 je weiterer Person (Standard 30)
   --time-limit S     Rundenzeit in Sekunden (Standard 1200)

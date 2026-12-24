@@ -10,7 +10,8 @@ const LIST_HEIGHT := 112.0
 const DEFAULT_BOTS := 3
 const MAX_BOTS_PER_PLAYER := 12
 ## Reihenfolge wie `--difficulty` des Servers.
-const DIFFICULTIES := ["Übung (kein Schaden)", "Normal", "Schwer", "Extrem"]
+const DIFFICULTIES := ["Dummys (stehen, kein Schaden)", "Übung (kein Schaden)", "Einfach", "Normal", "Schwer", "Extrem"]
+const DEFAULT_DIFFICULTY := 3
 
 var _rows := VBoxContainer.new()
 var _mode := OptionButton.new()
@@ -19,7 +20,7 @@ var _difficulty := OptionButton.new()
 var _host := Button.new()
 
 
-func _init(rotation := "", mode := "ordered", bots_per_player := DEFAULT_BOTS, difficulty := 1) -> void:
+func _init(rotation := "", mode := "ordered", bots_per_player := DEFAULT_BOTS, difficulty := DEFAULT_DIFFICULTY) -> void:
 	var head := HBoxContainer.new()
 	add_child(head)
 	var title := Label.new()
@@ -50,7 +51,7 @@ func _init(rotation := "", mode := "ordered", bots_per_player := DEFAULT_BOTS, d
 	for level: String in DIFFICULTIES:
 		_difficulty.add_item(level)
 	_difficulty.select(clampi(difficulty, 0, DIFFICULTIES.size() - 1))
-	_difficulty.tooltip_text = "Schwierigkeit: Reaktion, Treffsicherheit und Schaden der Bots"
+	_difficulty.tooltip_text = "Schwierigkeit: Reaktion, Treffsicherheit und Schaden der Bots.\nDummys bleiben auf ihren Posten, in der Übung spielen die Bots normal, aber ohne Schaden."
 	_difficulty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	defence.add_child(_difficulty)
 

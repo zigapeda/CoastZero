@@ -26,9 +26,9 @@ pub struct Limits {
 
 pub fn limits(difficulty: u8) -> Limits {
     match difficulty {
-        0 => Limits { total: 12, frag: 2, smoke: 2, claymore: 4, sensor: 2, ammo: 1 },
-        1 => Limits { total: 18, frag: 3, smoke: 3, claymore: 5, sensor: 3, ammo: 2 },
-        2 => Limits { total: 26, frag: 4, smoke: 4, claymore: 7, sensor: 4, ammo: 3 },
+        DUMMY | PRACTICE | EASY => Limits { total: 12, frag: 2, smoke: 2, claymore: 4, sensor: 2, ammo: 1 },
+        NORMAL => Limits { total: 18, frag: 3, smoke: 3, claymore: 5, sensor: 3, ammo: 2 },
+        HARD => Limits { total: 26, frag: 4, smoke: 4, claymore: 7, sensor: 4, ammo: 3 },
         _ => Limits { total: 32, frag: 6, smoke: 6, claymore: 8, sensor: 5, ammo: 3 },
     }
 }
@@ -51,12 +51,12 @@ pub struct Skill {
     pub heal_pause: f32,
 }
 
-/// 0 Übung, 1 normal, 2 schwer, 3 extrem.
 pub fn skill(difficulty: u8) -> Skill {
     match difficulty {
-        0 => Skill { reaction: 0.8, spread: 0.04, bullet: 0.0, vehicle: 0.0, gadget: 0.0, flak: 0.001, gadget_pause: 12.0, heal_pause: 16.0 },
-        1 => Skill { reaction: 0.8, spread: 0.04, bullet: 7.0, vehicle: 0.28, gadget: 0.45, flak: 22.0, gadget_pause: 12.0, heal_pause: 16.0 },
-        2 => Skill { reaction: 0.4, spread: 0.025, bullet: 11.0, vehicle: 0.45, gadget: 0.65, flak: 35.0, gadget_pause: 8.0, heal_pause: 11.0 },
+        DUMMY | PRACTICE => Skill { reaction: 0.8, spread: 0.04, bullet: 0.0, vehicle: 0.0, gadget: 0.0, flak: 0.001, gadget_pause: 12.0, heal_pause: 16.0 },
+        EASY => Skill { reaction: 1.1, spread: 0.055, bullet: 4.0, vehicle: 0.16, gadget: 0.25, flak: 12.0, gadget_pause: 16.0, heal_pause: 20.0 },
+        NORMAL => Skill { reaction: 0.8, spread: 0.04, bullet: 7.0, vehicle: 0.28, gadget: 0.45, flak: 22.0, gadget_pause: 12.0, heal_pause: 16.0 },
+        HARD => Skill { reaction: 0.4, spread: 0.025, bullet: 11.0, vehicle: 0.45, gadget: 0.65, flak: 35.0, gadget_pause: 8.0, heal_pause: 11.0 },
         _ => Skill { reaction: 0.25, spread: 0.018, bullet: 15.0, vehicle: 0.6, gadget: 0.85, flak: 45.0, gadget_pause: 5.0, heal_pause: HEAL_COOLDOWN },
     }
 }

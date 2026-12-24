@@ -29,7 +29,14 @@ pub const MAX_HUMANS: usize = 16;
 pub const MAX_BOTS: usize = 48;
 /// Standardverhältnis, damit weitere Menschen die Runde nicht leichter machen.
 pub const BOTS_PER_PLAYER: usize = 3;
-pub const MAX_DIFFICULTY: u8 = 3;
+/// Schwierigkeitsgrade: Attrappen bleiben auf ihren Posten, in der Übung spielt die volle KI ohne Schaden.
+pub const DUMMY: u8 = 0;
+pub const PRACTICE: u8 = 1;
+pub const EASY: u8 = 2;
+pub const NORMAL: u8 = 3;
+pub const HARD: u8 = 4;
+pub const EXTREME: u8 = 5;
+pub const MAX_DIFFICULTY: u8 = EXTREME;
 /// Gefallene Bots kommen frühestens danach zurück; so lange kann ein Bot-Sanitäter sie retten.
 pub const BOT_DOWN_SECS: f32 = 12.0;
 pub const FIRST_BOT_ID: u8 = 32;
@@ -87,7 +94,7 @@ impl Default for Config {
             bots: 18,
             bots_per_player: None,
             max_players: 8,
-            difficulty: 1,
+            difficulty: NORMAL,
             tickets: 30,
             time_limit_s: 20 * 60,
             capture_secs: 12.0,
