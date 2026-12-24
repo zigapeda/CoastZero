@@ -180,7 +180,7 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 		var ray := game.aim_ray()
 		var origin: Vector3 = ray[0]
 		var dir: Vector3 = ray[1]
-		var p := _screen(c, origin + dir * 60.0)
+		var p := _screen(c, origin + dir * game.aim_range)
 		if p == Vector2.INF:
 			return
 		at = p
