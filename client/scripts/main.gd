@@ -7,6 +7,8 @@ const HostedServer = preload("res://scripts/hosted_server.gd")
 const HostMenu = preload("res://scripts/host_menu.gd")
 const Music = preload("res://scripts/music.gd")
 const LicenseDialog = preload("res://scripts/license_dialog.gd")
+const KeepBox = preload("res://scripts/keep_box.gd")
+const Seal = preload("res://scripts/seal.gd")
 const SETTINGS := "user://settings.cfg"
 
 var _options := {}
@@ -21,6 +23,14 @@ var _game: Game
 var _browser: LanBrowser
 var _hosted := HostedServer.new()
 var _starting_host := false
+## Siegel eingegebener Serverpasswörter je Adresse, nur bis zum Beenden.
+var _seals := {}
+var _forget := Button.new()
+var _password_dialog := ConfirmationDialog.new()
+var _password := LineEdit.new()
+var _keep := KeepBox.new("diesem Server beitreten.")
+var _password_address := ""
+var _password_key := ""
 
 
 func _ready() -> void:
@@ -139,6 +149,15 @@ func _build_menu() -> void:
 	license_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	license_button.pressed.connect(func() -> void: licenses.popup_centered_clamped(Vector2i(850, 580)))
 	actions.add_child(license_button)
+	_forget.text = "Gemerkte Passwörter löschen"
+	_forget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_forget.disabled = not Seal.any_stored()
+	_forget.pressed.connect(func() -> void:
+		Seal.forget_all()
+		_seals.clear()
+		_forget.disabled = not Seal.any_stored()
+		_message.text = "Passwörter konnten nicht gelöscht werden." if Seal.any_stored() else "Gemerkte Passwörter gelöscht.")
+	actions.add_child(_forget)
 	var quit := Button.new()
 	quit.text = "Beenden"
 	quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -147,6 +166,7 @@ func _build_menu() -> void:
 	column.add_child(preload("res://scripts/update_menu.gd").new())
 
 	_build_multiplayer(columns, config)
+	_build_password_dialog()
 	_message = Label.new()
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.add_theme_color_override("font_color", Color(1.0, 0.7, 0.5))
@@ -161,6 +181,35 @@ func _build_menu() -> void:
 	if not _scripted() and not _options.has("connect"):
 		_browser.set_active(true)
 		_music.play()
+
+
+func _build_password_dialog() -> void:
+	_password.secret = true
+	_password.max_length = Net.MAX_PASSWORD
+	_password.custom_minimum_size.x = 320
+	_password_dialog.ok_button_text = "Beitreten"
+	_password_dialog.cancel_button_text = "Abbrechen"
+	var fields := VBoxContainer.new()
+	fields.add_child(_password)
+	fields.add_child(_keep)
+	_password_dialog.add_child(fields)
+	_password_dialog.register_text_enter(_password)
+	_password_dialog.confirmed.connect(func() -> void:
+		if not _password.text.is_empty():
+			_seals[_password_key] = Seal.create(_password.text, Seal.JOIN, _keep.button_pressed)
+		# Gemerkt hat sich die Adresse schon der erste Versuch.
+		_connect_to(_password_address, false))
+	_menu.add_child(_password_dialog)
+
+
+func _ask_password(address: String, key: String, title: String) -> void:
+	_password_address = address
+	_password_key = key
+	_keep.button_pressed = true
+	_password.clear()
+	_password_dialog.title = title
+	_password_dialog.popup_centered()
+	_password.grab_focus()
 
 
 func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
@@ -188,7 +237,7 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 
 	var host := HostMenu.new(config.get_value("host", "rotation", ""), config.get_value("host", "mode", "ordered"),
 			config.get_value("host", "bots_per_player", HostMenu.DEFAULT_BOTS), config.get_value("host", "difficulty", 1))
-	host.host_requested.connect(func(rotation: String, mode: String, bots_per_player: int, difficulty: int) -> void:
+	host.host_requested.connect(func(rotation: String, mode: String, bots_per_player: int, difficulty: int, password: String, admin_password: String) -> void:
 		var saved := ConfigFile.new()
 		saved.load(SETTINGS)
 		saved.set_value("host", "rotation", rotation)
@@ -197,17 +246,21 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 		saved.set_value("host", "difficulty", difficulty)
 		saved.save(SETTINGS)
 		host.set_busy(true)
-		await _start_host(rotation, mode, bots_per_player, difficulty)
+		await _start_host(rotation, mode, bots_per_player, difficulty, password, admin_password)
 		host.set_busy(false))
 	column.add_child(host)
 
 
 ## rotation: eine Map oder die ganze Mapreihenfolge, wie sie `--map` des Servers erwartet.
-func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEFAULT_BOTS, difficulty := 1) -> void:
+func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEFAULT_BOTS, difficulty := 1, password := "", admin_password := "") -> void:
 	if _game != null or _starting_host:
 		return
+	for secret: String in [password, admin_password]:
+		if secret.to_utf8_buffer().size() > Net.MAX_PASSWORD:
+			_message.text = "Das Passwort ist zu lang."
+			return
 	var port := LanBrowser.DEFAULT_PORT
-	var error := _hosted.start(rotation, mode, bots_per_player, difficulty, port)
+	var error := _hosted.start(rotation, mode, bots_per_player, difficulty, port, password, admin_password)
 	if not error.is_empty():
 		_message.text = error
 		return
@@ -220,6 +273,10 @@ func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEF
 	_starting_host = false
 	if _hosted.running() and _hosted.is_ready():
 		_connect_to("127.0.0.1", false)
+		# Der Host tippt seine Passwörter beim Start ein, gemerkt wird davon nichts.
+		_game.seal_address = ""
+		_game.join_seal = null if password.is_empty() else Seal.create(password, Seal.JOIN)
+		_game.admin_seal = null if admin_password.is_empty() else Seal.create(admin_password, Seal.ADMIN)
 	else:
 		_hosted.stop()
 		_message.text = "Serverstart fehlgeschlagen. Prüfe, ob UDP-Port %d bereits belegt ist." % port
@@ -294,6 +351,16 @@ func _connect_to(address: String, remember_address := true) -> void:
 	_game = Game.new()
 	_game.host = host
 	_game.port = port
+	_game.address = address
+	if _options.has("password"):
+		_game.join_seal = Seal.create(_options.password, Seal.JOIN)
+	if _options.has("admin-password"):
+		_game.admin_seal = Seal.create(_options["admin-password"], Seal.ADMIN)
+	if not _scripted() and _game.join_seal == null and _game.admin_seal == null:
+		var key := "%s:%d" % [host.to_lower(), port]
+		_game.seal_address = key
+		_game.join_seal = _seals[key] if _seals.has(key) else Seal.recall(key, Seal.JOIN)
+		_game.admin_seal = Seal.recall(key, Seal.ADMIN)
 	_game.player_name = _options.get("name", _name.text)
 	var classes := {"rifle": 0, "sniper": 1, "medic": 2, "engineer": 3}
 	_game.wanted_class = classes.get(_options.get("class", ""), _class.selected)
@@ -317,6 +384,10 @@ func _connect_to(address: String, remember_address := true) -> void:
 
 
 func _on_left(reason: String) -> void:
+	var address := _game.address
+	var password_needed := _game.password_needed
+	var key := _game.seal_address
+	var seal := _game.join_seal
 	_game.queue_free()
 	_game = null
 	_hosted.stop()
@@ -325,6 +396,13 @@ func _on_left(reason: String) -> void:
 		_browser.set_active(true)
 		_music.play()
 	_message.text = reason
+	_forget.disabled = not Seal.any_stored()
 	if _options.has("autopilot") and not reason.is_empty():
 		print("CHECK FAIL Verbindung: ", reason)
 		get_tree().quit(1)
+	elif password_needed and not _scripted():
+		_seals.erase(key)
+		var title := "Der Server verlangt ein Passwort"
+		if seal != null:
+			title = "Gemerktes Passwort passt nicht mehr" if seal.stored else "Falsches Passwort – noch einmal"
+		_ask_password(address, key, title)

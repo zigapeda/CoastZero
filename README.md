@@ -9,6 +9,7 @@ Wählt zwischen Schütze, Scharfschütze, Sanitäter und Mechaniker. Je nach Kar
 Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Archiv für macOS, Windows x64 oder Linux x64 herunter. Entpacke es vollständig und starte das Spiel. Alle verwenden dieselbe Version.
 
 - **Hosten.** Wähle im Hauptmenü Karten, Modus und Schwierigkeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt. Fragt die Windows-Firewall beim ersten Mal nach `cz-server.exe`, wähle **Zugriff zulassen**. Die Freigabe gilt auch nach Updates.
+- **Passwort und Verwaltung.** Beide Passwortfelder beim Hosten sind freiwillig. Mit Serverpasswort kommt nur herein, wer es kennt. Mit Adminpasswort gibt es im Spiel unter **Esc → Serververwaltung** Knöpfe zum Hinauswerfen und Sperren von Spielern, für Mapwechsel und Rundenneustart sowie für Zahl und Schwierigkeit der Bots. Der Host ist sofort angemeldet, andere melden sich dort mit dem Adminpasswort an. Ohne Adminpasswort fehlt die Verwaltung. Mit **Auf diesem Gerät merken** musst du ein Passwort je Server-IP nur einmal eingeben. Gespeichert wird nicht das Passwort, sondern ein daraus berechnetes Siegel nur für diesen Server; **Gemerkte Passwörter löschen** im Startmenü entfernt alle.
 - **Beitreten.** Wähle den Server in der LAN-Liste oder gib unter **Direkt beitreten** seine IP-Adresse oder seinen Hostnamen ein, zum Beispiel `192.168.1.20:47800`.
 
 Im LAN kannst du offline und ohne Konto spielen. Die Grundsteuerung steht im Hauptmenü.
@@ -36,6 +37,7 @@ Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.
 - **Karten und Modus.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. Standard ist `front:both`. Mit `--mode free` können alle Ziele gleichzeitig angegriffen werden, sofern alle gewählten Karten den Modus unterstützen.
 - **Verbindung.** Gib eingehenden UDP-Verkehr für Port 47800 in der Server-Firewall frei. Die Gäste treten über die LAN-Liste oder die im Terminal ausgegebene Verbindungsadresse bei. Bei einem abweichenden `--port` geben sie den Port beim Direktbeitritt mit an oder stellen den LAN-Suchport darauf ein.
 - **Einstellungen.** `--difficulty 0` startet den Übungsmodus, `1` ist Normal, `2` Schwer und `3` Extrem. Mit `--bots-per-player` stellst du die Zahl der Bots pro Person ein (Standard 3). `--max-players` erlaubt bis zu 16 Personen. `--help` listet alle Karten-IDs und Optionen.
+- **Passwörter.** `--password` verlangt ein Passwort zum Beitreten, `--admin-password` schaltet die Serververwaltung im Client frei. Damit sie nicht in der Prozessliste stehen, kannst du sie stattdessen als `COASTZERO_PASSWORD` und `COASTZERO_ADMIN_PASSWORD` in die Umgebung setzen. Übertragen werden sie nie, nur ein einmaliger Nachweis (HMAC-SHA256). Wer im Netz mitliest, kann kurze Passwörter damit trotzdem durchprobieren, nimm also lange und keine, die du anderswo benutzt.
 - **Updates.** Lade das neue Server-Archiv separat herunter und starte daraus dieselbe Version, die die Gäste verwenden.
 
 ## Lizenz

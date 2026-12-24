@@ -1,14 +1,40 @@
 //! UDP-Schleife: ein Thread, fester Takt, Messwerte.
 
 use std::io::{self, Write as _};
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::auth::{self, Challenge, Id, Proof, PROOF_BYTES};
+use crate::level::MAPS;
 use crate::math::Rng;
 use crate::proto::*;
-use crate::sim::{Class, Config, World, DT, TICK_RATE};
+use crate::rotation::Leg;
+use crate::sim::{Class, Config, World, DT, MAX_BOTS, MAX_DIFFICULTY, TICK_RATE};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// So lange bleibt eine Adresse nach einem falschen Passwort ungehört, damit niemand Passwörter durchprobiert.
+/// Der Client wiederholt seine Pakete, ein richtiger zweiter Versuch kommt also von selbst durch.
+const PASSWORD_PAUSE: Duration = Duration::from_secs(1);
+
+/// So lange gilt eine Challenge; der Client gibt nach 6 s auf.
+const CHALLENGE_TTL: Duration = Duration::from_secs(10);
+/// Mehr offene Beitritte merkt sich der Server nicht, die ältesten verfallen.
+const MAX_ASKED: usize = 256;
+
+/// Grundschlüssel der Passwörter. None bedeutet: ohne Passwort beitreten bzw. keine Verwaltung über den Client.
+#[derive(Clone, Default)]
+pub struct Access {
+    pub join: Option<Proof>,
+    pub admin: Option<Proof>,
+}
+
+impl Access {
+    /// Leer bedeutet: kein Passwort. Rechnet je Passwort einen Sekundenbruchteil.
+    pub fn new(password: &str, admin_password: &str) -> Access {
+        let key = |text: &str| (!text.is_empty()).then(|| auth::base_key(text));
+        Access { join: key(password), admin: key(admin_password) }
+    }
+}
 
 #[derive(Clone, Default)]
 pub struct NetSim {
@@ -24,6 +50,29 @@ struct Session {
     addr: SocketAddr,
     player: u8,
     seen: Instant,
+    /// Siegel, mit dem sich der Spieler als Admin angemeldet hat.
+    admin: Option<Proof>,
+    /// Bindet die Nachweise der Adminbefehle an diese Sitzung.
+    challenge: Challenge,
+    /// Nummer und Ergebnis des letzten ausgeführten Adminbefehls.
+    admin_ack: (u32, u8),
+}
+
+/// Beitritt, der noch das Passwort nachweisen muss.
+struct Asked {
+    addr: SocketAddr,
+    nonce: u32,
+    challenge: Challenge,
+    at: Instant,
+}
+
+/// Entfernte Sitzung, deren Client es vielleicht noch nicht weiß.
+struct Removed {
+    token: u32,
+    nonce: u32,
+    addr: SocketAddr,
+    reason: u8,
+    at: Instant,
 }
 
 #[derive(Default)]
@@ -38,7 +87,13 @@ struct Stats {
 pub struct Server {
     socket: UdpSocket,
     pub world: World,
+    pub access: Access,
     sessions: Vec<Session>,
+    removed: Vec<Removed>,
+    banned: Vec<IpAddr>,
+    asked: Vec<Asked>,
+    /// Letzter falscher Passwortversuch je Adresse.
+    misses: Vec<(IpAddr, Instant)>,
     rng: Rng,
     netsim: NetSim,
     delayed: Vec<(Instant, SocketAddr, Vec<u8>)>,
@@ -55,7 +110,12 @@ impl Server {
         Ok(Server {
             socket,
             world: World::new(cfg),
+            access: Access::default(),
             sessions: vec![],
+            removed: vec![],
+            banned: vec![],
+            asked: vec![],
+            misses: vec![],
             rng: Rng::new(seed),
             netsim,
             delayed: vec![],
@@ -147,7 +207,7 @@ impl Server {
                 reply.u32(nonce);
                 reply.u8(self.sessions.len() as u8);
                 reply.u8(self.world.cfg.max_players as u8);
-                reply.u8(u8::from(self.world.cfg.free_order));
+                reply.u8(u8::from(self.world.round.free_order) | u8::from(self.access.join.is_some()) << 1);
                 reply.str(self.world.leg().id());
                 if reply.0.len() <= DISCOVER_BYTES {
                     self.send(addr, &reply.0);
@@ -161,6 +221,18 @@ impl Server {
                         self.welcome(addr, nonce, token, player);
                         return;
                     }
+                }
+                if self.banned.contains(&addr.ip()) {
+                    self.reject(addr, nonce, REJECT_BANNED);
+                    return;
+                }
+                if let Some(base) = self.access.join {
+                    let proof = r.bytes().and_then(|challenge| Some((challenge, r.bytes()?, r.bytes()?)));
+                    if !self.may_join(&base, addr, nonce, proof) {
+                        return;
+                    }
+                }
+                if let Some(s) = self.sessions.iter().find(|s| s.addr == addr) {
                     // Neuer Start vom selben Port: alte Sitzung ablösen.
                     let old = s.player;
                     self.drop_player(old, "ersetzt");
@@ -171,13 +243,19 @@ impl Server {
                     return;
                 };
                 let token = (self.rng.next_u64() >> 16) as u32 | 1;
-                self.sessions.push(Session { token, nonce, addr, player, seen: Instant::now() });
+                self.sessions.push(Session { token, nonce, addr, player, seen: Instant::now(), admin: None, challenge: auth::challenge(), admin_ack: (0, ADMIN_OK) });
                 self.log(&format!("+ Spieler {player} '{name}' von {addr} ({} verbunden)", self.sessions.len()));
                 self.welcome(addr, nonce, token, player);
             }
             INPUT => {
                 let (Some(token), Some(count)) = (r.u32(), r.u8()) else { return };
-                let Some(s) = self.sessions.iter_mut().find(|s| s.token == token && s.addr == addr) else { return };
+                let Some(s) = self.sessions.iter_mut().find(|s| s.token == token && s.addr == addr) else {
+                    // Ging die erste Nachricht verloren, erfährt der Client es hier.
+                    if let Some((nonce, reason)) = self.removed.iter().find(|k| k.token == token && k.addr == addr).map(|k| (k.nonce, k.reason)) {
+                        self.reject(addr, nonce, reason);
+                    }
+                    return;
+                };
                 s.seen = Instant::now();
                 let player = s.player;
                 for _ in 0..(count as usize).min(MAX_CMDS) {
@@ -192,8 +270,189 @@ impl Server {
                     self.drop_player(player, "abgemeldet");
                 }
             }
+            ADMIN => {
+                let (Some(token), Some(number), Some(action)) = (r.u32(), r.u32(), r.u8()) else { return };
+                let Some(i) = self.sessions.iter().position(|s| s.token == token && s.addr == addr) else { return };
+                // Wiederholte Pakete führen nichts doppelt aus, bekommen aber die Antwort noch einmal.
+                if number > self.sessions[i].admin_ack.0 {
+                    // Erst der Nachweis, dann die Nummer: Sonst könnte eine Fälschung Nummern verbrauchen und
+                    // die echten Befehle blockieren.
+                    let seal = self.proven_seal(i, action, data);
+                    if self.sessions[i].admin.is_none() {
+                        // Andere Befehle verraten nicht, ob ihr Nachweis stimmt, sonst ließe sich damit ohne Pause raten.
+                        if action != ADMIN_LOGIN {
+                            return self.send_admin_state(addr, Some((number, ADMIN_DENIED)));
+                        }
+                        if self.access.admin.is_none() {
+                            return self.send_admin_state(addr, Some((number, ADMIN_WRONG_PASSWORD)));
+                        }
+                        match self.judge(addr, seal.is_some(), "Adminpasswort") {
+                            Some(true) => {}
+                            Some(false) => return self.send_admin_state(addr, Some((number, ADMIN_WRONG_PASSWORD))),
+                            None => return,
+                        }
+                        self.sessions[i].admin = seal;
+                        self.log(&format!("! Spieler {} ist jetzt Admin", self.sessions[i].player));
+                    } else if seal.is_none() {
+                        return;
+                    }
+                    let result = self.admin(i, action, &mut r);
+                    // Ein Kick kann die Liste verschieben.
+                    if let Some(s) = self.sessions.iter_mut().find(|s| s.token == token) {
+                        s.admin_ack = (number, result);
+                    }
+                }
+                self.send_admin_state(addr, None);
+            }
             _ => {}
         }
+    }
+
+    /// Prüft den Nachweis eines Beitritts und antwortet selbst, wenn er fehlt oder nicht stimmt.
+    fn may_join(&mut self, base: &Proof, addr: SocketAddr, nonce: u32, proof: Option<(Challenge, Id, Proof)>) -> bool {
+        self.asked.retain(|a| a.at.elapsed() < CHALLENGE_TTL);
+        let open = self.asked.iter().position(|a| a.addr == addr && a.nonce == nonce);
+        // Eine verfallene oder fremde Challenge ist kein falsches Passwort, der Client bekommt eine neue.
+        if let (Some(i), Some((challenge, id, given))) = (open, proof) {
+            if challenge == self.asked[i].challenge {
+                let right = auth::same(&given, &auth::proof(&auth::seal(base, auth::JOIN, &id), nonce, &challenge, &[]));
+                let Some(right) = self.judge(addr, right, "Passwort") else { return false };
+                // Jede Challenge gilt nur für einen Versuch.
+                self.asked.remove(i);
+                if !right {
+                    self.reject(addr, nonce, REJECT_PASSWORD);
+                }
+                return right;
+            }
+        }
+        let challenge = open.map_or_else(auth::challenge, |i| self.asked[i].challenge);
+        if open.is_none() {
+            if self.asked.len() >= MAX_ASKED {
+                self.asked.remove(0);
+            }
+            self.asked.push(Asked { addr, nonce, challenge, at: Instant::now() });
+        }
+        let mut w = Writer::packet(CHALLENGE);
+        w.u32(nonce);
+        w.0.extend_from_slice(&challenge);
+        self.send(addr, &w.0);
+        false
+    }
+
+    /// Wertet einen Passwortversuch. None: Die Adresse muss nach einem Fehlversuch noch warten.
+    fn judge(&mut self, addr: SocketAddr, right: bool, what: &str) -> Option<bool> {
+        self.misses.retain(|m| m.1.elapsed() < PASSWORD_PAUSE);
+        if self.misses.iter().any(|m| m.0 == addr.ip()) {
+            return None;
+        }
+        if !right {
+            self.misses.push((addr.ip(), Instant::now()));
+            self.log(&format!("! Falsches {what} von {addr}"));
+        }
+        Some(right)
+    }
+
+    /// Siegel des Absenders, wenn der Nachweis am Paketende stimmt; er deckt alles ab der Befehlsnummer.
+    /// Bei der Anmeldung nennt der Client die Kennung seines Siegels, danach gilt das der Sitzung.
+    fn proven_seal(&self, i: usize, action: u8, data: &[u8]) -> Option<Proof> {
+        let end = data.len().checked_sub(PROOF_BYTES)?;
+        let command = data.get(8..end)?;
+        let s = &self.sessions[i];
+        let seal = match s.admin {
+            Some(seal) => seal,
+            None if action == ADMIN_LOGIN => auth::seal(self.access.admin.as_ref()?, auth::ADMIN, command.get(5..)?.try_into().ok()?),
+            None => return None,
+        };
+        auth::same(&data[end..], &auth::proof(&seal, s.nonce, &s.challenge, command)).then_some(seal)
+    }
+
+    /// Führt einen Befehl mit geprüftem Nachweis aus.
+    fn admin(&mut self, i: usize, action: u8, r: &mut Reader) -> u8 {
+        let (addr, me) = (self.sessions[i].addr, self.sessions[i].player);
+        if action == ADMIN_LOGIN {
+            return ADMIN_OK;
+        }
+        let done = match action {
+            ADMIN_KICK | ADMIN_BAN => self.expel(r.u8(), action == ADMIN_BAN, addr, me),
+            ADMIN_UNBAN_ALL => {
+                self.banned.clear();
+                Some("hebt alle Sperren auf".to_string())
+            }
+            ADMIN_MAP => match (r.u8(), r.u8(), r.u8()) {
+                (Some(map), Some(reversed), Some(free)) if (map as usize) < MAPS.len() => {
+                    let leg = Leg { map: map as usize, reversed: reversed != 0 };
+                    self.world.change_map(leg, free != 0);
+                    Some(format!("wechselt zu {} · Start {}", leg.id(), leg.side()))
+                }
+                _ => None,
+            },
+            ADMIN_NEXT => {
+                self.world.next_round();
+                Some(format!("springt weiter zu {} · Start {}", self.world.leg().id(), self.world.leg().side()))
+            }
+            ADMIN_RESTART => {
+                self.world.restart_round();
+                Some("startet die Runde neu".to_string())
+            }
+            ADMIN_DIFFICULTY => r.u8().filter(|v| *v <= MAX_DIFFICULTY).map(|v| {
+                self.world.cfg.difficulty = v;
+                format!("stellt die Schwierigkeit auf {v}")
+            }),
+            ADMIN_BOTS => r.u8().filter(|v| (1..=MAX_BOTS as u8).contains(v)).map(|v| {
+                (self.world.cfg.bots_per_player, self.world.cfg.bots) = (Some(v as usize), MAX_BOTS);
+                format!("stellt {v} Bots je Spieler ein")
+            }),
+            _ => None,
+        };
+        let Some(done) = done else { return ADMIN_INVALID };
+        self.log(&format!("! Admin (Spieler {me}) {done}"));
+        ADMIN_OK
+    }
+
+    /// Wirft einen Spieler hinaus und sperrt auf Wunsch seine Adresse. Sich selbst trifft der Admin damit nie,
+    /// auch nicht über eine gemeinsame Adresse.
+    fn expel(&mut self, player: Option<u8>, ban: bool, admin: SocketAddr, me: u8) -> Option<String> {
+        let target = self.sessions.iter().find(|s| Some(s.player) == player && s.player != me)?;
+        let (player, ip) = (target.player, target.addr.ip());
+        if ban && ip == admin.ip() {
+            return None;
+        }
+        let reason = if ban { REJECT_BANNED } else { REJECT_KICKED };
+        self.removed.retain(|k| k.at.elapsed() < TIMEOUT * 2);
+        let gone: Vec<Removed> = self
+            .sessions
+            .iter()
+            .filter(|s| s.player == player || (ban && s.addr.ip() == ip))
+            .map(|s| Removed { token: s.token, nonce: s.nonce, addr: s.addr, reason, at: Instant::now() })
+            .collect();
+        for k in gone {
+            self.reject(k.addr, k.nonce, reason);
+            if let Some(p) = self.sessions.iter().find(|s| s.token == k.token).map(|s| s.player) {
+                self.drop_player(p, if ban { "gesperrt" } else { "hinausgeworfen" });
+            }
+            self.removed.push(k);
+        }
+        if ban && !self.banned.contains(&ip) {
+            self.banned.push(ip);
+        }
+        Some(if ban { format!("sperrt {ip}") } else { format!("wirft Spieler {player} hinaus") })
+    }
+
+    /// `refused`: Nummer und Grund eines abgelehnten Befehls, der seine Nummer nicht verbraucht.
+    fn send_admin_state(&mut self, addr: SocketAddr, refused: Option<(u32, u8)>) {
+        let Some(s) = self.sessions.iter().find(|s| s.addr == addr) else { return };
+        let mut w = Writer::packet(ADMIN_STATE);
+        let (number, result) = refused.unwrap_or(s.admin_ack);
+        w.u32(number);
+        w.u8(result);
+        w.u8(s.admin.is_some() as u8);
+        // Einstellungen gehen nur Admins etwas an.
+        let cfg = &self.world.cfg;
+        let settings = if s.admin.is_some() { [cfg.difficulty, cfg.bots_per_player.unwrap_or(0) as u8, self.banned.len().min(255) as u8] } else { [0; 3] };
+        for v in settings {
+            w.u8(v);
+        }
+        self.send(addr, &w.0);
     }
 
     fn drop_player(&mut self, player: u8, why: &str) {
@@ -210,6 +469,9 @@ impl Server {
         w.u32(self.world.level.hash);
         w.u8(TICK_RATE as u8);
         w.u8(self.world.leg().reversed as u8);
+        w.u8(self.access.admin.is_some() as u8);
+        let Some(s) = self.sessions.iter().find(|s| s.token == token) else { return };
+        w.0.extend_from_slice(&s.challenge);
         self.send(addr, &w.0);
     }
 
@@ -250,6 +512,10 @@ impl Server {
             }
             if let Some(r) = &roster {
                 self.send(addr, r);
+                // Mehrere Admins sehen so auch die Änderungen der anderen.
+                if self.sessions.iter().any(|s| s.addr == addr && s.admin.is_some()) {
+                    self.send_admin_state(addr, None);
+                }
             }
         }
         if self.stats_every.is_some() {
