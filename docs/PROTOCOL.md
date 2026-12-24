@@ -18,7 +18,12 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 **Kommando** (27 Byte, eines je 30-Hz-Schritt): Nummer u32, Tasten u8, yaw f32, pitch f32,
 dargestellter Server-Tick f32, dann Zähler für Schuss, Einsteigen, Fähigkeit, Nachladen,
 Neustart, gewünschte Klasse, Haltung und Slot (je u8; 0 Hauptwaffe, 1 Pistole, 2/3 Ausrüstung), dann ein Zähler zum Bestätigen des Ausfalls und der gewünschte Einstiegspunkt (0 keiner, 1 Basis, k+2 erobertes Ziel k; mit zweiter Basis ist diese 2 und Ziel k k+3). Haltung enthält den Sprungimpuls (Bit 0)
-und Ducken (Bit 1). Tastenbit 6 bedeutet zu Fuß Zielen, im Hubschrauber Steigen, im Panzer das Turm-MG.
+und Ducken (Bit 1); im Fahrzeug steht in den oberen vier Bits der gewünschte Platz (1 bis 8, 0 keiner). Tastenbit 6 bedeutet zu Fuß Zielen, im Hubschrauber Steigen, im Panzer das Turm-MG.
+
+Ändert sich die gewünschte Klasse bei einem lebenden Spieler, nimmt der Server ihn aus dem Einsatz; er wartet
+wie nach einem bestätigten Ausfall und steigt gegen einen Nachschub neu ein (`switch_class`). Reicht der
+Nachschub nicht auch für alle schon Wartenden, bleibt alles beim Alten. In der ersten halben Sekunde nach dem
+Einstieg gilt eine neue Klasse einmal sofort.
 
 **Keine Zuverlässigkeitsschicht nötig:** Kommandos werden viermal wiederholt. Einmal-Aktionen sind
 Zählerstände, auf deren *Änderung* der Server reagiert; das erste Kommando legt die Basis fest.

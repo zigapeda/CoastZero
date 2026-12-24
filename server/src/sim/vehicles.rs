@@ -93,7 +93,7 @@ const PLANE_TILT: f32 = 0.7;
 const PLANE_ROLL: f32 = 1.6;
 /// Ab dieser Höhe über Grund springt man mit dem Fallschirm ab.
 const CHUTE_MIN: f32 = 2.5;
-const CEILING: f32 = 60.0;
+pub const CEILING: f32 = 60.0;
 const ENTER_REACH: f32 = 2.2;
 /// Turm-MG des Panzers gegen Fußtruppen, unabhängig von der Kanone.
 const MG_INTERVAL: f32 = 0.1;
@@ -584,6 +584,33 @@ impl World {
         self.vehicles[k].seats.iter().flatten().find_map(|id| self.index_of(*id).map(|i| self.soldiers[i].team))
     }
 
+    /// Wechselt auf einen freien Platz im selben Fahrzeug.
+    pub fn change_seat(&mut self, i: usize, seat: usize) {
+        let Some((k, old)) = self.soldiers[i].vehicle else { return };
+        let v = &mut self.vehicles[k];
+        if v.seats.get(seat) != Some(&None) {
+            return;
+        }
+        v.seats[old] = None;
+        v.release(old);
+        v.seats[seat] = Some(self.soldiers[i].id);
+        self.settle(i, k, seat);
+        self.carry_crew(k); // Sonst fiele der nächste Schuss noch vom alten Platz.
+    }
+
+    /// Nach dem Platznehmen: Steuerung zurücksetzen und Haltung einnehmen.
+    fn settle(&mut self, i: usize, k: usize, seat: usize) {
+        let v = &mut self.vehicles[k];
+        v.release(seat);
+        if seat == gunner_seat(v.kind) {
+            v.aim_yaw = v.yaw;
+        }
+        let kind = v.kind;
+        self.soldiers[i].vehicle = Some((k, seat));
+        // Wer sitzt, ist so niedrig wie ein Hockender.
+        self.soldiers[i].crouching = !standing_seat(kind, seat);
+    }
+
     pub fn vacate_seat(&mut self, i: usize) {
         if let Some((v, seat)) = self.soldiers[i].vehicle.take() {
             self.soldiers[i].crouching = false;
@@ -666,16 +693,10 @@ impl World {
         };
         self.vehicles[k].seats[seat] = Some(id);
         self.vehicles[k].idle_t = 0.0;
-        self.vehicles[k].release(seat);
-        if seat == gunner_seat(self.vehicles[k].kind) {
-            self.vehicles[k].aim_yaw = self.vehicles[k].yaw;
-        }
-        self.soldiers[i].vehicle = Some((k, seat));
+        self.settle(i, k, seat);
         self.soldiers[i].vy = 0.0;
         self.soldiers[i].chute = false;
         self.soldiers[i].prone = false;
-        // Wer sitzt, ist so niedrig wie ein Hockender.
-        self.soldiers[i].crouching = !standing_seat(self.vehicles[k].kind, seat);
         true
     }
 
@@ -1420,30 +1441,47 @@ impl World {
         let l = &self.level;
         let ground = l.height(v.pos.x, v.pos.z).max(0.0);
         let grounded = v.pos.y <= ground + 0.3;
+        // Ohne Pilot stürzt er trudelnd ab, bis ein Mitfahrer den Platz übernimmt.
+        // Kurz über dem Boden gilt noch, was er an Fall mitbringt: Sonst setzte er im letzten Schritt heil auf.
+        let adrift = !piloted && (!grounded || v.vel.y < -7.0);
+        let yaw = if adrift { wrap_angle(yaw + 2.0 * DT) } else { yaw };
         let (s, c) = (yaw.sin(), yaw.cos());
         let mut want = v3((-s * fwd + c * side) * 18.0, 0.0, (-c * fwd - s * side) * 18.0);
         if !piloted || (grounded && bit(BTN_UP) == 0.0) {
             want = V3::default();
         }
-        let vx = approach(v.vel.x, want.x, 10.0 * DT);
-        let vz = approach(v.vel.z, want.z, 10.0 * DT);
+        let drag = if adrift { 2.0 } else { 10.0 };
+        let vx = approach(v.vel.x, want.x, drag * DT);
+        let vz = approach(v.vel.z, want.z, drag * DT);
         let lift = if piloted { (bit(BTN_UP) - bit(BTN_DOWN)) * 8.0 } else { -5.0 };
-        let vy = approach(v.vel.y, lift, 16.0 * DT);
+        let vy = if adrift { approach(v.vel.y, -22.0, 7.0 * DT) } else { approach(v.vel.y, lift, 16.0 * DT) };
+        let mut crash = false;
         let mut x = (v.pos.x + vx * DT).clamp(l.xmin - OUTSIDE_MARGIN, l.xmax + OUTSIDE_MARGIN);
         let mut z = (v.pos.z + vz * DT).clamp(l.zmin - OUTSIDE_MARGIN, l.zmax + OUTSIDE_MARGIN);
         // Hindernisse, die höher als die Flughöhe sind, blockieren.
         if l.blocks.iter().any(|b| v.pos.y < b.max.y && x + 1.8 > b.min.x && x - 1.8 < b.max.x && z + 1.8 > b.min.z && z - 1.8 < b.max.z) {
+            crash = adrift && vx.hypot(vz) > 5.0;
             x = v.pos.x;
             z = v.pos.z;
         }
         let floor = l.height(x, z).max(0.0);
         let y = (v.pos.y + vy * DT).clamp(floor, CEILING);
+        // Wer dicht über dem Boden aussteigt, setzt ihn nur hart auf.
+        crash |= adrift && y <= floor && vy < -7.0;
+        let (pitch, roll) = (v.pitch, v.roll);
         let v = &mut self.vehicles[k];
         v.vel = v3(vx, if y <= floor || y >= CEILING { 0.0 } else { vy }, vz);
         v.pos = v3(x, y, z);
         v.yaw = yaw;
         v.pitch = -(vx * -yaw.sin() + vz * -yaw.cos()) / 18.0 * 0.25;
         v.roll = -(vx * yaw.cos() + vz * -yaw.sin()) / 18.0 * 0.25;
+        if adrift {
+            v.pitch = approach(pitch, -0.3, 0.3 * DT);
+            v.roll = approach(roll, 0.45, 0.3 * DT);
+        }
+        if crash {
+            self.destroy_vehicle(k);
+        }
     }
 
     fn step_plane(&mut self, k: usize) {
@@ -1454,7 +1492,11 @@ impl World {
         let l = &self.level;
         let ground = l.height(v.pos.x, v.pos.z).max(0.0);
         let airborne = v.pos.y > ground + 0.4;
-        let speed = if !piloted {
+        // Ohne Pilot in der Luft: Das Flugzeug behält seine Fahrt, senkt die Nase und schlägt weiter vorn auf.
+        let adrift = !piloted && airborne;
+        let speed = if adrift {
+            approach(v.speed, PLANE_TAKEOFF + 6.0, 4.0 * DT)
+        } else if !piloted {
             approach(v.speed, 0.0, 12.0 * DT)
         } else if airborne {
             let target = if gas > 0.0 { PLANE_MAX } else { PLANE_TAKEOFF + if gas < 0.0 { 0.0 } else { 6.0 } };
@@ -1474,9 +1516,12 @@ impl World {
             }
             yaw = turn_towards(yaw, want, PLANE_TURN * DT);
             pitch = approach(v.pitch, v.aim_pitch.clamp(-0.55, 0.55), PLANE_TILT * DT);
+        } else if adrift {
+            yaw = wrap_angle(yaw - v.roll * 0.3 * DT);
+            pitch = approach(v.pitch, -0.7, 0.35 * DT);
         }
         let takeoff = piloted && !airborne && speed >= PLANE_TAKEOFF;
-        let climb = if takeoff { 7.0 } else if airborne { if piloted { pitch.sin() * speed } else { -12.0 } } else { 0.0 };
+        let climb = if takeoff { 7.0 } else if airborne { pitch.sin() * speed } else { 0.0 };
         let mut x = v.pos.x - yaw.sin() * pitch.cos() * speed * DT;
         let mut z = v.pos.z - yaw.cos() * pitch.cos() * speed * DT;
         let mut y = v.pos.y + climb * DT;
@@ -1507,8 +1552,11 @@ impl World {
         v.speed = speed;
         v.yaw = yaw;
         v.pitch = if takeoff { 0.2 } else { pitch };
-        v.roll = if piloted { roll } else { 0.0 };
+        v.roll = if piloted { roll } else if adrift { approach(v.roll, if v.roll < 0.0 { -0.6 } else { 0.6 }, 0.25 * DT) } else { 0.0 };
         v.pos = v3(x, y, z);
+        if adrift {
+            v.idle_t = 0.0; // erst abstürzen, dann zurück an den Start
+        }
         if crash {
             self.destroy_vehicle(k);
         }

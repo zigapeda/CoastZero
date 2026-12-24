@@ -104,6 +104,9 @@ func _seat(s: Dictionary, id: int, seat: int) -> void:
 	if closed:
 		_check(not _own().visible, name_ + ": geschlossen, niemand zu sehen")
 		return
+	if game.rides_ego():
+		_check(not _own().visible and game.gun.visible, name_ + ": Blick aus den eigenen Augen mit Waffe")
+		return
 	_check(seen, name_ + ": eigene Figur im Bild")
 	_check(open, name_ + ": Wände verdecken sie nicht")
 	if fixed:

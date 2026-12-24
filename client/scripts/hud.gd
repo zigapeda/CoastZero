@@ -11,6 +11,9 @@ class Canvas:
 
 
 const BOARD_WIDTH := 520.0
+const CLASS_CARD := Vector2(276, 120)
+## Breite des Streifens mit den Klassenkarten rechts neben den Karten.
+const CLASS_PANEL := 300.0
 
 var game: Game
 var menu_open := false
@@ -53,7 +56,7 @@ func _ready() -> void:
 func toggle_menu() -> void:
 	menu_open = not menu_open
 	_menu.visible = menu_open
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open or game.deploying() else Input.MOUSE_MODE_CAPTURED
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open or game._map_open else Input.MOUSE_MODE_CAPTURED
 
 
 func _process(_delta: float) -> void:
@@ -170,11 +173,12 @@ func paint(c: Control) -> void:
 func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 	if not me.alive or game.scoped or game.swimming():
 		return
-	var opacity := 1.0 if me.in_vehicle else 1.0 - smoothstep(0.0, 0.8, game.ads_blend)
+	var outside: bool = me.in_vehicle and not game.rides_ego()
+	var opacity := 1.0 if outside else 1.0 - smoothstep(0.0, 0.8, game.ads_blend)
 	if opacity <= 0.0:
 		return
 	var at := mid
-	if me.in_vehicle:
+	if outside:
 		if not game.seat_armed():
 			return
 		var ray := game.aim_ray()
@@ -295,8 +299,24 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 		"Maus richten · Klick halten feuert · E aussteigen"][v.type] if v.type <= 4 else \
 		"W/S Fahrt · A/D Ruder · Maus zielen · Links Salve (beide Türme) · E verlassen"
 	if me.seat != 0:
-		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Maus zielen · Klick schießen · E aussteigen"
+		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Klick schießen · Rechts zielen · R nachladen · 1/2 Waffe · E aussteigen" if game.rides_ego() else "Maus zielen · Klick schießen · E aussteigen"
 	_text(c, Vector2(size.x - 16, y), help, 15, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
+	var seats: int = Game.SEAT_COUNT.get(v.type, 0)
+	for k in seats:
+		var owner := game.seat_owner(k)
+		var role := "Mitfahrer"
+		if k == 0:
+			role = "Pilot" if v.type == 2 else "Fahrer"
+		elif k == Game.gunner_seat(v.type):
+			role = "Bordschütze"
+		var who := "frei" if owner == 0 else game.display_name(owner)
+		_text(c, Vector2(size.x - 16, y - 80 - (seats - 1 - k) * 18), "%s: %s  F%d" % [role, who, k + 1], 14, Color(1.0, 0.92, 0.6) if owner == game.my_id else Color(0.6, 0.9, 0.65) if owner == 0 else Color(0.7, 0.7, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
+	if game.rides_ego():
+		var spare: String = "∞" if me.reserve == 255 else str(me.reserve)
+		var ammo := "lädt nach …" if me.reload > 0.0 else "Munition %d / %s" % [me.ammo, spare]
+		_text(c, Vector2(size.x - 16, y - 88 - seats * 18), "%s · %s" % [Game.GUN_NAMES[clampi(me.gun, 0, 3)] if game.slot == 0 else "Pistole", ammo], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	if game.pilotless():
+		_text(c, Vector2(size.x / 2.0, size.y * 0.3), "Kein Pilot! F1 übernehmen · E abspringen", 28, Color(1.0, 0.45, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _revive_hint(c: Control, size: Vector2, me: Dictionary) -> void:
@@ -389,7 +409,9 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 	var across := ahead.orthogonal()
 	c.draw_colored_polygon(PackedVector2Array([at + ahead * 14.0, at - ahead * 8.0 + across * 8.0, at - ahead * 4.0, at - ahead * 8.0 - across * 8.0]), Color(1.0, 0.9, 0.3))
 	_text(c, at + Vector2(0, -18), "Du", 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
-	_text(c, Vector2(size.x / 2.0, size.y - 22), "%s · M schließt die Karte" % game.level.title(), 18, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2((size.x - CLASS_PANEL) / 2.0, size.y - 22), "%s · M schließt die Karte" % game.level.title(), 18, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	_class_panel(c, size, game.picked_class)
+	_redeploy_button(c, size, s)
 
 
 ## Einstiegskarte: Verbündete, offene Ziele und wählbare Punkte.
@@ -413,8 +435,55 @@ func _deploy(c: Control, size: Vector2, s: Dictionary, me: Dictionary) -> void:
 	var line := "Einstiegspunkt anklicken oder Zahl drücken"
 	if me.respawn > 0.0:
 		line = "Wiedereinstieg in %.0f s – %s" % [ceilf(me.respawn), "Einstiegspunkt wählen" if game.spawn_choice == 0 else "Punkt gewählt"]
-	_text(c, Vector2(size.x / 2.0, size.y - 50), line, 26, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
-	_text(c, Vector2(size.x / 2.0, size.y - 22), "Klasse: %s · F1–F4 wechselt" % Game.CLASS_NAMES[clampi(game.wanted_class, 0, 3)], 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2((size.x - CLASS_PANEL) / 2.0, size.y - 32), line, 26, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	_class_panel(c, size, game.wanted_class)
+
+
+## Streifen rechts neben beiden Karten.
+func _class_panel(c: Control, size: Vector2, chosen: int) -> void:
+	c.draw_rect(Rect2(size.x - CLASS_PANEL, 0, CLASS_PANEL, size.y), Color(0, 0, 0, 0.45))
+	_text(c, Vector2(size.x - CLASS_PANEL / 2.0, 82), "Klasse anklicken", 18, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	var hover := class_at(c.get_local_mouse_position())
+	for k in Game.CLASS_NAMES.size():
+		var rect := class_rect(size, k)
+		c.draw_rect(rect, Color(0.32, 0.27, 0.1, 0.92) if k == chosen else Color(0.2, 0.27, 0.34, 0.92) if k == hover else Color(0.1, 0.13, 0.16, 0.92))
+		c.draw_rect(rect, Color(1.0, 0.85, 0.3) if k == chosen else Color(1, 1, 1, 0.8 if k == hover else 0.3), false, 2.0)
+		var at := rect.position + Vector2(12, 0)
+		_text(c, at + Vector2(0, 25), Game.CLASS_NAMES[k], 20, Color(1.0, 0.92, 0.6) if k == chosen else Color.WHITE)
+		_text(c, at + Vector2(0, 47), "%s · %s" % [Game.GUN_NAMES[k], Game.GUN_SWEET[k]], 14)
+		_text(c, at + Vector2(0, 66), "%s · %s" % Game.GADGET_NAMES[k], 14)
+		for i in 2:
+			_text(c, at + Vector2(0, 90 + i * 18), Game.CLASS_HINTS[k][i], 14, Color(0.75, 0.85, 0.9))
+
+
+func class_rect(size: Vector2, k: int) -> Rect2:
+	return Rect2(Vector2(size.x - (CLASS_PANEL + CLASS_CARD.x) / 2.0, 94 + k * (CLASS_CARD.y + 8)), CLASS_CARD)
+
+
+## Klasse unter dem Zeiger, sonst -1.
+func class_at(at: Vector2) -> int:
+	for k in Game.CLASS_NAMES.size():
+		if game._map_open and class_rect(_canvas.size, k).has_point(at):
+			return k
+	return -1
+
+
+## Knopf unter den Klassenkarten der Übersichtskarte.
+func redeploy_rect(size: Vector2) -> Rect2:
+	return Rect2(class_rect(size, 4).position + Vector2(0, 4), Vector2(CLASS_CARD.x, 44))
+
+
+func _redeploy_button(c: Control, size: Vector2, s: Dictionary) -> void:
+	var rect := redeploy_rect(size)
+	var on := game.can_redeploy()
+	var hover := on and rect.has_point(c.get_local_mouse_position())
+	c.draw_rect(rect, Color(0.2, 0.6, 0.28) if hover else Color(0.14, 0.45, 0.2) if on else Color(0.2, 0.2, 0.2, 0.8))
+	c.draw_rect(rect, Color(1, 1, 1, 0.9 if on else 0.25), false, 2.0)
+	_text(c, rect.get_center() + Vector2(0, 7), "Wiedereinstieg", 20, Color.WHITE if on else Color(0.6, 0.6, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	var note := "kostet 1 Nachschub" if s.tickets > 0 else "kein Nachschub mehr"
+	if game.picked_class == game.me.cls:
+		note = "erst eine andere Klasse wählen"
+	_text(c, Vector2(rect.get_center().x, rect.end.y + 20), note, 14, Color(0.85, 0.85, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## Kennung des Einstiegspunkts unter dem Zeiger, sonst 0.
