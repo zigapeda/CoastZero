@@ -116,8 +116,9 @@ func setup(level: LevelData, border: float) -> void:
 	m.set_shader_parameter("sea", 1.0 if sea else 0.0)
 	m.set_shader_parameter("strength", _strength)
 	m.set_shader_parameter("swell", SWELL)
-	m.set_shader_parameter("deep", Color("1f4f6b"))
-	m.set_shader_parameter("shallow", Color("4f9da3"))
+	var tint := Color(level.sky[2]) if level.sky.size() == 3 else Color("1f4f6b")
+	m.set_shader_parameter("deep", Color(tint, 1.0))
+	m.set_shader_parameter("shallow", Color("4f9da3") if level.sky.size() < 3 else Color(tint, 1.0).lightened(0.25))
 	m.set_shader_parameter("sky", Color("a9c3d4"))
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(level.xmax - level.xmin, level.zmax - level.zmin) + Vector2.ONE * border * 2.0

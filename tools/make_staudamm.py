@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Erzeugt client/level/staudamm.txt nach docs/konzepte/map-staudamm/.   Aufruf: python tools/make_staudamm.py [Vorschau.png]"""
+from mapkit import *
+
+m = Map("staudamm", "Staudamm", 132, 180, 4.0, 23, bump=0.2, climb=0.9, modes="ordered", sky="a9cbe4 0.0024")
+CREST, LAKE = 24.0, 22.4
+# Talwände: westlich steiler Fels, östlich der Hang mit der Kehre
+west = -72 - 7 * np.sin(m.Z * 0.06) - 4 * np.sin(m.Z * 0.17)
+rock = CREST + 5 + 3 * np.sin(m.X * 0.15 + m.Z * 0.1)
+m.H += (rock - 4) * np.clip((west - m.X) / 14, 0, 1)
+east = 52 + 5 * np.sin(m.Z * 0.05)
+m.H += (rock - 4) * np.clip((m.X - east) / 14, 0, 1)
+# Straße mit einer Kehre: x, z, halbe Breite, Höhe
+ROAD = curve([(20, 66, 7, 4), (46, 58, 7, 5), (62, 66, 7, 6.5), (70, 92, 7, 9), (80, 122, 9, 11.5), (98, 132, 12, 12.5), (112, 112, 8, 14), (110, 78, 7, 17), (106, 40, 7, 20), (108, 0, 7, 23), (104, -30, 11, 24), (92, -45, 8, 24)])
+best = np.full(m.X.shape, 1e9)
+top = np.zeros(m.X.shape)
+for (ax, az, aw, ay), (bx, bz, bw, by) in zip(ROAD, ROAD[1:]):
+    dx, dz = bx - ax, bz - az
+    t = np.clip(((m.X - ax) * dx + (m.Z - az) * dz) / (dx * dx + dz * dz), 0, 1)
+    gap = np.hypot(m.X - ax - t * dx, m.Z - az - t * dz) - (aw + (bw - aw) * t)
+    top = np.where(gap < best, ay + (by - ay) * t, top)
+    best = np.minimum(best, gap)
+k = 1 - np.clip(best / 7, 0, 1)
+m.H = np.where(m.X > 14, m.H * (1 - k) + top * k, m.H)
+# Fluss vom Kraftwerk nach Süden
+RIVER = curve([(24, -34), (24, -10), (14, 20), (2, 50), (-2, 90), (-24, 130), (-34, 200)])
+m.river(RIVER, 4, 17, -2.2)
+for a, b in [((-14, 52), (18, 57)), ((6, 4), (38, 10))]:
+    m.deck(a, b, 11, 4.4)
+# Westplateau hinter der Dammkrone, Staumauer und See
+m.level((-126, -72, -86, 64), CREST, 5)
+m.H = np.where((m.X > -87) & (m.X < 96) & (m.Z < -51), 21.0, m.H)
+shore = np.maximum(-84 - m.X, m.X - 93)
+m.H = np.where((m.Z < -51) & (shore <= 0), 21.0, m.H)
+m.H = np.where((m.Z >= -51) & (m.Z <= -39) & (m.X > -90) & (m.X < 99), CREST, m.H)
+m.H = np.where((m.Z > -39) & (m.Z < -27) & (m.X > -60) & (m.X < 45), np.minimum(m.H, 4.0), m.H)
+m.decos.append((-86, LAKE - 0.1, -260, 95, LAKE, -51, 15))
+m.prop("dam", 0, -39)
+for x in range(-54, 48, 9):
+    m.box(x, -36.5, 2.2, 5, 15, CONCRETE)
+for z, xs in ((-51.4, range(-78, 92, 12)),):
+    for x in xs:
+        m.box(x, z, 12, 0.9, 1.1, WALL)
+for x in list(range(-78, 92, 12)):
+    m.box(x, -38.8, 12, 0.9, 1.1, WALL)
+
+# A: Dorf auf der Westseite, Häuser um einen Platz
+for x, z, w, d in [(-56, 82, 12, 9), (-54, 104, 9, 12), (-30, 76, 10, 9), (-22, 112, 9, 9), (-46, 124, 13, 9), (-58, 64, 9, 9), (-36, 58, 9, 8), (34, 92, 10, 9), (32, 112, 9, 10)]:
+    m.box(x, z, w, d, 4.6, HOUSE)
+m.box(-39, 95, 2.6, 2.6, 1.1, CONCRETE)
+m.crates((-46, 90), (-28, 98), (-44, 110), (-24, 88), (24, 98))
+for x, z, along in [(-34, 106, True), (-26, 94, False), (-48, 98, False), (-22, 62, True), (24, 70, False)]:
+    m.bags(x, z, along)
+m.wall((-62, 74), (-44, 74), 1.1, WOOD, THIN); m.wall((-16, 74), (-16, 86), 1.1, WOOD, THIN)
+
+# B: Kraftwerk am Fuß der Mauer
+m.hall(-20, -21, 40, 16, 9, CONCRETE, STEEL, dict(s=[(-12, 6), (12, 6)], o=[(0, 5)], w=[(0, 5)]))
+m.prop("turbines", -20, -21)
+for x in (-32, -20, -8):
+    m.box(x, -23, 5, 5, 2.6, STEEL)
+for x, z in [(-54, 4), (-46, 4), (-54, 14), (-46, 14)]:
+    m.box(x, z, 4, 3.4, 3.4, STEEL); m.prop("insulators", x, z)
+m.wall((-62, -4), (-40, -4), 2.2, FENCE, THIN); m.wall((-40, -4), (-40, 6), 2.2, FENCE, THIN); m.wall((-40, 14), (-40, 22), 2.2, FENCE, THIN); m.wall((-62, 22), (-40, 22), 2.2, FENCE, THIN)
+for x, z in [(-58, 34), (-32, 34)]:
+    for sx in (-2, 2):
+        for sz in (-2, 2):
+            m.box(x + sx, z + sz, 0.8, 0.8, 4, STEEL)
+    m.prop("pylon", x, z)
+for x, z, along in [(-14, -4, True), (-28, -2, True), (-6, 8, False), (-22, 14, True), (42, 0, False)]:
+    m.bags(x, z, along)
+m.crates((-2, -6), (0, 2), (-34, -6), (-34, 6)); m.box(-10, 22, 6, 2.6, 2.4, TRUCK)
+
+# C: Kehre am Osthang
+for x, z, along in [(74, 102, True), (88, 118, False), (104, 122, True), (96, 140, True), (110, 100, True), (106, 60, True), (110, 24, True), (62, 70, False)]:
+    m.bags(x, z, along, 4)
+m.rocks(90, 138, 2, 2); m.box(108, 134, 5, 4, 2.8, TENT)
+
+# D: Dammkrone mit zwei Schiebertürmen, daneben bleibt eine Durchfahrt
+for x in (-36, 40):
+    m.box(x, -48.2, 8, 5, 6, CONCRETE); m.prop("gatehouse", x, -48.2)
+for x, z in [(-16, -47), (10, -48), (18, -42), (30, -47), (-26, -42), (-52, -47), (60, -42), (72, -47)]:
+    m.bags(x, z, False, 4)
+
+# E: Leitwarte auf dem Westplateau, dahinter die rote Basis
+m.box(-116, -56, 14, 12, 7, CONCRETE); m.prop("mast_roof", -116, -56, 1); m.box(-96, -64, 9, 6, 3.4, BARRACK)
+for x, z, along in [(-92, -40, False), (-98, -28, True), (-110, -36, True), (-90, -54, False)]:
+    m.bags(x, z, along)
+m.crates((-104, -50), (-120, -40), (-94, -46))
+m.wall((-124, -14), (-108, -14), 2.6, WALL); m.wall((-98, -14), (-88, -14), 2.6, WALL)
+m.box(-120, 24, 9, 14, 5, BARRACK); m.tower(-92, 20, 1)
+# Blaue Basis im Süden
+m.box(36, 160, 20, 10, 5, BARRACK); m.box(28, 172, 12, 8, 4, BARRACK); m.box(40, 140, 9, 7, 3, TENT); m.tower(4, 144, 0)
+m.wall((-6, 136), (12, 130), 1.2, SANDBAG); m.wall((26, 128), (44, 128), 1.2, SANDBAG)
+
+m.vehicle(TANKV, 18, 148, 0, "fwd"); m.vehicle(TANKV, 28, 146, 0, "fwd")
+m.vehicle(TANKV, -100, -4, 180, "rev")
+m.vehicle(TANKV, -30, 22, 180, "fwd", "botvehicle")
+m.flak(-100, -20, 4); m.flak(-2, 14, 1)
+m.settle((8, 158))
+m.goal("A", "Dorf", -36, 86, 13, [(-50, 44), (-20, 40)], [(8, 124), (-50, 140)])
+m.goal("B", "Kraftwerk", -20, 4, 13, [(34, -8), (-56, -14)], [(-46, 46), (18, 34)], posts=26)
+m.goal("C", "Kehre", 96, 130, 11, [(108, 70), (107, 50)], [(48, 60), (64, 74)], posts=30)
+m.goal("D", "Dammkrone", 2, -45, 9, [(-64, -45), (-78, -45)], [(100, -20), (106, 6)], posts=36)
+m.goal("E", "Leitwarte", -104, -44, 11, [(-104, 6), (-94, 6)], [(-30, -44), (-62, -45)])
+m.place((8, 158), (-108, 48))
+way = [p[:2] for p in ROAD]
+def clear(x, z):
+    return float(m.slope(np.array(x), np.array(z))) < 0.45 and dist(x, z, RIVER) > 14 and dist(x, z, way) > 11 and z > -24 and not (x < -84 and z < 70)
+m.trees(FIR, 90, (-66, 26, 50, 178), 7, ok=clear)
+m.trees(FIR, 160, (-130, -20, -76, 178), 6.5, ok=lambda x, z: float(m.slope(np.array(x), np.array(z))) < 0.7 and not (x < -80 and z < 70))
+m.trees(FIR, 130, (56, -20, 130, 178), 6.5, ok=lambda x, z: float(m.slope(np.array(x), np.array(z))) < 0.7 and dist(x, z, way) > 12)
+m.trees(FIR, 60, (98, -178, 130, -50), 7, ok=lambda x, z: dist(x, z, way) > 12); m.trees(FIR, 50, (-130, -178, -92, -76), 7)
+
+m.paint_base("g", "h", "r", 0.8)
+m.paint[(m.PZ < -51) & (m.mean < LAKE)] = "r"                         # Seegrund: kein Gras, keine Büsche
+m.paint[(dist(m.PX, m.PZ, RIVER) < 13) & (m.mean < 2.6)] = "l"
+m.paint_line(way, 5, "k", 0.6, where=m.PZ > -44)
+for w in [curve([(16, 172), (22, 130), (22, 90), (20, 58), (22, 30), (40, 9), (6, 4), (-20, 6)]), curve([(20, 58), (-14, 52), (-36, 68), (-39, 95)]), curve([(-36, 68), (-30, 30), (-20, 6)])]:
+    m.paint_line(w, 4, "k", 0.6, where=m.mean > 2.6)
+m.paint_disc(-38, 92, 12, "l", 5)
+m.paint_rect((-60, -36, 8, 0), "c", 2, where=m.mean < 8); m.paint_rect((-62, -4, -40, 22), "l")
+m.paint_rect((-90, -60, 99, -26), "c", where=(m.PZ < -36) & (m.PX < 97) | (m.steep > 0.8) & (m.PX > -66) & (m.PX < 54))
+m.paint_rect((-90, -47.5, 99, -42.5), "k")
+m.paint_rect((-126, -70, -88, 62), "l", 6, where=m.steep < 0.6)
+# MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
+for nest_at in [(-30, 94, 180), (-14, 8, 180), (102, 126, 90), (-4, -47, -90), (-96, -42, -90)]:
+    m.mg(*nest_at)
+m.write()

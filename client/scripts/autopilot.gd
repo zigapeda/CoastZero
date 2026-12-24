@@ -129,6 +129,13 @@ func _ready() -> void:
 		"siloback":
 			_steps = [["join", 1], ["level", "silo", true], ["shot", "80_silokammer"], ["assault", 0], ["shot", "81_leitstand"], ["assault", 1], ["assault", 2],
 				["assault", 3], ["assault", 4], ["shot", "82_talposten"], ["phase", 1], ["restart"]]
+		"hafen", "oelfeld", "polar", "staudamm", "dschungel", "hafenback", "oelfeldback", "polarback", "staudammback", "dschungelback":
+			# Alle Ziele der Reihe nach zu Fuß erobern, je nach Szenario von der Gegenseite aus.
+			var map := scenario.trim_suffix("back")
+			_steps = [["join", 1], ["level", map, scenario != map], ["shot", "90_%s_start" % scenario]]
+			for k in 4 if map == "polar" else 5:
+				_steps.append_array([["assault", k], ["shot", "9%d_%s" % [k + 1, scenario]]])
+			_steps.append_array([["phase", 1], ["restart"]])
 		"frei":
 			# Freie Reihenfolge: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
@@ -196,7 +203,7 @@ func _build_grid() -> void:
 	for x in w:
 		for z in h:
 			var p := _astar.get_point_position(Vector2i(x, z))
-			if level.too_deep(p.x, p.y):
+			if level.too_deep(p.x, p.y) or level.steep_cell(p.x, p.y):
 				_astar.set_point_solid(Vector2i(x, z), true)
 				continue
 			if level.has_floors() and level.blocked(p.x, p.y, level.height(p.x, p.y), 0.75):
@@ -737,18 +744,21 @@ func _assault(objective: int) -> bool:
 		_data.buttons = _engage(bot)
 		return false
 	_data.aimed = 0.0
-	# Verdeckte Verteidiger im Ziel aufsuchen, sonst zur Mitte laufen und halten.
-	var here := Vector2(me.pos.x, me.pos.z)
-	if here.distance_to(Vector2(o.x, o.z)) <= float(o.radius):
-		var hidden := Vector2.INF
+	# Ohne sichtbare Gegner im Ziel: verbliebene Bots aufsuchen, sonst halten. Der Bot bleibt das
+	# Ziel, bis er fällt; sonst pendelt die Figur zwischen Flagge und Deckung.
+	var here := _game._pred
+	if _game.latest.contested & (1 << objective) and here.distance_to(Vector2(o.x, o.z)) <= float(o.radius) + 6.0:
 		for id: int in _game.latest.entities:
 			var e: Dictionary = _game.latest.entities[id]
-			var at := Vector2(e.pos.x, e.pos.z)
-			if e.bot and e.alive and at.distance_to(Vector2(o.x, o.z)) <= float(o.radius) and here.distance_to(at) < here.distance_to(hidden):
-				hidden = at
-		if hidden != Vector2.INF:
-			_walk_to(hidden, 1.0)
-			return false
+			if e.bot and e.alive and Vector2(e.pos.x - o.x, e.pos.z - o.z).length() <= float(o.radius):
+				var way := Vector2(e.pos.x, e.pos.z) - here
+				if way.length() < 4.0:
+					# Hinter einer Ecke: seitlich ausweichen, bis er zu sehen ist.
+					_game.yaw = atan2(-way.x, -way.y)
+					_data.buttons = LevelData.BTN_LEFT if int(_t / 2.0) % 2 == 0 else LevelData.BTN_RIGHT
+				else:
+					_walk_to(Vector2(e.pos.x, e.pos.z), 0.8)
+				return false
 	_walk_to(goal, 1.0)
 	return false
 
@@ -821,7 +831,8 @@ func control(game: Game) -> int:
 		if _index >= _steps.size():
 			_finish()
 	elif _t > 120.0 and kind != "idle":
-		_fail("Schritt %s hängt bei %.0f/%.0f" % [str(step), game.me.pos.x, game.me.pos.z])
+		var target := _nearest_bot(55.0) if kind == "assault" else -1
+		_fail("Schritt %s hängt bei %.0f/%.0f, Ziel im Visier: %s" % [str(step), game.me.pos.x, game.me.pos.z, str(_game.soldier_position(target)) if target >= 0 else "keins"])
 		_finish()
 	return buttons
 
