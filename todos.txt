@@ -15,6 +15,8 @@
 [x] stege muessen raus neben den schiffen
 [x] waffenwechsel mit toten + begrenzte munition, sprich wenn leer muss ich tauschen?
 [ ] server immer neben spieldateien, damit die windows firewall cool ist?
+[ ] update fortschritt, prozentzahl, fortschritsbalken, egal, irgendwas
+[ ] server passwort, server admin passwort, server administration ueber client
 [ ] baeume mit panzern umfahren: umgefallener baum liegt als stamm, ohne kollision fuer spieler, fahrzeuge und schuesse; zur neuen runde stehen alle wieder
 [x] jaeger auf der graspiste (insel, reservefeld E) haengen an stuetzpunkt E: rot von bots geflogen, neutral olivgrau, erobert blau fuer spieler
 [ ] jaeger auf allen maps statt doppeldecker? - entscheiden
