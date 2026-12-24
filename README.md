@@ -8,7 +8,7 @@ Wählt zwischen Schütze, Scharfschütze, Sanitäter und Mechaniker. Je nach Kar
 
 Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Archiv für macOS, Windows x64 oder Linux x64 herunter. Entpacke es vollständig und starte das Spiel. Alle verwenden dieselbe Version.
 
-- **Hosten.** Wähle im Hauptmenü Karten, Modus und Schwierigkeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt.
+- **Hosten.** Wähle im Hauptmenü Karten, Modus und Schwierigkeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt. Fragt die Windows-Firewall beim ersten Mal nach `cz-server.exe`, wähle **Zugriff zulassen**. Die Freigabe gilt auch nach Updates.
 - **Beitreten.** Wähle den Server in der LAN-Liste oder gib unter **Direkt beitreten** seine IP-Adresse oder seinen Hostnamen ein, zum Beispiel `192.168.1.20:47800`.
 
 Im LAN kannst du offline und ohne Konto spielen. Die Grundsteuerung steht im Hauptmenü.
