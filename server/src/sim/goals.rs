@@ -14,6 +14,22 @@ const TEAM: usize = 3;
 const ASSEMBLE: f32 = 38.0;
 /// So lange wartet der Erste am Sammelpunkt höchstens.
 const ASSEMBLE_WAIT: f32 = 12.0;
+/// So weit dürfen Bots für einen gemeinsamen Trupp höchstens auseinander sein (Fußweg).
+const SQUAD_RANGE: f32 = 80.0;
+/// Erst wenn alle so nah beieinander sind, rückt der Trupp ab, spätestens nach `RALLY_WAIT`.
+const CLOSE: f32 = 14.0;
+const RALLY_WAIT: f32 = 25.0;
+/// Ab diesem Vorsprung wartet unterwegs der Vordere auf die Nachzügler seines Trupps.
+const MARCH_GAP: f32 = 6.0;
+/// Auf so viele Bots kommt ein Sturmtrupp, höchstens `MAX_SQUADS` zugleich.
+const BOTS_PER_SQUAD: usize = 6;
+const MAX_SQUADS: usize = 6;
+/// Danach gilt ein Angriff als festgefahren, und der nächste Trupp darf los.
+const RAID_TIME: f32 = 75.0;
+/// Wer einen Gegner näher als das vor sich hat, wird für keinen Trupp abgezogen.
+const FIGHT_RANGE: f32 = 40.0;
+/// Fußweg zwischen Orten ohne Verbindung.
+const FAR: f32 = 1000.0;
 /// Pause, nachdem ein Sturmtrupp gefallen ist.
 const WAVE_PAUSE: f32 = 8.0;
 /// So kurz vor Ablauf der Schonfrist nach einer Einnahme bricht der Sturmtrupp auf.
@@ -108,10 +124,16 @@ impl World {
         self.path_to(i, self.brain(i).spot.0)
     }
 
-    /// Hält ein Trupp noch am Sammelpunkt, statt zu stürmen?
+    /// Hält ein Trupp noch am Sammelpunkt, statt zu stürmen, oder wartet der Vordere auf Nachzügler?
     pub fn holds_back(&self, i: usize) -> bool {
         let b = self.brain(i);
-        matches!(b.goal, Goal::Capture(_)) && !b.storm && self.path_to_goal(i) < ASSEMBLE
+        if !matches!(b.goal, Goal::Capture(_)) || b.storm || b.rally {
+            return false;
+        }
+        let left = self.path_to_goal(i);
+        left < ASSEMBLE || (0..self.soldiers.len()).any(|n| {
+            n != i && self.on_call(n) && self.brain(n).goal == b.goal && self.brain(n).squad == b.squad && self.path_to_goal(n) > left + MARCH_GAP
+        })
     }
 
     /// Wie viele andere Bots diesen Posten schon als Aufenthalt haben.
@@ -249,43 +271,153 @@ impl World {
         }
     }
 
-    /// Rückeroberung in Wellen zu dritt: gemeinsam aufbrechen, am Sammelpunkt warten, zusammen stürmen.
+    /// Rückeroberung in Trupps zu dritt, je nach Botzahl mehrere zugleich. Jeder Trupp sammelt sich
+    /// und stürmt für sich; für einen gefallenen rückt nach einer Pause der nächste nach.
     fn order_raid(&mut self) {
         self.raid_cd -= ORDER_DT;
         let Some(k) = self.raid_target() else {
             self.raid_cd = 0.0;
             return;
         };
-        let wave: Vec<usize> = (0..self.soldiers.len()).filter(|i| self.on_call(*i) && self.brain(*i).goal == Goal::Capture(k)).collect();
-        if !wave.is_empty() {
-            self.raid_cd = WAVE_PAUSE;
-            let gathered = wave.iter().all(|i| self.path_to_goal(*i) < ASSEMBLE + 4.0);
-            if gathered || wave.iter().any(|i| self.brain(*i).wait_t > ASSEMBLE_WAIT) {
-                for i in wave {
-                    self.soldiers[i].bot.as_mut().unwrap().storm = true;
+        let total = self.target_bots();
+        // Bei ganz wenigen Bots bleibt die Hälfte vorne.
+        let size = TEAM.min(total.div_ceil(2)).max(1);
+        let raiders: Vec<usize> = (0..self.soldiers.len()).filter(|i| self.on_call(*i) && self.brain(*i).goal == Goal::Capture(k)).collect();
+        let mut squads: std::collections::BTreeMap<u32, Vec<usize>> = Default::default();
+        for i in &raiders {
+            squads.entry(self.brain(*i).squad).or_default().push(*i);
+        }
+        let mut active = 0;
+        for squad in squads.values() {
+            if squad.iter().any(|i| self.brain(*i).rally) {
+                active += 1;
+                if self.is_close(squad) || self.brain(squad[0]).raid_t > RALLY_WAIT {
+                    self.march(squad, k);
+                }
+                continue;
+            }
+            // Auch wer unterwegs in ein Gefecht gerät, rückt nach einer Weile vor.
+            for i in squad {
+                let b = self.soldiers[*i].bot.as_mut().unwrap();
+                b.wait_t += if b.mode == Mode::Combat { ORDER_DT } else { 0.0 };
+            }
+            let gathered = squad.iter().all(|i| self.path_to_goal(*i) < ASSEMBLE + 4.0);
+            if gathered || squad.iter().any(|i| self.brain(*i).wait_t > ASSEMBLE_WAIT) {
+                for i in squad {
+                    self.soldiers[*i].bot.as_mut().unwrap().storm = true;
                 }
             }
+            // Ein Versprengter oder ein festgefahrener Angriff hält den nächsten Trupp nicht auf.
+            active += (squad.len() >= size.min(2) && self.brain(squad[0]).raid_t < RAID_TIME) as usize;
+            if let ([i], true) = (squad.as_slice(), size > 1) {
+                let (at, o) = (self.soldiers[*i].pos, &self.level.objectives[k]);
+                if self.brain(*i).mode != Mode::Combat && (at.x - o.x).hypot(at.z - o.z) > o.radius {
+                    self.pick_position(*i); // zurück, um sich dem nächsten Trupp anzuschließen
+                }
+            }
+        }
+        let wanted = (total / BOTS_PER_SQUAD).clamp(1, MAX_SQUADS);
+        if active >= wanted {
+            self.raid_cd = WAVE_PAUSE;
             return;
         }
-        let Some(&gate) = self.circle_posts(k).first() else { return };
         if self.raid_cd > 0.0 {
             return;
         }
-        // Etwa ein Viertel aller Bots in ganzen Trupps; bei ganz wenigen bleibt die Hälfte vorne.
-        let total = self.target_bots();
-        let wanted = (((total + 6) / 12).max(1) * TEAM).min(total.div_ceil(2));
-        let mut near: Vec<(f32, usize)> = (0..self.soldiers.len())
+        // Ein Viertel der Bots bleibt immer am eigenen Ziel.
+        let limit = if total < BOTS_PER_SQUAD { total } else { total * 3 / 4 };
+        let room = (wanted - active).min(limit.saturating_sub(raiders.len()) / size);
+        for squad in self.form_squads(k, size, room) {
+            self.last_squad += 1;
+            self.raid_cd = WAVE_PAUSE;
+            // Treffpunkt ist der Posten beim Truppführer, dem Letzten der Liste.
+            let at = self.soldiers[squad[squad.len() - 1]].pos;
+            let far = |g: &usize| self.nav.distance(*g, at).unwrap_or(FAR);
+            let Some(meet) = (0..self.level.guards.len()).min_by(|a, b| far(a).total_cmp(&far(b))) else { return };
+            for i in &squad {
+                self.give_goal(*i, Goal::Capture(k), meet);
+                let b = self.soldiers[*i].bot.as_mut().unwrap();
+                b.squad = self.last_squad;
+                b.raid_t = 0.0;
+                b.rally = true;
+            }
+            if self.is_close(&squad) {
+                self.march(&squad, k);
+            }
+        }
+    }
+
+    fn is_close(&self, squad: &[usize]) -> bool {
+        self.walks_between(squad).values().all(|d| *d < CLOSE)
+    }
+
+    /// Der Trupp ist beisammen und bricht zum Ziel auf.
+    fn march(&mut self, squad: &[usize], k: usize) {
+        for i in squad {
+            self.send_to_circle(*i, Goal::Capture(k), k);
+            let b = self.soldiers[*i].bot.as_mut().unwrap();
+            b.rally = false;
+            b.raid_t = 0.0;
+            b.wait_t = 0.0;
+        }
+    }
+
+    /// Bildet Trupps aus freien Bots, die nahe beieinander sind; unter gleich engen zählt der kürzere Weg zum Ziel.
+    fn form_squads(&self, k: usize, size: usize, count: usize) -> Vec<Vec<usize>> {
+        let Some(&gate) = self.circle_posts(k).first() else { return vec![] };
+        let mut free: Vec<usize> = (0..self.soldiers.len())
             .filter(|i| self.on_call(*i) && !self.flak_crew(*i))
-            .filter(|i| self.brain(*i).mode != Mode::Combat && !self.brain(*i).goal.urgent())
-            .map(|i| (self.path_to(i, gate) + if self.soldiers[i].class == Class::Sniper { 40.0 } else { 0.0 }, i))
+            .filter(|i| {
+                // Ein Schusswechsel über große Entfernung hält niemanden ab.
+                let b = self.brain(*i);
+                let busy = b.mode == Mode::Combat && b.last_known.sub(self.soldiers[*i].pos).len_xz() < FIGHT_RANGE;
+                !busy && !b.goal.urgent()
+            })
             .collect();
-        if near.len() < wanted.min(TEAM) {
-            return;
+        let apart = self.walks_between(&free);
+        let apart = |a: usize, b: usize| apart[&(a.min(b), a.max(b))];
+        // Scharfschützen bleiben eher zurück.
+        let way: std::collections::HashMap<usize, f32> = free.iter()
+            .map(|i| (*i, self.path_to(*i, gate) + if self.soldiers[*i].class == Class::Sniper { 40.0 } else { 0.0 })).collect();
+        let mut squads = vec![];
+        while squads.len() < count && free.len() >= size {
+            let best = free.iter().filter_map(|lead| {
+                let mut mates: Vec<usize> = free.iter().copied().filter(|m| m != lead).collect();
+                mates.sort_by(|a, b| apart(*lead, *a).total_cmp(&apart(*lead, *b)));
+                mates.truncate(size - 1);
+                if mates.iter().any(|m| apart(*lead, *m) > SQUAD_RANGE) {
+                    return None;
+                }
+                let spread: f32 = mates.iter().map(|m| apart(*lead, *m)).sum();
+                mates.push(*lead);
+                Some((spread * 2.0 + mates.iter().map(|m| way[m]).sum::<f32>() / size as f32, mates))
+            }).min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((_, squad)) = best else { break };
+            free.retain(|i| !squad.contains(i));
+            squads.push(squad);
         }
-        near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, i) in near.into_iter().take(wanted) {
-            self.send_to_circle(i, Goal::Capture(k), k);
+        squads
+    }
+
+    /// Fußwege zwischen je zwei Bots (kleinerer Index zuerst). Wer im selben Raum steht, ist so weit weg,
+    /// wie man sieht; sonst zählt der Weg über den günstigsten Posten, also auch der Umweg über die Treppe.
+    pub fn walks_between(&self, bots: &[usize]) -> std::collections::HashMap<(usize, usize), f32> {
+        let to_posts: Vec<Vec<f32>> = bots.iter()
+            .map(|i| (0..self.level.guards.len()).map(|g| self.nav.distance(g, self.soldiers[*i].pos).unwrap_or(FAR)).collect()).collect();
+        let mut walks = std::collections::HashMap::new();
+        for (n, a) in bots.iter().enumerate() {
+            for (m, b) in bots.iter().enumerate().skip(n + 1) {
+                let (p, q) = (&self.soldiers[*a], &self.soldiers[*b]);
+                let level = (p.pos.y - q.pos.y).abs() < 1.5 || self.level.solids.boxes.is_empty();
+                let walk = if level && self.level.line_of_sight(p.chest(), q.chest()) {
+                    p.pos.sub(q.pos).len()
+                } else {
+                    to_posts[n].iter().zip(&to_posts[m]).map(|(x, y)| x + y).fold(FAR, f32::min)
+                };
+                walks.insert((*a.min(b), *a.max(b)), walk);
+            }
         }
+        walks
     }
 
     /// Zu jedem freien Fahrzeug läuft der nächste passende Bot, Panzer und Flugzeuge zuerst.
@@ -341,6 +473,7 @@ impl World {
             }
             match b.goal {
                 // Im Kreis den Platz wechseln, statt auf einen Versteckten zu warten.
+                Goal::Capture(_) if b.rally => {}
                 Goal::Defend(k) | Goal::Capture(k) => self.send_to_circle(i, b.goal, k),
                 Goal::Vehicle(_) => {}
                 Goal::Position if self.flak_crew(i) => {}

@@ -373,6 +373,8 @@ pub struct World {
     pub reinforce_cd: [f32; MAX_OBJECTIVES],
     /// Wartezeit bis zum nächsten Sturmtrupp, siehe `goals`.
     raid_cd: f32,
+    /// Nummer des zuletzt gebildeten Sturmtrupps.
+    last_squad: u32,
     pub devices: Vec<gear::Device>,
     next_device: u8,
     /// Umgefahrene Bäume dieser Runde: Tick und Nummer in `Level::trees`
@@ -405,6 +407,7 @@ impl World {
             restart_pending: false,
             reinforce_cd: [0.0; MAX_OBJECTIVES],
             raid_cd: 0.0,
+            last_squad: 0,
             devices: vec![],
             next_device: 0,
             felled: vec![],

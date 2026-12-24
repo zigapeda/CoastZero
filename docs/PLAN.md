@@ -32,6 +32,8 @@ Kein Account, keine Cloud, Beitritt per LAN-IP.
 - Aufträge (`server/src/sim/goals.rs`), zweimal pro Sekunde zentral verteilt: Ziel verteidigen >
   Ziel zurückerobern > Fahrzeug holen > Position beziehen. Wichtigeres unterbricht, Erledigtes
   führt zum nächsten Auftrag. Rückeroberung in Trupps zu dritt: sammeln, dann gemeinsam stürmen.
+  Trupps entstehen aus Bots, die nach Fußweg nahe beieinander sind (Treppen zählen mit), treffen sich
+  vor dem Abmarsch und warten aufeinander. Je sechs Bots greift ein Trupp an, höchstens sechs zugleich.
   Verteidiger kommen nach Zahl der Angreifer, nicht alle. Dummys (0) bleiben auf Posten.
 - Navigation: A* auf 2-m-Gitter, Pfade gecacht, höchstens wenige A*-Läufe pro Tick.
   Wahrnehmung gestaffelt mit ca. 5 Hz.

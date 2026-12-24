@@ -218,3 +218,56 @@ fn practice_bots_strike_back_after_losing_an_objective_but_dummies_do_not() {
         }
     }
 }
+
+fn squads(w: &World) -> std::collections::BTreeMap<u32, Vec<usize>> {
+    let mut all: std::collections::BTreeMap<u32, Vec<usize>> = Default::default();
+    for i in squad(w, Goal::Capture(0)) {
+        all.entry(brain(w, i).squad).or_default().push(i);
+    }
+    all
+}
+
+#[test]
+fn another_floor_counts_as_distance_when_squads_form() {
+    let mut w = world(Config { bots: 3, difficulty: NORMAL, rotation: on("stadt", false), ..Config::default() });
+    // Zwei Posten übereinander und ein dritter Bot auf derselben Etage, aber waagerecht weiter weg.
+    let g = w.level.guards.clone();
+    let (low, high) = (0..g.len()).flat_map(|a| (0..g.len()).map(move |b| (a, b)))
+        .find(|(a, b)| (g[*a].x - g[*b].x).hypot(g[*a].z - g[*b].z) < 6.0 && g[*b].y - g[*a].y > 2.5).expect("keine Posten übereinander");
+    Pilot::join(&mut w, "A", Class::Rifle);
+    let bots: Vec<usize> = (0..w.soldiers.len()).filter(|i| w.soldiers[*i].bot.is_some()).collect();
+    for (i, p) in bots.iter().copied().zip([g[low], g[high], g[low]]) {
+        w.soldiers[i].pos = v3(p.x, p.y, p.z);
+    }
+    w.soldiers[bots[2]].pos.x += 1.0;
+    let walks = w.walks_between(&bots);
+    let flat = w.soldiers[bots[0]].pos.sub(w.soldiers[bots[1]].pos).len_xz();
+    assert!(walks[&(bots[0], bots[2])] < 2.0, "{walks:?}");
+    assert!(walks[&(bots[0], bots[1])] > flat + 5.0, "Treppe zählt nicht: {flat} {walks:?}");
+}
+
+#[test]
+fn several_squads_attack_and_a_lone_survivor_does_not_stop_the_next() {
+    for back in [false, true] {
+        let mut w = world(Config { bots: 12, difficulty: PRACTICE, rotation: on("coast", back), ..Config::default() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        first_objective_lost(&mut w);
+        let (mut seen, mut most) = (std::collections::BTreeSet::new(), 0);
+        for _ in 0..30 * 180 {
+            p.run(&mut w, 1);
+            w.round.progress[0] = 1.0; // der Mensch hält das Ziel
+            let now = squads(&w);
+            most = most.max(now.values().filter(|s| s.len() == 3).count());
+            for (id, s) in now {
+                seen.insert(id);
+                // Wer stürmt, fällt bis auf den Letzten.
+                let storming: Vec<usize> = s.into_iter().filter(|i| brain(&w, *i).storm).collect();
+                for i in storming.into_iter().skip(1) {
+                    w.kill(i, 0);
+                }
+            }
+        }
+        assert_eq!(most, 2, "{back}: zwei Trupps zugleich");
+        assert!(seen.len() >= 6, "{back}: nur {} Trupps in drei Minuten", seen.len());
+    }
+}

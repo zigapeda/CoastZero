@@ -54,6 +54,11 @@ pub struct Bot {
     /// Der Trupp ist gesammelt und stürmt.
     pub storm: bool,
     pub wait_t: f32,
+    /// Sturmtrupp, dem der Bot zuletzt angehörte, und Sekunden seit dessen Aufbruch.
+    pub squad: u32,
+    pub raid_t: f32,
+    /// Der Trupp trifft sich noch, `spot` ist der Treffpunkt.
+    pub rally: bool,
     /// Angepeilter Wegpunkt und wie lange er noch gilt.
     pub way: (V3, f32),
     /// Um ein Fahrzeug herum: Seite und Restzeit, in der sie beibehalten wird.
@@ -214,6 +219,9 @@ impl World {
             hold: 5.0 + (k * 7 % 10) as f32,
             storm: false,
             wait_t: 0.0,
+            squad: 0,
+            raid_t: 0.0,
+            rally: false,
             detour: (1.0, 0.0),
             way: (s.pos, 0.0),
             stage,
@@ -460,6 +468,7 @@ impl World {
         b.job_cd -= DT;
         b.gadget_cd -= DT;
         b.goal_t += DT;
+        b.raid_t += DT;
         if (self.tick + id as u32) % SENSE_EVERY == 0 {
             let seen = self.sense(i);
             // Ein Scharfschütze zielt länger.
@@ -742,7 +751,7 @@ impl World {
         let cycle = self.tick + id as u32 * 7;
         // Unter Zeitdruck wird zwischen den Feuerstößen vorgerückt, sonst nur seitlich ausgewichen.
         let (guard, post) = b.spot;
-        let advance = b.goal.urgent() && self.soldiers[i].class != Class::Sniper && point.sub(pos).len_xz() > ADVANCE_MIN
+        let advance = b.goal.urgent() && (self.soldiers[i].class != Class::Sniper || matches!(b.goal, Goal::Capture(_))) && point.sub(pos).len_xz() > ADVANCE_MIN
             && (post.0 - pos.x).hypot(post.1 - pos.z) > 3.0 && !self.holds_back(i);
         let free = self.cfg.difficulty > DUMMY && b.reaction <= 0.0 && b.pause > 0.24;
         if free && advance {
