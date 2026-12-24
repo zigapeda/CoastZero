@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|wechsel|baeume|selbst|verwaltung|all]    Ergebnisse: build/test/
+# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|wechsel|baeume|selbst|sitz|verwaltung|all]    Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
 # PACK=Pfad/zur/Datei.pck                prüft die Daten eines Exports (z. B. Windows).
 set -u
@@ -137,6 +137,11 @@ run() {
 			godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=self >"$OUT/selbst-$map.log" 2>&1 || status=1
 			stop_server; show "$OUT/selbst-$map.log"
 		done ;;
+	sitz)
+		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
+		start_server sitz --map flusstal --bots 8 --difficulty 0
+		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=seat >"$OUT/sitz.log" 2>&1 || status=1
+		stop_server; show "$OUT/sitz.log" ;;
 	verwaltung)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		# Startet seine Server selbst, wie der Host im Startmenü (UDP 47800).
@@ -168,7 +173,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; run flug; run besatzung; run schwimmen; run frei; run wechsel; run baeume; run selbst; run verwaltung ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; run flug; run besatzung; run schwimmen; run frei; run wechsel; run baeume; run selbst; run sitz; run verwaltung ;;
 *) run "$1" ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

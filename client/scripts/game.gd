@@ -17,6 +17,9 @@ const GUN_SWEET := ["10–55 m", "bis 220 m", "bis 18 m", "35–90 m", "bis 15 m
 const GUN_NAMES := ["Sturmgewehr", "Scharfschützengewehr", "Maschinenpistole", "Karabiner"]
 ## Ausrüstung je Klasse (Slot 3 und 4) und ihr Vorrat; 0 = unbegrenzt. Gegenstück: server/src/sim/gear.rs
 const GADGET_NAMES := [["Splittergranate", "Munitionskiste"], ["Claymore", "Bewegungssensor"], ["Defibrillator", "Rauchgranate"], ["Schweißgerät", "Panzerfaust"]]
+## Kurzbeschreibung auf den Klassenkarten, zwei Zeilen.
+const CLASS_HINTS := [["Allrounder für mittlere Entfernung,", "versorgt andere mit Munition"], ["Trifft sehr weit und durchschlägt,", "sichert Wege ab"],
+	["Heilt das Team mit F und holt", "Gefallene zurück"], ["Repariert Fahrzeuge und", "knackt Panzer"]]
 const GADGET_MAX := [[2, 1], [2, 1], [0, 2], [0, 2]]
 const FLAK := 4
 const CANNON := 5
@@ -26,6 +29,8 @@ const MG := 7
 const MG_ARC := Vector2(-0.5, 0.9)
 const CRUISER := 8
 const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak", "Festgeschütz", "Flak", "MG", "Kreuzer"]
+## Fahrzeuge mit mehreren Plätzen (F1, F2 …), wie `seats` im Server.
+const SEAT_COUNT := {0: 8, 1: 3, 2: 3}
 const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4, 1.5, 1.5, 0.6, 2.5]
 ## Kreuzer (wie im Server): Steuerstand vor der Brücke, Kamera über dem Schiff, Nachladezeit der Türme.
 const CRUISER_HELM := Vector3(0, 0, -3.3)
@@ -81,6 +86,11 @@ var admin_available := false
 var admin := {}
 var player_name := "Rekrut"
 var wanted_class := 0
+## Per F-Taste gewünschter Platz im Fahrzeug (ab 1) und wie lange er noch gesendet wird.
+var _seat_wish := 0
+var _seat_wish_t := 0.0
+## Auf der Übersichtskarte (M) angeklickte Klasse; sie gilt erst mit dem Knopf „Wiedereinstieg“.
+var picked_class := 0
 var sensitivity := 0.0022
 var autopilot: Autopilot = null
 ## Nur für den Eingabetest: ohne Fenster lässt sich die Maus nicht fangen.
@@ -700,6 +710,21 @@ static func gunner_seat(kind: int) -> int:
 	return 1 if kind == 0 else 0
 
 
+## Mitfahrer im Hubschrauber und auf den Bänken im Boot sehen durch die eigenen Augen und schießen mit der
+## eigenen Waffe hinaus.
+func rides_ego() -> bool:
+	if not alive() or not me.in_vehicle:
+		return false
+	var kind: int = my_vehicle().get("type", -1)
+	return (kind == 2 and me.seat > 0) or (kind == 0 and me.seat > 1)
+
+
+## Augen des Mitfahrers im gezeichneten Fahrzeug; Gegenstück zum Schussursprung im Server (`seat_offset`).
+func _ride_eye(ride: Node3D, kind: int) -> Vector3:
+	var middle := Vector3(0, (LevelData.BODY_HEIGHT - 0.55) / 2.0, 0)
+	return ride.transform * (seat_place(kind, me.seat, 0.0) + middle) - middle + Vector3(0, EYE - 0.55, 0)
+
+
 ## Hat die eigene Figur auf ihrem Platz etwas zum Schießen?
 func seat_armed() -> bool:
 	var kind: int = my_vehicle().get("type", -1)
@@ -802,7 +827,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if autopilot != null or not connected:
 		return
 	var captured := _captured()
-	if overview and (event is InputEventMouseMotion or (event is InputEventMouseButton and event.pressed)):
+	if overview and event is InputEventMouse:
+		var click := event as InputEventMouseButton
+		if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and not hud.menu_open:
+			var card := hud.class_at(click.position)
+			if card >= 0:
+				picked_class = card
+			elif hud.redeploy_rect(hud._canvas.size).has_point(click.position):
+				redeploy()
 		return
 	if event is InputEventMouseMotion and captured:
 		var motion := event as InputEventMouseMotion
@@ -820,7 +852,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var button := event as InputEventMouseButton
 		if not captured:
 			if button.pressed and button.button_index == MOUSE_BUTTON_LEFT and not hud.menu_open:
-				if deploying():
+				var card := hud.class_at(button.position)
+				if card >= 0:
+					wanted_class = card
+				elif deploying():
 					choose_spawn(hud.spawn_at(button.position))
 				else:
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -861,22 +896,60 @@ func _unhandled_input(event: InputEvent) -> void:
 					choose_spawn(key - KEY_1 + 1)
 				else:
 					select_slot(key - KEY_1)
+			KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8:
+				_choose_seat(key - KEY_F1)
 			KEY_5, KEY_6, KEY_7:
 				if deploying():
 					choose_spawn(key - KEY_1 + 1)
-			KEY_F1, KEY_F2, KEY_F3, KEY_F4:
-				_choose_class(key - KEY_F1)
 
 
 func toggle_overview() -> void:
-	overview = not overview and playing() and alive()
+	if not alive():  # Auf der Einstiegskarte gilt die dort gewählte Klasse weiter.
+		overview = false
+		return
+	overview = not overview and playing()
+	picked_class = me.cls
+	# Eine nach einer Wiederbelebung übrige Wahl verwerfen: Der Server reagiert nur auf Änderungen.
+	wanted_class = me.cls
 	_fire_held = false
 	_aim_held = false
 
 
-func _choose_class(cls: int) -> void:
-	wanted_class = cls
-	show_banner("Klasse %s – gilt am Sammelpunkt oder beim Wiedereinstieg" % CLASS_NAMES[cls])
+func _choose_seat(seat: int) -> void:
+	if not alive() or not me.in_vehicle or seat >= int(SEAT_COUNT.get(my_vehicle().get("type", -1), 1)) or seat == me.seat:
+		return
+	if seat_owner(seat) != 0:
+		show_banner("Platz ist besetzt")
+		return
+	_seat_wish = seat + 1
+	_seat_wish_t = 0.4
+
+
+## Wer im eigenen Fahrzeug auf diesem Platz sitzt, sonst 0.
+func seat_owner(seat: int) -> int:
+	if seat == me.seat:
+		return my_id
+	for id: int in latest.entities:
+		var e: Dictionary = latest.entities[id]
+		if id != my_id and e.alive and e.seated and e.vehicle == me.vehicle and e.seat == seat:
+			return id
+	return 0
+
+
+## Der Hubschrauber stürzt ab, weil niemand am Steuer sitzt.
+func pilotless() -> bool:
+	var v := my_vehicle()
+	return not v.is_empty() and v.type == 2 and seat_owner(0) == 0 and _aloft(v)
+
+
+func can_redeploy() -> bool:
+	return overview and picked_class != me.cls and latest.tickets > 0
+
+
+## Mit der angeklickten Klasse neu einsteigen: Der Server nimmt den Spieler heraus, die Karte bleibt offen.
+func redeploy() -> void:
+	if can_redeploy():
+		wanted_class = picked_class
 
 
 func select_slot(to: int) -> void:
@@ -892,6 +965,8 @@ func press(action: String) -> void:
 func _captured() -> bool:
 	if deploying():
 		return false
+	if overview:
+		return not hud.menu_open  # die Maus ist frei, laufen geht weiter
 	if force_captured:
 		return not hud.menu_open
 	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
@@ -919,7 +994,7 @@ func _keys() -> int:
 	if not me.is_empty() and me.in_vehicle:
 		# Im Panzer feuert dasselbe Bit das Turm-MG, im Flugzeug klinkt es eine Bombe aus.
 		var by_mouse: bool = int(my_vehicle().get("type", -1)) in [1, 3]
-		if _aim_held if by_mouse else Input.is_physical_key_pressed(KEY_SPACE):
+		if _aim_held if by_mouse or rides_ego() else Input.is_physical_key_pressed(KEY_SPACE):
 			b |= LevelData.BTN_UP
 		if Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C):
 			b |= LevelData.BTN_DOWN
@@ -938,9 +1013,11 @@ func _physics_process(_delta: float) -> void:
 	else:
 		buttons = _keys()
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
-	_aiming = on_foot and not swimming() and (buttons & LevelData.BTN_UP) != 0
+	_aiming = (on_foot and not swimming() or rides_ego()) and (buttons & LevelData.BTN_UP) != 0
 	scoped = _aiming and SCOPES.has(me.gun) and slot == 0
 	var stance := 0
+	if on_foot:
+		_seat_wish_t = 0.0  # Der Wunsch gilt nur für das Fahrzeug, in dem er fiel.
 	if on_foot and _captured() and autopilot == null:
 		if _jump_requested:
 			stance |= JUMP
@@ -952,6 +1029,9 @@ func _physics_process(_delta: float) -> void:
 			stance |= PRONE
 	elif not on_foot:
 		_prone = false
+		_seat_wish_t -= _delta
+		if _seat_wish_t > 0.0 and me.in_vehicle and me.seat != _seat_wish - 1:
+			stance = _seat_wish << 4
 	_jump_requested = false
 	_seq += 1
 	var f32 := PackedFloat32Array([yaw + sway.x + kick.x, clampf(pitch + sway.y + kick.y, -1.5, 1.5)])
@@ -1071,7 +1151,7 @@ func _update_soldiers(delta: float) -> void:
 		# Von oben sind nur aufgeklärte Gegner zu sehen.
 		var shown: bool = ride != null or gunner or not b.seated
 		if id == my_id:  # Sich selbst sieht man, sobald die Kamera außerhalb der Figur steht.
-			shown = not me.alive or me.in_vehicle and (ride != null or gunner)
+			shown = not me.alive or me.in_vehicle and (ride != null or gunner) and not rides_ego()
 		node.visible = shown and not (_map_open and b.bot and not b.spotted)
 		node.position = pos + Vector3(0, view.swell(pos) if swims else 0.0, 0)
 		var heading := lerp_angle(a.yaw, b.yaw, t)
@@ -1271,15 +1351,20 @@ func _update_vehicles(delta: float) -> void:
 					tower.rotation.y = yaws[n] - node.rotation.y
 					(tower.get_node("Gun") as Node3D).rotation.x = lifts[n]
 			2:
-				if now.driver != 0:
+				if now.driver != 0 or _aloft(now):
 					(body.get_node("Rotor") as Node3D).rotate_y(delta * 22.0)
 					(body.get_node("TailRotor") as Node3D).rotate_x(delta * 30.0)
 			3:
-				if now.driver != 0:
+				if now.driver != 0 or _aloft(now):
 					(body.get_node("Prop") as Node3D).rotate_z(delta * 35.0)
 				# Am Boden auf dem Spornrad mit hoher Nase, ab gut einem Meter Höhe waagerecht.
 				var above := node.position.y - level.ground(node.position.x, node.position.z)
 				body.transform = Fighter.stance(clampf(1.0 - above / 1.5, 0.0, 1.0))
+
+
+## Verlassen in der Luft: Rotor und Propeller drehen im Sturz weiter.
+func _aloft(v: Dictionary) -> bool:
+	return v.alive and v.pos.y > maxf(0.0, level.height(v.pos.x, v.pos.z)) + 1.0
 
 
 ## Blickrichtung (yaw, pitch) des Insassen auf einem Platz, ohne ihn Vector2.INF.
@@ -1573,7 +1658,7 @@ func _update_deploy(delta: float) -> void:
 	view.clouds.visible = not _map_open
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if _map_open else Camera3D.PROJECTION_PERSPECTIVE
 	if autopilot == null and not force_captured:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if deploying() or hud.menu_open else Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _map_open or hud.menu_open else Input.MOUSE_MODE_CAPTURED
 
 
 ## Ganze Map senkrecht von oben, Norden (-z) oben.
@@ -1581,9 +1666,11 @@ func _map_camera() -> void:
 	var window := get_viewport().get_visible_rect().size
 	var width := level.xmax - level.xmin
 	var depth := level.zmax - level.zmin
-	camera.size = maxf(depth * 1.25, width * 1.08 * window.y / window.x)
+	# Rechts stehen die Klassenkarten.
+	var panel := Hud.CLASS_PANEL
+	camera.size = maxf(depth * 1.25, width * 1.08 * window.y / (window.x - panel))
 	# Etwas nach unten gerückt, damit die Zielleiste oben nichts verdeckt.
-	camera.position = Vector3((level.xmin + level.xmax) / 2.0, 200.0, (level.zmin + level.zmax) / 2.0 - camera.size * 0.03)
+	camera.position = Vector3((level.xmin + level.xmax) / 2.0 + panel / 2.0 * camera.size / window.y, 200.0, (level.zmin + level.zmax) / 2.0 - camera.size * 0.03)
 	camera.rotation = Vector3(-PI / 2.0, 0, 0)
 
 
@@ -1594,7 +1681,7 @@ func _update_camera(delta: float) -> void:
 	var mine: Dictionary = latest.entities.get(my_id, {})
 	var v := my_vehicle()
 	var fov := 78.0
-	if me.in_vehicle or not me.alive or slot > 1 or (SCOPES.has(me.gun) and slot == 0):
+	if (me.in_vehicle and not rides_ego()) or not me.alive or slot > 1 or (SCOPES.has(me.gun) and slot == 0):
 		ads_blend = 0.0
 	else:
 		ads_blend = move_toward(ads_blend, 1.0 if _aiming else 0.0, delta * 6.0)
@@ -1607,6 +1694,11 @@ func _update_camera(delta: float) -> void:
 		_plane_look = Vector2.INF
 	if flying() and _vehicles.has(me.vehicle):
 		_plane_camera(delta)
+	elif rides_ego() and _vehicles.has(me.vehicle):
+		sway = Vector2.ZERO
+		camera.position = _ride_eye(_vehicles[me.vehicle], v.type)
+		camera.rotation = Vector3(pitch + kick.y, yaw + kick.x, 0)
+		fov = _hold_gun()
 	elif not v.is_empty():
 		var center := vehicle_position(me.vehicle)
 		if center == Vector3.INF:
@@ -1643,17 +1735,22 @@ func _update_camera(delta: float) -> void:
 		if _chutes.has(my_id):
 			_chutes[my_id].position = Vector3(p.x, feet, p.y)
 			_chutes[my_id].rotation.y = yaw
-		fov = SCOPES[me.gun][0] if scoped and SCOPES.has(me.gun) else lerpf(78.0, 62.0, ads_blend)
-		_show_gun(me.gun if slot == 0 else me.cls, slot)  # Ausrüstung bleibt die der Klasse
-		var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0
-		gun.visible = not scoped and not empty and not swimming()
-		gun.position = Models.gun_position(ads_blend, _recoil)
+		fov = _hold_gun()
 	else:
 		# Gefallen: Blick von schräg oben auf die eigene Position
 		var pos: Vector3 = mine.get("pos", me.pos)
 		camera.position = camera.position.lerp(pos + Vector3(0, 9, 7), minf(1.0, delta * 3.0))
 		camera.rotation = Vector3(-0.9, 0, 0)
 	camera.fov = fov
+
+
+## Zeigt die Waffe aus der eigenen Sicht und liefert den Bildwinkel.
+func _hold_gun() -> float:
+	_show_gun(me.gun if slot == 0 else me.cls, slot)  # Ausrüstung bleibt die der Klasse
+	var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0
+	gun.visible = not scoped and not empty and not swimming()
+	gun.position = Models.gun_position(ads_blend, _recoil)
+	return SCOPES[me.gun][0] if scoped and SCOPES.has(me.gun) else lerpf(78.0, 62.0, ads_blend)
 
 
 ## Im Fenster oder im Sprung kurz davor: Kopf rechtzeitig einziehen.
@@ -1692,15 +1789,16 @@ func _on_event(e: Dictionary) -> void:
 			stats.shots_seen += 1
 			var from: Vector3 = e.from
 			var heavy: bool = e.b == 1 or e.b == 3
-			if e.a == my_id and not me.in_vehicle:
-				from = camera.global_transform * (gun.position + Models.muzzle_offset(me.gun if slot == 0 else me.cls, slot))
+			var own: bool = e.a == my_id and (not me.in_vehicle or rides_ego())
+			if own:
+				from = muzzle()
 				_recoil = 0.12 if me.gun == 1 and slot == 0 else 0.035
 				if autopilot == null:
 					var push: Vector2 = KICK[me.gun if slot == 0 else 4]
 					kick += Vector2(randf_range(-push.x, push.x), push.y) * (0.5 if me.prone else 0.75 if me.crouching else 1.0)
 			elif from.y < 2.6:  # Schüsse vom Boot beginnen auf der Welle.
 				from.y += view.swell(from)
-			_tracer(from, e.to, heavy)
+			_tracer(from, e.to, heavy, own)
 			if e.b == 2:  # Sprengwolke der Flak
 				_burst(e.to, 1.1, "soot", 0.9, 0.4)
 		EV_HIT:
@@ -1749,7 +1847,7 @@ func _on_event(e: Dictionary) -> void:
 			stats.repairs += 1
 			var tip: Vector3 = e.from.lerp(e.to, 0.45)
 			if e.a == my_id:
-				tip = camera.global_transform * (gun.position + Models.muzzle_offset(me.gun if slot == 0 else me.cls, slot))
+				tip = muzzle()
 			for i in 3:
 				_burst(tip + Vector3(randf_range(-0.12, 0.12), randf_range(-0.1, 0.12), randf_range(-0.12, 0.12)), 0.06, "tracer", 0.18)
 		EV_CAPTURE when e.b == 1:
@@ -1783,10 +1881,14 @@ func show_banner(text: String, color := Color(1.0, 0.92, 0.6)) -> void:
 	banner_t = 3.5
 
 
-func _tracer(from: Vector3, to: Vector3, heavy: bool) -> void:
-	var span := to - from
-	var length := span.length()
-	if length < 0.3:
+## Mündung der eigenen Waffe in der Welt.
+func muzzle() -> Vector3:
+	return camera.global_transform * (gun.position + Models.muzzle_offset(me.gun if slot == 0 else me.cls, slot))
+
+
+## Leuchtspur; die eigene (`own`) bleibt an der Mündung, sonst überholt man sie im Laufen.
+func _tracer(from: Vector3, to: Vector3, heavy: bool, own := false) -> void:
+	if from.distance_to(to) < 0.3:
 		return
 	# Alle Leuchtspuren teilen sich einen Einheitsquader, der gestreckt wird.
 	if _tracer_mesh == null:
@@ -1796,13 +1898,19 @@ func _tracer(from: Vector3, to: Vector3, heavy: bool) -> void:
 	var width := 0.16 if heavy else 0.025
 	var mi := MeshInstance3D.new()
 	mi.mesh = _tracer_mesh
-	var dir := span / length
-	var up := Vector3.RIGHT if absf(dir.y) > 0.99 else Vector3.UP
-	var basis := Basis.looking_at(dir, up) * Basis.from_scale(Vector3(width, width, length))
-	mi.transform = Transform3D(basis, from + span / 2.0)
+	mi.transform = _stretch(from, to, width)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-	_effects.append({"node": mi, "t": 0.0, "life": 0.18 if heavy else 0.07, "size": 0.0})
+	_effects.append({"node": mi, "t": 0.0, "life": 0.18 if heavy else 0.07, "size": 0.0, "own": own, "from": from, "to": to, "width": width})
+
+
+## Einheitsquader als Strich zwischen zwei Punkten.
+static func _stretch(from: Vector3, to: Vector3, width: float) -> Transform3D:
+	var span := to - from
+	var length := span.length()
+	var dir := span / length
+	var up := Vector3.RIGHT if absf(dir.y) > 0.99 else Vector3.UP
+	return Transform3D(Basis.looking_at(dir, up) * Basis.from_scale(Vector3(width, width, length)), from + span / 2.0)
 
 
 func _burst(at: Vector3, radius: float, color: String, life: float, rise := 0.0) -> void:
@@ -1834,6 +1942,10 @@ func _update_effects(delta: float) -> void:
 		if fx.t >= fx.life:
 			node.queue_free()
 			_effects.remove_at(i)
+		elif fx.get("own", false):
+			# Läuft man in den Treffpunkt hinein, bleibt der letzte Strich stehen.
+			if alive() and (not me.in_vehicle or rides_ego()) and muzzle().distance_to(fx.to) > 0.3:
+				node.transform = _stretch(muzzle(), fx.to, fx.width)
 		elif fx.size > 0.0:
 			var k: float = fx.t / fx.life
 			node.scale = Vector3.ONE * maxf(minf(0.1, fx.size), fx.size * sqrt(k))

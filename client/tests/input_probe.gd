@@ -28,6 +28,35 @@ func _key(code: Key, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+## Beim Schießen im Laufen beginnt die eigene Leuchtspur in jedem Bild an der Mündung.
+func _check_tracer() -> void:
+	# Längs übers Deck und wieder zurück, sonst fällt man vom Träger.
+	var heading: float = game.yaw
+	game.yaw = 0.0
+	_key(KEY_W, true)
+	await _wait(0.3)
+	_button(MOUSE_BUTTON_LEFT, true)
+	var seen := 0
+	var gap := 0.0
+	var passed := 0.0
+	var until := Time.get_ticks_msec() + 400
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		for fx: Dictionary in game._effects:
+			if fx.get("own", false):
+				seen += 1
+				var start: Vector3 = fx.node.transform * Vector3(0, 0, 0.5)
+				gap = maxf(gap, start.distance_to(game.muzzle()))
+				passed = maxf(passed, fx.from.distance_to(game.muzzle()))
+	_button(MOUSE_BUTTON_LEFT, false)
+	_key(KEY_W, false)
+	_key(KEY_S, true)
+	await _wait(0.7)
+	_key(KEY_S, false)
+	game.yaw = heading
+	_check(seen > 0 and gap < 0.02, "Leuchtspur bleibt im Laufen an der Mündung (%.2f m, vorher %.2f m)" % [gap, passed])
+
+
 func _tap(code: Key) -> void:
 	_key(code, true)
 	await _wait(0.1)
@@ -72,6 +101,8 @@ func _run() -> void:
 	await _tap(KEY_C)
 	await _tap(KEY_C)
 	_check(not game.me.prone and game.camera.position.y > game.me.pos.y + 1.5, "C lässt wieder aufstehen")
+	await _check_tracer()
+	await _wait(1.3)
 
 	_button(MOUSE_BUTTON_RIGHT, true)
 	await _wait(0.3)
@@ -252,7 +283,7 @@ func _land_at_beach() -> bool:
 	await _tap(KEY_E)
 	await _until_seated(false)
 	var landed: bool = not game.me.in_vehicle and float(game.me.pos.z) < 92.0
-	_check(landed, "E steigt am Ufer aus")
+	_check(landed, "E steigt am Ufer aus" if landed else "E steigt am Ufer aus (z %.1f nach %.1f s, LP %d, lebt %s, im Boot %s)" % [game.me.pos.z, waited, game.me.hp, game.me.alive, game.me.in_vehicle])
 	return landed
 
 
