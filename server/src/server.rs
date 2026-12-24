@@ -26,13 +26,15 @@ const MAX_ASKED: usize = 256;
 pub struct Access {
     pub join: Option<Proof>,
     pub admin: Option<Proof>,
+    /// Selbst gehostet: Nur der Host kennt das Adminpasswort, Gästen wird keine Verwaltung angeboten.
+    pub host_only: bool,
 }
 
 impl Access {
     /// Leer bedeutet: kein Passwort. Rechnet je Passwort einen Sekundenbruchteil.
     pub fn new(password: &str, admin_password: &str) -> Access {
         let key = |text: &str| (!text.is_empty()).then(|| auth::base_key(text));
-        Access { join: key(password), admin: key(admin_password) }
+        Access { join: key(password), admin: key(admin_password), host_only: false }
     }
 }
 
@@ -469,7 +471,7 @@ impl Server {
         w.u32(self.world.level.hash);
         w.u8(TICK_RATE as u8);
         w.u8(self.world.leg().reversed as u8);
-        w.u8(self.access.admin.is_some() as u8);
+        w.u8((self.access.admin.is_some() && !self.access.host_only) as u8);
         let Some(s) = self.sessions.iter().find(|s| s.token == token) else { return };
         w.0.extend_from_slice(&s.challenge);
         self.send(addr, &w.0);

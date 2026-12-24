@@ -83,7 +83,8 @@ eine neue. Stimmt der Nachweis nicht, folgt REJECT 3.
 Nach einem falschen Passwort überhört er weitere Versuche dieser IP-Adresse eine Sekunde lang; weil der Client HELLO und
 ADMIN wiederholt, kommt der nächste richtige Versuch von selbst durch.
 
-**Verwaltung:** Nur wenn der Server ein Adminpasswort hat (WELCOME, letztes Byte). Der Client zählt seine Befehle ab 1
+**Verwaltung:** Nur wenn der Server ein Adminpasswort hat (Verwaltungsbyte in WELCOME). Startet der Client den Server selbst
+(`--hosted-ready`), würfelt er das Adminpasswort aus; das Byte bleibt dann 0, damit nur dem Host die Verwaltung offensteht. Der Client zählt seine Befehle ab 1
 und wiederholt jeden, bis ADMIN_STATE seine Nummer bestätigt; der Server führt jede Nummer nur einmal aus.
 Jeder Befehl trägt einen Nachweis mit der Challenge aus WELCOME und gilt deshalb nur in dieser Sitzung. Abgelehnte Befehle
 verbrauchen ihre Nummer nicht; stimmt der Nachweis eines angemeldeten Admins nicht, verwirft der Server das Paket stumm.

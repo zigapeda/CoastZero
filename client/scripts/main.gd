@@ -237,7 +237,7 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 
 	var host := HostMenu.new(config.get_value("host", "rotation", ""), config.get_value("host", "mode", "ordered"),
 			config.get_value("host", "bots_per_player", HostMenu.DEFAULT_BOTS), config.get_value("host", "difficulty", 1))
-	host.host_requested.connect(func(rotation: String, mode: String, bots_per_player: int, difficulty: int, password: String, admin_password: String) -> void:
+	host.host_requested.connect(func(rotation: String, mode: String, bots_per_player: int, difficulty: int, password: String) -> void:
 		var saved := ConfigFile.new()
 		saved.load(SETTINGS)
 		saved.set_value("host", "rotation", rotation)
@@ -246,19 +246,20 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 		saved.set_value("host", "difficulty", difficulty)
 		saved.save(SETTINGS)
 		host.set_busy(true)
-		await _start_host(rotation, mode, bots_per_player, difficulty, password, admin_password)
+		await _start_host(rotation, mode, bots_per_player, difficulty, password)
 		host.set_busy(false))
 	column.add_child(host)
 
 
 ## rotation: eine Map oder die ganze Mapreihenfolge, wie sie `--map` des Servers erwartet.
-func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEFAULT_BOTS, difficulty := 1, password := "", admin_password := "") -> void:
+func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEFAULT_BOTS, difficulty := 1, password := "") -> void:
 	if _game != null or _starting_host:
 		return
-	for secret: String in [password, admin_password]:
-		if secret.to_utf8_buffer().size() > Net.MAX_PASSWORD:
-			_message.text = "Das Passwort ist zu lang."
-			return
+	if password.to_utf8_buffer().size() > Net.MAX_PASSWORD:
+		_message.text = "Das Passwort ist zu lang."
+		return
+	# Der Host ist immer Admin, und nur er: Das Passwort dafür kennt niemand sonst.
+	var admin_password := Crypto.new().generate_random_bytes(16).hex_encode()
 	var port := LanBrowser.DEFAULT_PORT
 	var error := _hosted.start(rotation, mode, bots_per_player, difficulty, port, password, admin_password)
 	if not error.is_empty():
@@ -273,10 +274,11 @@ func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEF
 	_starting_host = false
 	if _hosted.running() and _hosted.is_ready():
 		_connect_to("127.0.0.1", false)
-		# Der Host tippt seine Passwörter beim Start ein, gemerkt wird davon nichts.
+		# Der Host tippt sein Passwort beim Start ein, gemerkt wird davon nichts.
 		_game.seal_address = ""
+		_game.is_host = true
 		_game.join_seal = null if password.is_empty() else Seal.create(password, Seal.JOIN)
-		_game.admin_seal = null if admin_password.is_empty() else Seal.create(admin_password, Seal.ADMIN)
+		_game.admin_seal = Seal.create(admin_password, Seal.ADMIN)
 	else:
 		_hosted.stop()
 		_message.text = "Serverstart fehlgeschlagen. Prüfe, ob UDP-Port %d bereits belegt ist." % port

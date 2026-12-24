@@ -4,7 +4,7 @@ var _process := {}
 var _ready_file := ""
 
 
-func start(rotation: String, mode: String, bots_per_player: int, difficulty: int, port: int, password := "", admin_password := "") -> String:
+func start(rotation: String, mode: String, bots_per_player: int, difficulty: int, port: int, password: String, admin_password: String) -> String:
 	var instance := "user://host-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	var executable := executable_path(instance + ".tmp")
 	if executable.is_empty():

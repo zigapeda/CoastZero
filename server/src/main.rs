@@ -220,7 +220,7 @@ fn main() {
             exit(1);
         }
     };
-    server.access = Access::new(&password, &admin_password);
+    server.access = Access { host_only: hosted_ready.is_some(), ..Access::new(&password, &admin_password) };
     if let Some(path) = hosted_ready {
         let stopped = Arc::new(AtomicBool::new(false));
         let pipe_closed = Arc::clone(&stopped);

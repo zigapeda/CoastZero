@@ -73,7 +73,9 @@ var admin_seal: Seal
 var seal_address := ""
 ## Der Server hat das Passwort abgelehnt oder verlangt eins.
 var password_needed := false
-## Der Server hat ein Adminpasswort und lässt sich deshalb im Spiel verwalten.
+## Selbst gehostet: Der Server bietet die Verwaltung dann nur uns an, ohne sie in WELCOME zu nennen.
+var is_host := false
+## Der Server lässt sich im Spiel verwalten: Er hat ein Adminpasswort, oder es ist der eigene.
 var admin_available := false
 ## Letzter ADMIN_STATE des Servers
 var admin := {}
@@ -480,7 +482,7 @@ func _receive(delta: float) -> void:
 					if join_seal != null and not _challenge.is_empty():
 						join_seal.settle(seal_address)
 					_challenge = msg.challenge
-					admin_available = msg.admin_available
+					admin_available = msg.admin_available or is_host
 					if admin_available and admin_seal != null:
 						admin_command(Net.ADMIN_LOGIN, admin_seal.id)
 			Net.CHALLENGE:

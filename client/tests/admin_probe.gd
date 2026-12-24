@@ -1,8 +1,10 @@
 extends SceneTree
-## Hostet mit Server- und Adminpasswort und bedient die Serververwaltung über ihre Knöpfe.
+## Hostet mit Serverpasswort und bedient die Serververwaltung über ihre Knöpfe; meldet sich dann an einem
+## eigenständigen Server mit Adminpasswort an.
 ## Aufruf: Godot --headless --path client --script res://tests/admin_probe.gd [-- PAKET.pck | --shots=ORDNER]
 
 const Seal := preload("res://scripts/seal.gd")
+const HostedServer := preload("res://scripts/hosted_server.gd")
 const PORT := 47800
 var _menu: Node
 var _guest := Net.new()
@@ -67,7 +69,7 @@ func _run() -> void:
 	_menu = load("res://menu.tscn").instantiate()
 	root.add_child(_menu)
 	await _shot("menue")
-	await _menu._start_host("coast:once,flusstal:once", "ordered", 3, 0, "geheim", "chef")
+	await _menu._start_host("coast:once,flusstal:once", "ordered", 3, 0, "geheim")
 	var game: Game = _menu._game
 	if not _check(game != null, "Host gestartet"):
 		quit(1)
@@ -85,6 +87,7 @@ func _run() -> void:
 	_check((await _join(2, "falsch")).get("reason") == Net.REJECT_PASSWORD, "mit falschem Passwort abgelehnt")
 	var welcome := await _join(3, "geheim")
 	if _check(welcome.get("kind") == Net.WELCOME, "mit Passwort beigetreten"):
+		_check(not welcome.admin_available, "Gast im gehosteten Spiel ohne Verwaltung")
 		var path := "Player%d" % welcome.player
 		_check(await _until(func() -> bool: return panel._players.has_node(path)), "Gast steht in der Liste")
 		await _shot("verwaltung")
@@ -109,6 +112,16 @@ func _run() -> void:
 	var before: int = game.latest.round
 	panel._restart.pressed.emit()
 	_check(await _until(func() -> bool: return game.latest.round == before + 1), "Runde neu gestartet")
+
+	game.disconnect_now()
+	await create_timer(0.5).timeout
+	OS.set_environment("COASTZERO_PASSWORD", "geheim")
+	OS.set_environment("COASTZERO_ADMIN_PASSWORD", "chef")
+	var dedicated := OS.create_process(HostedServer.executable_path("user://admin-probe.tmp"), ["--map", "flusstal", "--mode", "ordered", "--difficulty", "0", "--port", str(PORT)])
+	OS.unset_environment("COASTZERO_PASSWORD")
+	OS.unset_environment("COASTZERO_ADMIN_PASSWORD")
+	_check(dedicated > 0, "eigenständiger Server gestartet")
+	await create_timer(1.0).timeout
 
 	# Über das Startmenü beitreten: Der Server fragt nach, ein falsches Passwort führt zur zweiten Frage.
 	var second: Node = load("res://menu.tscn").instantiate()
@@ -149,14 +162,15 @@ func _run() -> void:
 		other.disconnect_now()
 		await _check_seals(second)
 
-	# Ohne Adminpasswort keine Verwaltung.
-	game.disconnect_now()
+	# Der Host braucht kein Passwort, um Admin zu sein.
+	OS.kill(dedicated)
 	await create_timer(0.5).timeout
 	await _menu._start_host("coast", "ordered")
 	var plain: Game = _menu._game
 	if _check(plain != null and await _until(func() -> bool: return plain.connected), "Host ohne Passwörter"):
+		_check(await _until(func() -> bool: return plain.admin.get("admin", false)), "auch ohne Passwort Admin")
 		plain.hud.toggle_menu()
-		_check(not plain.hud._admin_button.visible, "keine Verwaltung ohne Adminpasswort")
+		_check(plain.hud._admin_button.visible, "Verwaltung im Menü ohne Passwort")
 		plain.disconnect_now()
 	Seal.forget_all()
 	quit(1 if _failed else 0)

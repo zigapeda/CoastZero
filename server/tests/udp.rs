@@ -47,8 +47,12 @@ fn start_with(cfg: Config, netsim: NetSim, password: &str, admin_password: &str)
 
 fn start_at(bind: &str, cfg: Config, netsim: NetSim, password: &str, admin_password: &str) -> Running {
     let mut server = Server::bind(bind, cfg, netsim).unwrap();
-    server.access = Access { join: key(password), admin: key(admin_password) };
+    server.access = Access { join: key(password), admin: key(admin_password), host_only: false };
     server.verbose = false;
+    run(server)
+}
+
+fn run(mut server: Server) -> Running {
     let addr = server.local_addr().unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -197,6 +201,18 @@ fn without_an_admin_password_nobody_becomes_admin() {
     assert!(!c[0].admin_available);
     assert_eq!(command(&mut c, 1, |c| c.login(1, &Proof::default())), ADMIN_WRONG_PASSWORD);
     assert!(!c[0].admin.admin);
+}
+
+/// Selbst gehostet: Gäste sehen keine Verwaltung, der Host meldet sich trotzdem an.
+#[test]
+fn a_hosted_game_offers_administration_only_to_the_host() {
+    let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, ..Config::default() }, NetSim::default()).unwrap();
+    server.access = Access { admin: key("chef"), host_only: true, ..Access::default() };
+    server.verbose = false;
+    let server = run(server);
+    let mut c = vec![Client::connect(server.addr, "Host", Class::Rifle).unwrap()];
+    assert!(!c[0].admin_available);
+    assert_eq!(command(&mut c, 1, |c| c.login(1, &key("chef").unwrap())), ADMIN_OK);
 }
 
 /// Wer mitliest, kann weder Befehle ändern oder wiederholen noch den Admin aussperren.

@@ -2,7 +2,7 @@ extends VBoxContainer
 ## Eigenes Spiel: Mapreihenfolge mit Startseite je Map, Modus, Bots, Schwierigkeit und Startknopf.
 
 ## rotation ist die Liste für `--map` des Servers, etwa "coast:back:both,flusstal:front:once".
-signal host_requested(rotation: String, mode: String, bots_per_player: int, difficulty: int, password: String, admin_password: String)
+signal host_requested(rotation: String, mode: String, bots_per_player: int, difficulty: int, password: String)
 
 const MODES := ["ordered", "free"]
 const LIST_HEIGHT := 76.0
@@ -16,8 +16,7 @@ var _rows := VBoxContainer.new()
 var _mode := OptionButton.new()
 var _bots := OptionButton.new()
 var _difficulty := OptionButton.new()
-var _password := _secret("Serverpasswort (optional)", "Wer beitreten will, muss es eingeben. Leer: offen für alle.")
-var _admin_password := _secret("Adminpasswort (optional)", "Schaltet im Spiel unter Esc die Serververwaltung frei. Leer: keine Verwaltung.")
+var _password := LineEdit.new()
 var _host := Button.new()
 
 
@@ -56,10 +55,11 @@ func _init(rotation := "", mode := "ordered", bots_per_player := DEFAULT_BOTS, d
 	_difficulty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	defence.add_child(_difficulty)
 
-	var access := HBoxContainer.new()
-	add_child(access)
-	access.add_child(_password)
-	access.add_child(_admin_password)
+	_password.secret = true
+	_password.max_length = Net.MAX_PASSWORD
+	_password.placeholder_text = "Serverpasswort (optional)"
+	_password.tooltip_text = "Wer beitreten will, muss es eingeben. Leer: offen für alle."
+	add_child(_password)
 
 	var bottom := HBoxContainer.new()
 	add_child(bottom)
@@ -69,7 +69,7 @@ func _init(rotation := "", mode := "ordered", bots_per_player := DEFAULT_BOTS, d
 	bottom.add_child(_mode)
 	_host.text = "Server starten & beitreten"
 	_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_host.pressed.connect(func() -> void: host_requested.emit(rotation_text(), MODES[_mode.selected], _bots.selected + 1, _difficulty.selected, _password.text, _admin_password.text))
+	_host.pressed.connect(func() -> void: host_requested.emit(rotation_text(), MODES[_mode.selected], _bots.selected + 1, _difficulty.selected, _password.text))
 	bottom.add_child(_host)
 
 	for entry in rotation.split(",", false):
@@ -78,16 +78,6 @@ func _init(rotation := "", mode := "ordered", bots_per_player := DEFAULT_BOTS, d
 			_add(parts[0], parts.has("back"), not parts.has("once"))
 	if _rows.get_child_count() == 0:
 		_add(LevelData.DEFAULT, false, true)
-
-
-static func _secret(caption: String, hint: String) -> LineEdit:
-	var edit := LineEdit.new()
-	edit.secret = true
-	edit.max_length = Net.MAX_PASSWORD
-	edit.placeholder_text = caption
-	edit.tooltip_text = hint
-	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return edit
 
 
 func set_busy(busy: bool) -> void:
