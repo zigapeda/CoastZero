@@ -254,7 +254,7 @@ func _blocks(scenery: Node3D) -> void:
 		var size := hi - lo
 		var center := (lo + hi) / 2.0
 		var mat: int = b.material
-		if mat == LevelData.TREE and not b.overhead:
+		if mat in LevelData.TREES and not b.overhead:
 			continue  # _plant_trees
 		if mat == BOX_HEDGEHOG:
 			_box_hedgehog(scenery, Vector3(center.x, level.height(center.x, center.z), center.z), Vector3(size.x, hi.y - level.height(center.x, center.z), size.z))
@@ -269,7 +269,7 @@ func _blocks(scenery: Node3D) -> void:
 		if mat != PARKED_PLANE:
 			Models.box(scenery, size, center, BOX_COLORS[mat])
 		# Wände begehbarer Häuser und Baracken (tools/rooms.py) bekommen keine Dach- und Torteile
-		var wall_piece: bool = mat in [2, 8] and not b.overhead and minf(size.x, size.z) < 1.0
+		var wall_piece: bool = mat in [2, 8, ADOBE] and not b.overhead and minf(size.x, size.z) < 1.0
 		if not b.overhead and (mat >= 5 or level.has_grid()) and not wall_piece:
 			_detail(scenery, mat, i, lo, hi)
 		if wall_piece:
@@ -1207,7 +1207,61 @@ func _bake_grove(key: Vector2i) -> void:
 
 func _trunk(parent: Node3D, n: int) -> void:
 	var t := level.trees[n]
-	Models.box(parent, t.max - t.min, (t.min + t.max) / 2.0, "bark")
+	var size: Vector3 = t.max - t.min
+	var c: Vector3 = (t.min + t.max) / 2.0
+	var index: int = t.block
+	match int(level.blocks[index].material):
+		PALM:
+			Models.box(parent, size, c, "palm_trunk")
+			Models.box(parent, Vector3(0.6, 3.0, 0.6), Vector3(c.x + _palm_lean(index) * 0.5, t.max.y + 1.0, c.z), "palm_trunk")
+		JUNGLE:
+			var tall := _jungle_rise(index)
+			Models.box(parent, size, c, "palm_trunk")
+			Models.box(parent, Vector3(0.8, tall, 0.8), Vector3(c.x, t.max.y + tall / 2.0, c.z), "palm_trunk")
+		_:
+			Models.box(parent, size, c, "bark")
+
+
+## So weit neigt sich die Palme `index` oben zur Seite.
+func _palm_lean(index: int) -> float:
+	return (index % 5 - 2) * 0.35
+
+
+## So weit ragt der Dschungelbaum `index` über seinen Kollisionsquader hinaus.
+func _jungle_rise(index: int) -> float:
+	return 3.0 + index % 4
+
+
+func _palm_crown(parent: Node3D, index: int, c: Vector3, top: float) -> void:
+	var crown := Models.pivot(parent, Vector3(c.x + _palm_lean(index), top + 2.4, c.z))
+	crown.rotation.y = index * 0.7
+	for i in 7:
+		var leaf_at := Models.pivot(crown, Vector3.ZERO)
+		leaf_at.rotation.y = i * TAU / 7.0
+		var inner := Models.box(leaf_at, Vector3(0.9, 0.14, 2.2), Vector3(0, 0.25, -1.1), "palm_leaf" if i % 2 == 0 else "leaf")
+		inner.rotation.x = 0.25
+		var outer := Models.box(leaf_at, Vector3(0.7, 0.12, 2.0), Vector3(0, 0.05, -2.9), "palm_leaf" if i % 2 == 0 else "leaf")
+		outer.rotation.x = -0.55
+	Models.box(crown, Vector3(0.9, 0.6, 0.9), Vector3(0, -0.1, 0), "palm_trunk")
+
+
+func _fir_crown(parent: Node3D, index: int, c: Vector3, floor_y: float, snow: bool) -> void:
+	for i in 4:
+		var w := 4.8 - i * 1.15 + index % 3 * 0.3
+		var y := floor_y + 2.4 + i * 1.7
+		Models.frustum(parent, Vector3(w, 2.2, w), 0.4, Vector3(c.x, y, c.z), "fir" if (i + index) % 2 == 0 else "fir_light")
+		if snow:
+			Models.frustum(parent, Vector3(w * 0.74, 0.95, w * 0.74), 0.5, Vector3(c.x, y + 0.72, c.z), "snow")
+
+
+## Ausladende, gestufte Krone auf hohem Stamm, unten etwas Gestrüpp.
+func _jungle_crown(parent: Node3D, index: int, c: Vector3, floor_y: float, top: float) -> void:
+	var r := 6.4 + index % 3 * 0.8
+	top += _jungle_rise(index)
+	Models.box(parent, Vector3(r, 1.8, r), Vector3(c.x, top, c.z), "leaf_dark")
+	Models.box(parent, Vector3(r * 0.72, 1.6, r * 0.8), Vector3(c.x + 0.4, top + 1.6, c.z - 0.3), "leaf")
+	Models.box(parent, Vector3(r * 0.5, 1.2, r * 0.42), Vector3(c.x - 1.6, top - 2.2, c.z + 1.2), "leaf")
+	Models.box(parent, Vector3(2.4, 1.1, 2.0), Vector3(c.x + 0.8, floor_y + 0.4, c.z + 0.6), "leaf_dark")
 
 
 ## Äste vom Stamm in die Krone, Krone in Blöcken, Größe wechselt mit der Nummer.
@@ -1215,6 +1269,18 @@ func _crown(parent: Node3D, n: int) -> void:
 	var index: int = level.trees[n].block
 	var c: Vector3 = (level.trees[n].min + level.trees[n].max) / 2.0
 	var floor_y := level.height(c.x, c.z)
+	var top: float = level.trees[n].max.y
+	var mat: int = level.blocks[index].material
+	match mat:
+		PALM:
+			_palm_crown(parent, index, c, top)
+			return
+		FIR, SNOWFIR:
+			_fir_crown(parent, index, c, floor_y, mat == SNOWFIR)
+			return
+		JUNGLE:
+			_jungle_crown(parent, index, c, floor_y, top)
+			return
 	var r := 4.6 + (index * 7 % 5) * 0.35
 	var rng := RandomNumberGenerator.new()
 	rng.seed = index
@@ -1331,35 +1397,6 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 					var u := (i - 4) * maxf(size.x, size.z) * 0.105
 					Models.box(scenery, Vector3(0.3, 2.1, size.z + 0.18) if lang else Vector3(size.x + 0.18, 2.1, 0.3), Vector3(c.x + (u if lang else 0.0), y + 1.3, c.z + (0.0 if lang else u)), tint)
 				Models.box(scenery, Vector3(size.x + 0.12, 2.2, 0.1) if lang else Vector3(0.1, 2.2, size.z + 0.12), Vector3(c.x, y + 1.3, c.z), "dark")
-		PALM:
-			var lean := (index % 5 - 2) * 0.35
-			Models.box(scenery, Vector3(0.6, 3.0, 0.6), Vector3(c.x + lean * 0.5, hi.y + 1.0, c.z), "palm_trunk")
-			var crown := Models.pivot(scenery, Vector3(c.x + lean, hi.y + 2.4, c.z))
-			crown.rotation.y = index * 0.7
-			for i in 7:
-				var leaf_at := Models.pivot(crown, Vector3.ZERO)
-				leaf_at.rotation.y = i * TAU / 7.0
-				var inner := Models.box(leaf_at, Vector3(0.9, 0.14, 2.2), Vector3(0, 0.25, -1.1), "palm_leaf" if i % 2 == 0 else "leaf")
-				inner.rotation.x = 0.25
-				var outer := Models.box(leaf_at, Vector3(0.7, 0.12, 2.0), Vector3(0, 0.05, -2.9), "palm_leaf" if i % 2 == 0 else "leaf")
-				outer.rotation.x = -0.55
-			Models.box(crown, Vector3(0.9, 0.6, 0.9), Vector3(0, -0.1, 0), "palm_trunk")
-		FIR, SNOWFIR:
-			for i in 4:
-				var w := 4.8 - i * 1.15 + index % 3 * 0.3
-				var y := floor_y + 2.4 + i * 1.7
-				Models.frustum(scenery, Vector3(w, 2.2, w), 0.4, Vector3(c.x, y, c.z), "fir" if (i + index) % 2 == 0 else "fir_light")
-				if mat == SNOWFIR:
-					Models.frustum(scenery, Vector3(w * 0.74, 0.95, w * 0.74), 0.5, Vector3(c.x, y + 0.72, c.z), "snow")
-		JUNGLE:  # Hoher Stamm mit ausladender, gestufter Krone
-			var tall := 3.0 + index % 4
-			var r := 6.4 + index % 3 * 0.8
-			Models.box(scenery, Vector3(0.8, tall, 0.8), Vector3(c.x, hi.y + tall / 2.0, c.z), "palm_trunk")
-			var top := hi.y + tall
-			Models.box(scenery, Vector3(r, 1.8, r), Vector3(c.x, top, c.z), "leaf_dark")
-			Models.box(scenery, Vector3(r * 0.72, 1.6, r * 0.8), Vector3(c.x + 0.4, top + 1.6, c.z - 0.3), "leaf")
-			Models.box(scenery, Vector3(r * 0.5, 1.2, r * 0.42), Vector3(c.x - 1.6, top - 2.2, c.z + 1.2), "leaf")
-			Models.box(scenery, Vector3(2.4, 1.1, 2.0), Vector3(c.x + 0.8, floor_y + 0.4, c.z + 0.6), "leaf_dark")
 		ADOBE:  # Lehmbau: rote Dachkante, bei Türmen und Häusern Fensterluken
 			Models.box(scenery, Vector3(size.x + 0.4, 0.5, size.z + 0.4), Vector3(c.x, hi.y + 0.2, c.z), "adobe_dark")
 			if minf(size.x, size.z) > 6.0:

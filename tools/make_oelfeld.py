@@ -109,4 +109,7 @@ for x, z in [(-128, -24), (-102, -24), (-128, 6), (-102, 8)]:
     m.paint_disc(x, z, 8, "q", 5)
 m.paint_disc(0, -134, 20, "e", 8); m.paint_disc(118, -30, 5, "q", 4); m.paint_disc(0, -136, 7, "q", 4)
 m.paint_pad(46, 160); m.paint_pad(130, -150)
+# MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
+for nest_at in [(2, 90, 180), (-108, 0, 180), (0, 0, 180), (106, -14, 90), (0, -118, 180)]:
+    m.mg(*nest_at)
 m.write()

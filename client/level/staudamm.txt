@@ -129,86 +129,86 @@ r 265 261 262 270 281 294 306 314 318 316 308 296 283 271 263 259 262 271 283 28
 r 261 261 267 277 290 303 313 318 318 312 301 288 275 264 259 260 267 278 292 282 233 178 118 58 42 42 41 41 40 28 7 -13 -22 -22 -22 -21 -10 9 29 40 41 41 41 41 41 41 40 40 40 40 42 43 43 43 44 43 43 41 39 38 38 38 39 98 158 213 262 287 274 264 259 261 268 280 293 306 315 320 318 311 301 288 275 266 261 263 270 281 294
 # paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)
 paint 1.5 176 240
-p gggggghgghgghgggggggggggrrrrrrrrghggggghgggggghgggggghgghgggggghhghggggggggggggghhggggghhgggggggggggggggggggggggggggggghggggghgggggggggghhggggggghggggrrgghhggghhghggggggggggggg
-p gggghghgggggggggggggghggrrrrrrrrghggggghgghhghghhhggggggggggggghhhhgghhggghggghhhgggggggghgggggggghggghghhggggggggghggggggggggggggggghggggggghggggggghrrgggggggghggggggggghgghgg
-p gggghgggggggggggggggggggrrrrrrrrgggggghhghhggggggghggggggggggggggggghgggggggggggghgghghgggggggggggghgggggghhggggghgggggghgggggggggggggggggggggggggggghrrgghghggghhhggghhgggghghg
-p ggggggggggghhgggggggggggrrrrrrrrgggggggggggghghghggggggggggggggggghghgggghgghggggggghggggggggghgggggggggggghgggghgghhgggggggghhggggghghggggggghgggggggrrgggghhhhggggghgghggggggh
-p gggghgggggghgggghgggggggrrrrrrrrggggghhghhgghggghggggggggghgggggggghgggggghggggggggggghhgggggghggghggggggggggghggggghggghggghghggggghghghggggggghghghgrrhgggghggggggghhhhghghggg
-p gghggghgggggghhghghghgggrrrrrrrrgggggggghghgggggghhggghgghggggghggggggghggghggghhgggggghggghghgggggggghggggggggggghhghgggghgggghghggggggggggghghggghghrrgggghgggggghhggggggggggg
-p gghggggghggggggghgggghhgrrrrrrrrggggggghggggggggggghggggggggghgggghghggggggghggggggggggggggghghgghhhggggghghghghhggggggggghhggggghggggggghhggggggghgggrrgghggghgggggggggghgggggg
-p gghggghgggghggghhhggggggrrrrrrrrhhghghghhggggggghggggggghggghhghgghghghgghggghggggggggggggggggggghghhggghgggggggggggggggggghhgggggggghghhgggggggggggggrrhghggghgghghgghgggghgggh
-p ghghggggggghgggggggggghgggrrrrrrgggggggggggghhgggggggghgghggggghhgggghgghhggggggggghggggggghggggggggggggggggghhggghggghghgggggghgghhggggggghhggggghhggrrggggggggghhgghgggggggggg
-p ggghghggghggghggghgggghgggrrrrrrggghggggggggggggghgghhgggghggggghghggghhggggghhggghgggggggggggghggggghgggggggghgggggghgghgggghgggggggghhghgghhggggggggrrggggggghggggggggghggghgg
-p hggghgrrggggghhggggggggghhggrrrrhggghhgggggghgggghgggggghggggghgggggggggggghghhggggggghghgggggggggggggggghhhggggggghghhghgggggggggggggggggggggggggggggrrggggggggggghggghggghhggg
-p ggggghrrgggggggghgggghghghghrrrrggghggggggggggggggggggggghgggggggggghgggghghghggghgghghhghhggggghggggggggggggggggggggggghggggggggggggggggggghggghgggggrrgggghggggghgghgggggggggg
-p ggggggggghggghggggggggggghhgggrrgggghgggghhggggghggghgggggghgggggggghhggghggggggggggggggggggggggghhgggghgggggggggggggghgghggghggggggggggggggghggghghggrrgggggghhghgggggggggggggg
-p hgghggggggggggghgghgggghggggggrrghhgggggggggggggggghhgghghgggggggggggggghgggggghggggghggggggggghgggggggggggggggghghgghgggghggggghgggggggggggggggggggggrrggggggggggggghgghggggggg
-p ggghgggghggghggggggggggghhggggrrgghhhgghgggghgggggghggggggggghggggghggggggggggghgggggggggggggggggggggggghhgggghghggggghggggggggggggghghggggggggghgggggrrghhhghggghgggggggggggggg
-p gggggggggghghghghgggggggggggggrrgghgggggggggghgggggggggggghggggggggggghhgghggggggghgghggggghhgggggggghgggggggggggggghhghgghggggggggghggggggghgggghghhgrrgghggghhgggggggggghhhggg
-p hgggggghhggggggggggggggghgggghrrgghggghggggggggggggggghhggggggghhghghggggggggggggggggggggghhghghggggggggggggggghggghggghggggghhghhhgggghggggggghhgghggrrggggghgghggghggggggggggg
-p ghggggghgggghggggghgggggghghggrrghhgggggghggghghhhggggghhgggggghggggghggggggghggghggghgggggggggghghhhhhgggggggggggggghggggghgggggggghgghggggggghgghgggrrhggghgggghhhgggghghghghg
-p ggggggggghgggggggggggghgghggggrrggggggghgggggggggggggggggggggghgghhgggggggggggggggghgggggghgggggghggggggggghhggghgghgggghgghggghgggghgghgggghgghggggghrrggghggghghghggghgggggggg
-p gggggggggggggghggggghgggggghggrrggghgggggggggggggggggggghghggghgggghgghgggggggggggggghhghggggggggggghgggghgggggggggggggggghgggggggggggggggggggggggggggrrhghggggggggghgggghggghhh
-p hgghggggggghhhgggggggghgggggggrrggggggggghghgggggggggghghgggggghghggggggghggggggggggggghgggggggggggggggggghgggggghgghgggggggggggggghghggggggggghghggggrrhggggghghggghghghghggggg
-p gggggggggggggghgggghgggggggghgrrhgggggggggggggghggghggghgghgggghgghgggghghggghggggggggggggggggggggggggghgggggggggggggggghggghhghggggggggghggggggggggggrrggghggghgggghgggggghgggg
-p ggggghggggghggggggggggghgggghgrrghghgggggggghghgggggghghggghhgggggghggghgggghgghgghgghghggghhgggggggghggghgggggggggghghggghgggggghghhhggghggggghhgggggrrggggggggghgggggggggggggg
-p ggggggggggggghggggggggghggggggrrgghgghhggggghgggghghggggggggggghgggghggghgggggggggggghggghggghgggggggggggggggghggghhggggggghhghghggggggggghgghgggghgggrrhghgggggghggggggggggghhg
-p ggggggggggggggghgggghghgggggggrrggggggggggggghghgggghghhghgghggghgghgggggggggggghgggggghgggggggghgghghghggggggggggggghgghggghgghgggggggggggggggggggghgrrghghhgggghggggggggggghgg
-p ggggggghggggghggggghggggggggggrrggggghggghhggggggggghgggggghgggggggggghggggggghgghgghgggggghggghggggggghhgghgggggghggggggghggghghhgghggghgggghgghgggggrrhgggggghghghhggggggggggg
-p ghgggggggghghgghhggghggggghhggrrghggggggghhgghgggghggghggggggghghhggggggggggggggghgggghghggggghgggggghgggggggggghghgggghghhgggggggghgggghhgghhggggghggrrggggggggggghggggggghgggh
-p hggggghggggggghgggggggggggggghrrggghgghghgghghgghhgggghhghgggggggggggggggggghggggggggghgggggggghggggghgghgghgggghghhggghggggghggggggghhgghghggghggggggrrhgghggghgghgggggggghgggg
-p gggggggggggghhgggggghghhggggghrrggggghggghggggggggggggggggghgghggggggggghgghgggggggghggggggggghhggghgggggggghgggggghgggggghggggggghhhgggggggggghhgggggrrghghggghgggggggggggggggg
-p ghgggggghgggggggghggggggggggggrrgggggghghggggghghgggggggghgggghhggghggghhhggggggggggghghhhgghgghgggghhggghhgggggggggggghhhgghggggggggggggghgggggggggggrrhggghgggghghggggggghgggg
-p ggggggggghggggggghggggggggggggrrgggggggghggggghgggghgggghgghgggghggggggggghhghggggggghghggghgggggggghghggghghggggggggggggghgggggggghhgggggggggghhghgghrrggghgggghgghggggggggghgg
-p gggggggggggggggggggghggggghgghrrhggggggghghggggghggggghghggggggghhhhggggghggghggggggggggghggghgggggggggggghhgggggggggggggggggghggggggghhghgggghhhggghhrrggggghgggggggggggggggghh
-p gggggghgggghgggggggggggggghgghrrgghggggggggggghhhggggggghhhgggggggghghgggggggghgghgggggghghgggggggggggggggggghggggggggggggggghghghhhgghgggggggggggghggrrgghgghggggggghggggghhggg
-p gghgggggggggggghghggghhgghggggrrgggggghgggggggghghgggggghghgggggghghgggggggggggggghgggggghggggggghggggghgggggghggghggggggggggghgghgghggggggggghhggggggrrgggggggggghggggggggggghg
-p hggghghggghgggggghgghgggggggggrrgghgggggghggghgggggggghghhhgggggghgggggggggghhgggghgggggggggggggggghggghhggggggggggggggghggggghggggggggghgghhghgggggghrrggghgggghggggghggggghhgg
-p ggggggghggggggghgggggggghgghggrrggggghgggghgggghgghhghhgggggghghgggggghhgghggghhgggggggghghhhggggggggggggggghhggggghggggghgghghgggghghggghgghgggggggggrrhggggggghggghggghgggghhg
-p ghghggghgghggggghghgggggghggggrrgggggggghggggggghggggggghhgggghgggggggghhggggggggggghggghggggggggggggggggggggghgghggggghggggggghghhggggggghgghgghgggggrrhghgghgghghghggggggggggg
-p ggghhghgghhgggggggghggghggghhgrrgggggggggggghgggggghhggghggggghgggghgggggggggggghggggggggggggggggggghggggghgggggggggggggghggghgggghgggggggggggggghghggrrggghgghghggghgghggghhggg
-p ggghgghgghghgggghgggghggggghghrrgggghggggggghggghgghgggghghhgggggggggghggggghgghgggggghghgghhgggggghggghggghggggggggghgggghghghghgghgggghghgggggggghggrrggggghgggggggghggghggggh
-p ggggggggggggggghghggggggggggggrrgghggggggghghghghggghgggghggghgghgghghgggggggggggghghhgggggghggghggggghgggggggggghgggggghghgghhggggghhhgggggggggggggggrrgggggghghgghgggggggggggg
-p ghggggggggghgggghgggggggggggggrrggggggggghgghhgggggggghggggggghggggghhgghggggghghhggggggggggghgghgggghhghggggghgggggggggghggghggghgggggggghhghggggggghrrggggggghgggggggggghggggg
-p ggggggggggghghghgggggggghgghghrrghgghhgggggghghghgggghhhgghgggggghggggghgggggggggggggggggggghggghgggggggggggghgghhgggggggggggghghgggghhgggggghggggggggrrggghgghghgggghhghhgggghh
-p hgggghggggggggggghgggghgggghggrrhggghgghhhggggghggggggghgggghgggggggghhhghggghghghggggggggggghhghhgggghgggghgghgggggggghgggggggggggggggggghghhggggghghrrgghggghggggggggggghggggh
-p ghhggghggggggggggggghgggggghggrrggggghhggggghhghgggghgghhgggggggggggghghgggghgggggghggggggggggggghgggggggghgggggghgghggghgghggghgghgghggghhgggggggggggrrghgghgghggghgggggghggggg
-p gggghghhghgggghggghgghggggghggrrggggggghggghgggghggghggghgggggggggghhgggghgggggggghgghggggghggggggghhhggggggggggghghgggggggggggghghggggggghggghgggggghrrghggggggggghgggggggggggg
-p ghgggghgggggggggggggghggghggggrrghggggggghghhgghhgggggggggghggggggghgghhggggggghgghgghggggggggggghgggghgggghgghhgggggggggghgggggggghggghggghhghghgggghrrgggggggghghgggghgggggggg
-p gggggghgghghhghgggggggghghhhggrrgghgggghggggghggghggggghghhgghhggghhghghgghgggghgggggghgggggggggggghhggggggghgggghgggggggghgggggggghhghggggggghgghggggrrgggghggggggggghgggghhhgh
-p hghgggggggghgghhghghggggggghhgrrgghggggggggghgggggghgggghgggggggghgghgggggggggggggggggghgggggggggghggghgggggggghgggggghggggghghgggggggghghggggggghhgggrrggghhgggghhggghggggggggg
-p hghggghghghgghggggggggghhghgrrrrgghghghggghghgggggggggggggggggggghhghggghhgggghgghggggggghggggghhgghghhghgggggghgggghgggghhhggghhgghgggggghhgggghggghgrrhhggggghgggghgggggggghgg
-p ggghgghggggggghgggggghghggggrrrrghghggggghgghggggggggggggggggggggghggghggggggghghgggggggghhhghggggghghhggggghghgghgggggggghggghgggggggggggghgggghgggggrrggghggghggghhgggggghghgh
-p gghghgggggggghggggggggggggghrrrrgghhgghghggggggggggggghggggggggggghhggggggghgggggggghggggggghgggghhhhgggggggggghhgghggggggggggghggggghggggggghggggggggrrgggggghgggghgggggggggggh
-p hghghgggggghhghggghghgggggggrrrrggggggggggggggggggggggggggggghhggghhggggggggggggggggghghgggggggggggggggggghghghgggggggggggghgggghggggghgggggghghghggggrrgggghgghhggghghgggghhggg
-p gghhgggghghgggggghgggghhggrrrrrrhggghhggggggggggggghggggggggghggghhhggggggggggggggghggghgghghgghghghhggghhghgggggghghgggggghggghhggggggghhhggghgggggggrrgghggggghggghgggggggghgg
-p ggggggggggggggghhggghggghgrrrrrrggghghghgghgggggggghggggggggghgggggggggggghggggggghggggghgggggggghggghggggggghgggghhggggghghgghhgggggggggggggggghgggggrrgggggggggggggggggggggggg
-p gggggggghggggghghgggggggggrrrrgggghghgggggggggggghgggggghhhhhgghggghgggghhgghggggggggggghgggggghggggghgggggggggggghggggggghgggggggggghhggggghghggggghgrrgghhgghggggghgghhgghgggg
-p gghgghghgggghgggghgggggghgrrrrgggggggggggggghgggghghgggggggggghggggggggghgggghggghgggggggggghghgghggggghghggggggggghghhhgghgghgghgghgghggggggggggggghgrrgghgggghggghgggghggggghg
-p ggggggggggggghgghghgggghggrrrrggghggggggghggggggggggghgghggggghggggghghghggggggggggggghghgggghggghhgghggggggghghghghgggghhhggggghhgggghgghggggggggggghrrgghgggghgggggggghggghggg
-p gggghhhgghghggggggggggggghrrrrggggggggggggghggggghhgggggggggghgggghghgggggggggggggggggggggghggggggghggggghhgghhghhghggggggghggghgghghgggggggghgggghgggrrggggggggggghgggggggggggg
-p gggggghggghgggggggghgghhghrrrrrrgggggghghggghgggggggggghggghgggggggggghgggghgggggggggghgggggggggggggggghhgggggggggggggggggggghggggggghggggghgggghggghgrrghgghggghhghghhgggghgggg
-p gggggghggggggghggggggghgghrrrrrrhhggghgggghgggghgghggghgggggggggggghhgggghggggggggggggggghhgggggggghghhgghhgggggghgggghgghgggghgghghgghgggggggggggggggrrhhgggggggggggggghhgghghg
-p ggggggghgggggghghgggghggggggrrrrhggggggggggggggghgggghgggghhhggghgghghhggggggghgggghhgggghgggggggggggggggggggggggghgghgggghgghgghhgggggggghhggggggggghrrhgggggggghggggghgghghggg
-p ggggghghghhggggghhggggghgghgrrrrghggghghhggghghgghghggghgghghhgghhggghggggggghggggggggghgghghgggggghhgggghggghgggghgggghggghgghggghggggggggghghghgggggrrghgggghggghggghgghgggggg
-p gggghgggghgggggggggggggggghgrrrrghgghhggghghgggggggggggggggghhhggghggghgggggggggggggggggggggggghhhhgghgggggghhgggghggghghhgggghgghgggghgghgggghghggghgrrhgghgggggggggggggggggggg
-p ggghgghgggggghggggggggggggghrrrrgggghggggggggghhgggghggggggghghghgggghhggggghhhggggggggghgggghgggggghggggggggggggghghhhggghgggggghggggghhgghghgggggghgrrhgggggghggggggggghgggggg
-p gggggggggggggghgghghggggggghrrrrhgggggghgghgggggggggggghgggggggghgggggggggghhgghhgggghgggggghgghgghghggggggghghgggghghhggggggggggggghgggghggggggggggghrrggghgggghhggggghggghghgh
-p hghghghggggggggggggggghgggggrrrrgghhggggggggghggghggghhgghgggghgggggghggggghhggghgghgggggghgggghghhgggggggggggggghggggggghghgggggggggggggghggghghghgggrrggghggggggggggggggghgggg
-p hggggggggggghggggggghgggggrrrrghggggghhggggggghggggggggghhhggghhghhggggggggggghggghhhhgggggghggghhgggggghgghghhghggghgghhggggghggghggggggggggghggghhggrrghggggggggggggghgggggggh
-p gghgggggggggggghgghggggghgrrrrgggggghgggggggggghgghgggggggghggggggggggggghgggggghggggggggghgggghggghggggggghhggggggghggghgghhgggggggghhghggghgghggghggrrggghhggggggggggggggghggg
-p gggghgggggrrrrrrrrrrrrrrrrrrrrgggggggggggghggggggghghgggggggggghgggggggggggggggghggghghhhggghgghggghgggghggggggggggghhgghhhghghgghgggggggggggggghgghggrrgghghghghgggggghhhghhggg
-p ggggggggggrrrrrrrrrrrrrrrrrrrrghgggggghgggghhghhhggggghggghgghgggggghhgggggggghhgggghhggghhghggggghgggggghgghgggghgggggggghhhggggggghgghgggggghgggggggrrggghghgggggggghhggghgggh
-p hghgggrrrrrrrrrrrrrrrrrrrrrrrrrrggghhgggggghggghhgghghhhgggggggggghhgggghgggggghgghgggghghggghghgggggggghggggghgggghgggghgggghhgghggggggghggggghggghhgrrgggghghggggghgggggggghhg
-p gghgggrrrrrrrrrrrrrrrrrrrrrrrrrrggggggggggghgggggggghgggghghggggggggggggghggghgggghgggggggghgghggggggggggghgggghggggghhgggggggggggggghggggggggghhgggggrrghgggggggggggghhghgggggg
-p gggggggggggggggghgggggghggghggrrghhggggghgggggggggghggggghggghgghghhghgggggggggggghgggghghggggghhhgghghggghggghgghgggggggggggghhgghgggggggggggggggggghrrhggghgggggggggggggggghgg
-p ggggggggglggggggglhgggghgglgggrrgghggggggggghggggghhghgghggggghghggghgghgggghghghgggggggghghggggggggggggggggggggghggggggggghgggghggggghhhgggghhhhhggggrrggggggggghgggggggggggggg
-p ggggghhhlhlggllgghlhgggggglghgrrgghggggghggggggggggghggghghgggggggggghggghhggggggggghgghgggghggggggggghgghgggghhghghggggggghghhgggggggggghghggggggggggrrgghhhggghgggggghgggggggg
-p hggghhgglllgllllgllhgllglllghgrrhgghhggghhggggghgggghggggggghhghggggggggghghgggggghggghhggggggggggghhghggggggggggggghgggghghgggghgggggggghggggggggggggrrgggggghgggggggghgghghggg
-p gggggllllllllhglhlllllllllhlggrrggggggggggggggggggggghgggggghgggggggghghghghgghggggggghgggghggggggghhgggghghggggggggggggggggggghgggggghggghhghggggggggrrggggghggghghgghggggggggg
-p ggggllllllllllllllllllllllhllgrrhgghhgggggggggghgggggggggggggggghgggghgggggghghhghggggggggggggggggghgggggghgggggggggghggggggggggggggghgggghgggggghggggrrggghggghggghggghhgggghgg
-p hggghhllllllllllllllllllllllggrrghggggggggggggggghggggggggggggggggggggggggggghggggggghgggggghgggggghggggggggggggggggggghggggggggggghhgggghggggghggggggrrgggghhgggggggggggggggggh
-p gghhghllllllllllllllllllllgglgrrgggggggggggggghghhggggggghggggggggghggggggghgghgggggghggggggggghhggghggggggghggghgghgghgggggghgggghggggggggggggghhggggrrhgggggggggghhgghggghghgg
+p gggggghgghgghgggggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghhggghhghggggggggggggg
+p gggghghgggggggggggggghggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggggggghggggggggghgghgg
+p gggghgggggggggggggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghghggghhhggghhgggghghg
+p ggggggggggghhgggggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggghhhhggggghgghggggggh
+p gggghgggggghgggghgggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhgggghggggggghhhhghghggg
+p gghggghgggggghhghghghgggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggghgggggghhggggggggggg
+p gghggggghggggggghgggghhgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghggghgggggggggghgggggg
+p gghggghgggghggghhhggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhghggghgghghgghgggghgggh
+p ghghggggggghgggggggggghgggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggggggghhgghgggggggggg
+p ggghghggghggghggghgggghgggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggggghggggggggghggghgg
+p hggghgrrggggghhggggggggghhggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggggggggghggghggghhggg
+p ggggghrrgggggggghgggghghghghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggghggggghgghgggggggggg
+p ggggggggghggghggggggggggghhgggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggggghhghgggggggggggggg
+p hgghggggggggggghgghgggghggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggggggggggghgghggggggg
+p ggghgggghggghggggggggggghhggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrghhhghggghgggggggggggggg
+p gggggggggghghghghgggggggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghggghhgggggggggghhhggg
+p hgggggghhggggggggggggggghgggghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggghgghggghggggggggggg
+p ghggggghgggghggggghgggggghghggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhggghgggghhhgggghghghghg
+p ggggggggghgggggggggggghgghggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghggghghghggghgggggggg
+p gggggggggggggghggggghgggggghggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhghggggggggghgggghggghhh
+p hgghggggggghhhgggggggghgggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhggggghghggghghghghggggg
+p gggggggggggggghgggghgggggggghgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghggghgggghgggggghgggg
+p ggggghggggghggggggggggghgggghgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggggggghgggggggggggggg
+p ggggggggggggghggggggggghggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhghgggggghggggggggggghhg
+p ggggggggggggggghgggghghgggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrghghhgggghggggggggggghgg
+p ggggggghggggghggggghggggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhgggggghghghhggggggggggg
+p ghgggggggghghgghhggghggggghhggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggggggggghggggggghgggh
+p hggggghggggggghgggggggggggggghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhgghggghgghgggggggghgggg
+p gggggggggggghhgggggghghhggggghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrghghggghgggggggggggggggg
+p ghgggggghgggggggghggggggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhggghgggghghggggggghgggg
+p ggggggggghggggggghggggggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghgggghgghggggggggghgg
+p gggggggggggggggggggghggggghgghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggghgggggggggggggggghh
+p gggggghgggghgggggggggggggghgghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghgghggggggghggggghhggg
+p gghgggggggggggghghggghhgghggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggggggggghggggggggggghg
+p hggghghggghgggggghgghgggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghgggghggggghggggghhgg
+p ggggggghggggggghgggggggghgghggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhggggggghggghggghgggghhg
+p ghghggghgghggggghghgggggghggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhghgghgghghghggggggggggg
+p ggghhghgghhgggggggghggghggghhgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghgghghggghgghggghhggg
+p ggghgghgghghgggghgggghggggghghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggghgggggggghggghggggh
+p ggggggggggggggghghggggggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggggghghgghgggggggggggg
+p ghggggggggghgggghgggggggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggggghgggggggggghggggg
+p ggggggggggghghghgggggggghgghghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghgghghgggghhghhgggghh
+p hgggghggggggggggghgggghgggghggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghggghggggggggggghggggh
+p ghhggghggggggggggggghgggggghggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrghgghgghggghgggggghggggg
+p gggghghhghgggghggghgghggggghggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrghggggggggghgggggggggggg
+p ghgggghgggggggggggggghggghggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggggggghghgggghgggggggg
+p gggggghgghghhghgggggggghghhhggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggghggggggggghgggghhhgh
+p hghgggggggghgghhghghggggggghhgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghhgggghhggghggggggggg
+p hghggghghghgghggggggggghhghgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhhggggghgggghgggggggghgg
+p ggghgghggggggghgggggghghggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghggghggghhgggggghghgh
+p gghghgggggggghggggggggggggghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggggghgggghgggggggggggh
+p hghghgggggghhghggghghgggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggghgghhggghghgggghhggg
+p gghhgggghghgggggghgggghhggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghggggghggghgggggggghgg
+p ggggggggggggggghhggghggghgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggggggggggggggggggggggg
+p gggggggghggggghghgggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghhgghggggghgghhgghgggg
+p gghgghghgggghgggghgggggghgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghgggghggghgggghggggghg
+p ggggggggggggghgghghgggghggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghgggghgggggggghggghggg
+p gggghhhgghghggggggggggggghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggggggggghgggggggggggg
+p gggggghggghgggggggghgghhghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrghgghggghhghghhgggghgggg
+p gggggghggggggghggggggghgghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhhgggggggggggggghhgghghg
+p ggggggghgggggghghgggghggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhgggggggghggggghgghghggg
+p ggggghghghhggggghhggggghgghgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrghgggghggghggghgghgggggg
+p gggghgggghgggggggggggggggghgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhgghgggggggggggggggggggg
+p ggghgghgggggghggggggggggggghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhgggggghggggggggghgggggg
+p gggggggggggggghgghghggggggghrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghgggghhggggghggghghgh
+p hghghghggggggggggggggghgggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghggggggggggggggghgggg
+p hggggggggggghggggggghgggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrghggggggggggggghgggggggh
+p gghgggggggggggghgghggggghgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghhggggggggggggggghggg
+p gggghgggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghghghghgggggghhhghhggg
+p ggggggggggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghghgggggggghhggghgggh
+p hghgggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggghghggggghgggggggghhg
+p gghgggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrghgggggggggggghhghgggggg
+p gggggggggggggggghgggggghggghggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhggghgggggggggggggggghgg
+p ggggggggglggggggglhgggghgglgggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggggggghgggggggggggggg
+p ggggghhhlhlggllgghlhgggggglghgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgghhhggghgggggghgggggggg
+p hggghhgglllgllllgllhgllglllghgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggggghgggggggghgghghggg
+p gggggllllllllhglhlllllllllhlggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggggghggghghgghggggggggg
+p ggggllllllllllllllllllllllhllgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrggghggghggghggghhgggghgg
+p hggghhllllllllllllllllllllllggrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrgggghhgggggggggggggggggh
+p gghhghllllllllllllllllllllgglgrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrhgggggggggghhgghggghghgg
 p ggrrghlllllllllllllllllllllhlccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccrggggghgghgghgggghggggg
 p ggrrglglllllllllllllllllllghcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccrgggggggggghggggggggggg
 p ggrrhgghllllllllllllllllllghlccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccrrrgggghhgggghgggghghgg
@@ -415,26 +415,70 @@ box 54 -38.8 12 0.9 1.1 7
 box 66 -38.8 12 0.9 1.1 7
 box 78 -38.8 12 0.9 1.1 7
 box 90 -38.8 12 0.9 1.1 7
-box -56 82 12 9 4.6 2
-box -54 104 9 12 4.6 2
-box -30 76 10 9 4.6 2
+# Begehbar gemacht mit tools/rooms.py: Wände mit Türen, darüber das Dach
+box -56 77.75 12 0.5 4.6 2
+box -59.5 86.25 5 0.5 4.6 2
+box -52.5 86.25 5 0.5 4.6 2
+box -61.75 82 0.5 8 4.6 2
+box -50.25 79.5 0.5 3 4.6 2
+box -50.25 84.5 0.5 3 4.6 2
+roof -56 82 12.6 9.6 0.4 1 4.6
+box -54 98.25 9 0.5 4.6 2
+box -54 109.75 9 0.5 4.6 2
+box -58.25 100.75 0.5 4.5 4.6 2
+box -58.25 107.25 0.5 4.5 4.6 2
+box -49.75 100.75 0.5 4.5 4.6 2
+box -49.75 107.25 0.5 4.5 4.6 2
+roof -54 104 9.6 12.6 0.4 1 4.6
+box -33 71.75 4 0.5 4.61 2
+box -27 71.75 4 0.5 4.61 2
+box -33 80.25 4 0.5 4.62 2
+box -27 80.25 4 0.5 4.62 2
+box -34.75 76 0.5 8 4.62 2
+box -25.25 76 0.5 8 4.62 2
+roof -30 76 10.6 9.6 0.4 1 4.62
 box -22 112 9 9 4.6 2
-box -46 124 13 9 4.6 2
-box -58 64 9 9 4.6 2
-box -36 58 9 8 4.6 2
-box 34 92 10 9 4.6 2
-box 32 112 9 10 4.6 2
+box -49.75 119.75 5.5 0.5 4.6 2
+box -42.25 119.75 5.5 0.5 4.6 2
+box -49.75 128.25 5.5 0.5 4.6 2
+box -42.25 128.25 5.5 0.5 4.6 2
+box -52.25 124 0.5 8 4.6 2
+box -39.75 124 0.5 8 4.6 2
+roof -46 124 13.6 9.6 0.4 1 4.6
+box -60.75 59.75 3.5 0.5 4.6 2
+box -55.25 59.75 3.5 0.5 4.6 2
+box -60.75 68.25 3.5 0.5 4.6 2
+box -55.25 68.25 3.5 0.5 4.6 2
+box -62.25 64 0.5 8 4.6 2
+box -53.75 64 0.5 8 4.6 2
+roof -58 64 9.6 9.6 0.4 1 4.6
+box -38.75 54.25 3.5 0.5 4.6 2
+box -33.25 54.25 3.5 0.5 4.6 2
+box -38.75 61.75 3.5 0.5 4.6 2
+box -33.25 61.75 3.5 0.5 4.6 2
+box -40.25 58 0.5 7 4.6 2
+box -31.75 58 0.5 7 4.6 2
+roof -36 58 9.6 8.6 0.4 1 4.6
+box 31 87.75 4 0.5 4.6 2
+box 37 87.75 4 0.5 4.6 2
+box 31 96.25 4 0.5 4.6 2
+box 37 96.25 4 0.5 4.6 2
+box 29.25 92 0.5 8 4.6 2
+box 38.75 92 0.5 8 4.6 2
+roof 34 92 10.6 9.6 0.4 1 4.6
+box 32 107.25 9 0.5 4.6 2
+box 32 116.75 9 0.5 4.6 2
+box 27.75 109.25 0.5 3.5 4.6 2
+box 27.75 114.75 0.5 3.5 4.6 2
+box 36.25 109.25 0.5 3.5 4.6 2
+box 36.25 114.75 0.5 3.5 4.6 2
+roof 32 112 9.6 10.6 0.4 1 4.6
 box -39 95 2.6 2.6 1.1 0
 box -46 90 2.15 2.15 1.3 1
 box -28 98 2.14 2.14 1.3 1
 box -44 110 1.61 1.61 1.3 1
 box -24 88 1.85 1.85 2.2 1
 box 24 98 1.81 1.81 2.2 1
-box -34 106 5 1.3 1.15 3
-box -26 94 1.3 5 1.15 3
-box -48 98 1.3 5 1.15 3
-box -22 62 5 1.3 1.15 3
-box 24 70 1.3 5 1.15 3
 box -53 74 18 0.9 1.1 1
 box -16 80 0.9 12 1.1 1
 box -20 -28.4 40 1.2 9 0
@@ -464,67 +508,59 @@ box -34 32 0.8 0.8 4 11
 box -34 36 0.8 0.8 4 11
 box -30 32 0.8 0.8 4 11
 box -30 36 0.8 0.8 4 11
-box -14 -4 5 1.3 1.15 3
-box -28 -2 5 1.3 1.15 3
-box -6 8 1.3 5 1.15 3
-box -22 14 5 1.3 1.15 3
-box 42 0 1.3 5 1.15 3
 box -2 -6 1.72 1.72 1.3 1
 box 0 2 1.61 1.61 2.2 1
 box -34 -6 1.87 1.87 1.3 1
 box -34 6 1.66 1.66 2.2 1
 box -10 22 6 2.6 2.4 9
-box 74 102 4 1.3 1.15 3
-box 88 118 1.3 4 1.15 3
-box 104 122 4 1.3 1.15 3
-box 96 140 4 1.3 1.15 3
-box 110 100 4 1.3 1.15 3
-box 106 60 4 1.3 1.15 3
-box 110 24 4 1.3 1.15 3
-box 62 70 1.3 4 1.15 3
 box 88.08 138.51 2.6 2.38 2.1 4
 box 88.14 137.48 2.01 1.58 1.18 4
 box 108 134 5 4 2.8 6
 box -36 -48.2 8 5 6 0
 box 40 -48.2 8 5 6 0
-box -16 -47 1.3 4 1.15 3
-box -8 -42 1.3 4 1.15 3
-box 10 -48 1.3 4 1.15 3
-box 18 -42 1.3 4 1.15 3
-box 30 -47 1.3 4 1.15 3
-box -26 -42 1.3 4 1.15 3
-box -52 -47 1.3 4 1.15 3
-box 60 -42 1.3 4 1.15 3
-box 72 -47 1.3 4 1.15 3
 box -116 -56 14 12 7 0
-box -96 -64 9 6 3.4 8
-box -92 -40 1.3 5 1.15 3
-box -98 -28 5 1.3 1.15 3
-box -110 -36 5 1.3 1.15 3
-box -90 -54 1.3 5 1.15 3
+box -98.75 -66.75 3.5 0.5 3.4 8
+box -93.25 -66.75 3.5 0.5 3.4 8
+box -98.75 -61.25 3.5 0.5 3.4 8
+box -93.25 -61.25 3.5 0.5 3.4 8
+box -100.25 -64 0.5 5 3.4 8
+box -91.75 -64 0.5 5 3.4 8
+roof -96 -64 9.6 6.6 0.4 11 3.4
 box -104 -50 2.04 2.04 2.2 1
 box -120 -40 2.06 2.06 1.3 1
 box -94 -46 2.18 2.18 1.3 1
 box -116 -14 16 1.2 2.6 7
 box -93 -14 10 1.2 2.6 7
-box -120 24 9 14 5 8
+box -120 17.25 9 0.5 5 8
+box -120 30.75 9 0.5 5 8
+box -124.25 20.25 0.5 5.5 5 8
+box -124.25 27.75 0.5 5.5 5 8
+box -115.75 20.25 0.5 5.5 5 8
+box -115.75 27.75 0.5 5.5 5 8
+roof -120 24 9.6 14.6 0.4 11 5
 box -93.6 18.4 0.5 0.5 5 1
 box -93.6 21.6 0.5 0.5 5 1
 box -90.4 18.4 0.5 0.5 5 1
 box -90.4 21.6 0.5 0.5 5 1
-box 36 160 20 10 5 8
-box 28 172 12 8 4 8
+box 30.5 155.25 9 0.5 5.1 8
+box 41.5 155.25 9 0.5 5.1 8
+box 30.5 164.75 9 0.5 5.01 8
+box 41.5 164.75 9 0.5 5.1 8
+box 26.25 160 0.5 9 5.1 8
+box 45.75 160 0.5 9 5.1 8
+roof 36 160 20.6 10.6 0.4 11 5.1
+box 28 168.25 12 0.5 4 8
+box 28 175.75 12 0.5 4 8
+box 22.25 169.75 0.5 2.5 4 8
+box 22.25 174.25 0.5 2.5 4 8
+box 33.75 169.75 0.5 2.5 4 8
+box 33.75 174.25 0.5 2.5 4 8
+roof 28 172 12.6 8.6 0.4 11 4
 box 40 140 9 7 3 6
 box 2.4 142.4 0.5 0.5 5 1
 box 2.4 145.6 0.5 0.5 5 1
 box 5.6 142.4 0.5 0.5 5 1
 box 5.6 145.6 0.5 0.5 5 1
-box -4.2 135.4 3.6 1.2 1.2 3
-box -0.6 134.2 3.6 1.2 1.2 3
-box 3 133 3.6 1.2 1.2 3
-box 6.6 131.8 3.6 1.2 1.2 3
-box 10.2 130.6 3.6 1.2 1.2 3
-box 35 128 18 1.2 1.2 3
 box -100 -20 1.8 1.8 1 0
 box -2 14 1.8 1.8 1 0
 box 17.3 115.8 0.9 0.9 6 18
@@ -681,6 +717,504 @@ box -92.9 -126.9 0.9 0.9 6 18
 box -104 -172.9 0.9 0.9 6 18
 box -117.4 -131.4 0.9 0.9 6 18
 box -92.5 -119.3 0.9 0.9 6 18
+box -6 136 0.5 0.5 0.9 3
+box -5.58 135.86 0.5 0.5 0.9 3
+box -5.16 135.72 0.5 0.5 0.9 3
+box -4.74 135.58 0.5 0.5 0.9 3
+box -4.33 135.44 0.5 0.5 0.9 3
+box -3.91 135.3 0.5 0.5 0.9 3
+box -3.49 135.16 0.5 0.5 0.9 3
+box -3.07 135.02 0.5 0.5 0.9 3
+box -2.65 134.88 0.5 0.5 0.9 3
+box -2.23 134.74 0.5 0.5 0.9 3
+box -1.81 134.6 0.5 0.5 0.9 3
+box -1.4 134.47 0.5 0.5 0.9 3
+box -0.98 134.33 0.5 0.5 0.9 3
+box -0.56 134.19 0.5 0.5 0.9 3
+box -0.14 134.05 0.5 0.5 0.9 3
+box 0.28 133.91 0.5 0.5 0.9 3
+box 0.7 133.77 0.5 0.5 0.9 3
+box 1.12 133.63 0.5 0.5 0.9 3
+box 1.53 133.49 0.5 0.5 0.9 3
+box 1.95 133.35 0.5 0.5 0.9 3
+box 2.37 133.21 0.5 0.5 0.9 3
+box 2.79 133.07 0.5 0.5 0.9 3
+box 3.21 132.93 0.5 0.5 0.9 3
+box 3.63 132.79 0.5 0.5 0.9 3
+box 4.05 132.65 0.5 0.5 0.9 3
+box 4.47 132.51 0.5 0.5 0.9 3
+box 4.88 132.37 0.5 0.5 0.9 3
+box 5.3 132.23 0.5 0.5 0.9 3
+box 5.72 132.09 0.5 0.5 0.9 3
+box 6.14 131.95 0.5 0.5 0.9 3
+box 6.56 131.81 0.5 0.5 0.9 3
+box 6.98 131.67 0.5 0.5 0.9 3
+box 7.4 131.53 0.5 0.5 0.9 3
+box 7.81 131.4 0.5 0.5 0.9 3
+box 8.23 131.26 0.5 0.5 0.9 3
+box 8.65 131.12 0.5 0.5 0.9 3
+box 9.07 130.98 0.5 0.5 0.9 3
+box 9.49 130.84 0.5 0.5 0.9 3
+box 9.91 130.7 0.5 0.5 0.9 3
+box 10.33 130.56 0.5 0.5 0.9 3
+box 10.74 130.42 0.5 0.5 0.9 3
+box 11.16 130.28 0.5 0.5 0.9 3
+box 11.58 130.14 0.5 0.5 0.9 3
+box 12 130 0.5 0.5 0.9 3
+box 26 128 0.5 0.5 0.9 3
+box 26.45 128 0.5 0.5 0.9 3
+box 26.9 128 0.5 0.5 0.9 3
+box 27.35 128 0.5 0.5 0.9 3
+box 27.8 128 0.5 0.5 0.9 3
+box 28.25 128 0.5 0.5 0.9 3
+box 28.7 128 0.5 0.5 0.9 3
+box 29.15 128 0.5 0.5 0.9 3
+box 29.6 128 0.5 0.5 0.9 3
+box 30.05 128 0.5 0.5 0.9 3
+box 30.5 128 0.5 0.5 0.9 3
+box 30.95 128 0.5 0.5 0.9 3
+box 31.4 128 0.5 0.5 0.9 3
+box 31.85 128 0.5 0.5 0.9 3
+box 32.3 128 0.5 0.5 0.9 3
+box 32.75 128 0.5 0.5 0.9 3
+box 33.2 128 0.5 0.5 0.9 3
+box 33.65 128 0.5 0.5 0.9 3
+box 34.1 128 0.5 0.5 0.9 3
+box 34.55 128 0.5 0.5 0.9 3
+box 35 128 0.5 0.5 0.9 3
+box 35.45 128 0.5 0.5 0.9 3
+box 35.9 128 0.5 0.5 0.9 3
+box 36.35 128 0.5 0.5 0.9 3
+box 36.8 128 0.5 0.5 0.9 3
+box 37.25 128 0.5 0.5 0.9 3
+box 37.7 128 0.5 0.5 0.9 3
+box 38.15 128 0.5 0.5 0.9 3
+box 38.6 128 0.5 0.5 0.9 3
+box 39.05 128 0.5 0.5 0.9 3
+box 39.5 128 0.5 0.5 0.9 3
+box 39.95 128 0.5 0.5 0.9 3
+box 40.4 128 0.5 0.5 0.9 3
+box 40.85 128 0.5 0.5 0.9 3
+box 41.3 128 0.5 0.5 0.9 3
+box 41.75 128 0.5 0.5 0.9 3
+box 42.2 128 0.5 0.5 0.9 3
+box 42.65 128 0.5 0.5 0.9 3
+box 43.1 128 0.5 0.5 0.9 3
+box 43.55 128 0.5 0.5 0.9 3
+box 44 128 0.5 0.5 0.9 3
+box -36.25 106 0.5 0.5 0.9 3
+box -35.8 106 0.5 0.5 0.9 3
+box -35.35 106 0.5 0.5 0.9 3
+box -34.9 106 0.5 0.5 0.9 3
+box -34.45 106 0.5 0.5 0.9 3
+box -34 106 0.5 0.5 0.9 3
+box -33.55 106 0.5 0.5 0.9 3
+box -33.1 106 0.5 0.5 0.9 3
+box -32.65 106 0.5 0.5 0.9 3
+box -32.2 106 0.5 0.5 0.9 3
+box -31.75 106 0.5 0.5 0.9 3
+box -26 91.75 0.5 0.5 0.9 3
+box -26 92.2 0.5 0.5 0.9 3
+box -26 92.65 0.5 0.5 0.9 3
+box -26 93.1 0.5 0.5 0.9 3
+box -26 93.55 0.5 0.5 0.9 3
+box -26 94 0.5 0.5 0.9 3
+box -26 94.45 0.5 0.5 0.9 3
+box -26 94.9 0.5 0.5 0.9 3
+box -26 95.35 0.5 0.5 0.9 3
+box -26 95.8 0.5 0.5 0.9 3
+box -26 96.25 0.5 0.5 0.9 3
+box -48 95.75 0.5 0.5 0.9 3
+box -48 96.2 0.5 0.5 0.9 3
+box -48 96.65 0.5 0.5 0.9 3
+box -48 97.1 0.5 0.5 0.9 3
+box -48 97.55 0.5 0.5 0.9 3
+box -48 98 0.5 0.5 0.9 3
+box -48 98.45 0.5 0.5 0.9 3
+box -48 98.9 0.5 0.5 0.9 3
+box -48 99.35 0.5 0.5 0.9 3
+box -48 99.8 0.5 0.5 0.9 3
+box -48 100.25 0.5 0.5 0.9 3
+box -24.25 62 0.5 0.5 0.9 3
+box -23.8 62 0.5 0.5 0.9 3
+box -23.35 62 0.5 0.5 0.9 3
+box -22.9 62 0.5 0.5 0.9 3
+box -22.45 62 0.5 0.5 0.9 3
+box -22 62 0.5 0.5 0.9 3
+box -21.55 62 0.5 0.5 0.9 3
+box -21.1 62 0.5 0.5 0.9 3
+box -20.65 62 0.5 0.5 0.9 3
+box -20.2 62 0.5 0.5 0.9 3
+box -19.75 62 0.5 0.5 0.9 3
+box 24 67.75 0.5 0.5 0.9 3
+box 24 68.2 0.5 0.5 0.9 3
+box 24 68.65 0.5 0.5 0.9 3
+box 24 69.1 0.5 0.5 0.9 3
+box 24 69.55 0.5 0.5 0.9 3
+box 24 70 0.5 0.5 0.9 3
+box 24 70.45 0.5 0.5 0.9 3
+box 24 70.9 0.5 0.5 0.9 3
+box 24 71.35 0.5 0.5 0.9 3
+box 24 71.8 0.5 0.5 0.9 3
+box 24 72.25 0.5 0.5 0.9 3
+box -16.25 -4 0.5 0.5 0.9 3
+box -15.8 -4 0.5 0.5 0.9 3
+box -15.35 -4 0.5 0.5 0.9 3
+box -14.9 -4 0.5 0.5 0.9 3
+box -14.45 -4 0.5 0.5 0.9 3
+box -14 -4 0.5 0.5 0.9 3
+box -13.55 -4 0.5 0.5 0.9 3
+box -13.1 -4 0.5 0.5 0.9 3
+box -12.65 -4 0.5 0.5 0.9 3
+box -12.2 -4 0.5 0.5 0.9 3
+box -11.75 -4 0.5 0.5 0.9 3
+box -30.25 -2 0.5 0.5 0.9 3
+box -29.8 -2 0.5 0.5 0.9 3
+box -29.35 -2 0.5 0.5 0.9 3
+box -28.9 -2 0.5 0.5 0.9 3
+box -28.45 -2 0.5 0.5 0.9 3
+box -28 -2 0.5 0.5 0.9 3
+box -27.55 -2 0.5 0.5 0.9 3
+box -27.1 -2 0.5 0.5 0.9 3
+box -26.65 -2 0.5 0.5 0.9 3
+box -26.2 -2 0.5 0.5 0.9 3
+box -25.75 -2 0.5 0.5 0.9 3
+box -6 5.75 0.5 0.5 0.9 3
+box -6 6.2 0.5 0.5 0.9 3
+box -6 6.65 0.5 0.5 0.9 3
+box -6 7.1 0.5 0.5 0.9 3
+box -6 7.55 0.5 0.5 0.9 3
+box -6 8 0.5 0.5 0.9 3
+box -6 8.45 0.5 0.5 0.9 3
+box -6 8.9 0.5 0.5 0.9 3
+box -6 9.35 0.5 0.5 0.9 3
+box -6 9.8 0.5 0.5 0.9 3
+box -6 10.25 0.5 0.5 0.9 3
+box -24.25 14 0.5 0.5 0.9 3
+box -23.8 14 0.5 0.5 0.9 3
+box -23.35 14 0.5 0.5 0.9 3
+box -22.9 14 0.5 0.5 0.9 3
+box -22.45 14 0.5 0.5 0.9 3
+box -22 14 0.5 0.5 0.9 3
+box -21.55 14 0.5 0.5 0.9 3
+box -21.1 14 0.5 0.5 0.9 3
+box -20.65 14 0.5 0.5 0.9 3
+box -20.2 14 0.5 0.5 0.9 3
+box -19.75 14 0.5 0.5 0.9 3
+box 42 -2.25 0.5 0.5 0.9 3
+box 42 -1.8 0.5 0.5 0.9 3
+box 42 -1.35 0.5 0.5 0.9 3
+box 42 -0.9 0.5 0.5 0.9 3
+box 42 -0.45 0.5 0.5 0.9 3
+box 42 0 0.5 0.5 0.9 3
+box 42 0.45 0.5 0.5 0.9 3
+box 42 0.9 0.5 0.5 0.9 3
+box 42 1.35 0.5 0.5 0.9 3
+box 42 1.8 0.5 0.5 0.9 3
+box 42 2.25 0.5 0.5 0.9 3
+box 72.25 102 0.5 0.5 0.9 3
+box 72.69 102 0.5 0.5 0.9 3
+box 73.12 102 0.5 0.5 0.9 3
+box 73.56 102 0.5 0.5 0.9 3
+box 74 102 0.5 0.5 0.9 3
+box 74.44 102 0.5 0.5 0.9 3
+box 74.88 102 0.5 0.5 0.9 3
+box 75.31 102 0.5 0.5 0.9 3
+box 75.75 102 0.5 0.5 0.9 3
+box 88 116.25 0.5 0.5 0.9 3
+box 88 116.69 0.5 0.5 0.9 3
+box 88 117.12 0.5 0.5 0.9 3
+box 88 117.56 0.5 0.5 0.9 3
+box 88 118 0.5 0.5 0.9 3
+box 88 118.44 0.5 0.5 0.9 3
+box 88 118.88 0.5 0.5 0.9 3
+box 88 119.31 0.5 0.5 0.9 3
+box 88 119.75 0.5 0.5 0.9 3
+box 102.25 122 0.5 0.5 0.9 3
+box 102.69 122 0.5 0.5 0.9 3
+box 103.12 122 0.5 0.5 0.9 3
+box 103.56 122 0.5 0.5 0.9 3
+box 104 122 0.5 0.5 0.9 3
+box 104.44 122 0.5 0.5 0.9 3
+box 104.88 122 0.5 0.5 0.9 3
+box 105.31 122 0.5 0.5 0.9 3
+box 105.75 122 0.5 0.5 0.9 3
+box 94.25 140 0.5 0.5 0.9 3
+box 94.69 140 0.5 0.5 0.9 3
+box 95.12 140 0.5 0.5 0.9 3
+box 95.56 140 0.5 0.5 0.9 3
+box 96 140 0.5 0.5 0.9 3
+box 96.44 140 0.5 0.5 0.9 3
+box 96.88 140 0.5 0.5 0.9 3
+box 97.31 140 0.5 0.5 0.9 3
+box 97.75 140 0.5 0.5 0.9 3
+box 108.25 100 0.5 0.5 0.9 3
+box 108.69 100 0.5 0.5 0.9 3
+box 109.12 100 0.5 0.5 0.9 3
+box 109.56 100 0.5 0.5 0.9 3
+box 110 100 0.5 0.5 0.9 3
+box 110.44 100 0.5 0.5 0.9 3
+box 110.88 100 0.5 0.5 0.9 3
+box 111.31 100 0.5 0.5 0.9 3
+box 111.75 100 0.5 0.5 0.9 3
+box 104.25 60 0.5 0.5 0.9 3
+box 104.69 60 0.5 0.5 0.9 3
+box 105.12 60 0.5 0.5 0.9 3
+box 105.56 60 0.5 0.5 0.9 3
+box 106 60 0.5 0.5 0.9 3
+box 106.44 60 0.5 0.5 0.9 3
+box 106.88 60 0.5 0.5 0.9 3
+box 107.31 60 0.5 0.5 0.9 3
+box 107.75 60 0.5 0.5 0.9 3
+box 108.25 24 0.5 0.5 0.9 3
+box 108.69 24 0.5 0.5 0.9 3
+box 109.12 24 0.5 0.5 0.9 3
+box 109.56 24 0.5 0.5 0.9 3
+box 110 24 0.5 0.5 0.9 3
+box 110.44 24 0.5 0.5 0.9 3
+box 110.88 24 0.5 0.5 0.9 3
+box 111.31 24 0.5 0.5 0.9 3
+box 111.75 24 0.5 0.5 0.9 3
+box 62 68.25 0.5 0.5 0.9 3
+box 62 68.69 0.5 0.5 0.9 3
+box 62 69.12 0.5 0.5 0.9 3
+box 62 69.56 0.5 0.5 0.9 3
+box 62 70 0.5 0.5 0.9 3
+box 62 70.44 0.5 0.5 0.9 3
+box 62 70.88 0.5 0.5 0.9 3
+box 62 71.31 0.5 0.5 0.9 3
+box 62 71.75 0.5 0.5 0.9 3
+box -16 -48.75 0.5 0.5 0.9 3
+box -16 -48.31 0.5 0.5 0.9 3
+box -16 -47.88 0.5 0.5 0.9 3
+box -16 -47.44 0.5 0.5 0.9 3
+box -16 -47 0.5 0.5 0.9 3
+box -16 -46.56 0.5 0.5 0.9 3
+box -16 -46.12 0.5 0.5 0.9 3
+box -16 -45.69 0.5 0.5 0.9 3
+box -16 -45.25 0.5 0.5 0.9 3
+box 10 -49.75 0.5 0.5 0.9 3
+box 10 -49.31 0.5 0.5 0.9 3
+box 10 -48.88 0.5 0.5 0.9 3
+box 10 -48.44 0.5 0.5 0.9 3
+box 10 -48 0.5 0.5 0.9 3
+box 10 -47.56 0.5 0.5 0.9 3
+box 10 -47.12 0.5 0.5 0.9 3
+box 10 -46.69 0.5 0.5 0.9 3
+box 10 -46.25 0.5 0.5 0.9 3
+box 18 -43.75 0.5 0.5 0.9 3
+box 18 -43.31 0.5 0.5 0.9 3
+box 18 -42.88 0.5 0.5 0.9 3
+box 18 -42.44 0.5 0.5 0.9 3
+box 18 -42 0.5 0.5 0.9 3
+box 18 -41.56 0.5 0.5 0.9 3
+box 18 -41.12 0.5 0.5 0.9 3
+box 18 -40.69 0.5 0.5 0.9 3
+box 18 -40.25 0.5 0.5 0.9 3
+box 30 -48.75 0.5 0.5 0.9 3
+box 30 -48.31 0.5 0.5 0.9 3
+box 30 -47.88 0.5 0.5 0.9 3
+box 30 -47.44 0.5 0.5 0.9 3
+box 30 -47 0.5 0.5 0.9 3
+box 30 -46.56 0.5 0.5 0.9 3
+box 30 -46.12 0.5 0.5 0.9 3
+box 30 -45.69 0.5 0.5 0.9 3
+box 30 -45.25 0.5 0.5 0.9 3
+box -26 -43.75 0.5 0.5 0.9 3
+box -26 -43.31 0.5 0.5 0.9 3
+box -26 -42.88 0.5 0.5 0.9 3
+box -26 -42.44 0.5 0.5 0.9 3
+box -26 -42 0.5 0.5 0.9 3
+box -26 -41.56 0.5 0.5 0.9 3
+box -26 -41.12 0.5 0.5 0.9 3
+box -26 -40.69 0.5 0.5 0.9 3
+box -26 -40.25 0.5 0.5 0.9 3
+box -52 -48.75 0.5 0.5 0.9 3
+box -52 -48.31 0.5 0.5 0.9 3
+box -52 -47.88 0.5 0.5 0.9 3
+box -52 -47.44 0.5 0.5 0.9 3
+box -52 -47 0.5 0.5 0.9 3
+box -52 -46.56 0.5 0.5 0.9 3
+box -52 -46.12 0.5 0.5 0.9 3
+box -52 -45.69 0.5 0.5 0.9 3
+box -52 -45.25 0.5 0.5 0.9 3
+box 60 -43.75 0.5 0.5 0.9 3
+box 60 -43.31 0.5 0.5 0.9 3
+box 60 -42.88 0.5 0.5 0.9 3
+box 60 -42.44 0.5 0.5 0.9 3
+box 60 -42 0.5 0.5 0.9 3
+box 60 -41.56 0.5 0.5 0.9 3
+box 60 -41.12 0.5 0.5 0.9 3
+box 60 -40.69 0.5 0.5 0.9 3
+box 60 -40.25 0.5 0.5 0.9 3
+box 72 -48.75 0.5 0.5 0.9 3
+box 72 -48.31 0.5 0.5 0.9 3
+box 72 -47.88 0.5 0.5 0.9 3
+box 72 -47.44 0.5 0.5 0.9 3
+box 72 -47 0.5 0.5 0.9 3
+box 72 -46.56 0.5 0.5 0.9 3
+box 72 -46.12 0.5 0.5 0.9 3
+box 72 -45.69 0.5 0.5 0.9 3
+box 72 -45.25 0.5 0.5 0.9 3
+box -92 -42.25 0.5 0.5 0.9 3
+box -92 -41.8 0.5 0.5 0.9 3
+box -92 -41.35 0.5 0.5 0.9 3
+box -92 -40.9 0.5 0.5 0.9 3
+box -92 -40.45 0.5 0.5 0.9 3
+box -92 -40 0.5 0.5 0.9 3
+box -92 -39.55 0.5 0.5 0.9 3
+box -92 -39.1 0.5 0.5 0.9 3
+box -92 -38.65 0.5 0.5 0.9 3
+box -92 -38.2 0.5 0.5 0.9 3
+box -92 -37.75 0.5 0.5 0.9 3
+box -100.25 -28 0.5 0.5 0.9 3
+box -99.8 -28 0.5 0.5 0.9 3
+box -99.35 -28 0.5 0.5 0.9 3
+box -98.9 -28 0.5 0.5 0.9 3
+box -98.45 -28 0.5 0.5 0.9 3
+box -98 -28 0.5 0.5 0.9 3
+box -97.55 -28 0.5 0.5 0.9 3
+box -97.1 -28 0.5 0.5 0.9 3
+box -96.65 -28 0.5 0.5 0.9 3
+box -96.2 -28 0.5 0.5 0.9 3
+box -95.75 -28 0.5 0.5 0.9 3
+box -112.25 -36 0.5 0.5 0.9 3
+box -111.8 -36 0.5 0.5 0.9 3
+box -111.35 -36 0.5 0.5 0.9 3
+box -110.9 -36 0.5 0.5 0.9 3
+box -110.45 -36 0.5 0.5 0.9 3
+box -110 -36 0.5 0.5 0.9 3
+box -109.55 -36 0.5 0.5 0.9 3
+box -109.1 -36 0.5 0.5 0.9 3
+box -108.65 -36 0.5 0.5 0.9 3
+box -108.2 -36 0.5 0.5 0.9 3
+box -107.75 -36 0.5 0.5 0.9 3
+box -90 -56.25 0.5 0.5 0.9 3
+box -90 -55.8 0.5 0.5 0.9 3
+box -90 -55.35 0.5 0.5 0.9 3
+box -90 -54.9 0.5 0.5 0.9 3
+box -90 -54.45 0.5 0.5 0.9 3
+box -90 -54 0.5 0.5 0.9 3
+box -90 -53.55 0.5 0.5 0.9 3
+box -90 -53.1 0.5 0.5 0.9 3
+box -90 -52.65 0.5 0.5 0.9 3
+box -90 -52.2 0.5 0.5 0.9 3
+box -90 -51.75 0.5 0.5 0.9 3
+box -36.88 92.7 0.5 0.5 0.9 3
+box -36.9 93 0.5 0.5 0.9 3
+box -36.88 93.3 0.5 0.5 0.9 3
+box -36.81 93.59 0.5 0.5 0.9 3
+box -36.69 93.86 0.5 0.5 0.9 3
+box -36.54 94.12 0.5 0.5 0.9 3
+box -36.34 94.34 0.5 0.5 0.9 3
+box -36.12 94.54 0.5 0.5 0.9 3
+box -35.86 94.69 0.5 0.5 0.9 3
+box -35.59 94.81 0.5 0.5 0.9 3
+box -35.3 94.88 0.5 0.5 0.9 3
+box -35 94.9 0.5 0.5 0.9 3
+box -34.7 94.88 0.5 0.5 0.9 3
+box -34.41 94.81 0.5 0.5 0.9 3
+box -34.14 94.69 0.5 0.5 0.9 3
+box -33.88 94.54 0.5 0.5 0.9 3
+box -33.66 94.34 0.5 0.5 0.9 3
+box -33.46 94.12 0.5 0.5 0.9 3
+box -33.31 93.86 0.5 0.5 0.9 3
+box -33.19 93.59 0.5 0.5 0.9 3
+box -33.12 93.3 0.5 0.5 0.9 3
+box -33.1 93 0.5 0.5 0.9 3
+box -33.12 92.7 0.5 0.5 0.9 3
+box -16.88 6.7 0.5 0.5 0.9 3
+box -16.9 7 0.5 0.5 0.9 3
+box -16.88 7.3 0.5 0.5 0.9 3
+box -16.81 7.59 0.5 0.5 0.9 3
+box -16.69 7.86 0.5 0.5 0.9 3
+box -16.54 8.12 0.5 0.5 0.9 3
+box -16.34 8.34 0.5 0.5 0.9 3
+box -16.12 8.54 0.5 0.5 0.9 3
+box -15.86 8.69 0.5 0.5 0.9 3
+box -15.59 8.81 0.5 0.5 0.9 3
+box -15.3 8.88 0.5 0.5 0.9 3
+box -15 8.9 0.5 0.5 0.9 3
+box -14.7 8.88 0.5 0.5 0.9 3
+box -14.41 8.81 0.5 0.5 0.9 3
+box -14.14 8.69 0.5 0.5 0.9 3
+box -13.88 8.54 0.5 0.5 0.9 3
+box -13.66 8.34 0.5 0.5 0.9 3
+box -13.46 8.12 0.5 0.5 0.9 3
+box -13.31 7.86 0.5 0.5 0.9 3
+box -13.19 7.59 0.5 0.5 0.9 3
+box -13.12 7.3 0.5 0.5 0.9 3
+box -13.1 7 0.5 0.5 0.9 3
+box -13.12 6.7 0.5 0.5 0.9 3
+box 103.3 127.12 0.5 0.5 0.9 3
+box 103 127.1 0.5 0.5 0.9 3
+box 102.7 127.12 0.5 0.5 0.9 3
+box 102.41 127.19 0.5 0.5 0.9 3
+box 102.14 127.31 0.5 0.5 0.9 3
+box 101.88 127.46 0.5 0.5 0.9 3
+box 101.66 127.66 0.5 0.5 0.9 3
+box 101.46 127.88 0.5 0.5 0.9 3
+box 101.31 128.14 0.5 0.5 0.9 3
+box 101.19 128.41 0.5 0.5 0.9 3
+box 101.12 128.7 0.5 0.5 0.9 3
+box 101.1 129 0.5 0.5 0.9 3
+box 101.12 129.3 0.5 0.5 0.9 3
+box 101.19 129.59 0.5 0.5 0.9 3
+box 101.31 129.86 0.5 0.5 0.9 3
+box 101.46 130.12 0.5 0.5 0.9 3
+box 101.66 130.34 0.5 0.5 0.9 3
+box 101.88 130.54 0.5 0.5 0.9 3
+box 102.14 130.69 0.5 0.5 0.9 3
+box 102.41 130.81 0.5 0.5 0.9 3
+box 102.7 130.88 0.5 0.5 0.9 3
+box 103 130.9 0.5 0.5 0.9 3
+box 103.3 130.88 0.5 0.5 0.9 3
+box -3.3 -45.12 0.5 0.5 0.9 3
+box -3 -45.1 0.5 0.5 0.9 3
+box -2.7 -45.12 0.5 0.5 0.9 3
+box -2.41 -45.19 0.5 0.5 0.9 3
+box -2.14 -45.31 0.5 0.5 0.9 3
+box -1.88 -45.46 0.5 0.5 0.9 3
+box -1.66 -45.66 0.5 0.5 0.9 3
+box -1.46 -45.88 0.5 0.5 0.9 3
+box -1.31 -46.14 0.5 0.5 0.9 3
+box -1.19 -46.41 0.5 0.5 0.9 3
+box -1.12 -46.7 0.5 0.5 0.9 3
+box -1.1 -47 0.5 0.5 0.9 3
+box -1.12 -47.3 0.5 0.5 0.9 3
+box -1.19 -47.59 0.5 0.5 0.9 3
+box -1.31 -47.86 0.5 0.5 0.9 3
+box -1.46 -48.12 0.5 0.5 0.9 3
+box -1.66 -48.34 0.5 0.5 0.9 3
+box -1.88 -48.54 0.5 0.5 0.9 3
+box -2.14 -48.69 0.5 0.5 0.9 3
+box -2.41 -48.81 0.5 0.5 0.9 3
+box -2.7 -48.88 0.5 0.5 0.9 3
+box -3 -48.9 0.5 0.5 0.9 3
+box -3.3 -48.88 0.5 0.5 0.9 3
+box -97.3 -39.12 0.5 0.5 0.9 3
+box -97 -39.1 0.5 0.5 0.9 3
+box -96.7 -39.12 0.5 0.5 0.9 3
+box -96.41 -39.19 0.5 0.5 0.9 3
+box -96.14 -39.31 0.5 0.5 0.9 3
+box -95.88 -39.46 0.5 0.5 0.9 3
+box -95.66 -39.66 0.5 0.5 0.9 3
+box -95.46 -39.88 0.5 0.5 0.9 3
+box -95.31 -40.14 0.5 0.5 0.9 3
+box -95.19 -40.41 0.5 0.5 0.9 3
+box -95.12 -40.7 0.5 0.5 0.9 3
+box -95.1 -41 0.5 0.5 0.9 3
+box -95.12 -41.3 0.5 0.5 0.9 3
+box -95.19 -41.59 0.5 0.5 0.9 3
+box -95.31 -41.86 0.5 0.5 0.9 3
+box -95.46 -42.12 0.5 0.5 0.9 3
+box -95.66 -42.34 0.5 0.5 0.9 3
+box -95.88 -42.54 0.5 0.5 0.9 3
+box -96.14 -42.69 0.5 0.5 0.9 3
+box -96.41 -42.81 0.5 0.5 0.9 3
+box -96.7 -42.88 0.5 0.5 0.9 3
+box -97 -42.9 0.5 0.5 0.9 3
+box -97.3 -42.88 0.5 0.5 0.9 3
 roof -20 -21 41.6 17.6 0.8 11 9
 deco -86 22.3 -260 95 22.4 -51 15
 # prop art x z seite (nur Optik)
@@ -840,3 +1374,165 @@ rev vehicle 1 -100 -4 180
 fwd botvehicle 1 -30 22 180
 vehicle 4 -100 -20 0
 vehicle 4 -2 14 0
+botvehicle 7 -35 93 180
+botvehicle 7 -15 7 180
+botvehicle 7 103 129 90
+botvehicle 7 -3 -47 -90
+botvehicle 7 -97 -41 -90
+# Kulisse aus tools/clutter.py: Felsgruppen und Kistenstapel
+box -44.23 116.2 1.2 1.2 1.1 1
+box -42.98 116.2 1.2 1.2 1.1 1
+box -56.33 56.2 1.2 1.2 1.1 1
+box -55.08 56.2 1.2 1.2 2.2 1
+box 84.13 164.21 1.73 1.77 1.54 4
+box 84.72 165.48 1.91 1.69 0.76 4
+box -121.63 131.38 1.85 2.02 1.28 4
+box -122.76 132.21 2.11 1.51 1.17 4
+box -60.74 45.52 2.15 1.92 1.67 4
+box -60.04 44.31 1.96 1.45 1.53 4
+box -60.88 48.32 1.04 1.13 1.57 4
+box 109.87 -112.97 2.08 2.28 1.43 4
+box 108.82 -112.04 1.41 1.09 1.23 4
+box 110.42 -110.22 2.3 1.68 1.45 4
+box 101.4 -72.94 1.62 1.51 0.86 4
+box 100 -72.99 1.68 1.2 1.26 4
+# Ende der Kulisse aus tools/clutter.py
+# prop bush x z größe (nur Optik, kein Hindernis)
+prop bush -45.98 56.94 0
+prop bush 32.87 79.12 2
+prop bush 40.03 106.78 2
+prop bush 48.67 143.12 2
+prop bush 46.04 143.58 0
+prop bush 32.25 44.07 1
+prop bush 33.11 41.62 3
+prop bush 38.54 35.81 2
+prop bush -7.85 141.14 2
+prop bush 44.37 73.48 2
+prop bush 42.57 80.5 1
+prop bush -48.15 30.33 1
+prop bush -95.39 101.64 1
+prop bush -100.78 99.21 0
+prop bush -84.92 171.46 1
+prop bush -85.08 174.61 0
+prop bush -107.26 135.95 0
+prop bush -109.74 130.65 1
+prop bush -93.22 83.98 0
+prop bush -92.04 85.55 0
+prop bush -117.78 145.98 0
+prop bush -116.02 144.29 2
+prop bush -103.52 170.38 2
+prop bush -99.24 107.07 2
+prop bush -125.49 100.88 3
+prop bush -99.14 85.66 1
+prop bush -102.78 84.6 0
+prop bush -98.98 126.48 0
+prop bush -100.18 130.91 0
+prop bush -118.95 75.41 0
+prop bush -117.39 74.16 1
+prop bush -128.81 141.47 3
+prop bush -126.27 135.59 2
+prop bush -97.04 156.35 1
+prop bush -102.84 160.41 0
+prop bush -120.83 118.86 2
+prop bush -117.45 116.16 3
+prop bush -90.56 172.16 1
+prop bush -99.91 79.37 2
+prop bush -120.2 93.27 3
+prop bush -125.39 114.45 1
+prop bush -122.92 109.84 3
+prop bush -118.52 172.71 0
+prop bush -93.64 91.86 2
+prop bush -112.27 109.29 2
+prop bush -111.58 116.01 1
+prop bush -97.18 140.13 0
+prop bush -95.09 147.19 3
+prop bush -104.31 82.98 2
+prop bush -106.59 77.01 3
+prop bush -107.76 158.85 1
+prop bush -105.45 153.99 3
+prop bush -111.34 126.1 0
+prop bush -120.49 128.05 2
+prop bush -127.33 73.93 2
+prop bush -121.6 78.04 0
+prop bush -106.84 164.82 1
+prop bush -99.7 115.88 3
+prop bush -95.21 160.01 2
+prop bush 87.69 -23.14 1
+prop bush 83.25 -15.02 0
+prop bush 89.79 168.85 1
+prop bush 88.16 172.32 2
+prop bush 74.57 3.61 1
+prop bush 72.2 3.96 0
+prop bush 120.68 -21.69 2
+prop bush 120.89 147.68 1
+prop bush 82.61 169.76 3
+prop bush 126.79 8.85 1
+prop bush 91.85 83.71 0
+prop bush 69.28 -10.11 2
+prop bush 84.35 27.76 0
+prop bush 77.91 43.54 0
+prop bush 77.63 49.2 3
+prop bush 81.46 158.48 1
+prop bush 74.51 31.78 3
+prop bush 128.98 -1.06 3
+prop bush 120.19 -130 3
+prop bush 117.9 -130.71 0
+prop bush 120.39 -80.51 0
+prop bush 124.43 -93.95 2
+prop bush 109.25 -73.67 3
+prop bush 110.97 -124.23 3
+prop bush 100.05 -93.29 0
+prop bush 107.6 -96.28 2
+prop bush 111.37 -86.44 3
+prop bush 114.07 -94.81 0
+prop bush 100.57 -170.53 1
+prop bush 105.13 -168.17 0
+prop bush 103.48 -131.76 1
+prop bush 106.99 -119.98 2
+prop bush 120.23 -69.68 0
+prop bush 121.5 -125.24 1
+prop bush 111.54 -158.78 2
+prop bush 124.04 -156.69 1
+prop bush 101.19 -144.2 1
+prop bush 128.52 -56.76 3
+prop bush -117.85 -158.8 1
+prop bush -107.91 -98.53 0
+prop bush -103.43 -98.02 3
+prop bush -114.89 -145.34 3
+prop bush -114.88 -153.91 3
+prop bush -109.96 -157.05 1
+prop bush -97.09 -92.17 2
+prop bush -97.85 -139.46 2
+prop bush -124.41 -95.51 3
+prop bush -101.48 -85.27 2
+prop bush -116.91 -105.48 2
+prop bush -106.5 -144.57 3
+prop bush -95.5 -128.29 3
+prop bush -101.14 -169.4 0
+prop bush -120.09 -128.19 1
+prop bush -53.49 138.04 0
+prop bush -62.33 116.25 3
+prop bush 43.26 130.29 1
+prop bush 81.35 -25.21 3
+prop bush 125.2 42.13 3
+prop bush -93.34 87.52 3
+prop bush -97 149.82 1
+prop bush 73.01 -16.5 2
+prop bush 114.47 -24.67 0
+prop bush 101.67 -173.24 1
+prop bush 41.41 76.81 0
+prop bush -127.51 -156.64 3
+prop bush -118.65 -146.18 1
+prop bush -20.74 76.83 1
+prop bush 95.67 102.5 2
+prop bush 128.41 -160.23 2
+prop bush -121.32 72.39 0
+prop bush 119.67 -112.45 1
+prop bush 123.05 -103.68 3
+prop bush 127.46 138.79 3
+prop bush 47.41 151.36 3
+prop bush 100.06 -136.58 0
+prop bush 24.29 166.11 3
+prop bush -43.65 41.73 1
+prop bush -45.65 38.81 0
+prop bush 124.85 -59.25 2

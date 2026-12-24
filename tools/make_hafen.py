@@ -112,4 +112,7 @@ m.paint[(np.abs(m.PZ - 51) < 0.8) & (m.PX < -88) & (((m.PX + 200) % 7.5) < 4.5)]
 for z in (-54, -38):
     m.paint_rect((-60, z - 0.7, 80, z + 0.7), "t")
 m.paint_pad(-72, 122); m.paint_pad(128, 124)
+# MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
+for nest_at in [(-98, 44, 90), (-16, 14, 90), (110, 44, 90), (18, -46, 180), (10, -74, 180)]:
+    m.mg(*nest_at)
 m.write()

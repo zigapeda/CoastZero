@@ -78,7 +78,7 @@ m.rocks(90, 138, 2, 2); m.box(108, 134, 5, 4, 2.8, TENT)
 # D: Dammkrone mit zwei Schiebertürmen, daneben bleibt eine Durchfahrt
 for x in (-36, 40):
     m.box(x, -48.2, 8, 5, 6, CONCRETE); m.prop("gatehouse", x, -48.2)
-for x, z in [(-16, -47), (-8, -42), (10, -48), (18, -42), (30, -47), (-26, -42), (-52, -47), (60, -42), (72, -47)]:
+for x, z in [(-16, -47), (10, -48), (18, -42), (30, -47), (-26, -42), (-52, -47), (60, -42), (72, -47)]:
     m.bags(x, z, False, 4)
 
 # E: Leitwarte auf dem Westplateau, dahinter die rote Basis
@@ -112,6 +112,7 @@ m.trees(FIR, 130, (56, -20, 130, 178), 6.5, ok=lambda x, z: float(m.slope(np.arr
 m.trees(FIR, 60, (98, -178, 130, -50), 7, ok=lambda x, z: dist(x, z, way) > 12); m.trees(FIR, 50, (-130, -178, -92, -76), 7)
 
 m.paint_base("g", "h", "r", 0.8)
+m.paint[(m.PZ < -51) & (m.mean < LAKE)] = "r"                         # Seegrund: kein Gras, keine Büsche
 m.paint[(dist(m.PX, m.PZ, RIVER) < 13) & (m.mean < 2.6)] = "l"
 m.paint_line(way, 5, "k", 0.6, where=m.PZ > -44)
 for w in [curve([(16, 172), (22, 130), (22, 90), (20, 58), (22, 30), (40, 9), (6, 4), (-20, 6)]), curve([(20, 58), (-14, 52), (-36, 68), (-39, 95)]), curve([(-36, 68), (-30, 30), (-20, 6)])]:
@@ -121,4 +122,7 @@ m.paint_rect((-60, -36, 8, 0), "c", 2, where=m.mean < 8); m.paint_rect((-62, -4,
 m.paint_rect((-90, -60, 99, -26), "c", where=(m.PZ < -36) & (m.PX < 97) | (m.steep > 0.8) & (m.PX > -66) & (m.PX < 54))
 m.paint_rect((-90, -47.5, 99, -42.5), "k")
 m.paint_rect((-126, -70, -88, 62), "l", 6, where=m.steep < 0.6)
+# MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
+for nest_at in [(-30, 94, 180), (-14, 8, 180), (102, 126, 90), (-4, -47, -90), (-96, -42, -90)]:
+    m.mg(*nest_at)
 m.write()

@@ -95,4 +95,7 @@ for r in ROADS:
     m.paint_line(r, 4, "j", 1.5, where=m.steep < 0.8)
 m.paint_disc(-84, 8, 9, "q", 7)
 m.paint_pad(-96, 124); m.paint_pad(-100, -118)
+# MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
+for nest_at in [(-2, 126, 90), (-76, -16, 180), (84, -6, 180), (14, -110, 180)]:
+    m.mg(*nest_at)
 m.write()

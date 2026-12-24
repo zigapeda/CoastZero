@@ -103,4 +103,7 @@ m.paint[(QP > 12) & (QP < 33) & ((QP - 12) % 6 < 3)] = "t"            # Stirnsei
 STAIRS = (np.abs(m.PX - T[0]) < 6) & (np.abs(m.PZ - T[1]) < 36) & (QP > 12)
 m.paint[STAIRS] = "c"; m.paint[STAIRS & (((m.PZ + 200) % 3) < 1.5)] = "r"
 m.paint_pad(-134, 128); m.paint_pad(146, -112)
+# MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
+for nest_at in [(-98, 52, 180), (-32, 40, 90), (24, 14, 180), (98, 32, 90), (92, -88, 180)]:
+    m.mg(*nest_at)
 m.write()

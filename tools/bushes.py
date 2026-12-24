@@ -4,7 +4,7 @@
 Aufruf: python3 tools/bushes.py client/level/flugplatz.txt …   (nur Standardbibliothek)
 Die Generatoren rufen das am Ende selbst auf; vorhandene Büsche werden ersetzt, das Ergebnis hängt nur vom
 Map-Namen ab. Büsche sind nur Optik: Man sieht durch sie, aber sie halten weder Spieler noch Kugeln auf.
-Sie wachsen nur auf Gras (Bodenfarbe g/h), über dem Wasser, abseits von Wegen, Quadern, Zielen, Startpunkten
+Sie wachsen nur auf Gras (Bodenfarbe g/h/z), über dem Wasser, abseits von Wegen, Quadern, Zielen, Startpunkten
 und Fahrzeugen.
 """
 import math
@@ -12,8 +12,9 @@ import pathlib
 import random
 import sys
 
-GRASS = "gh"
-TREE, HOUSE, WALL, BARRACK, RUIN = 5, 2, 7, 8, 10
+GRASS = "ghz"
+TREES = (5, 17, 18, 19, 29)  # wie MAT_TREES in server/src/level.rs
+HOUSE, WALL, BARRACK, RUIN = 2, 7, 8, 10
 COMMENT = "# prop bush x z größe (nur Optik, kein Hindernis)"
 
 
@@ -80,7 +81,7 @@ def spot(m, x, z, placed):
     if height(m, x, z) < 0.8:
         return False
     for cx, cz, w, d, _, mat in m["boxes"]:
-        pad = 0.6 if mat == TREE else 1.2
+        pad = 0.6 if mat in TREES else 1.2
         if abs(x - cx) < w / 2 + pad and abs(z - cz) < d / 2 + pad:
             return False
     if any(abs(x - cx) < w / 2 + 1 and abs(z - cz) < d / 2 + 1 for cx, cz, w, d in m["roofs"]):
@@ -100,7 +101,7 @@ def bushes(m, seed):
             placed.append((x, z, rnd.randint(0, 3) if size is None else size))
 
     for cx, cz, w, d, _, mat in m["boxes"]:
-        if mat == TREE:                                   # unter und neben Bäumen
+        if mat in TREES:                                  # unter und neben Bäumen
             for _ in range(rnd.randint(0, 2)):
                 a, r = rnd.uniform(0, math.tau), rnd.uniform(2.5, 5)
                 add(cx + math.cos(a) * r, cz + math.sin(a) * r)

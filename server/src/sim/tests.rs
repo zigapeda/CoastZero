@@ -2734,15 +2734,29 @@ fn a_bot_engineer_repairs_its_tank() {
 
 #[test]
 fn bots_man_the_machine_guns_on_every_map() {
-    for map in ["coast", "flusstal", "flugplatz", "silo", "stadt", "insel"] {
-        let mut w = world(Config { rotation: on(map, false), bots: 30, difficulty: 1, ..Config::default() });
+    let new = ["hafen", "oelfeld", "polar", "staudamm", "dschungel"];
+    let old = ["coast", "flusstal", "flugplatz", "silo", "stadt", "insel"];
+    for (map, back) in old.into_iter().chain(new).map(|m| (m, false)).chain(new.map(|m| (m, true))) {
+        let mut w = world(Config { rotation: on(map, back), bots: 30, difficulty: 1, ..Config::default() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let guns: Vec<usize> = (0..w.vehicles.len()).filter(|k| w.vehicles[*k].kind == vehicles::KIND_MG).collect();
         assert!(guns.len() >= 3, "{map}: nur {} MG", guns.len());
+        if new.contains(&map) {
+            for o in &w.level.objectives {
+                assert!(guns.iter().any(|g| (w.vehicles[*g].pos.x - o.x).hypot(w.vehicles[*g].pos.z - o.z) < 20.0), "{map}: kein MG bei {}", o.name);
+            }
+        }
         for g in &guns {
             let at = w.vehicles[*g].pos;
             let near = |o: &&crate::level::Spot| (o.x - at.x).hypot(o.z - at.z) < 24.0;
             assert!(w.level.guards.iter().filter(near).any(|o| w.nav.to_berth(*g, v3(o.x, o.y, o.z)).is_some()), "{map}: MG bei {at:?} ist für keinen Posten erreichbar");
+        }
+        if new.contains(&map) {
+            // Der Weg führt wirklich ins Nest: mehrere Posten finden hin, nicht nur einer, der schon darin steht.
+            for g in &guns {
+                let ways = w.level.guards.iter().filter(|o| w.nav.to_berth(*g, v3(o.x, o.y, o.z)).is_some()).count();
+                assert!(ways * 2 > w.level.guards.len(), "{map}: MG bei {:?} nur von {ways} Posten aus erreichbar", w.vehicles[*g].pos);
+            }
         }
         let mut manned = std::collections::HashSet::new();
         for _ in 0..30 * 40 {
@@ -3763,7 +3777,14 @@ fn a_sunken_aircraft_wreck_stays_below_a_passing_ship() {
 
 #[test]
 fn a_tank_fells_trees_until_the_next_round() {
-    let mut w = world(Config { rotation: on("flusstal", false), ..quiet() });
+    // Laubbaum, Palme, verschneite Tanne, Tanne, Dschungelbaum
+    for map in ["flusstal", "oelfeld", "polar", "staudamm", "dschungel"] {
+        fells_a_tree(map);
+    }
+}
+
+fn fells_a_tree(map: &str) {
+    let mut w = world(Config { rotation: on(map, false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_TANK);
     // Ein Baum auf flachem Boden ohne Nachbarn
@@ -3772,7 +3793,7 @@ fn a_tank_fells_trees_until_the_next_round() {
         let l = &w.level;
         let free = l.blocks.iter().filter(|b| b.max.x > c.x - 5.0 && b.min.x < c.x + 5.0 && b.max.z > c.z - 5.0 && b.min.z < c.z + 14.0).count() == 1;
         free && (0..14).all(|d| (l.height(c.x, c.z + d as f32) - l.height(c.x, c.z)).abs() < 0.8 && l.height(c.x, c.z + d as f32) > 0.3)
-    }).expect("freistehender Baum");
+    }).unwrap_or_else(|| panic!("{map}: kein freistehender Baum"));
     let tree = w.level.trees[n].standing;
     let (x, z) = ((tree.min.x + tree.max.x) / 2.0, (tree.min.z + tree.max.z) / 2.0);
     let through = |w: &World| {
@@ -3783,7 +3804,7 @@ fn a_tank_fells_trees_until_the_next_round() {
     (w.vehicles[k].pos, w.vehicles[k].yaw) = (v3(x, w.level.height(x, z + 11.0), z + 11.0), 0.0);
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 75);
-    assert!(w.level.trees[n].felled, "Baum steht noch, Panzer bei {:?}", w.vehicles[k].pos);
+    assert!(w.level.trees[n].felled, "{map}: Baum steht noch, Panzer bei {:?}", w.vehicles[k].pos);
     assert!(w.vehicles[k].pos.z < z, "Panzer fährt über den Stamm: {:?}", w.vehicles[k].pos);
     assert_ne!(format!("{blocked:?}"), format!("{:?}", through(&w)), "Schüsse gehen durch");
     let mut seen_down = false;

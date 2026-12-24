@@ -13,6 +13,11 @@ from collections import deque
 
 import numpy as np
 
+import bushes
+import clutter
+import rooms
+from emplace import SANDBAG_H, nest, settle
+
 GRID = 3.0            # Abstand der Höhenpunkte
 PAINT = 1.5           # Kantenlänge eines Farbfelds
 NAV = 2.0             # Gitter der Wegsuche, wie in server/src/nav.rs
@@ -23,6 +28,7 @@ DEEP = -1.2
  PALM, FIR, SNOWFIR, CONT_BLUE, CONT_GREEN, CONT_ORANGE, ADOBE, TEMPLE, ICE, TANK, MODULE, PIPE, JUNGLE, ORANGE, WHITE, CONTAINER) = range(33)
 TREES = (TREE, PALM, FIR, SNOWFIR, JUNGLE)
 BOAT, TANKV, HELI, PLANEV, FLAK = range(5)
+MG = 7                # Stellung der Verteidiger
 THIN = 0.9            # dünnere Zäune übersieht die Wegsuche mit ihrem 2-m-Raster
 
 
@@ -82,7 +88,7 @@ class Map:
         self.PX, self.PZ = np.meshgrid((np.arange(self.mx) + 0.5) * PAINT - hx, (np.arange(self.mz) + 0.5) * PAINT - hz)
         self.jag = np.random.default_rng(seed + 1).random((self.mz, self.mx))
         self.boxes, self.roofs, self.props, self.decks, self.decos, self.flaks = [], [], [], [], [], []
-        self.goals, self.vehicles, self.reserved = [], [], []
+        self.goals, self.vehicles, self.reserved, self.nests, self.bag_lines = [], [], [], [], []
         self.reach = None
 
     # -------------------------------------------------------------- Gelände
@@ -127,6 +133,7 @@ class Map:
     def wall(self, a, b, h, mat, thick=1.2, seg=4.0):
         """Mauer aus achsparallelen Stücken; schräge Mauern werden zur Treppe."""
         (x0, z0), (x1, z1) = a, b
+        start = len(self.boxes)
         if min(abs(x1 - x0), abs(z1 - z0)) < 0.7:
             count = max(1, round(math.dist(a, b) / 24))
         else:
@@ -134,6 +141,8 @@ class Map:
         dx, dz = (x1 - x0) / count, (z1 - z0) / count
         for i in range(count):
             self.box(x0 + dx * (i + 0.5), z0 + dz * (i + 0.5), max(abs(dx), thick), max(abs(dz), thick), h, mat)
+        if mat == SANDBAG:
+            self.bag_lines.append((range(start, len(self.boxes)), a, b))
 
     def bags(self, x, z, along_x=True, length=5.0, h=1.15):
         self.box(x, z, length if along_x else 1.3, 1.3 if along_x else length, h, SANDBAG)
@@ -181,6 +190,12 @@ class Map:
         self.flaks.append((x, z, goal, rank))
         self.vehicles.append(("", "vehicle", FLAK, x, z, 0, None))
         self.reserved.append((x, z, 4.5))
+
+    def mg(self, x, z, angle):
+        """MG-Nest auf dem nächsten freien, vom Start aus erreichbaren Platz; Blickrichtung wie bei Figuren.
+        Nur gerade Richtungen: Schräg versperren die Säcke im 2-m-Raster der Wegsuche auch den Eingang."""
+        assert angle % 90 == 0
+        self.nests.append((x, z, angle))
 
     def vehicle(self, kind, x, z, angle, only="", art="vehicle", needs=None):
         self.vehicles.append((only, art, kind, x, z, angle, needs))
@@ -345,8 +360,46 @@ class Map:
         self.paint[(np.abs(self.PX - x) < 2.6) & (np.abs(self.PZ - z) < 0.8)] = "w"
 
     # -------------------------------------------------------------- Ausgabe
+    def sandbag_rows(self):
+        """Sandsäcke als schmale, lückenlose Reihe halber Würfel (0,5 m, SANDBAG_H hoch); man springt darüber."""
+        lines, covered = [], set()
+        for pieces, a, b in self.bag_lines:
+            covered.update(pieces)
+            lines.append((a, b, ""))
+        out = [b for b in self.boxes if b[5] != SANDBAG]
+        for i, (x, z, w, d, _, mat, only) in enumerate(self.boxes):
+            if mat == SANDBAG and i not in covered:
+                u, v = (max(w - 0.5, 0) / 2, 0) if w >= d else (0, max(d - 0.5, 0) / 2)
+                lines.append(((x - u, z - v), (x + u, z + v), only))
+        for a, b, only in lines:                      # Abstand unter 0,5 m: die Würfel überlappen ohne Spalt
+            count = max(1, math.ceil(math.dist(a, b) / 0.45))
+            out += [(a[0] + (b[0] - a[0]) * k / count, a[1] + (b[1] - a[1]) * k / count, 0.5, 0.5, SANDBAG_H, SANDBAG, only) for k in range(count + 1)]
+        return out
+
+    def emplacements(self):
+        """MG-Nester setzen, erst nach Wald und Posten; nur Bäume direkt an einem Nest fallen weg."""
+        self.boxes = self.sandbag_rows()
+        solid = [b for b in self.boxes if b[5] not in TREES]
+        figures = self.spawns + [self.rev_spawns] + self.guards + self.back + self.forth
+        busy = [(x, z, 2.85) for group in figures for x, z in group] + [(v[3], v[4], 6) for v in self.vehicles] + [(o["x"], o["z"], 4) for o in self.goals]
+        lowest = float(self.H.min()) - 9
+
+        def ground(x, z):
+            """Höhe samt Decks; was zu Fuß nicht erreichbar ist, zählt als zu tief."""
+            j, i = int((z + self.hz) / NAV), int((x + self.hx) / NAV)
+            inside = 0 <= j < self.reach.shape[0] and 0 <= i < self.reach.shape[1]
+            return float(self.height(np.array(x), np.array(z))) if inside and self.reach[j, i] >= 0 else lowest
+        for wish_x, wish_z, angle in self.nests:
+            x, z = settle(wish_x, wish_z, 2.6, solid, busy, ground, cell=True)
+            print(f"{self.ident}: MG {x:g} {z:g}, {math.dist((x, z), (wish_x, wish_z)):.1f} m neben dem Wunschort")
+            busy.append((x, z, 6))
+            self.boxes = [b for b in self.boxes if b[5] not in TREES or math.dist(b[:2], (x, z)) > 4.5]
+            self.boxes += [(*b, "") for b in nest(x, z, angle)]
+            self.vehicles.append(("", "botvehicle", MG, x, z, angle, None))
+
     def write(self):
         g = self.goals
+        self.emplacements()
         out = [f'# Coast Zero – Level "{self.title}". Erzeugt von tools/make_{self.ident}.py, nicht von Hand ändern.']
         if self.modes:
             out.append("modes " + self.modes)
@@ -380,6 +433,8 @@ class Map:
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", self.ident + ".txt")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(out) + "\n")
+        # Begehbare Gebäude, Kulisse und Büsche wie auf den anderen Maps
+        print(f"{self.ident}: {rooms.add_to(path)} Gebäude begehbar, {clutter.add_to(path)} Kulissenquader, {bushes.add_to(path)} Büsche")
         way = [int(self.reach[int((o["z"] + self.hz) / NAV), int((o["x"] + self.hx) / NAV)] * NAV) for o in g]
         print(f"{self.ident}: {len(self.boxes)} Quader, davon {sum(b[5] in TREES for b in self.boxes)} Bäume; Höhe {self.H.min():.1f} bis {self.H.max():.1f} m; "
               f"Fußweg ab Start {way} m; {os.path.getsize(path) // 1024} KB")

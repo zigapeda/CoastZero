@@ -444,8 +444,8 @@ pub struct Tree {
     pub felled: bool,
 }
 
-/// Material `TREE` der Map-Werkzeuge
-const MAT_TREE: u8 = 5;
+/// Materialien der Bäume: `TREE`, `PALM`, `FIR`, `SNOWFIR` und `JUNGLE` der Map-Werkzeuge (tools/mapkit.py)
+const MAT_TREES: [u8; 5] = [5, 17, 18, 19, 29];
 const NOWHERE: V3 = v3(1e6, -1e6, 1e6);
 
 /// Granattrichter im Gelände: runde Mulde mit aufgeworfenem Rand.
@@ -632,7 +632,7 @@ impl Level {
                     let a = num(5)?.to_radians();
                     l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")), bow: if p.get(7) == Some(&"warship") { num(3)? * BOW_SHARE } else { 0.0 }, active: true });
                 }
-                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, p[0] == "box" && num(6)? as u8 == MAT_TREE)),
+                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, p[0] == "box" && MAT_TREES.contains(&(num(6)? as u8)))),
                 "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false }),
                 "obj" => l.objectives.push(Objective {
                     x: num(2)?,

@@ -3,7 +3,7 @@
 
 Aufruf: python3 tools/clutter.py client/level/flugplatz.txt …   (nur Standardbibliothek)
 Die Generatoren rufen das nach tools/rooms.py und vor tools/bushes.py auf. Es gelten dieselben Abstände wie für
-Büsche (nur Gras, abseits von Wegen, Quadern, Zielen, Startpunkten und Fahrzeugen), dazu mehr Platz, damit
+Büsche (nur Gras oder Wüste, abseits von Wegen, Quadern, Zielen, Startpunkten und Fahrzeugen), dazu mehr Platz, damit
 Bots und Fahrzeuge vorbeikommen. Vorhandene Kulisse aus diesem Werkzeug wird ersetzt; das Ergebnis hängt
 nur vom Map-Namen ab.
 """
@@ -32,11 +32,21 @@ def free(m, x, z, r, placed):
 
 
 def crate_spot(m, x, z, placed):
-    """Kisten dürfen auch auf Erde und Vorplätzen stehen, nur nicht auf Asphalt, Bahnen und Straßen."""
+    """Kisten dürfen auch auf Erde, Sand, Schnee und Vorplätzen stehen, nur nicht auf Asphalt, Bahnen und Straßen."""
     old = bushes.GRASS
-    bushes.GRASS = "ghdem"
+    bushes.GRASS = "ghzdemuvn"
     try:
         return free(m, x, z, 1.3, placed)
+    finally:
+        bushes.GRASS = old
+
+
+def rock_spot(m, x, z, r, placed):
+    """Felsen liegen im Grasland und in der offenen Wüste."""
+    old = bushes.GRASS
+    bushes.GRASS = old + "uv"
+    try:
+        return free(m, x, z, r, placed)
     finally:
         bushes.GRASS = old
 
@@ -78,9 +88,9 @@ def clutter(m, seed):
                           round(sz, 2), round(sz * rnd.uniform(0.7, 1.1), 2), round(rnd.uniform(0.7, 1.8), 2), ROCK))
         # jeder Fels mit seiner wahren Lage und Größe, die Gruppe mit ihrer ganzen Ausdehnung
         reach = max(math.hypot(rx - x, rz - z) + math.hypot(w, d) / 2 for rx, rz, w, d, _, _ in rocks)
-        if not free(m, x, z, reach, placed):
+        if not rock_spot(m, x, z, reach, placed):
             continue
-        if not all(free(m, rx, rz, math.hypot(w, d) / 2, []) for rx, rz, w, d, _, _ in rocks):
+        if not all(rock_spot(m, rx, rz, math.hypot(w, d) / 2, []) for rx, rz, w, d, _, _ in rocks):
             continue
         out += rocks
         placed.append((x, z, reach))

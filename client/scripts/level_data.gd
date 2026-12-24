@@ -41,7 +41,8 @@ const BOAT_HALF_WIDTH := 1.65
 const BOAT_HALF_LEN := 3.6
 const BOAT_TOP := 1.4
 ## Material der Bäume; umgefallen liegt ihr Quader außerhalb der Welt.
-const TREE := 5
+## Baum, Palme, Tanne, verschneite Tanne, Dschungelbaum; wie MAT_TREES im Server.
+const TREES: Array[int] = [5, 17, 18, 19, 29]
 const TREE_WINDOW := 64
 const NOWHERE := Vector3(1e6, -1e6, 1e6)
 const BOAT_PUSH := 0.5
@@ -286,7 +287,7 @@ func parse(text: String) -> void:
 			"overhead": overhead,
 			"vault": not overhead and h <= VAULT_HEIGHT,
 		})
-		if p[0] == "box" and p[6].to_int() == TREE:
+		if p[0] == "box" and p[6].to_int() in TREES:
 			trees.append({"block": blocks.size() - 1, "min": blocks[-1].min, "max": blocks[-1].max, "felled": false})
 	_fill_buckets()
 	for k in solid_min.size():
