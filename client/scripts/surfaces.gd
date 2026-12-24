@@ -13,10 +13,13 @@ const LAYERS := {
 	"asphalt": ASPHALT, "wood": WOOD, "sandbag": SANDBAGS, "linen": BURLAP, "canvas": BURLAP, "roof": ROOF, "tile": ROOF,
 	"plaster": PLASTER, "facade": PLASTER, "wall_in": PLASTER,
 	"hull": METAL, "steel": METAL, "enemy": METAL, "leaf": LEAF, "leaf_dark": LEAF, "bush": BUSH, "bush_dark": BUSH, "bark": BARK,
+	"palm_leaf": LEAF, "fir": LEAF, "fir_light": LEAF, "moss": GRASS, "palm_trunk": WOOD, "adobe": PLASTER, "adobe_dark": PLASTER, "temple": ROCK,
+	"cont_red": METAL, "cont_blue": METAL, "cont_green": METAL, "cont_orange": METAL, "crane": METAL, "ship_red": METAL,
 }
 ## Bodenzeichen der Maps wie in LevelView.PAINT.
 const GROUND := {"g": GRASS, "h": GRASS, "e": DIRT, "m": DIRT, "d": DIRT, "s": SAND, "b": SAND, "r": ROCK,
-	"a": ASPHALT, "k": ASPHALT, "t": ASPHALT, "w": ASPHALT, "y": ASPHALT, "l": CONCRETE}
+	"a": ASPHALT, "k": ASPHALT, "t": ASPHALT, "w": ASPHALT, "y": ASPHALT, "l": CONCRETE,
+	"u": SAND, "v": SAND, "q": DIRT, "c": CONCRETE, "z": GRASS, "o": GRASS}
 
 const COMMON := "
 shader_type spatial;

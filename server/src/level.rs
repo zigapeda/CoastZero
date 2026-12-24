@@ -20,6 +20,11 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", sides: ["Tal", "Silokammer"], text: include_str!("../../client/level/silo.txt") },
     MapInfo { id: "stadt", title: "Stadt – Markthalle, Platz, Kirche (Häuserkampf auf mehreren Etagen)", sides: ["Stützpunkt Süd", "Stützpunkt Nord"], text: include_str!("../../client/level/stadt.txt") },
     MapInfo { id: "insel", title: "Insel – Vulkangipfel, Flugfeld Süd, Motoyama, Steinbruch, Reservefeld", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel.txt") },
+    MapInfo { id: "hafen", title: "Hafen – Zolltor, Containerlager, Lagerhalle, Krankai, Frachter", sides: ["Landseite", "Hafenamt"], text: include_str!("../../client/level/hafen.txt") },
+    MapInfo { id: "oelfeld", title: "Ölfeld – Wadi, Pumpenfeld, Karawanserei, Raffinerie, Bohrturm", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/oelfeld.txt") },
+    MapInfo { id: "polar", title: "Polarstation – Depot, Flugzeugwrack, Gletscherspalte, Forschungsstation", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/polar.txt") },
+    MapInfo { id: "staudamm", title: "Staudamm – Dorf, Kraftwerk, Kehre, Dammkrone, Leitwarte", sides: ["Tal", "Westplateau"], text: include_str!("../../client/level/staudamm.txt") },
+    MapInfo { id: "dschungel", title: "Dschungel – Fischerdorf, Holzbrücke, Tempel, Flugzeugwrack, Funklager", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/dschungel.txt") },
 ];
 
 /// Verfügbare Spielmodi. Karten wählen daraus ihre erlaubten Modi.
@@ -439,8 +444,8 @@ pub struct Tree {
     pub felled: bool,
 }
 
-/// Material `TREE` der Map-Werkzeuge
-const MAT_TREE: u8 = 5;
+/// Materialien der Bäume: `TREE`, `PALM`, `FIR`, `SNOWFIR` und `JUNGLE` der Map-Werkzeuge (tools/mapkit.py)
+const MAT_TREES: [u8; 5] = [5, 17, 18, 19, 29];
 const NOWHERE: V3 = v3(1e6, -1e6, 1e6);
 
 /// Granattrichter im Gelände: runde Mulde mit aufgeworfenem Rand.
@@ -627,7 +632,7 @@ impl Level {
                     let a = num(5)?.to_radians();
                     l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")), bow: if p.get(7) == Some(&"warship") { num(3)? * BOW_SHARE } else { 0.0 }, active: true });
                 }
-                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, p[0] == "box" && num(6)? as u8 == MAT_TREE)),
+                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, p[0] == "box" && MAT_TREES.contains(&(num(6)? as u8)))),
                 "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false }),
                 "obj" => l.objectives.push(Objective {
                     x: num(2)?,
@@ -901,9 +906,12 @@ impl Level {
         z > self.wade || (self.grid.is_some() && (self.height(x, z) < DEEP || self.too_steep(x, z)))
     }
 
-    /// Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map.
+    /// Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map. Brücken führen darüber hinweg.
     pub fn too_steep(&self, x: f32, z: f32) -> bool {
         let Some(g) = self.grid.as_ref().filter(|_| self.climb.is_finite()) else { return false };
+        if !self.decks.is_empty() && self.height(x, z) > self.ground(x, z) {
+            return false;
+        }
         let fx = ((x - g.x0) / g.cell).clamp(0.0, (g.nx - 1) as f32);
         let fz = ((z - g.z0) / g.cell).clamp(0.0, (g.nz - 1) as f32);
         let (ix, iz) = ((fx as usize).min(g.nx - 2), (fz as usize).min(g.nz - 2));
@@ -912,6 +920,13 @@ impl Level {
         let lower = fx - ix as f32 + fz - iz as f32 <= 1.0;
         let corner = if lower { g.values[at] } else { g.values[at + g.nx + 1] };
         (b - corner).hypot(c - corner) > self.climb * g.cell
+    }
+
+    /// Steilkante irgendwo in einem 2-m-Feld der Wegsuche. Die Mitte allein genügt nicht:
+    /// Schmale Kanten zwischen zwei Feldern hielten Figuren auf.
+    pub fn steep_cell(&self, x: f32, z: f32) -> bool {
+        const R: f32 = 0.9;
+        self.climb.is_finite() && [-R, 0.0, R].iter().any(|dx| [-R, 0.0, R].iter().any(|dz| self.too_steep(x + dx, z + dz)))
     }
 
     /// Personen zählen als Punkt (wie im Client), Fahrzeuge mit ihren vier Ecken.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Macht Häuser (Material 2) und Baracken (Material 8) einer fertigen Map-Datei begehbar, wie auf der Insel.
+"""Macht Häuser (Material 2), Baracken (Material 8) und niedrige Lehmhäuser (Material 23) einer fertigen Map-Datei begehbar, wie auf der Insel.
 
 Aufruf: python3 tools/rooms.py client/level/flugplatz.txt …   (nur Standardbibliothek)
 Die Generatoren rufen das vor tools/bushes.py selbst auf. Aus jedem vollen Quader werden vier 0,5 m dünne
@@ -12,7 +12,8 @@ import sys
 
 from bushes import height, parse
 
-HOUSE, BARRACK, WOOD, SHELL = 2, 8, 1, 11
+HOUSE, BARRACK, ADOBE, WOOD, SHELL = 2, 8, 23, 1, 11
+ADOBE_MAX = 5.0  # höhere Lehmbauten sind Türme und bleiben massiv
 THICK, DOOR, MIN_SIDE = 0.5, 2.0, 4.0
 COMMENT = "# Begehbar gemacht mit tools/rooms.py: Wände mit Türen, darüber das Dach"
 
@@ -68,7 +69,7 @@ def room(m, others, cx, cz, w, d, h, mat):
             else:
                 wx, wz, ww, wd = x + (inset if s == "w" else -inset), z + mid, THICK, b - a
             walls.append(f"box {num(wx)} {num(wz)} {num(ww)} {num(wd)} {num(max(top - height(m, wx, wz), 1.0))} {mat}")
-    roof_mat = WOOD if mat == HOUSE else SHELL
+    roof_mat = {HOUSE: WOOD, ADOBE: ADOBE}.get(mat, SHELL)
     walls.append(f"roof {num(cx)} {num(cz)} {num(w + 0.6)} {num(d + 0.6)} 0.4 {roof_mat} {num(top - height(m, cx, cz))}")
     return walls
 
@@ -82,9 +83,9 @@ def add_to(path):
         p = line.split()
         prefix = p[0] + " " if p[:1] in (["fwd"], ["rev"]) else ""
         q = p[1:] if prefix else p
-        if q[:1] == ["box"] and len(q) == 7 and int(q[6]) in (HOUSE, BARRACK):
+        if q[:1] == ["box"] and len(q) == 7 and int(q[6]) in (HOUSE, BARRACK, ADOBE):
             cx, cz, w, d, h = (float(v) for v in q[1:6])
-            if min(w, d) >= MIN_SIDE and height(m, cx, cz) >= 0.3:  # Aufbauten auf Schiffen bleiben massiv
+            if min(w, d) >= MIN_SIDE and (int(q[6]) != ADOBE or h < ADOBE_MAX) and height(m, cx, cz) >= 0.3:  # Aufbauten auf Schiffen bleiben massiv
                 others = [b for b in m["boxes"] if (b[0], b[1], b[2], b[3]) != (cx, cz, w, d)]
                 walls = room(m, others, cx, cz, w, d, h, int(q[6]))
                 if walls:
