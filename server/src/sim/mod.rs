@@ -55,6 +55,8 @@ pub const BODY_HEIGHT: f32 = 1.85;
 pub const STANCE_JUMP: u8 = 1;
 pub const STANCE_CROUCH: u8 = 2;
 pub const STANCE_PRONE: u8 = 4;
+/// Im Fahrzeug steht in den oberen vier Bits der gewünschte Platz (1 bis 8, 0 keiner).
+const STANCE_SEAT_SHIFT: u8 = 4;
 /// So lange bleibt ein zu früher Klick vorgemerkt.
 pub const CLICK_BUFFER: f32 = 0.3;
 /// Sinkgeschwindigkeit am Fallschirm; Gegenstück: CHUTE_SINK in client/scripts/game.gd
@@ -63,6 +65,8 @@ pub const CHUTE_SINK: f32 = 6.0;
 pub const DOWN_SECS: f32 = 20.0;
 /// Wartezeit bis zum Wiedereinstieg, sobald der Ausfall bestätigt oder die Liegezeit um ist.
 pub const RESPAWN_SECS: f32 = 6.0;
+/// So lange nach dem Einstieg gilt eine neue Klasse sofort.
+const FRESH_TICKS: u32 = TICK_RATE / 2;
 /// `Cmd::spawn`: 1 = Basis, 2 = zweite Basis, falls die Map eine hat, danach
 /// die eroberten Ziele (siehe `World::goal_spawn`), 0 = noch nichts gewählt.
 pub const SPAWN_BASE: u8 = 1;
@@ -180,6 +184,8 @@ pub struct Soldier {
     pub hp: f32,
     pub alive: bool,
     pub respawn_t: f32,
+    /// Tick des letzten Einstiegs.
+    pub spawned: u32,
     /// Restliche Liegezeit, in der ein Sanitäter des eigenen Teams helfen kann.
     pub down_t: f32,
     pub slot: u8,
@@ -355,9 +361,13 @@ pub const HEAL_COOLDOWN: f32 = 8.0;
 
 pub struct World {
     pub cfg: Config,
-    /// Alle Runden der Mapreihenfolge und die laufende.
+    /// Alle Runden der Mapreihenfolge und die Stelle, an der sie steht.
     legs: Vec<Leg>,
     leg: usize,
+    /// Die laufende Runde; nach einem Mapwechsel durch den Admin muss sie nicht in der Reihenfolge stehen.
+    current: Leg,
+    /// Gewünschter Modus; `cfg.free_order` weicht davon ab, solange die Map ihn nicht kennt.
+    free_wanted: bool,
     pub level: Level,
     pub nav: Nav,
     pub rng: Rng,
@@ -392,7 +402,9 @@ impl World {
         let vehicles = vehicles::park(&level);
         let round = round::Round::new(&cfg, 0, level.objectives.len());
         let mut w = World {
+            free_wanted: cfg.free_order,
             cfg,
+            current: legs[0],
             legs,
             leg: 0,
             level,
@@ -416,9 +428,9 @@ impl World {
         w
     }
 
-    /// Die laufende Runde der Mapreihenfolge.
+    /// Die laufende Runde.
     pub fn leg(&self) -> Leg {
-        self.legs[self.leg]
+        self.current
     }
 
     fn next_index(&self) -> usize {
@@ -430,10 +442,24 @@ impl World {
     }
 
     /// Nächste Runde der Reihenfolge, bei Bedarf auf einer anderen Map oder von der anderen Seite.
-    fn next_round(&mut self) {
-        let before = self.leg();
+    pub fn next_round(&mut self) {
         self.leg = self.next_index();
-        let now = self.leg();
+        self.begin(self.legs[self.leg]);
+    }
+
+    /// Wechselt sofort. Steht die Runde in der Reihenfolge, geht es von dort weiter, sonst ist sie ein
+    /// Abstecher, nach dem die Reihenfolge an der alten Stelle weiterläuft.
+    pub fn change_map(&mut self, to: Leg, free_order: bool) {
+        self.free_wanted = free_order;
+        if let Some(k) = self.legs.iter().position(|l| *l == to) {
+            self.leg = k;
+        }
+        self.begin(to);
+    }
+
+    fn begin(&mut self, now: Leg) {
+        self.restart_pending = false;
+        let before = std::mem::replace(&mut self.current, now);
         if now != before {
             self.level = Level::load(now.map, now.reversed);
             self.nav = Nav::build(&self.level);
@@ -442,6 +468,8 @@ impl World {
                 s.vehicle = None;
             }
         }
+        let allowed = |mode: &str| self.level.modes.iter().any(|m| *m == mode);
+        self.cfg.free_order = if self.free_wanted { allowed("free") } else { !allowed("ordered") };
         self.restart_round();
     }
 
@@ -477,6 +505,7 @@ impl World {
             alive: false,
             respawn_t: 0.0,
             down_t: 0.0,
+            spawned: 0,
             slot: 0,
             ammo: [weapon(class).magazine, gun(class, 1).magazine],
             reserve: [spare(class, 0), spare(class, 1)],
@@ -636,6 +665,7 @@ impl World {
         let now = [cmd.shot, cmd.use_, cmd.ability, cmd.reload, cmd.restart, cmd.confirm];
         let h = self.soldiers[i].human.as_mut().unwrap();
         h.ack_seq = cmd.seq;
+        let new_class = h.wanted_class != cmd.class;
         h.wanted_class = cmd.class;
         h.wanted_spawn = cmd.spawn;
         let before = h.counters.unwrap_or(now);
@@ -656,8 +686,13 @@ impl World {
         if !s.alive || !self.round.playing() {
             return;
         }
-        self.try_switch_class(i);
+        if new_class && self.switch_class(i) {
+            return;
+        }
         self.soldiers[i].select_slot(cmd.slot);
+        if let Some(seat) = (cmd.stance >> STANCE_SEAT_SHIFT).checked_sub(1) {
+            self.change_seat(i, seat as usize);
+        }
         if use_ && !self.pick_up_weapon(i) {
             self.toggle_vehicle(i);
         }
@@ -685,18 +720,34 @@ impl World {
         }
     }
 
-    fn try_switch_class(&mut self, i: usize) {
+    /// Neue Klasse mitten im Einsatz: raus aus dem Spiel und über die Karte neu einsteigen (kostet wie jeder
+    /// Einstieg einen Nachschub, zählt aber nicht als Ausfall). Wahr, wenn der Spieler jetzt wartet.
+    fn switch_class(&mut self, i: usize) -> bool {
         let s = &self.soldiers[i];
         let want = Class::from_u8(s.human.as_ref().unwrap().wanted_class);
-        if want == s.class || s.vehicle.is_some() {
-            return;
+        if want == s.class {
+            return false;
         }
-        let near_spawn = self.near_rally(s.pos, 8.0);
-        if near_spawn {
+        if self.tick.wrapping_sub(s.spawned) < FRESH_TICKS {
+            // Auf der Karte geklickt, während der Server ihn schon einsteigen ließ.
             let s = &mut self.soldiers[i];
             s.class = want;
             s.equip();
+            s.spawned = self.tick.wrapping_sub(FRESH_TICKS); // nur einmal je Einstieg
+            return false;
         }
+        let (id, pos) = (s.id, s.pos);
+        // Wer schon wartet, braucht seinen Nachschub selbst: Freiwillig geht nur, wer danach auch zurückkann.
+        let waiting = self.soldiers.iter().filter(|s| s.human.is_some() && !s.alive).count() as u32;
+        if self.round.tickets_left() <= waiting {
+            self.event(EV_MESSAGE, id, MSG_NO_TICKETS, pos, pos);
+            return false;
+        }
+        self.take_out(i);
+        let s = &mut self.soldiers[i];
+        s.respawn_t = RESPAWN_SECS;
+        s.down_t = 0.0;
+        true
     }
 
     pub fn spawn_human(&mut self, i: usize) {
@@ -727,6 +778,7 @@ impl World {
         s.alive = true;
         s.down_t = 0.0;
         s.respawn_t = 0.0;
+        s.spawned = self.tick;
         s.vehicle = None;
         s.equip();
         s.ability_cd = 0.0;

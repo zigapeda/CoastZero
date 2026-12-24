@@ -277,6 +277,17 @@ impl World {
         }
     }
 
+    /// Nimmt einen Soldaten aus dem Einsatz; aus einem Fahrzeug fällt er heraus.
+    pub(super) fn take_out(&mut self, i: usize) {
+        let fell = self.aboard(&self.soldiers[i]);
+        self.vacate_seat(i);
+        if fell {
+            self.drop_body(i);
+        }
+        self.soldiers[i].hp = 0.0;
+        self.soldiers[i].alive = false;
+    }
+
     pub fn kill(&mut self, i: usize, attacker: u8) {
         // Wer zu Fuß fällt, lässt seine Hauptwaffe liegen.
         let s = &self.soldiers[i];
@@ -285,14 +296,8 @@ impl World {
             self.drop_weapon(class, rounds, pos, id);
             self.soldiers[i].dropped = true;
         }
-        let fell = self.aboard(&self.soldiers[i]);
-        self.vacate_seat(i);
-        if fell {
-            self.drop_body(i);
-        }
+        self.take_out(i);
         let s = &mut self.soldiers[i];
-        s.hp = 0.0;
-        s.alive = false;
         s.deaths = s.deaths.saturating_add(1);
         s.respawn_t = if s.bot.is_some() { BOT_DOWN_SECS } else { RESPAWN_SECS };
         s.down_t = if s.bot.is_some() { BOT_DOWN_SECS } else { DOWN_SECS };

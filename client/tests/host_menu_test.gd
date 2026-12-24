@@ -38,16 +38,17 @@ func _run() -> void:
 	root.add_child(saved)
 	_expect(saved.rotation_text(), "flugplatz:back:both,coast:front:once")
 	var sent := []
-	saved.host_requested.connect(func(rotation: String, mode: String, bots: int, difficulty: int) -> void: sent.append_array([rotation, mode, bots, difficulty]))
+	saved.host_requested.connect(func(rotation: String, mode: String, bots: int, difficulty: int, password: String) -> void: sent.append_array([rotation, mode, bots, difficulty, password]))
+	saved._password.text = "geheim"
 	saved._host.pressed.emit()
-	_expect(str(sent), str(["flugplatz:back:both,coast:front:once", "free", 5, 2]))
+	_expect(str(sent), str(["flugplatz:back:both,coast:front:once", "free", 5, 2, "geheim"]))
 	# Erlaubt eine Map "frei" nicht, gilt für alle die feste Reihenfolge.
 	var fixed: Node = script.new("coast:front:both,silo:back:once", "free")
 	root.add_child(fixed)
 	sent.clear()
-	fixed.host_requested.connect(func(rotation: String, mode: String, bots: int, difficulty: int) -> void: sent.append_array([rotation, mode, bots, difficulty]))
+	fixed.host_requested.connect(func(rotation: String, mode: String, bots: int, difficulty: int, password: String) -> void: sent.append_array([rotation, mode, bots, difficulty, password]))
 	fixed._host.pressed.emit()
-	_expect(str(sent), str(["coast:front:both,silo:back:once", "ordered", 3, 3]))
+	_expect(str(sent), str(["coast:front:both,silo:back:once", "ordered", 3, 3, ""]))
 	if not _failed:
 		print("ok   Mapreihenfolge im Hostmenü")
 	quit(1 if _failed else 0)

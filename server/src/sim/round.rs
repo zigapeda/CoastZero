@@ -140,10 +140,6 @@ impl World {
         self.level.spawns.iter().copied().filter(|p| p.stage == 0).collect()
     }
 
-    pub fn near_rally(&self, pos: V3, r: f32) -> bool {
-        self.rally_groups().iter().flat_map(|g| &g.1).any(|p| (p.x - pos.x).hypot(p.z - pos.z) < r)
-    }
-
     /// Plätze für Neuzugänge und den Rundenbeginn: möglichst weit vorn. Ohne Wahl verteilt
     /// die Reihenfolge der `spawn`-Zeilen die Spieler auf beide Basen.
     pub fn rally_for(&self, i: usize) -> Vec<Spot> {

@@ -66,14 +66,58 @@ func _run() -> void:
 	_button(MOUSE_BUTTON_WHEEL_DOWN, false)
 	await _wait(0.4)
 	_check(game.slot == 0 and game.me.slot == 0, "Mausrad wechselt zur Hauptwaffe")
-	await _tap(KEY_F1 if cls != 0 else KEY_F2)
-	await _wait(0.3)
-	_check(game.me.cls == (0 if cls != 0 else 1), "F-Taste wechselt die Klasse am Sammelpunkt")
 	if cls == 3:
-		await _tap(KEY_F4)
 		await _vehicle_smoke_and_bar()
+	await _switch_class(cls)
 	_check(game.stats.corrections == 0, "keine Korrekturen der Vorhersage")
 	_finish()
+
+
+## Mausklick auf einen Punkt der Anzeige, in Fensterkoordinaten wie vom Betriebssystem.
+func _click_at(at: Vector2) -> void:
+	for pressed: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = pressed
+		e.position = get_viewport().get_screen_transform() * at
+		e.global_position = e.position
+		Input.parse_input_event(e)
+	await _wait(0.3)
+
+
+func _click_class(k: int) -> void:
+	await _click_at(game.hud.class_rect(game.hud._canvas.size, k).get_center())
+
+
+## Klasse mitten im Spiel per Karte wechseln, sich umentscheiden und neu einsteigen.
+func _switch_class(cls: int) -> void:
+	var tickets: int = game.latest.tickets
+	await _tap(KEY_M)
+	_check(game.overview, "M öffnet die Karte mit den Klassen")
+	var button: Vector2 = game.hud.redeploy_rect(game.hud._canvas.size).get_center()
+	await _click_at(button)
+	_check(game.alive() and game.overview, "ohne neue Klasse ist der Knopf gesperrt")
+	await _click_class((cls + 1) % 4)
+	_check(game.alive() and game.picked_class == (cls + 1) % 4, "eine Klasse anklicken wählt nur vor")
+	await _shot("k%d_klassen" % cls)
+	await _tap(KEY_M)
+	await _tap(KEY_M)
+	_check(game.alive() and game.picked_class == cls, "Karte schließen verwirft die Wahl")
+	await _click_class((cls + 1) % 4)
+	await _click_at(button)
+	await _wait(0.3)
+	_check(game.deploying() and game.me.cls == cls and not game.me.in_vehicle, "der Knopf Wiedereinstieg führt zur Einstiegskarte")
+	await _click_class((cls + 2) % 4)
+	_check(game.wanted_class == (cls + 2) % 4 and game.deploying(), "auf der Karte lässt sich die Klasse noch ändern")
+	await _shot("k%d_einstieg" % cls)
+	var p: Dictionary = game.spawn_points()[0]
+	await _click_at(game.hud._screen(game.hud._canvas, p.pos))
+	_check(game.spawn_choice == p.id, "Klick wählt den Einstiegspunkt")
+	var waited := 0.0
+	while not game.alive() and waited < 9.0:
+		await _wait(0.1)
+		waited += 0.1
+	_check(game.alive() and game.me.cls == (cls + 2) % 4 and game.latest.tickets == tickets - 1, "steigt mit der neuen Klasse ein (1 Nachschub)")
 
 
 func _use(k: int) -> void:
@@ -123,6 +167,16 @@ func _vehicle_smoke_and_bar() -> void:
 	await _tap(KEY_E)
 	_check(game.my_vehicle().get("type", -1) == 1, "E steigt in den Panzer")
 	_check(game.sound._loops.has("engine%d" % game.me.vehicle), "Panzermotor läuft")
+	await _tap(KEY_F3)
+	await _wait(0.2)
+	_check(game.me.seat == 2 and game.seat_owner(0) == 0, "F3 wechselt auf den dritten Platz")
+	await _shot("sitzplatz")
+	await _tap(KEY_F8)
+	await _wait(0.2)
+	_check(game.me.seat == 2, "F8 gibt es im Panzer nicht")
+	await _tap(KEY_F1)
+	await _wait(0.2)
+	_check(game.me.seat == 0, "F1 setzt sich wieder ans Steuer")
 	var shots: int = game.stats.shots_seen
 	_button(MOUSE_BUTTON_RIGHT, true)
 	await _wait(1.0)

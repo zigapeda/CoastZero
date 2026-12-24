@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use coastzero_server::level::{Level, MAPS, MODES};
 use coastzero_server::rotation::{self, Stop};
-use coastzero_server::server::{NetSim, Server};
+use coastzero_server::proto::MAX_PASSWORD;
+use coastzero_server::server::{Access, NetSim, Server};
 use coastzero_server::sim::{Config, BOTS_PER_PLAYER, MAX_BOTS, MAX_DIFFICULTY, MAX_HUMANS};
 
 const HELP: &str = "Coast Zero – LAN-Server
@@ -28,9 +29,16 @@ const HELP: &str = "Coast Zero – LAN-Server
                      und sinkt mit den Spielern, höchstens 48 insgesamt
   --bots N           stattdessen eine feste Zahl 0..48, egal wie viele mitspielen
   --max-players N    1..16 (Standard 8)
+  --password TEXT    Passwort zum Beitreten (Standard: keins)
+  --admin-password TEXT  Passwort für die Verwaltung im Spiel (Esc → Serververwaltung):
+                     Spieler hinauswerfen, Map wechseln, Bots einstellen.
+                     Ohne Adminpasswort gibt es im Client keine Verwaltung.
+                     Beide gehen auch über die Umgebungsvariablen COASTZERO_PASSWORD
+                     und COASTZERO_ADMIN_PASSWORD, dann stehen sie nicht in der Prozessliste.
+                     Übertragen wird nur ein Nachweis (HMAC-SHA256); kurze lassen sich trotzdem erraten.
   --difficulty N     0 = Dummys (stehen, kein Schaden), 1 = Übung (volle KI, kein Schaden),
                      2 = einfach, 3 = normal, 4 = schwer, 5 = extrem
-                     (Standard 1)
+                     (Standard 3)
   --tickets N        gemeinsamer Nachschub; +10 je weiterer Person (Standard 30)
   --time-limit S     Rundenzeit in Sekunden (Standard 1200)
   --capture-secs S   Einnahmedauer für eine Person (Standard 12)
@@ -102,6 +110,8 @@ fn main() {
     }
     let mut cfg = Config { bots_per_player: Some(BOTS_PER_PLAYER), bots: MAX_BOTS, ..Config::default() };
     let mut netsim = NetSim::default();
+    let secret = |name: &str| std::env::var(name).unwrap_or_default();
+    let (mut password, mut admin_password) = (secret("COASTZERO_PASSWORD"), secret("COASTZERO_ADMIN_PASSWORD"));
     let (mut bind, mut port, mut stats) = ("0.0.0.0".to_string(), 47800u16, 10u64);
     let (mut map, mut mode, mut vectors) = (None, None, false);
     let mut hosted_ready = None;
@@ -143,6 +153,13 @@ fn main() {
             "--bots" => (cfg.bots_per_player, cfg.bots) = (None, num::<usize>(&a, &value).min(MAX_BOTS)),
             "--bots-per-player" => (cfg.bots_per_player, cfg.bots) = (Some(num::<usize>(&a, &value).clamp(1, MAX_BOTS)), MAX_BOTS),
             "--max-players" => cfg.max_players = num::<usize>(&a, &value).clamp(1, MAX_HUMANS),
+            // Eine leere Shellvariable soll den Server nicht unbemerkt öffnen.
+            "--password" | "--admin-password" if value.is_empty() => {
+                eprintln!("{a}: Passwort fehlt");
+                exit(2);
+            }
+            "--password" => password = value,
+            "--admin-password" => admin_password = value,
             "--difficulty" => cfg.difficulty = num::<u8>(&a, &value).min(MAX_DIFFICULTY),
             "--tickets" => cfg.tickets = num(&a, &value),
             "--time-limit" => cfg.time_limit_s = num(&a, &value),
@@ -159,6 +176,12 @@ fn main() {
     if vectors {
         print!("{}", Level::load(map.map_or(0, |stops| stops[0].map), false).movement_vectors());
         return;
+    }
+    for (what, text) in [("Passwort", &password), ("Adminpasswort", &admin_password)] {
+        if text.len() > MAX_PASSWORD {
+            eprintln!("{what}: höchstens {MAX_PASSWORD} Bytes");
+            exit(2);
+        }
     }
     let terminal = hosted_ready.is_none() && stdin().is_terminal() && stdout().is_terminal();
     match map {
@@ -189,7 +212,8 @@ fn main() {
     };
     let bots = cfg.bots_per_player.map_or(cfg.bots.to_string(), |n| format!("{n} je Spieler"));
     let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}", l.id(), l.side())).collect();
-    let summary = format!("Maps {} · Modus {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Tickets {}", rounds.join(" → "), if cfg.free_order { "frei" } else { "Reihenfolge" }, cfg.max_players, cfg.difficulty, cfg.tickets);
+    let yes = |text: &str| if text.is_empty() { "nein" } else { "ja" };
+    let summary = format!("Maps {} · Modus {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Tickets {} · Passwort {} · Verwaltung im Client {}", rounds.join(" → "), if cfg.free_order { "frei" } else { "Reihenfolge" }, cfg.max_players, cfg.difficulty, cfg.tickets, yes(&password), yes(&admin_password));
     let mut server = match Server::bind(&addr, cfg, netsim) {
         Ok(s) => s,
         Err(e) => {
@@ -197,6 +221,7 @@ fn main() {
             exit(1);
         }
     };
+    server.access = Access { host_only: hosted_ready.is_some(), ..Access::new(&password, &admin_password) };
     if let Some(path) = hosted_ready {
         let stopped = Arc::new(AtomicBool::new(false));
         let pipe_closed = Arc::clone(&stopped);
