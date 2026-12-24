@@ -53,7 +53,9 @@ jobs:
       - name: Test update
         run: .tools/godot/godot --headless --path client --script res://tests/update_probe.gd
       - name: Test hosting from the release pack
-        run: .tools/godot/godot --headless --path client --script res://tests/hosting_probe.gd -- "$PWD/build/CoastZero-4.8-Windows-Linux.pck"
+        run: |
+          .tools/godot/godot --headless --path client --script res://tests/hosting_probe.gd -- "$PWD/build/CoastZero-4.8-Windows-Linux.pck"
+          .tools/godot/godot --headless --path client --script res://tests/admin_probe.gd -- "$PWD/build/CoastZero-4.8-Windows-Linux.pck"
       - name: Collect clients
         run: |
           mkdir dist

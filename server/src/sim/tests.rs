@@ -4048,3 +4048,31 @@ fn the_island_works_backwards() {
     }
     assert!(w.soldiers.iter().filter(|s| s.bot.is_some() && s.alive).all(|s| s.vehicle.is_some() || s.pos.y > -1.6), "Bots bleiben an Land");
 }
+
+#[test]
+fn an_admin_changes_the_map_at_any_time() {
+    let index = |id: &str| MAPS.iter().position(|m| m.id == id).unwrap();
+    let mut rotation = on("coast", false);
+    rotation.extend(on("flusstal", false));
+    rotation.extend(on("stadt", false));
+    let mut w = world(Config { bots: 6, rotation, free_order: true, ..Config::default() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    p.run(&mut w, 10);
+    let round = w.round.id;
+
+    // Ein Abstecher auf eine Map außerhalb der Reihenfolge; Silo kennt keine freie Reihenfolge.
+    w.change_map(Leg { map: index("silo"), reversed: true }, true);
+    p.run(&mut w, 30);
+    assert_eq!((w.leg().id(), w.leg().reversed), ("silo", true));
+    assert_ne!(w.round.id, round);
+    assert!(!w.round.free_order && w.round.playing() && w.soldiers[w.index_of(p.id).unwrap()].alive);
+    assert_eq!(w.next_leg().id(), "flusstal", "danach geht die Reihenfolge weiter");
+    w.next_round();
+    assert_eq!(w.leg().id(), "flusstal");
+    assert!(w.round.free_order, "wieder frei, wo die Map es erlaubt");
+
+    // Eine Map der Reihenfolge: Es geht von dort weiter.
+    w.change_map(Leg { map: index("stadt"), reversed: false }, true);
+    assert_eq!((w.leg().id(), w.next_leg().id()), ("stadt", "coast"));
+    p.run(&mut w, 30);
+}

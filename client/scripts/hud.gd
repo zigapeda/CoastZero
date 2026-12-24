@@ -19,6 +19,8 @@ var game: Game
 var menu_open := false
 var _canvas: Canvas
 var _menu: PanelContainer
+var _admin: PanelContainer
+var _admin_button := Button.new()
 
 
 func _ready() -> void:
@@ -39,6 +41,11 @@ func _ready() -> void:
 	resume.text = "Weiterspielen"
 	resume.pressed.connect(toggle_menu)
 	column.add_child(resume)
+	_admin_button.text = "Serververwaltung"
+	_admin_button.pressed.connect(func() -> void:
+		_menu.visible = false
+		_admin.visible = true)
+	column.add_child(_admin_button)
 	column.add_child(preload("res://scripts/graphics.gd").new())
 	var leave := Button.new()
 	leave.text = "Verbindung trennen"
@@ -51,11 +58,19 @@ func _ready() -> void:
 		get_tree().quit())
 	column.add_child(quit)
 	add_child(_menu)
+	_admin = preload("res://scripts/admin_menu.gd").new(game)
+	_admin.visible = false
+	_admin.closed.connect(func() -> void:
+		_admin.visible = false
+		_menu.visible = true)
+	add_child(_admin)
 
 
 func toggle_menu() -> void:
 	menu_open = not menu_open
 	_menu.visible = menu_open
+	_admin.visible = false
+	_admin_button.visible = game.admin_available
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open or game._map_open else Input.MOUSE_MODE_CAPTURED
 
 

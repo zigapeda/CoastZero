@@ -2,14 +2,27 @@
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use coastzero_server::auth::{self, Proof};
 use coastzero_server::client::Client;
 use coastzero_server::level::{Level, BTN_FWD};
-use coastzero_server::server::{NetSim, Server};
+use coastzero_server::proto::*;
+use coastzero_server::server::{Access, NetSim, Server};
 use coastzero_server::sim::{Class, Config};
+
+/// Grundschlüssel aller Testpasswörter, einmal vorab: Ohne Optimierung dauert jeder Sekunden, mitten in
+/// einem Test liefe derweil die Sitzung ab.
+fn key(password: &str) -> Option<Proof> {
+    static KEYS: OnceLock<Vec<(&str, Proof)>> = OnceLock::new();
+    let keys = KEYS.get_or_init(|| {
+        let jobs = ["geheim", "chef", "falsch"].map(|p| (p, thread::spawn(move || auth::base_key(p))));
+        jobs.into_iter().map(|(p, job)| (p, job.join().unwrap())).collect()
+    });
+    (!password.is_empty()).then(|| keys.iter().find(|k| k.0 == password).expect("Testpasswort").1)
+}
 
 struct Running {
     addr: SocketAddr,
@@ -25,8 +38,21 @@ impl Drop for Running {
 }
 
 fn start(cfg: Config, netsim: NetSim) -> Running {
-    let mut server = Server::bind("127.0.0.1:0", cfg, netsim).unwrap();
+    start_with(cfg, netsim, "", "")
+}
+
+fn start_with(cfg: Config, netsim: NetSim, password: &str, admin_password: &str) -> Running {
+    start_at("127.0.0.1:0", cfg, netsim, password, admin_password)
+}
+
+fn start_at(bind: &str, cfg: Config, netsim: NetSim, password: &str, admin_password: &str) -> Running {
+    let mut server = Server::bind(bind, cfg, netsim).unwrap();
+    server.access = Access { join: key(password), admin: key(admin_password), host_only: false };
     server.verbose = false;
+    run(server)
+}
+
+fn run(mut server: Server) -> Running {
     let addr = server.local_addr().unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
@@ -93,4 +119,206 @@ fn a_full_server_rejects_the_next_player() {
     let server = start(Config { bots: 0, max_players: 1, ..Config::default() }, NetSim::default());
     let _first = Client::connect(server.addr, "A", Class::Rifle).unwrap();
     assert!(Client::connect(server.addr, "B", Class::Rifle).is_err());
+}
+
+#[test]
+fn a_password_protects_the_server() {
+    let server = start_with(Config { bots: 0, ..Config::default() }, NetSim::default(), "geheim", "");
+    let refused = |password: &str| match Client::connect_with(server.addr, "A", Class::Rifle, key(password).as_ref()) {
+        Err(e) => e.to_string().ends_with(&REJECT_PASSWORD.to_string()),
+        Ok(_) => false,
+    };
+    assert!(refused(""));
+    assert!(refused("falsch"));
+    // Nach dem Fehlversuch wartet der Server kurz; der Client wiederholt sich, bis es klappt.
+    let c = Client::connect_with(server.addr, "A", Class::Rifle, key("geheim").as_ref()).unwrap();
+    assert!(!c.admin_available, "ohne Adminpasswort keine Verwaltung");
+}
+
+/// Wiederholt einen Befehl wie der Spielclient, bis der Server ihn bestätigt.
+fn command(c: &mut [Client], number: u32, mut send: impl FnMut(&mut Client)) -> u8 {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(8) {
+        send(&mut c[0]);
+        if drive(c, 0.2, |c| c[0].admin.ack == number) {
+            return c[0].admin.result;
+        }
+    }
+    panic!("Befehl {number} blieb unbeantwortet");
+}
+
+fn an_admin_runs_the_server(netsim: NetSim) {
+    let server = start_with(Config { bots: 4, difficulty: 0, ..Config::default() }, netsim, "", "chef");
+    let mut c = vec![
+        Client::connect(server.addr, "Chef", Class::Rifle).unwrap(),
+        Client::connect(server.addr, "Gast", Class::Rifle).unwrap(),
+    ];
+    assert!(c[0].admin_available);
+    let (me, guest) = (c[0].player, c[1].player);
+    assert_eq!(command(&mut c, 1, |c| c.admin(1, ADMIN_KICK, &[guest])), ADMIN_DENIED);
+    assert_eq!(command(&mut c, 2, |c| c.login(2, &key("falsch").unwrap())), ADMIN_WRONG_PASSWORD);
+    assert_eq!(command(&mut c, 3, |c| c.login(3, &key("chef").unwrap())), ADMIN_OK);
+    assert!(c[0].admin.admin && !c[1].admin.admin);
+
+    assert_eq!(command(&mut c, 4, |c| c.admin(4, ADMIN_DIFFICULTY, &[2])), ADMIN_OK);
+    assert_eq!(command(&mut c, 5, |c| c.admin(5, ADMIN_BOTS, &[7])), ADMIN_OK);
+    assert_eq!((c[0].admin.difficulty, c[0].admin.bots_per_player), (2, 7));
+    assert_eq!(command(&mut c, 6, |c| c.admin(6, ADMIN_DIFFICULTY, &[9])), ADMIN_INVALID);
+    assert_eq!(command(&mut c, 7, |c| c.admin(7, ADMIN_MAP, &[200, 0, 0])), ADMIN_INVALID);
+
+    // Mehrfach geschickt, aber nur einmal ausgeführt.
+    let silo = Level::load(3, true).hash;
+    assert_eq!(command(&mut c, 8, |c| (0..3).for_each(|_| c.admin(8, ADMIN_MAP, &[3, 1, 0]))), ADMIN_OK);
+    assert!(drive(&mut c, 3.0, |c| c.iter().all(|c| c.last.level_hash == silo && c.last.reversed)), "alle wechseln");
+    let round = c[0].last.round;
+    assert_eq!(command(&mut c, 9, |c| (0..3).for_each(|_| c.admin(9, ADMIN_RESTART, &[]))), ADMIN_OK);
+    assert!(drive(&mut c, 3.0, |c| c[0].last.round == round + 1));
+    drive(&mut c, 0.3, |_| false);
+    assert_eq!(c[0].last.round, round + 1);
+
+    assert_eq!(command(&mut c, 10, |c| c.admin(10, ADMIN_KICK, &[me])), ADMIN_INVALID, "nicht sich selbst");
+    assert_eq!(command(&mut c, 11, |c| c.admin(11, ADMIN_BAN, &[guest])), ADMIN_INVALID, "nicht die eigene Adresse");
+    assert_eq!(command(&mut c, 12, |c| c.admin(12, ADMIN_KICK, &[guest])), ADMIN_OK);
+    assert!(drive(&mut c, 3.0, |c| c[1].rejected == Some(REJECT_KICKED) && c[0].entity(guest).is_none()));
+    // Ein Kick ist keine Sperre.
+    Client::connect(server.addr, "Gast", Class::Rifle).unwrap();
+}
+
+#[test]
+fn an_admin_runs_the_server_over_udp() {
+    an_admin_runs_the_server(NetSim::default());
+}
+
+#[test]
+fn an_admin_runs_the_server_with_loss_and_jitter() {
+    an_admin_runs_the_server(NetSim { loss: 10.0, jitter_ms: 40.0 });
+}
+
+#[test]
+fn without_an_admin_password_nobody_becomes_admin() {
+    let server = start(Config { bots: 0, ..Config::default() }, NetSim::default());
+    let mut c = vec![Client::connect(server.addr, "A", Class::Rifle).unwrap()];
+    assert!(!c[0].admin_available);
+    assert_eq!(command(&mut c, 1, |c| c.login(1, &Proof::default())), ADMIN_WRONG_PASSWORD);
+    assert!(!c[0].admin.admin);
+}
+
+/// Selbst gehostet: Gäste sehen keine Verwaltung, der Host meldet sich trotzdem an.
+#[test]
+fn a_hosted_game_offers_administration_only_to_the_host() {
+    let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, ..Config::default() }, NetSim::default()).unwrap();
+    server.access = Access { admin: key("chef"), host_only: true, ..Access::default() };
+    server.verbose = false;
+    let server = run(server);
+    let mut c = vec![Client::connect(server.addr, "Host", Class::Rifle).unwrap()];
+    assert!(!c[0].admin_available);
+    assert_eq!(command(&mut c, 1, |c| c.login(1, &key("chef").unwrap())), ADMIN_OK);
+}
+
+/// Wer mitliest, kann weder Befehle ändern oder wiederholen noch den Admin aussperren.
+#[test]
+fn forged_and_replayed_admin_commands_do_nothing() {
+    let server = start_with(Config { bots: 0, difficulty: 0, ..Config::default() }, NetSim::default(), "", "chef");
+    let mut c = vec![Client::connect(server.addr, "Chef", Class::Rifle).unwrap()];
+    assert_eq!(command(&mut c, 1, |c| c.login(1, &key("chef").unwrap())), ADMIN_OK);
+    let old_login = c[0].admin_packet(1, ADMIN_LOGIN, c[0].id());
+    assert!(!old_login.windows(4).any(|w| w == b"chef"), "das Passwort steht nicht im Paket");
+
+    let real = c[0].admin_packet(2, ADMIN_DIFFICULTY, &[2]);
+    let mut other_value = real.clone();
+    other_value[13] = 1;
+    let mut other_number = real.clone();
+    other_number[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut false_login = old_login.clone();
+    false_login[8..12].copy_from_slice(&9u32.to_le_bytes());
+    let bare = &real[..real.len() - 32];
+    for forged in [&other_value[..], &other_number, &false_login, bare, &real[..12]] {
+        c[0].send_raw(forged);
+    }
+    drive(&mut c, 1.3, |_| false);
+    let state = c[0].admin;
+    assert_eq!((state.ack, state.admin, state.difficulty), (1, true, 0), "Fälschungen ändern nichts");
+    assert_eq!(command(&mut c, 2, |c| c.send_raw(&real)), ADMIN_OK);
+    assert_eq!(c[0].admin.difficulty, 2);
+    assert_eq!(command(&mut c, 3, |c| c.admin(3, ADMIN_DIFFICULTY, &[0])), ADMIN_OK);
+    c[0].send_raw(&real);
+    drive(&mut c, 0.3, |_| false);
+    assert_eq!((c[0].admin.ack, c[0].admin.difficulty), (3, 0), "nur einmal ausgeführt");
+
+    // Die Anmeldung einer anderen Sitzung gilt hier nicht.
+    let mut thief = vec![Client::connect(server.addr, "Dieb", Class::Rifle).unwrap()];
+    let mut stolen = old_login;
+    stolen[4..8].copy_from_slice(&thief[0].session.to_le_bytes());
+    assert_eq!(command(&mut thief, 1, |c| c.send_raw(&stolen)), ADMIN_WRONG_PASSWORD);
+    assert!(!thief[0].admin.admin);
+}
+
+#[test]
+fn a_recorded_join_cannot_be_replayed() {
+    let server = start_with(Config { bots: 0, ..Config::default() }, NetSim::default(), "geheim", "");
+    let open = || {
+        let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        s.connect(server.addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        s
+    };
+    let ask = |s: &std::net::UdpSocket, packet: &[u8]| {
+        s.send(packet).unwrap();
+        let mut buf = [0u8; 2048];
+        loop {
+            let n = s.recv(&mut buf).unwrap();
+            if matches!(buf[3], WELCOME | REJECT | CHALLENGE) {
+                return buf[..n].to_vec();
+            }
+        }
+    };
+    let owner = open();
+    let asked = ask(&owner, &hello(7, 0, "A", None));
+    assert_eq!(asked[3], CHALLENGE);
+    let challenge = asked[8..24].try_into().unwrap();
+    let id = [5; 16];
+    let seal = auth::seal(&key("geheim").unwrap(), auth::JOIN, &id);
+    let recorded = hello(7, 0, "A", Some((challenge, id, auth::proof(&seal, 7, &challenge, &[]))));
+    assert!(!recorded.windows(6).any(|w| w == b"geheim"));
+
+    assert_eq!(ask(&open(), &recorded)[3], CHALLENGE, "von einer anderen Adresse");
+    let welcome = ask(&owner, &recorded);
+    assert_eq!(welcome[3], WELCOME);
+    assert_eq!(ask(&owner, &recorded), welcome, "verlorenes WELCOME kommt noch einmal");
+    let mut bye = Writer::packet(BYE);
+    bye.0.extend_from_slice(&welcome[8..12]);
+    owner.send(&bye.0).unwrap();
+    let again = ask(&owner, &recorded);
+    assert_eq!(again[3], CHALLENGE, "nach dem Abmelden");
+    assert_ne!(again[8..24], challenge);
+}
+
+/// Zwei Adressen auf einem Rechner: der Admin kommt über IPv4, der Gast über IPv6. Unter Windows nimmt
+/// ein IPv6-Socket ohne Weiteres kein IPv4 an.
+#[cfg(unix)]
+#[test]
+fn a_banned_address_stays_out_until_it_is_unbanned() {
+    let server = start_at("[::]:0", Config { bots: 0, ..Config::default() }, NetSim::default(), "", "chef");
+    let port = server.addr.port();
+    let guest_socket = std::net::UdpSocket::bind("[::1]:0").unwrap();
+    guest_socket.connect(("::1", port)).unwrap();
+    guest_socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let join = |nonce: u32| {
+        guest_socket.send(&hello(nonce, 0, "Gast", None)).unwrap();
+        let mut buf = [0u8; 2048];
+        loop {
+            let n = guest_socket.recv(&mut buf).unwrap();
+            if matches!(buf[3], WELCOME | REJECT) && buf[4..8] == nonce.to_le_bytes() {
+                return buf[..n].to_vec();
+            }
+        }
+    };
+    let mut c = vec![Client::connect(([127, 0, 0, 1], port).into(), "Chef", Class::Rifle).unwrap()];
+    let guest = join(1)[12];
+    assert_eq!(command(&mut c, 1, |c| c.login(1, &key("chef").unwrap())), ADMIN_OK);
+    assert_eq!(command(&mut c, 2, |c| c.admin(2, ADMIN_BAN, &[guest])), ADMIN_OK);
+    assert_eq!(c[0].admin.bans, 1);
+    assert_eq!((join(2)[3], join(2)[8]), (REJECT, REJECT_BANNED));
+    assert_eq!(command(&mut c, 3, |c| c.admin(3, ADMIN_UNBAN_ALL, &[])), ADMIN_OK);
+    assert_eq!(join(3)[3], WELCOME);
 }

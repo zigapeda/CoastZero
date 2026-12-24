@@ -283,7 +283,7 @@ func _land_at_beach() -> bool:
 	await _tap(KEY_E)
 	await _until_seated(false)
 	var landed: bool = not game.me.in_vehicle and float(game.me.pos.z) < 92.0
-	_check(landed, "E steigt am Ufer aus")
+	_check(landed, "E steigt am Ufer aus" if landed else "E steigt am Ufer aus (z %.1f nach %.1f s, LP %d, lebt %s, im Boot %s)" % [game.me.pos.z, waited, game.me.hp, game.me.alive, game.me.in_vehicle])
 	return landed
 
 
