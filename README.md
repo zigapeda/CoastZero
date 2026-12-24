@@ -121,7 +121,8 @@ gehen ohne Sprung. Maps mit `solid` haben keine Fahrzeuge außer der MG-Stellung
 
 **Küste:** Die Angreifer starten auf dem Flugzeugträger. Auf dem Flugdeck stehen ein Flugzeug und ein
 Hubschrauber, an den Seiten liegen zwei Landungsboote. Sobald ein Startplatz frei ist, kann dort nach
-  18 bis 25 Sekunden ein Ersatzfahrzeug erscheinen. Träger und Begleitschiff bleiben fest verankert.
+  18 bis 25 Sekunden ein Ersatzfahrzeug erscheinen. Der Träger bleibt fest verankert; der Kreuzer daneben
+läuft vorn spitz zu und lässt sich steuern (siehe unten).
 Zwei Aufgänge führen vom Strand zu den begehbaren Bunkern. Hinter ihnen liegt der gegnerische
 Nachschubstützpunkt außerhalb der Einnahmeziele. Festgeschütze und Flak auf Schiffen und an Bunkern
 lassen sich mit E besetzen, mit der Maus richten und per Linksklick abfeuern.
@@ -174,7 +175,7 @@ Alle müssen denselben Stand verwenden; der Client lehnt ein abweichendes Level 
 | C | hinlegen und wieder aufstehen; auch Leertaste, Strg oder Shift lassen aufstehen. Im Liegen kriecht man (25 % Gehtempo), ist schwerer zu treffen und schießt ruhiger. |
 | Maus, linke Taste | umsehen, schießen |
 | rechte Taste | halten zum präziseren Zielen über Kimme und Korn (leichter Zoom, 55 % Gehtempo). Der Karabiner hat ein Zielfernrohr mit kleinem Zoom. Mit dem Scharfschützengewehr geht es nur ganz langsam voran (25 % Gehtempo), das Bild wackelt dabei, und Springen ist gesperrt. |
-| E | ein-/aussteigen (in der Luft: mit dem Fallschirm abspringen, WASD lenkt) |
+| E | ein-/aussteigen (in der Luft: mit dem Fallschirm abspringen, WASD lenkt); neben einer liegenden Waffe: aufheben |
 | 1 / 2 / 3 / 4 oder Mausrad | Hauptwaffe / Pistole / Ausrüstung 1 / Ausrüstung 2 |
 | Leertaste halten (am Boden) | aufgeben und Einstiegspunkt wählen |
 | F oder Q | Sanitäter: Teamheilung im Umkreis von 9 m |
@@ -196,10 +197,15 @@ nur die 3D-Ansicht gröber (mehr Bilder pro Sekunde), Text und Anzeigen bleiben 
 
 | Klasse | Hauptwaffe | Taste 3 | Taste 4 |
 |---|---|---|---|
-| Schütze | Sturmgewehr | Splittergranate (2) | Munitionskiste (1): füllt Magazine und Ausrüstung im Umkreis von 4 m |
+| Schütze | Sturmgewehr | Splittergranate (2) | Munitionskiste (1): füllt Magazine, Ersatzmunition und Ausrüstung im Umkreis von 4 m |
 | Scharfschütze | Gewehr mit Zielfernrohr | Claymore (2): zündet, wenn ein Gegner näher als 2,6 m kommt | Bewegungssensor (1): zeigt Gegner im Umkreis von 32 m durch Wände |
 | Sanitäter | Maschinenpistole | Defibrillator: belebt Gefallene ohne Nachschubkosten | Rauchgranate (2): nimmt Bots die Sicht, raucht erst am Boden |
 | Mechaniker | Karabiner mit kleinem Zielfernrohr | Schweißgerät: Schießen halten repariert 8 % je Sekunde | Panzerfaust (2) |
+
+**Munition:** Zur Hauptwaffe gibt es vier Ersatzmagazine, zur Pistole drei. Ist alles verschossen, hilft nur
+eine Munitionskiste, der Wiedereinstieg oder eine andere Waffe: Wer zu Fuß fällt, lässt seine Hauptwaffe mit
+den restlichen Patronen liegen, 60 Sekunden lang. Mit E tauscht man die eigene Hauptwaffe dagegen; die
+Klasse und ihre Ausrüstung bleiben. Bots laden unbegrenzt nach und heben nichts auf.
 
 Jede Waffe hat eine Entfernung, auf die sie vollen Schaden macht; davor und dahinter ist es weniger. Die Anzeige über
 der Munition nennt sie:
@@ -227,6 +233,7 @@ Plätze (in der Reihenfolge des Einsteigens):
 | Panzer | 3 | Fahrer mit Kanone und Turm-MG, 2 Mitfahrer ohne Schussmöglichkeit; unsichtbar und geschützt |
 | Hubschrauber | 3 | Pilot mit Bordgeschütz, 2 Mitfahrer mit eigenen Waffen; alle treffbar |
 | Flugzeug | 1 | Pilot mit Bordgeschütz; treffbar |
+| Kreuzer | 1 | Kapitän mit beiden Geschütztürmen; das Deck bleibt begehbar |
 
 Bordwände halten Kugeln ab. Explosionen treffen Insassen offener Fahrzeuge mit halber Wirkung.
 
@@ -234,6 +241,11 @@ Fahrzeuge: **Boot** und **Panzer** W/S fahren, A/D lenken; im Panzer feuert
 die linke Maustaste die Kanone und die rechte das Turm-MG gegen Fußtruppen. **Hubschrauber** WASD fliegen,
 Leertaste steigen, C sinken. **Flugzeug** W halten (hebt am Ende der Anlaufstrecke selbst ab),
 dann mit der Maus lenken wie mit einem Steuerknüppel (zurückziehen steigt, vorschieben sinkt), S langsamer, die rechte Maustaste klinkt eine Bombe aus (5 je Flugzeug, eine alle 4 s, ab 6 m Höhe); landen kann es nicht, mit E springt man ab.
+**Kreuzer** (Küste, Insel): Am Steuerstand vor der Brücke mit E das Kommando übernehmen. W/S verstellen die Fahrt, sie bleibt
+nach dem Loslassen eingestellt (bis 7 m/s voraus, 2,5 m/s zurück), A/D legen das Ruder. Beide Türme drehen gemeinsam auf den Punkt
+im Fadenkreuz, jeder in seinem Schwenkbereich; ein Linksklick feuert die Salve, sobald beide ausgerichtet sind.
+Danach laden die Türme 6 s nach. Wer an Deck steht, fährt mit, ebenso die Einstiegspunkte an Bord.
+Wird der Kreuzer versenkt, erscheint er später wieder an seinem Liegeplatz.
 **MG-Stellung** (Stadt) mit E bemannen, Maus zielen, Schießen halten; ab mittlerer Schwierigkeit setzen sich auch Bots daran.
 **Flak** (Flugplatz) mit E bemannen, Maus richten, Schießen halten. Unbemannte Geschütze bedient ein
 danebenstehender Bot und schießt damit auf fliegende Flugzeuge und Hubschrauber; ohne ihn schweigen sie.

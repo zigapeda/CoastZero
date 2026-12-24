@@ -52,12 +52,20 @@ fn vehicle_record(k: usize, v: &vehicles::Vehicle) -> Vec<u8> {
     let mut w = Writer(Vec::with_capacity(VEHICLE_BYTES));
     w.u8(k as u8);
     w.u8(v.kind);
-    w.u8(v.alive as u8);
+    w.u8(v.alive as u8 | ((!v.alive && v.wreck_t > 0.0) as u8) << 1);
     w.u8((v.hp / vehicles::spec(v.kind).hp * 100.0).ceil().clamp(0.0, 100.0) as u8);
     w.pos(v.pos);
     w.angle(v.yaw);
-    w.tilt(v.pitch);
-    w.tilt(v.roll);
+    if v.kind == vehicles::KIND_CRUISER {
+        // Der Kreuzer liegt waagerecht: statt Neigung die Rohrerhöhungen (je 4 Bit, vorn oben) und den hinteren
+        // Turm relativ zum vorderen, gegenüber der Gegenrichtung und halbiert, damit ±π in `tilt` passt.
+        let step = |p: f32| (((p - vehicles::CRUISER_PITCH.0) / (vehicles::CRUISER_PITCH.1 - vehicles::CRUISER_PITCH.0)) * 15.0).round().clamp(0.0, 15.0) as u8;
+        w.u8(step(v.gun_pitch) << 4 | step(v.gun_pitch2));
+        w.tilt(wrap_angle(v.turret2_yaw - v.turret_yaw - std::f32::consts::PI) / 2.0);
+    } else {
+        w.tilt(v.pitch);
+        w.tilt(v.roll);
+    }
     w.angle(v.turret_yaw);
     w.0
 }
@@ -149,6 +157,10 @@ impl World {
         // Bomben im eigenen Flugzeug, sonst 0; Zehntelsekunden außerhalb des Kampfgebiets.
         w.u8(me.vehicle.map_or(0, |(v, _)| self.vehicles[v].bombs));
         w.u8(me.vehicle.map_or(0, |(v, _)| (self.vehicles[v].outside_t * 10.0).ceil().min(255.0) as u8));
+        // Ersatzmunition der Waffe in der Hand (255 = unbegrenzt) und Klasse der Hauptwaffe.
+        let reserve = if me.slot >= 2 { 0 } else if me.bot.is_some() { 255 } else { me.reserve[(me.slot == 1) as usize].min(254) };
+        w.u8(reserve as u8);
+        w.u8(me.primary as u8);
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);

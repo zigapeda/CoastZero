@@ -130,6 +130,10 @@ func paint(c: Control) -> void:
 	_battle_area(c, size, me)
 	if game.gliding():
 		_text(c, Vector2(mid.x, size.y * 0.66), "Fallschirm – mit WASD lenken", 20, Color(0.7, 0.9, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
+	var pickup := game.weapon_in_reach() if game.vehicle_in_reach() < 0 else -1
+	if pickup >= 0:
+		var kind: int = s.devices[pickup].type - Game.DEV_WEAPON
+		_text(c, Vector2(mid.x, size.y * 0.76), "E – %s aufheben (tauscht deine Hauptwaffe)" % Game.GUN_NAMES[kind], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	var reach := game.vehicle_in_reach()
 	if reach >= 0:
 		var label: String = Game.VEHICLE_NAMES[s.vehicles[reach].type]
@@ -194,7 +198,7 @@ func _reload_ring(c: Control, mid: Vector2, me: Dictionary) -> void:
 	var v := game.my_vehicle()
 	var full := 0.0
 	if not v.is_empty():
-		full = 2.5 if v.type in [1, Game.CANNON] and me.seat == 0 else 0.0
+		full = Game.CRUISER_RELOAD if v.type == Game.CRUISER else 2.5 if v.type in [1, Game.CANNON] and me.seat == 0 else 0.0
 	elif me.cls == 1 and game.slot == 0:
 		full = 1.2
 	if not me.alive or full == 0.0 or me.cooldown <= 0.05:
@@ -220,11 +224,17 @@ func _objectives(c: Control, size: Vector2, s: Dictionary) -> void:
 		var active := game.goal_open(i)
 		var attacked := game.goal_attacked(i)
 		# Blau gehört uns, Rot dem Gegner; noch gesperrte Ziele sind blasser.
-		var color := Color(0.55, 0.8, 1.0) if done else (Color(1.0, 0.55, 0.48) if active else Color(0.8, 0.55, 0.52))
+		var owner := game.goal_owner(i)
+		var color := Color(0.78, 0.78, 0.74) if owner == 0 else Color(0.55, 0.8, 1.0) if done else (Color(1.0, 0.55, 0.48) if active else Color(0.8, 0.55, 0.52))
 		_text(c, Vector2(x + w / 2.0, 22), "%s  %s" % [game.level.labels[i], game.level.objectives[i].name], 16, color, HORIZONTAL_ALIGNMENT_CENTER)
 		var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.012) if attacked else 1.0
-		c.draw_rect(Rect2(x, 30, w, 8), Color(0.82 * pulse, 0.2 * pulse, 0.16 * pulse) if active or done else Color(0.5, 0.2, 0.18))
-		c.draw_rect(Rect2(x, 30, w * s.progress[i], 8), Color(0.25, 0.55, 0.85))
+		# Leiste: Rot leert sich bis zur Mitte auf Grau, danach füllt sich Blau.
+		var p: float = s.progress[i]
+		c.draw_rect(Rect2(x, 30, w, 8), Color(0.5 * pulse, 0.5 * pulse, 0.48 * pulse))
+		if p < 0.5:
+			c.draw_rect(Rect2(x, 30, w * (1.0 - 2.0 * p), 8), Color(0.82 * pulse, 0.2 * pulse, 0.16 * pulse) if active or done else Color(0.5, 0.2, 0.18))
+		else:
+			c.draw_rect(Rect2(x, 30, w * (2.0 * p - 1.0), 8), Color(0.25, 0.55, 0.85))
 		if attacked:
 			_text(c, Vector2(x + w / 2.0, 54), "Gegner greift an", 14, Color(1.0, 0.4, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
 		elif active and s.contested & (1 << i):
@@ -261,26 +271,29 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 		elif me.alive:
 			_loadout(c, size, me)
 		return
-	if v.type >= Game.CANNON:
+	if v.type >= Game.CANNON and v.type != Game.CRUISER:
 		_text(c, Vector2(size.x - 16, y - 26), "%s · Zustand %d %%" % [Game.VEHICLE_NAMES[v.type], v.hp], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 		_text(c, Vector2(size.x - 16, y), "Maus zielen · Links feuern · E verlassen", 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 		return
 	var seat := "Mitfahrer"
 	if me.seat == 0:
-		seat = "Pilot" if v.type in [2, 3] else "Fahrer"
+		seat = "Pilot" if v.type in [2, 3] else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
 	elif me.seat == Game.gunner_seat(v.type):
 		seat = "Bordschütze"
 	var title := "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew] if v.type != 4 else "Flak · Richtschütze"
 	_text(c, Vector2(size.x - 16, y - 50), title, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	var state := "Zustand %d %%" % v.hp
-	if v.type != 4:
+	if v.type == Game.CRUISER:
+		state += "  ·  %s" % ("lädt nach %.0f s" % me.cooldown if me.cooldown > 0.05 else "Türme feuerbereit")
+	elif v.type != 4:
 		state += "  ·  Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.x, v.pos.z)))
 	if v.type == 3 and me.seat == 0:
 		state += "  ·  Bomben %d/5" % me.get("bombs", 0)
 	_text(c, Vector2(size.x - 16, y - 26), state, 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	var help: String = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
 		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · Rechts Bombe · E abspringen",
-		"Maus richten · Klick halten feuert · E aussteigen"][v.type]
+		"Maus richten · Klick halten feuert · E aussteigen"][v.type] if v.type <= 4 else \
+		"W/S Fahrt · A/D Ruder · Maus zielen · Links Salve (beide Türme) · E verlassen"
 	if me.seat != 0:
 		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Maus zielen · Klick schießen · E aussteigen"
 	_text(c, Vector2(size.x - 16, y), help, 15, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
@@ -362,7 +375,8 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 	for i in game.level.objectives.size():
 		var o: Dictionary = game.level.objectives[i]
 		var p := _screen(c, Vector3(o.x, 0, o.z))
-		var color := Color(0.3, 0.6, 1.0) if game.goal_done(i) else Color(1.0, 0.4, 0.32)
+		var owner := game.goal_owner(i)
+		var color := Color(0.75, 0.75, 0.72) if owner == 0 else Color(0.3, 0.6, 1.0) if game.goal_done(i) else Color(1.0, 0.4, 0.32)
 		# Der Kreis zeigt die Einnahmezone.
 		c.draw_arc(p, p.distance_to(_screen(c, Vector3(o.x + o.radius, 0, o.z))), 0, TAU, 48, color, 3.0 if game.goal_open(i) else 1.5, true)
 		_text(c, p + Vector2(0, 7), game.level.labels[i], 20, color.lightened(0.5), HORIZONTAL_ALIGNMENT_CENTER)
@@ -414,7 +428,8 @@ func spawn_at(at: Vector2) -> int:
 ## Die vier Slots rechts unten; der gewählte ist hervorgehoben.
 func _loadout(c: Control, size: Vector2, me: Dictionary) -> void:
 	var cls := clampi(me.cls, 0, 3)
-	var names := [Game.GUN_NAMES[cls], "Pistole", Game.GADGET_NAMES[cls][0], Game.GADGET_NAMES[cls][1]]
+	var held := clampi(me.gun, 0, 3)  # Hauptwaffe in der Hand, auch eine aufgehobene
+	var names := [Game.GUN_NAMES[held], "Pistole", Game.GADGET_NAMES[cls][0], Game.GADGET_NAMES[cls][1]]
 	for i in 4:
 		var active := i == game.slot
 		var info := ""
@@ -430,9 +445,13 @@ func _loadout(c: Control, size: Vector2, me: Dictionary) -> void:
 			color = Color(1.0, 0.55, 0.45) if active else Color(0.55, 0.55, 0.55)
 		_text(c, Vector2(size.x - 16, size.y - 96 + i * 21), "%s%s  %d" % [names[i], info, i + 1], 18 if active else 15, color, HORIZONTAL_ALIGNMENT_RIGHT)
 	if game.slot < 2 and me.slot == game.slot:
-		var text := "lädt nach …" if me.reload > 0.0 else "Munition %d" % me.ammo
-		_text(c, Vector2(size.x - 16, size.y - 126), text, 24, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(c, Vector2(size.x - 16, size.y - 154), "am besten " + Game.GUN_SWEET[cls if game.slot == 0 else 4], 14, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+		var spare: String = "∞" if me.reserve == 255 else str(me.reserve)
+		var text := "lädt nach …" if me.reload > 0.0 else "Munition %d / %s" % [me.ammo, spare]
+		var dry: bool = me.ammo == 0 and me.reserve == 0 and me.reload <= 0.0
+		if dry:
+			text = "Leer – Waffe eines Gefallenen aufheben (E) oder Munitionskiste" if game.slot == 0 else "Pistole leer"
+		_text(c, Vector2(size.x - 16, size.y - 126), text, 20 if dry else 24, Color(1.0, 0.55, 0.45) if dry else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, Vector2(size.x - 16, size.y - 154), "am besten " + Game.GUN_SWEET[held if game.slot == 0 else 4], 14, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## Mit gezogenem Schweißgerät: Zustand aller Fahrzeuge in der Nähe.

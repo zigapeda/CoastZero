@@ -53,6 +53,7 @@ ROADS = [
     line((345, 372), (390, 396), (420, 410), (448, 414), (500, 398), (540, 352), (560, 300), (532, 242), (482, 205)),
     line((225, 505), (200, 432), (205, 362), (240, 302), (300, 252), (360, 232), (415, 262)),
     line((255, 491), (300, 540), (318, 548)),                                  # zum Strand
+    line((425, 292), (462, 296), (500, 300), (535, 300), (560, 300)),          # nach Motoyama
 ]
 TRENCHES = [
     line((305, 206), (322, 250), (335, 300), (352, 330)),
@@ -60,7 +61,7 @@ TRENCHES = [
     line((420, 199), (436, 250), (470, 300), (492, 330), (560, 338)),
     line((470, 205), (515, 222), (545, 252)),
 ]
-CRATERS = [(*W(px, py), r) for px, py, r in [(312, 341, 7), (450, 351, 7), (310, 284, 6), (220, 400, 6), (520, 300, 6), (370, 450, 5), (200, 560, 4),
+CRATERS = [(*W(px, py), r) for px, py, r in [(312, 341, 7), (450, 351, 7), (310, 284, 6), (220, 400, 6), (552, 266, 6), (370, 450, 5), (200, 560, 4),
                                                 (240, 560, 4), (300, 535, 5), (345, 505, 4), (390, 470, 5), (280, 410, 5), (490, 350, 5),
                                                 (540, 220, 5), (360, 190, 4), (200, 330, 5), (160, 610, 4)]]
 # Rollbahnen als Strecken mit Breite in Metern; Höhe des Flugfelds
@@ -337,14 +338,15 @@ for a, b in [((288, 486), (300, 494)), ((250, 494), (258, 502)), ((278, 508), (2
     wall(a, b, 1.1, SANDBAG, 1.2, 3.0)
 aa(305, 445, 1)
 
-# C: Motoyama, Ortschaft am Ende von Flugfeld Mitte
-for (px, py), doors, ruin in [((420, 304), "ws", False), ((437, 322), "w", True), ((388, 306), "es", False), ((426, 343), "nw", True),
-                              ((396, 290), "se", False), ((445, 300), "s", True)]:
-    building(px, py, 8, 8, 2.6 if ruin else 3.2, RUIN if ruin else WALL, None if ruin else WOOD, doors, ruin)
+# C: Motoyama, Ortschaft im Osten, weit genug von E (Reservefeld) und D (Steinbruch)
+C_TOWN = (500, 300)
+for (dx, dy), doors, ruin in [((10, -18), "ws", False), ((27, 0), "w", True), ((-22, -16), "es", False), ((16, 21), "nw", True),
+                              ((-14, -32), "se", False), ((35, -22), "s", True)]:
+    building(C_TOWN[0] + dx, C_TOWN[1] + dy, 8, 8, 2.6 if ruin else 3.2, RUIN if ruin else WALL, None if ruin else WOOD, doors, ruin)
 for px, py in [(345, 350), (372, 386)]:
     box(px, py, 5, 1.6, 2.2, PLANE)
-aa(428, 330, 2)
-nest(392, 330, 135)
+aa(C_TOWN[0] + 18, C_TOWN[1] + 8, 2)
+nest(C_TOWN[0] - 18, C_TOWN[1] + 8, 135)
 
 # D: Steinbruch
 for px, py in [(432, 420), (462, 410)]:
@@ -408,37 +410,40 @@ for px, py in [(300, 330), (480, 260), (240, 420), (550, 410), (360, 470), (175,
         box(px + rnd.uniform(-6, 6), py + rnd.uniform(-6, 6), s, s * rnd.uniform(0.7, 1.2), rnd.uniform(0.9, 2.2), ROCK)
 
 # Kriegsschiffe vor den Stränden (Deck mit Rumpf, wie auf der Küste)
-SHIPS = [(470, 600, 58, 16, 0), (552, 648, 70, 18, 0)]
+SHIPS = [(470, 600, 58, 16, 0), (552, 648, 58, 16, 0)]   # Kreuzer sind alle 58 × 16 m
 
 
-def ship_superstructure(px, py, length, width):
-    """Aufbauten eines Kriegsschiffs längs der x-Achse, Bug im Osten: Brücke, Schornstein, Mast und zwei Geschütztürme.
-    Wie auf der Küste stehen sie als Quader auf dem Deck; die Rohre schweben als `roof` darüber."""
-    x, z = W(px, py)
-    boxes.append((x - length * 0.06, z, length * 0.2, width * 0.5, 4.5, BARRACK))      # Brücke
-    boxes.append((x - length * 0.06 + 1.5, z, 3.0, width * 0.32, 7.0, STEEL))          # Brückenhaus
-    boxes.append((x - length * 0.2, z, 3.0, 3.0, 8.5, WALL))                           # Schornstein
-    boxes.append((x + length * 0.08, z, 0.6, 0.6, 12.0, STEEL))                        # Mast
-    for side in (1, -1):                                                               # Geschütztürme vorn und hinten
-        tx = x + side * length * 0.32
-        boxes.append((tx, z, 4.2, 4.2, 1.8, STEEL))
-        ROOFS.append((tx + side * 3.6, z, 4.0, 0.6, 0.6, STEEL, 1.1))
-    boxes.append((x + length * 0.45, z, 2.0, width * 0.3, 1.0, STEEL))                 # Ankerspill am Bug
-
-for ship in SHIPS:
-    ship_superstructure(*ship[:4])
+# Die Kriegsschiffe sind Kreuzer (Fahrzeug 8): Aufbauten zeichnet und prüft das Spiel selbst, sie fahren mit ihrem Deck.
+# Weiter draußen liegt der Flugzeugträger (Weltkoordinaten, Länge entlang x): Er ist mit den Kreuzern das HQ der Blauen,
+# das niemand einnehmen kann. Die Blauen beginnen nur auf den Schiffen und landen mit Booten und Jägern.
+CARRIER = (112.0, 280.0, 96, 28)
+CX, CZ = CARRIER[:2]
+boxes.append((CX + 10, CZ + 10, 15, 5, 5.2, BARRACK))      # Insel an der Seeseite
+boxes.append((CX + 10, CZ + 10, 3, 2, 10.5, WALL))          # Mast
+# Startplätze hinter der Insel, abseits der beiden Startbahnen.
+CARRIER_SPOTS = [(CX + dx, CZ + dz) for dx, dz in [(20, 6), (28, 6), (36, 6), (44, 6), (28, 12), (36, 12)]]
+# Zwei Jäger, Nase nach Westen: einer startet über die ganze Länge an der Landseite,
+# der andere vor der Insel (je rund 40 m Anlauf, nötig sind knapp 20 m).
+CARRIER_PLANES = [(CX + 40, CZ - 7), (CX - 10, CZ + 4)]
+# An Deck der Kreuzer: vor dem vorderen und hinter dem hinteren Turm, frei von Brücke und Schornstein.
+CRUISER_SPOTS = [(W(px, py)[0] + du, W(px, py)[1] + dv) for px, py, *_ in SHIPS for du, dv in [(-13.5, -4.5), (13.5, 4.5)]]
+# Vier Landungsboote längsseits an der Landseite des Trägers, Bug zur Insel: So kommt man
+# auch an Land, wenn die Jäger unterwegs sind.
+CARRIER_BOATS = [(CX + dx, CZ - CARRIER[3] / 2 - 2.4) for dx in (-40, -20, 18, 38)]
+# Je ein Beiboot längsseits an der Landseite jedes Kreuzers, mittschiffs am Liegeplatz. Mit 3 m Abstand
+# bleibt es knapp außerhalb des Liegeplatzes (Bootsradius 2,4 m), sonst erschiene ein versenkter Kreuzer nicht wieder.
+CRUISER_BOATS = [(W(px, py)[0], W(px, py)[1] - width / 2 - 3.0) for px, py, _, width, _ in SHIPS]
 
 # ------------------------------------------------------------------ Ziele, Sammelpunkte, Posten
-OBJ = [("A", 108, 628, 13, "Vulkangipfel"), ("B", 275, 474, 15, "Flugfeld Süd"), ("C", 410, 322, 14, "Motoyama"),
+OBJ = [("A", 108, 628, 13, "Vulkangipfel"), ("B", 275, 474, 15, "Flugfeld Süd"), ("C", 500, 300, 14, "Motoyama"),
        ("D", 448, 414, 15, "Steinbruch"), ("E", 398, 262, 15, "Reservefeld")]
 BASE = (196, 556)
 PADS = [(150, 545), (488, 228)]       # blauer und roter Landeplatz
-BOTSPAWNS = [[(115, 570), (155, 625)], [(320, 445), (285, 425)], [(460, 320), (445, 280)], [(505, 420), (480, 455)], [(455, 228), (355, 232)]]
+BOTSPAWNS = [[(115, 570), (155, 625)], [(320, 445), (285, 425)], [(548, 318), (540, 255)], [(505, 420), (480, 455)], [(455, 228), (355, 232)]]
 REV_BASE = (482, 165)
 REV_BOTSPAWNS = [[(150, 590), (130, 575)], [(210, 525), (195, 470)], [(345, 385), (362, 340)], [(400, 440), (430, 460)], [(370, 305), (456, 284)]]
 # Art, Ort, Blickrichtung und das Ziel, das vorher erobert sein muss (None = sofort nutzbar)
 VEHICLES = [(1, 216, 532, -60, None), (1, 232, 523, -60, None), (2, *PADS[0], -60, None),
-            (0, 238, 640, 27, None), (0, 290, 612, 27, None),
             (3, 205, 518, -61, 1), (3, 292, 374, -90, 2), (2, *PADS[1], 135, None),
             (3, 178, 462, -90, 1), (3, 178, 478, -90, 1)]  # im Hangar, Nase zum Tor
 REV_VEHICLES = [(1, 470, 250, 135), (1, 455, 262, 135)]
@@ -683,6 +688,7 @@ def yaw(a, b):
 out = ['# Coast Zero – Level "Insel". Erzeugt von tools/make_insel.py, nicht von Hand ändern.',
        f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(HALF)}", "labels " + " ".join(o[0] for o in OBJ),
        "# Boote fahren rundum; an Land hält sie das Gelände auf.", f"boatmin {num(-HALF + 3)}",
+       "# Flugzeuge als Jäger mit Möwenflügeln (nur Darstellung im Client).", "planemodel jaeger",
        "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern",
        f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n}"]
 out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]
@@ -690,6 +696,7 @@ out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je 
 out += ["p " + "".join(row) for row in paint]
 out += ["# Kriegsschiffe: deck x z länge breite winkel höhe"]
 out += [f"deck {num(W(px, py)[0])} {num(W(px, py)[1])} {length} {width} {angle} 2.8 warship" for px, py, length, width, angle in SHIPS]
+out += [f"deck {num(CX)} {num(CZ)} {CARRIER[2]} {CARRIER[3]} 0 2.8 carrier"]
 strips_on_ground = [st for _, strips in AIRFIELDS for st in strips if st[2] <= 12]      # nur Roll- und Landebahnen, keine Vorfelder
 on_runway = lambda b: b[5] == SANDBAG and min(strip_gap(b[0], b[1], st) for st in strips_on_ground) < 1.0
 blocking = [b for b in boxes if b[5] not in (SANDBAG, TREE) and min(strip_gap(b[0], b[1], st) - max(b[2], b[3]) / 2 for st in strips_on_ground) < 1.0]
@@ -702,20 +709,39 @@ out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {tea
 out += ["# prop bush x z größe (nur Optik, kein Hindernis)"] + [f"prop bush {num(x)} {num(z)} {k}" for x, z, k in BUSHES]
 objs = [W(o[1], o[2]) for o in OBJ]
 out += [f"obj {i} {num(objs[i][0])} {num(objs[i][1])} {o[3]} {o[4]}" for i, o in enumerate(OBJ)]
+base = tuple(np.mean(SPAWNS[0], axis=0))
+# HQ auf See: der Reihe nach je zwei Plätze auf dem Träger, einer auf einem Kreuzer.
+for k, ship in enumerate(CRUISER_SPOTS):
+    out += [f"spawn 0 {num(x)} {num(z)} {yaw((x, z), base)}" for x, z in CARRIER_SPOTS[k * 2:k * 2 + 2]]
+    out += [f"spawn 0 {num(ship[0])} {num(ship[1])} {yaw(ship, base)} Kreuzer"]
 for i in range(len(OBJ)):
     middle = tuple(np.mean(SPAWNS[i], axis=0))
-    out += [f"spawn {i} {num(x)} {num(z)} {yaw((x, z), objs[i])}" for x, z in SPAWNS[i]]
+    if i > 0:
+        out += [f"spawn {i} {num(x)} {num(z)} {yaw((x, z), objs[i])}" for x, z in SPAWNS[i]]
     out += [f"botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in BOTSPAWNS[i])]
     out += [f"guard {i} {num(x)} {num(z)} {yaw((x, z), middle)}" for x, z in GUARDS[i]]
     out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in REV_BOTSPAWNS[i])]
 out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), objs[-1])}" for x, z in REV_SPAWNS]
 out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
-# Panzer, Hubschrauber und Landungsboote der Blauen fehlen in der Gegenrichtung.
-own = VEHICLES[:5]
+# Panzer und Hubschrauber der Blauen fehlen in der Gegenrichtung.
+own = VEHICLES[:3]
+out += [f"vehicle 8 {num(W(px, py)[0])} {num(W(px, py)[1])} {-(angle + 90)}" for px, py, _, _, angle in SHIPS]
+out += [f"fwd vehicle 0 {num(x)} {num(z)} 90" for x, z in CARRIER_BOATS + CRUISER_BOATS]
+out += [f"fwd vehicle 3 {num(x)} {num(z)} 90" for x, z in CARRIER_PLANES]
 out += [("fwd " if v in own else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]
 out += [f"rev vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in REV_VEHICLES]
 out += [f"{side} botvehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for side, k, px, py, a in BOT_VEHICLES]
 out += [f"botvehicle 7 {num(x)} {num(z)} {a}" for x, z, a in NESTS]
+# Zwei Jäger am Westende der Graspiste (Reservefeld E), nebeneinander, Nase die Piste entlang nach Osten.
+# Sie hängen an Ziel E: Solange Rot es hält, fliegen Bots sie; erobert gehören sie den Spielern.
+# Querabstand 10,5 m bei 10,3 m Spannweite; der Panzer auf der Nordseite liegt erst 63 m weiter, dann sind sie in der Luft.
+_a, _b = W(*DIRT_FIELD[0]), W(*DIRT_FIELD[1])
+_len = math.hypot(_b[0] - _a[0], _b[1] - _a[1])
+_d = ((_b[0] - _a[0]) / _len, (_b[1] - _a[1]) / _len)
+_yaw = round(math.degrees(math.atan2(-_d[0], -_d[1])), 1)
+for _across in (4.0, -6.5):
+    _x, _z = _a[0] + _d[0] * 8 - _d[1] * _across, _a[1] + _d[1] * 8 + _d[0] * _across
+    out.append(f"fwd vehicle 3 {num(_x)} {num(_z)} {_yaw} {[o[0] for o in OBJ].index('E')}")
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "insel.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")

@@ -329,7 +329,7 @@ impl World {
         let v = &self.vehicles[k];
         let ours = match self.vehicle_team(k) {
             Some(team) => team == TEAM_BOTS,
-            None => v.home.defender || v.kind == KIND_FLAK,
+            None => self.red_holds(k) || v.kind == KIND_FLAK,
         };
         ours && v.alive && v.hp < spec(v.kind).hp
     }
@@ -423,7 +423,7 @@ impl World {
         let pistol = s.ammo[1] > 0 && (crowded || (s.ammo[0] == 0 && distance < 18.0));
         s.select_slot(pistol as u8);
         if s.ammo[s.slot as usize] == 0 && s.reload_t <= 0.0 {
-            s.reload_t = gun(s.class, s.slot).reload;
+            s.reload_t = gun(s.primary, s.slot).reload;
         }
     }
 
@@ -433,10 +433,10 @@ impl World {
         if s.reload_t > 0.0 {
             return;
         }
-        let empty = (0..2).find(|k| s.ammo[*k as usize] < gun(s.class, *k).magazine);
+        let empty = (0..2).find(|k| s.ammo[*k as usize] < gun(s.primary, *k).magazine);
         s.select_slot(empty.unwrap_or(0));
         if empty.is_some() {
-            s.reload_t = gun(s.class, s.slot).reload;
+            s.reload_t = gun(s.primary, s.slot).reload;
         }
     }
 }

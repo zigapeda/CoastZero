@@ -9,7 +9,7 @@ const DEFAULT := "coast"
 const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt", "insel": "Insel"}
 ## Startseiten der Menschen, vorwärts und in Gegenrichtung; wie `sides` im Server.
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
-	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Landungsstrand", "Nordplateau"]}
+	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Flugzeugträger", "Nordplateau"]}
 const MODE_TITLES := {"ordered": "Reihenfolge der Ziele", "free": "Ziele frei"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
@@ -45,6 +45,10 @@ const SOLID_BUCKET := 2.0
 const SOLID_MARGIN := 0.8
 ## Bloßes Berühren zählt nicht; so entscheiden f32 (Server) und f64 (Client) gleich.
 const SKIN := 0.001
+## Anteil des spitzen Bugs an der Länge eines Kriegsschiffs (BOW_SHARE im Server)
+const BOW_SHARE := 0.3
+## Fahrzeugart Kreuzer (KIND_CRUISER im Server)
+const CRUISER := 8
 
 const BTN_FWD := 1
 const BTN_BACK := 2
@@ -80,6 +84,8 @@ var paint_size := Vector2i.ZERO
 ## {kind: String, x, z, team}
 var props: Array[Dictionary] = []
 var labels := PackedStringArray(["A", "B", "C", "D", "E"])
+## Flugzeugmodell der Map ("jaeger"), leer = Doppeldecker; nur Darstellung.
+var plane_model := ""
 ## {min: Vector3, max: Vector3, material: int, top: float}
 var blocks: Array[Dictionary] = []
 ## Freistehende Quader (Wände, Decken, Stufen): man kann auf, unter und über ihnen sein.
@@ -190,6 +196,8 @@ func parse(text: String) -> void:
 				zmax = p[4].to_float()
 			"waterline":
 				waterline = p[1].to_float()
+			"planemodel":
+				plane_model = p[1]
 			"climb":
 				climb = p[1].to_float()
 			"wade":
@@ -214,7 +222,9 @@ func parse(text: String) -> void:
 				var angle := deg_to_rad(p[5].to_float())
 				decks.append({"x": p[1].to_float(), "z": p[2].to_float(), "half_len": p[3].to_float() / 2.0, "half_width": p[4].to_float() / 2.0,
 					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle, "style": p[7] if p.size() > 7 else "",
-					"hull": p.size() > 7 and p[7] in ["carrier", "warship"]})
+					"hull": p.size() > 7 and p[7] in ["carrier", "warship"],
+					"bow": p[3].to_float() * BOW_SHARE if p.size() > 7 and p[7] == "warship" else 0.0,
+					"active": true, "cruiser": -1})
 			"prop":
 				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int()})
 			"labels":
@@ -243,12 +253,13 @@ func parse(text: String) -> void:
 				elif reversed or p[1].to_int() == 0:
 					base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
 			"vehicle", "botvehicle", "reservevehicle":
-				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(),
+				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(), "bot": p[0] == "botvehicle",
 					"needs": p[5].to_int() if p[0] == "vehicle" and p.size() > 5 else -1})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
 	if reversed:
 		_reverse_goals()
+	_bind_cruisers()
 	if has_grid():
 		wade = zmax - HALF
 	for p in boxes:
@@ -363,6 +374,9 @@ const FOOTPRINTS := {
 	1: [[0.0, 0.0, 1.8, 2.5, 0.0, 2.1]],
 	2: [[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
 	3: [[0.0, 0.2, 0.45, 2.3, 0.0, 1.55], [0.0, -0.4, 3.8, 0.65, 0.85, 2.1], [0.0, 2.4, 1.4, 0.4, 1.0, 1.6]],
+	# Kreuzer: Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill (footprint_parts im Server)
+	8: [[0.0, 3.48, 4.0, 5.8, 0.0, 4.5], [0.0, 1.98, 2.56, 1.5, 0.0, 7.0], [0.0, 11.6, 1.5, 1.5, 0.0, 8.5], [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],
+		[0.0, -16.0, 2.1, 2.1, 0.0, 1.8], [0.0, 18.56, 2.1, 2.1, 0.0, 1.8], [0.0, -24.0, 1.6, 0.8, 0.0, 1.0]],
 }
 
 
@@ -462,9 +476,66 @@ func height(x: float, z: float) -> float:
 	for d in decks:
 		var dx: float = x - d.x
 		var dz: float = z - d.z
-		if absf(dx * d.cos + dz * d.sin) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= d.half_width:
+		var u: float = dx * d.cos + dz * d.sin
+		if d.active and absf(u) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= half_width_at(d, u):
 			y = maxf(y, d.y)
 	return y
+
+
+## Jeder Kreuzer (Fahrzeug 8) gehört zum nächsten Kriegsschiffdeck, wie im Server (`Vehicle::new`).
+## Das Deck fährt dann mit ihm (`move_deck`) und wird mit ihm gezeichnet, nicht als feste Kulisse.
+func _bind_cruisers() -> void:
+	for id in vehicle_homes.size():
+		var home: Dictionary = vehicle_homes[id]
+		if home.type != CRUISER:
+			continue
+		var best := -1
+		var nearest := INF
+		for n in decks.size():
+			var gap := Vector2(decks[n].x - home.x, decks[n].z - home.z).length()
+			if decks[n].bow > 0.0 and gap < nearest:
+				best = n
+				nearest = gap
+		if best >= 0:
+			decks[best].cruiser = id
+
+
+## Deck eines Kreuzers auf seine Lage setzen; `yaw` wie beim Fahrzeug (vorn = -z).
+func move_deck(vehicle: int, pos: Vector2, yaw: float, active: bool) -> void:
+	for d in decks:
+		if d.cruiser == vehicle:
+			var a := -yaw - PI / 2.0
+			d.x = pos.x
+			d.z = pos.y
+			d.cos = cos(a)
+			d.sin = sin(a)
+			d.angle = a
+			d.active = active
+
+
+## Deck des Kreuzers, auf dem jemand mit Füßen auf `feet` steht oder springt, sonst {}.
+func deck_under(pos: Vector2, feet: float) -> Dictionary:
+	for d in decks:
+		if d.cruiser >= 0 and d.active and feet > d.y - 0.3 and feet < d.y + 4.0 and on_deck(d, pos.x, pos.y, 0.3):
+			return d
+	return {}
+
+
+## Liegt der Punkt auf dem Deck (wie Deck::contains im Server)?
+func on_deck(d: Dictionary, x: float, z: float, margin: float) -> bool:
+	if not d.active:
+		return false
+	var dx: float = x - d.x
+	var dz: float = z - d.z
+	var u: float = dx * d.cos + dz * d.sin
+	return absf(u) <= d.half_len + margin and absf(dz * d.cos - dx * d.sin) <= half_width_at(d, u) + margin
+
+
+## Halbe Deckbreite an der Längslage `u`; am Bug von Kriegsschiffen läuft sie spitz zu (Deck::half_width_at).
+static func half_width_at(d: Dictionary, u: float) -> float:
+	if d.bow > 0.0 and u > d.half_len - d.bow:
+		return d.half_width * maxf((d.half_len - u) / d.bow, 0.0)
+	return d.half_width
 
 
 ## Worauf Menschen stehen oder schwimmen, abhängig von ihrer jetzigen Fußhöhe.
@@ -545,6 +616,14 @@ func _hull_half(d: Dictionary) -> Vector2:
 
 ## Wie tief ein Grundriss im Schiffsrumpf steckt (Deck::hull_depth); negativ heißt daneben.
 func _hull_depth(d: Dictionary, x: float, z: float, half: float) -> float:
+	if not d.active:
+		return -1.0
+	if d.bow > 0.0:
+		var dx: float = x - d.x
+		var dz: float = z - d.z
+		var u: float = dx * d.cos + dz * d.sin
+		var v: float = dz * d.cos - dx * d.sin
+		return minf(d.half_len + half - absf(u), half_width_at(d, u - half) + half - absf(v))  # hintere Kante zählt
 	var size := _hull_half(d)
 	return minf(size.x + half - absf(x - d.x), size.y + half - absf(z - d.z))
 
@@ -560,6 +639,18 @@ func _hull_stop(old: Vector2, new: Vector2, feet: float, half: float) -> Vector2
 			continue
 		if before > SKIN:
 			new = old
+			continue
+		if d.bow > 0.0:  # schräge Bordwand am Bug: halbierend suchen wie Deck::hull_stop
+			var lo := 0.0
+			var hi := 1.0
+			for i in 24:
+				var t := (lo + hi) / 2.0
+				var at: Vector2 = old + (new - old) * t  # in Vector2 gerundet wie im Server
+				if _hull_depth(d, at.x, at.y, half) > SKIN:
+					hi = t
+				else:
+					lo = t
+			new = old + (new - old) * lo
 			continue
 		var size := _hull_half(d)
 		if new.x != old.x:

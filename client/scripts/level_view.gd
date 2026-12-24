@@ -734,13 +734,15 @@ func _paint_image() -> Image:
 ## Brücken: Fahrbahn, bei Holz mit Bohlen und Geländer, dazu Pfeiler bis zum Flussbett.
 func _decks(scenery: Node3D) -> void:
 	for d in level.decks:
+		if d.cruiser >= 0:  # Kreuzer zeichnet sein Fahrzeugmodell, das Deck fährt mit
+			continue
 		var length: float = d.half_len * 2.0
 		var width: float = d.half_width * 2.0
 		var stone := width > 10.0
 		var root := Models.pivot(scenery, Vector3(d.x, d.y, d.z))
 		root.rotation.y = -d.angle
 		if d.hull:
-			_ship(root, length, width, d.style == "carrier")
+			_ship(root, length, width, d.style == "carrier", d.bow)
 			continue
 		Models.box(root, Vector3(length, 0.6, width), Vector3(0, -0.3, 0), "stone" if stone else "wood")
 		var piers := maxi(2, int(length / 11.0))
@@ -761,15 +763,33 @@ func _decks(scenery: Node3D) -> void:
 				Models.box(root, Vector3(0.18, 1.1, 0.18), Vector3(-length / 2.0 + i * 4.0, 0.5, side * (width / 2.0 - 0.1)), "wood")
 
 
-func _ship(root: Node3D, length: float, width: float, carrier: bool) -> void:
-	Models.box(root, Vector3(length, 0.5, width), Vector3(0, -0.25, 0), "asphalt" if carrier else "steel")
+## Eine Lage des Schiffsrumpfs: hinten gerade, am Bug (Länge `bow`, Fahrtrichtung +x) in Stufen spitz zulaufend
+## wie die Kollision (LevelData.half_width_at).
+func _hull_layer(root: Node3D, length: float, width: float, y: float, h: float, color: String, bow: float) -> void:
+	if bow <= 0.0:
+		Models.box(root, Vector3(length, h, width), Vector3(0, y, 0), color)
+		return
+	var straight := length - bow
+	Models.box(root, Vector3(straight, h, width), Vector3(-bow / 2.0, y, 0), color)
+	var steps := int(ceil(bow / 1.2))
+	for i in steps:
+		var a := -length / 2.0 + straight + bow * i / steps
+		var b := -length / 2.0 + straight + bow * (i + 1) / steps
+		var w := width * (1.0 - (i + 0.5) / steps)
+		Models.box(root, Vector3(b - a, h, maxf(w, 0.2)), Vector3((a + b) / 2.0, y, 0), color)
+
+
+func _ship(root: Node3D, length: float, width: float, carrier: bool, bow: float) -> void:
+	# Bei spitzem Bug kürzen die inneren Lagen vorn mit, damit sie nicht aus der schrägen Bordwand ragen.
+	_hull_layer(root, length, width, -0.25, 0.5, "asphalt" if carrier else "steel", bow)
 	# Die Bordwand steht fast senkrecht unter der Deckkante, genau dort hält der Rumpf Schwimmer auf.
-	Models.box(root, Vector3(length - 0.4, 2.0, width - 0.4), Vector3(0, -1.45, 0), "steel")
-	Models.box(root, Vector3(length - 0.6, 1.0, width - 0.6), Vector3(0, -2.72, 0), "enemy_dark")
-	Models.box(root, Vector3(length * 0.93, 1.8, width * 0.86), Vector3(0, -3.9, 0), "dark")
+	_hull_layer(root, length - 0.4, width - 0.4, -1.45, 2.0, "steel", bow)
+	_hull_layer(root, length - 0.6, width - 0.6, -2.72, 1.0, "enemy_dark", bow)
+	_hull_layer(root, length * 0.93, width * 0.86, -3.9, 1.8, "dark", bow * 0.93)
+	var rail := length - 2 - bow  # Deckslinie und Poller nur am geraden Teil
 	for side: float in [-1.0, 1.0]:
-		Models.box(root, Vector3(length - 2, 0.035, 0.16), Vector3(0, 0.02, side * (width / 2 - 0.85)), "white")
-		for i in int(length / 6):
+		Models.box(root, Vector3(rail, 0.035, 0.16), Vector3(-bow / 2.0, 0.02, side * (width / 2 - 0.85)), "white")
+		for i in int((length - bow) / 6):
 			Models.box(root, Vector3(0.36, 0.38, 0.42), Vector3(-length / 2 + 3 + i * 6, 0.19, side * (width / 2 - 0.37)), "dark")
 	if carrier:
 		for i in 12:
@@ -959,7 +979,7 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 				Models.box(scenery, Vector3(0.36, 2.5, 0.36), Vector3(c.x + (u if flat else 0.0), floor_y + 1.2, c.z + (0.0 if flat else u)), "steel")
 			Models.box(scenery, Vector3(reach, 0.14, 0.4) if flat else Vector3(0.4, 0.14, reach), Vector3(c.x, hi.y - 0.1, c.z), "steel")
 		PARKED_PLANE:  # Abgestelltes Flugzeug ohne Propeller, Nase nach Osten
-			var plane := Models.vehicle(3)
+			var plane := Models.vehicle(3, level.plane_model, "neutral")  # Wracks gehören keinem
 			plane.get_node("Body/Prop").free()
 			plane.position = Vector3(c.x, floor_y, c.z)
 			plane.rotation.y = -PI / 2.0
@@ -976,9 +996,9 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 
 
 ## Bitmasken der eroberten und der gerade offenen Ziele.
-func set_goals(done: int, open: int) -> void:
+func set_goals(done: int, open: int, neutral := 0) -> void:
 	for i in flags.size():
-		var color := "flag_ours" if done & (1 << i) else "flag_theirs"
+		var color := "flag_neutral" if neutral & (1 << i) else "flag_ours" if done & (1 << i) else "flag_theirs"
 		var cloth: MeshInstance3D = flags[i].cloth
 		cloth.material_override = Models.material(color)
 		var ring: MeshInstance3D = flags[i].ring

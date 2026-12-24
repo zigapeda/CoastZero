@@ -180,6 +180,16 @@ pub fn footprint_parts(kind: u8) -> &'static [[f32; 6]] {
         2 => &[[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
         // Rumpf, Tragflächen, Höhenleitwerk
         3 => &[[0.0, 0.2, 0.45, 2.3, 0.0, 1.55], [0.0, -0.4, 3.8, 0.65, 0.85, 2.1], [0.0, 2.4, 1.4, 0.4, 1.0, 1.6]],
+        // Kreuzer: Aufbauten an Deck (Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill); den Rumpf hält das Deck
+        8 => &[
+            [0.0, 3.48, 4.0, 5.8, 0.0, 4.5],
+            [0.0, 1.98, 2.56, 1.5, 0.0, 7.0],
+            [0.0, 11.6, 1.5, 1.5, 0.0, 8.5],
+            [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],
+            [0.0, -16.0, 2.1, 2.1, 0.0, 1.8],
+            [0.0, 18.56, 2.1, 2.1, 0.0, 1.8],
+            [0.0, -24.0, 1.6, 0.8, 0.0, 1.0],
+        ],
         _ => &[],
     }
 }
@@ -225,6 +235,10 @@ pub struct Deck {
     pub y: f32,
     /// Schiff statt Brücke: Unter dem Deck sitzt ein massiver Rumpf. Schiffe liegen im rechten Winkel.
     pub hull: bool,
+    /// Länge des spitz zulaufenden Bugs in Fahrtrichtung (+Länge); 0 bei Trägern und Brücken.
+    pub bow: f32,
+    /// Ein versenkter Kreuzer trägt niemanden, bis er wieder an seinem Platz liegt.
+    pub active: bool,
 }
 
 /// Freistehende Quader mit Ober- und Unterseite (Wände, Decken, Stufen) samt Suchfeldern.
@@ -326,11 +340,36 @@ fn obstructs(b: &Block, feet: f32, height: f32) -> bool {
     b.max.y > feet + STEP_UP && b.min.y < feet + height - SKIN
 }
 
+/// Anteil des spitzen Bugs an der Länge eines Kriegsschiffs; der Client rechnet genauso.
+pub const BOW_SHARE: f32 = 0.3;
+
 impl Deck {
-    fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
+    /// Längs- und Querlage eines Punkts im Schiff.
+    fn local(&self, x: f32, z: f32) -> (f32, f32) {
         let (dx, dz) = (x - self.x, z - self.z);
-        (dx * self.cos + dz * self.sin).abs() <= self.half_len + margin
-            && (dz * self.cos - dx * self.sin).abs() <= self.half_width + margin
+        (dx * self.cos + dz * self.sin, dz * self.cos - dx * self.sin)
+    }
+
+    /// Halbe Breite an der Längslage `u`: Am Bug läuft sie gerade bis zur Spitze zu.
+    fn half_width_at(&self, u: f32) -> f32 {
+        if self.bow > 0.0 && u > self.half_len - self.bow {
+            self.half_width * ((self.half_len - u) / self.bow).max(0.0)
+        } else {
+            self.half_width
+        }
+    }
+
+    /// Halbe Breite an der Längslage `u` (zum Bug positiv), für den Kreuzerrumpf.
+    pub fn half_width_at_bow(&self, u: f32) -> f32 {
+        self.half_width_at(u)
+    }
+
+    pub fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
+        if !self.active {
+            return false;
+        }
+        let (u, v) = self.local(x, z);
+        u.abs() <= self.half_len + margin && v.abs() <= self.half_width_at(u) + margin
     }
 
     /// Halbe Kantenlängen des Schiffsrumpfs in x und z.
@@ -341,6 +380,14 @@ impl Deck {
 
     /// Wie tief ein Grundriss (halbe Kante `half`) im Schiffsrumpf steckt; negativ heißt daneben.
     fn hull_depth(&self, x: f32, z: f32, half: f32) -> f32 {
+        if !self.active {
+            return -1.0;
+        }
+        if self.bow > 0.0 {
+            let (u, v) = self.local(x, z);
+            // Am Bug zählt die breitere hintere Kante des Grundrisses.
+            return (self.half_len + half - u.abs()).min(self.half_width_at(u - half) + half - v.abs());
+        }
         let (hx, hz) = self.hull_half();
         (hx + half - (x - self.x).abs()).min(hz + half - (z - self.z).abs())
     }
@@ -357,6 +404,19 @@ impl Deck {
         }
         if before > SKIN {
             return old;
+        }
+        if self.bow > 0.0 {
+            // Schräge Bordwand am Bug: die Stelle an der Wand halbierend suchen, je Aufruf bewegt sich nur eine Achse.
+            let (mut lo, mut hi) = (0.0f32, 1.0f32);
+            for _ in 0..24 {
+                let t = (lo + hi) / 2.0;
+                if self.hull_depth(old.0 + (new.0 - old.0) * t, old.1 + (new.1 - old.1) * t, half) > SKIN {
+                    hi = t;
+                } else {
+                    lo = t;
+                }
+            }
+            return (old.0 + (new.0 - old.0) * lo, old.1 + (new.1 - old.1) * lo);
         }
         // Von außen: genau bis an die Wand, je Aufruf bewegt sich nur eine Achse.
         let (hx, hz) = self.hull_half();
@@ -530,6 +590,8 @@ impl Level {
                 "wade" => l.wade = num(1)?,
                 "tankmax" => l.tankmax = num(1)?,
                 "boatmin" => l.boatmin = num(1)?,
+                // Welches Flugzeugmodell der Client zeigt; für den Server ohne Bedeutung.
+                "planemodel" => {}
                 "h" => l.heights.push((num(1)?, num(2)?)),
                 "grid" => {
                     l.grid = Some(Grid { x0: num(1)?, z0: num(2)?, cell: num(3)?, nx: num(4)? as usize, nz: num(5)? as usize, values: vec![] })
@@ -544,7 +606,7 @@ impl Level {
                 "crater" => l.craters.push(Crater { x: num(1)?, z: num(2)?, radius: num(3)?, depth: num(4)? }),
                 "deck" => {
                     let a = num(5)?.to_radians();
-                    l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")) });
+                    l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")), bow: if p.get(7) == Some(&"warship") { num(3)? * BOW_SHARE } else { 0.0 }, active: true });
                 }
                 "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None })),
                 "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false }),
@@ -757,7 +819,7 @@ impl Level {
     }
 
     /// Geländehöhe samt Granattrichtern.
-    fn ground(&self, x: f32, z: f32) -> f32 {
+    pub fn ground(&self, x: f32, z: f32) -> f32 {
         self.terrain(x, z) + self.craters.iter().map(|c| c.offset(x, z)).sum::<f32>()
     }
 
@@ -1073,10 +1135,12 @@ impl Level {
         }
         // Dicht an Bordwänden: im Wasser rund um Schiffe und Boote und oben an der Deckkante.
         for d in l.decks.iter().filter(|d| d.hull) {
-            let (hx, hz) = (d.half_width, d.half_len);
+            let (across, along) = (d.half_width, d.half_len);
+            // Lage im Deck (längs, quer) in Weltkoordinaten, wie Deck::local umgekehrt.
+            let world = |u: f32, v: f32| (d.x + u * d.cos - v * d.sin, d.z + u * d.sin + v * d.cos);
             for t in [-0.8, -0.3, 0.2, 0.7] {
                 for side in [-1.0, 1.0] {
-                    starts.extend([(d.x + side * (hx + 0.6), d.z + t * hz), (d.x + side * (hx - 0.3), d.z + t * hz), (d.x + t * hx, d.z + side * (hz + 0.6))]);
+                    starts.extend([world(t * along, side * (across + 0.6)), world(t * along, side * (across - 0.3)), world(side * (along + 0.6), t * across)]);
                 }
             }
         }
@@ -1164,8 +1228,10 @@ mod tests {
             let (start_gap, reserve_gap) = if compact { (28.0, 12.0) } else { (70.0, 40.0) };
             for l in [&there, &back] {
                 let gap = |x: f32, z: f32| l.spawns.iter().filter(|s| s.stage == 0).map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
+                // Wer auf Schiffen beginnt, findet die Panzer erst an Land.
+                let at_sea = l.spawns.iter().filter(|s| s.stage == 0).all(|s| l.decks.iter().any(|d| d.hull && d.contains(s.x, s.z, 0.0)));
                 assert!(l.objectives.iter().all(|o| gap(o.x, o.z) > start_gap), "{}: Start zu nah an einem Ziel", m.id);
-                assert!(compact || l.vehicles.iter().any(|v| v.kind == 1 && !v.defender && gap(v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
+                assert!(compact || at_sea || l.vehicles.iter().any(|v| v.kind == 1 && !v.defender && gap(v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
                 for g in &l.guards {
                     let o = &l.objectives[g.stage];
                     assert!((g.x - o.x).hypot(g.z - o.z) < 95.0, "{}: Posten am falschen Ziel", m.id);
@@ -1351,6 +1417,24 @@ mod tests {
             (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);
         }
         assert!(pos.x > -18.0 && pos.y == SWIM_FEET, "{pos:?}");
+    }
+
+    #[test]
+    fn warships_run_to_a_point_at_the_bow_but_carriers_stay_square() {
+        for (m, l) in both_directions() {
+            for d in l.decks.iter().filter(|d| d.hull) {
+                let at = |u: f32, v: f32| (d.x + u * d.cos - v * d.sin, d.z + u * d.sin + v * d.cos);
+                let (bx, bz) = at(d.half_len - 0.5, 0.0);
+                let (cx, cz) = at(d.half_len - 0.5, d.half_width - 0.5);
+                let (sx, sz) = at(-d.half_len + 0.5, d.half_width - 0.5);
+                assert!(d.contains(bx, bz, 0.0) && d.contains(sx, sz, 0.0), "{}: Bugspitze und Heck sind Deck", m.id);
+                assert_eq!(d.contains(cx, cz, 0.0), d.bow == 0.0, "{}: Bugecke nur beim Träger", m.id);
+                assert_eq!(d.hull_depth(cx, cz, 0.0) > 0.0, d.bow == 0.0, "{}: Rumpf an der Bugecke", m.id);
+            }
+            let bows: Vec<f32> = l.decks.iter().filter(|d| d.hull).map(|d| d.bow).collect();
+            assert!(bows.iter().all(|b| *b >= 0.0), "{}: {bows:?}", m.id);
+        }
+        assert!(Level::builtin().decks.iter().any(|d| d.bow > 0.0) && Level::builtin().decks.iter().any(|d| d.hull && d.bow == 0.0));
     }
 
     #[test]
