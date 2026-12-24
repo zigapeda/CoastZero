@@ -13,6 +13,8 @@ import sys
 
 import numpy as np
 
+from emplace import nest, settle
+
 CELL_M = 12.0
 SIZE = 32 * CELL_M
 HALF = SIZE / 2
@@ -437,6 +439,31 @@ def yaw(a, b):
     return round(math.degrees(math.atan2(-(b[0] - a[0]), -(b[1] - a[1]))))
 
 
+def ground_at(x, z):
+    return float(H[min(n - 1, max(0, round((z + HALF) / GRID))), min(n - 1, max(0, round((x + HALF) / GRID)))])
+
+
+# ------------------------------------------------------------------ Stellungen wie auf der Insel
+# Erst hier, damit Wald und Posten bleiben, wie sie waren; nur Bäume direkt an einer Stellung fallen weg.
+rows = sandbag_rows(boxes)
+solid = [b for b in rows if b[5] != TREE]
+busy = [(*W(px, py), 2.6) for group in SPAWNS + BOTSPAWNS + REV_BOTSPAWNS + GUARDS + [REV_SPAWNS] for px, py in group]
+busy += [(*W(v[-3], v[-2]), 6) for v in VEHICLES + REV_VEHICLES] + [(36, 99, 6), (42, 89, 6)] + [(*W(o[0], o[1]), 4) for o in OBJ]
+NESTS, FLAKS = [], []
+# MG (Ort, Blickrichtung): Dorf nach Westen, Burgruine und Waldlager zur Brücke, Depot nach Osten
+for p, a in [((306, 548), 90), ((252, 397), -90), ((448, 402), 90), ((404, 256), -90)]:
+    NESTS.append((*settle(*W(*p), 2.6, solid, busy, ground_at, cell=True), a))
+    busy.append((*NESTS[-1][:2], 5))
+# Flak gegen die Hubschrauber (Ort, Ziel); ihr Schütze steht direkt daneben und ist früh an der Reihe
+for p, goal in [((470, 446), 3), ((350, 200), 4)]:
+    x, z = settle(*W(*p), 3.6, solid, busy, ground_at)
+    FLAKS.append((x, z))
+    busy.append((x, z, 6))
+    GUARDS[goal].insert(1, ((x + 2.6 + HALF) / S + 35, (z + HALF) * 599 / SIZE + 99))
+rows = [b for b in rows if b[5] != TREE or all(math.dist(b[:2], s[:2]) > 4.5 for s in NESTS + FLAKS)]
+rows += [b for s in NESTS for b in nest(*s)]
+rows += [(x, z, 1.8, 1.8, 1.0, CONCRETE) for x, z in FLAKS]
+
 out = ['# Coast Zero – Level "Flusstal". Erzeugt von tools/make_flusstal.py, nicht von Hand ändern.',
        f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(HALF)}", f"labels {LABELS}",
        "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern (Wasserspiegel 0)",
@@ -445,7 +472,7 @@ out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]
 out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {m} {m}"]
 out += ["p " + "".join(row) for row in paint]
 out += ["# deck x z länge breite winkel oberkante"] + ["deck " + " ".join(num(v) for v in d) for d in DECKS]
-out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in sandbag_rows(boxes)]
+out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in rows]
 out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {team}" for k, x, z, team in props]
 objs = [W(o[0], o[1]) for o in OBJ]
 out += [f"obj {i} {num(objs[i][0])} {num(objs[i][1])} {o[2]} {o[3]}" for i, o in enumerate(OBJ)]
@@ -460,6 +487,8 @@ out += [f"fwd vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px
 out += [f"rev {art} {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for art, k, px, py, a in REV_VEHICLES]
 out.append("fwd botvehicle 1 36 99 90")
 out.append("fwd botvehicle 2 42 89 90")
+out += [f"vehicle 4 {num(x)} {num(z)} 0" for x, z in FLAKS]
+out += [f"botvehicle 7 {num(x)} {num(z)} {a}" for x, z, a in NESTS]
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "flusstal.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")

@@ -327,8 +327,7 @@ impl World {
             if direct == Some(k) || !self.vehicles[k].alive || self.vehicle_side(k) == team {
                 continue;
             }
-            let (min, max) = self.vehicles[k].hit_box();
-            let hull = v3(center.x.clamp(min.x, max.x), center.y.clamp(min.y, max.y), center.z.clamp(min.z, max.z));
+            let hull = self.vehicles[k].nearest_point(center);
             let d = hull.sub(center).len();
             if d <= radius && self.level.line_of_sight(probe, self.vehicles[k].aim_point()) {
                 self.hit_vehicle(k, damage * (1.0 - 0.6 * d / radius), Damage::Blast, attacker, hull);

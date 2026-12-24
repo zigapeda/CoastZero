@@ -38,6 +38,10 @@ const JUMP_SPEED := 5.5
 const BOAT_HALF_WIDTH := 1.65
 const BOAT_HALF_LEN := 3.6
 const BOAT_TOP := 1.4
+## Material der Bäume; umgefallen liegt ihr Quader außerhalb der Welt.
+const TREE := 5
+const TREE_WINDOW := 64
+const NOWHERE := Vector3(1e6, -1e6, 1e6)
 const BOAT_PUSH := 0.5
 const GRAVITY := 15.0
 ## Suchfelder für `solid`-Quader; der Rand deckt Körper und einen Schritt ab.
@@ -84,8 +88,8 @@ var paint_size := Vector2i.ZERO
 ## {kind: String, x, z, team}
 var props: Array[Dictionary] = []
 var labels := PackedStringArray(["A", "B", "C", "D", "E"])
-## Flugzeugmodell der Map ("jaeger"), leer = Doppeldecker; nur Darstellung.
-var plane_model := ""
+## Bäume, die ein Panzer umfahren kann: {block, min, max, felled}; Gegenstück zu Level::trees im Server.
+var trees: Array[Dictionary] = []
 ## {min: Vector3, max: Vector3, material: int, top: float}
 var blocks: Array[Dictionary] = []
 ## Freistehende Quader (Wände, Decken, Stufen): man kann auf, unter und über ihnen sein.
@@ -196,8 +200,6 @@ func parse(text: String) -> void:
 				zmax = p[4].to_float()
 			"waterline":
 				waterline = p[1].to_float()
-			"planemodel":
-				plane_model = p[1]
 			"climb":
 				climb = p[1].to_float()
 			"wade":
@@ -282,6 +284,8 @@ func parse(text: String) -> void:
 			"overhead": overhead,
 			"vault": not overhead and h <= VAULT_HEIGHT,
 		})
+		if p[0] == "box" and p[6].to_int() == TREE:
+			trees.append({"block": blocks.size() - 1, "min": blocks[-1].min, "max": blocks[-1].max, "felled": false})
 	_fill_buckets()
 	for k in solid_min.size():
 		var lo := solid_min[k]
@@ -373,7 +377,7 @@ const FOOTPRINTS := {
 	0: [[0.0, 0.0, BOAT_HALF_WIDTH, BOAT_HALF_LEN, 0.0, BOAT_TOP]],
 	1: [[0.0, 0.0, 1.8, 2.5, 0.0, 2.1]],
 	2: [[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
-	3: [[0.0, 0.2, 0.45, 2.3, 0.0, 1.55], [0.0, -0.4, 3.8, 0.65, 0.85, 2.1], [0.0, 2.4, 1.4, 0.4, 1.0, 1.6]],
+	3: [[0.0, -1.55, 0.8, 2.05, 0.0, 2.5], [0.0, 2.15, 0.45, 1.65, 0.0, 2.2], [0.0, -0.05, 5.1, 1.15, 0.7, 1.9], [0.0, 3.2, 1.95, 0.6, 0.8, 1.9]],
 	# Kreuzer: Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill (footprint_parts im Server)
 	8: [[0.0, 3.48, 4.0, 5.8, 0.0, 4.5], [0.0, 1.98, 2.56, 1.5, 0.0, 7.0], [0.0, 11.6, 1.5, 1.5, 0.0, 8.5], [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],
 		[0.0, -16.0, 2.1, 2.1, 0.0, 1.8], [0.0, 18.56, 2.1, 2.1, 0.0, 1.8], [0.0, -24.0, 1.6, 0.8, 0.0, 1.0]],
@@ -453,6 +457,22 @@ func _fill_buckets() -> void:
 				if not _buckets.has(key):
 					_buckets[key] = []
 				_buckets[key].append(b)
+
+
+## Stand der Bäume aus einem Snapshot übernehmen; liefert die Nummern der geänderten.
+func set_trees(window: int, mask: int) -> PackedInt32Array:
+	var changed := PackedInt32Array()
+	var start := window * TREE_WINDOW
+	for n in range(start, mini(start + TREE_WINDOW, trees.size())):
+		var t := trees[n]
+		var down := (mask >> (n - start)) & 1 == 1
+		if t.felled != down:
+			t.felled = down
+			# Dasselbe Dictionary steht auch in _buckets.
+			blocks[t.block].min = NOWHERE if down else t.min
+			blocks[t.block].max = NOWHERE if down else t.max
+			changed.append(n)
+	return changed
 
 
 func base_center() -> Vector2:

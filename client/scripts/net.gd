@@ -3,7 +3,7 @@ extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
 const MAGIC := 0x5A43
-const VERSION := 14
+const VERSION := 15
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -192,9 +192,9 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (20 + Fortschritt) + Eigenzustand (36) + vier Zähler; Fahrzeuge und Geräte sind
+	# Kopf (29 + Fortschritt) + Eigenzustand (36) + vier Zähler; Fahrzeuge und Geräte sind
 	# unvollständig, _complete_snapshot in game.gd ergänzt sie.
-	if _left(b) < 60 + MAX_OBJECTIVES:
+	if _left(b) < 69 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
@@ -216,6 +216,9 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	var next := b.get_u8()
 	s.next_map = next >> 1
 	s.next_reversed = (next & 1) != 0
+	s.tree_window = b.get_u8()
+	s.tree_mask = b.get_u32()
+	s.tree_mask |= b.get_u32() << 32
 
 	var me := {}
 	me.ack = b.get_u32()

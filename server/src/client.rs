@@ -48,6 +48,8 @@ pub struct Snapshot {
     pub progress: [u8; MAX_OBJECTIVES],
     pub reversed: bool,
     pub level_hash: u32,
+    /// Fenster und Bitmaske der umgefallenen Bäume
+    pub trees: (u8, u64),
     pub ack: u32,
     pub pos: V3,
     pub hp: u8,
@@ -87,6 +89,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     s.reversed = r.u8()? & 0x40 != 0; // außerdem: erobert, Modus
     s.level_hash = r.u32()?;
     r.u8()?; // nächste Runde
+    s.trees = (r.u8()?, r.u32()? as u64 | (r.u32()? as u64) << 32);
     s.ack = r.u32()?;
     s.pos = V3 { x: r.f32()?, y: r.f32()?, z: r.f32()? };
     s.hp = r.u8()?;

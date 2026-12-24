@@ -430,7 +430,7 @@ CRUISER_SPOTS = [(W(px, py)[0] + du, W(px, py)[1] + dv) for px, py, *_ in SHIPS 
 # Vier Landungsboote längsseits an der Landseite des Trägers, Bug zur Insel: So kommt man
 # auch an Land, wenn die Jäger unterwegs sind.
 CARRIER_BOATS = [(CX + dx, CZ - CARRIER[3] / 2 - 2.4) for dx in (-40, -20, 18, 38)]
-# Je ein Beiboot längsseits an der Landseite jedes Kreuzers, mittschiffs am Liegeplatz. Mit 3 m Abstand
+# Je ein Landungsboot längsseits an der Landseite jedes Kreuzers, mittschiffs am Liegeplatz. Mit 3 m Abstand
 # bleibt es knapp außerhalb des Liegeplatzes (Bootsradius 2,4 m), sonst erschiene ein versenkter Kreuzer nicht wieder.
 CRUISER_BOATS = [(W(px, py)[0], W(px, py)[1] - width / 2 - 3.0) for px, py, _, width, _ in SHIPS]
 
@@ -688,7 +688,6 @@ def yaw(a, b):
 out = ['# Coast Zero – Level "Insel". Erzeugt von tools/make_insel.py, nicht von Hand ändern.',
        f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(HALF)}", "labels " + " ".join(o[0] for o in OBJ),
        "# Boote fahren rundum; an Land hält sie das Gelände auf.", f"boatmin {num(-HALF + 3)}",
-       "# Flugzeuge als Jäger mit Möwenflügeln (nur Darstellung im Client).", "planemodel jaeger",
        "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern",
        f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n}"]
 out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]

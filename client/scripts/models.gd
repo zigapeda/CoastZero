@@ -599,10 +599,9 @@ static func _cruiser(body: Node3D) -> void:
 			box(gun, Vector3(0.32, 0.32, 5.0), Vector3(side, 0, -2.5), "dark")
 
 
-## `plane_model` wählt für Flugzeuge das Modell der Map ("jaeger", sonst Doppeldecker).
 ## `livery`: "ally", "enemy" oder "neutral" (Anstrich der Flugzeuge).
-static func vehicle(kind: int, plane_model := "", livery := "ally") -> Node3D:
-	if kind == 3 and plane_model == "jaeger":
+static func vehicle(kind: int, livery := "ally") -> Node3D:
+	if kind == 3:
 		return load("res://scripts/fighter.gd").build(livery)
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO, "Body")
@@ -728,25 +727,7 @@ static func vehicle(kind: int, plane_model := "", livery := "ally") -> Node3D:
 				box(guns, Vector3(0.14, 0.14, 2.8), Vector3(side, 0.05, -1.7), "dark")
 				box(guns, Vector3(0.2, 0.2, 0.35), Vector3(side, 0.05, -3.0), "steel")
 				box(guns, Vector3(0.18, 0.4, 0.3), Vector3(side, 0.35, 0.1), "steel")
-		_:  # Flugzeug: Doppeldecker-Silhouette
-			box(body, Vector3(0.9, 0.9, 4.6), Vector3(0, 1.1, 0.2), "hull")
-			# Offenes Cockpit: Rand und Windschutz um den Piloten.
-			for side: float in [-1.0, 1.0]:
-				box(body, Vector3(0.08, 0.1, 1.0), Vector3(0.38 * side, 1.59, 0.85), "dark")
-				box(body, Vector3(0.84, 0.1, 0.08), Vector3(0, 1.59, 0.85 + 0.5 * side), "dark")
-			box(body, Vector3(0.6, 0.3, 0.03), Vector3(0, 1.75, 0.36), "pane")
-			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 0.95, -0.4), "linen")
-			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 2.0, -0.5), "linen")
-			for side in [-1.0, 1.0]:
-				box(body, Vector3(0.1, 1.05, 0.1), Vector3(2.6 * side, 1.48, -0.4), "wood")
-				cylinder(body, 0.3, 0.14, Vector3(0.9 * side, 0.3, -0.9), "dark", 8).rotation.z = PI / 2.0
-				box(body, Vector3(0.08, 0.7, 0.08), Vector3(0.6 * side, 0.6, -0.9), "dark")
-			box(body, Vector3(2.8, 0.1, 0.8), Vector3(0, 1.2, 2.4), "linen")
-			box(body, Vector3(0.1, 1.1, 0.9), Vector3(0, 1.8, 2.4), {"ally": "ally", "enemy": "enemy"}.get(livery, "olive"))
-			var prop := pivot(body, Vector3(0, 1.1, -2.2), "Prop")
-			box(prop, Vector3(2.1, 0.16, 0.06), Vector3.ZERO, "dark")
-			box(prop, Vector3(0.3, 0.3, 0.2), Vector3.ZERO, "steel")
-	bake(body, ["Turret", "Rotor", "TailRotor", "Prop"], true)
+	bake(body, ["Turret", "Rotor", "TailRotor"], true)
 	var turned := body.get_node_or_null("Turret") as Node3D
 	if turned != null:
 		bake(turned, ["Gun"], true)

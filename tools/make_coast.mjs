@@ -190,6 +190,14 @@ for (const [a, b] of [[-151, -83], [-49, 48], [80, 156]]) {
         box(x, -46 + 2 * Math.sin(x * 0.2), 8.5, 4 + Math.abs(x % 3), 3.5, 4);
     }
 }
+// MG-Stellungen wie auf der Insel: niedriger Sandsackbogen zur Blickrichtung (hier zur See), hinten offen.
+for (const [x, z] of [[-11, 35], [-53, -58], [51, -58]]) {
+    for (let k = -11; k <= 11; k++) {
+        const a = (180 + k * 9) * Math.PI / 180;
+        lines.push(`box ${(x - Math.sin(a) * 1.9).toFixed(2)} ${(z - Math.cos(a) * 1.9).toFixed(2)} 0.5 0.5 0.9 3`);
+    }
+    botVehicle(7, x, z, 180);
+}
 for (let i = 0; i < 32; i++) {
     const x = (i * 97 % 287) - 144;
     const z = -16 - (i * 31 % 104);

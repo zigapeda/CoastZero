@@ -206,6 +206,14 @@ func _run() -> void:
 	_finish()
 
 
+## Unter Last braucht die Antwort des Servers länger als ein Tastendruck.
+func _until_seated(seated: bool) -> void:
+	var waited := 0.0
+	while bool(game.me.in_vehicle) != seated and waited < 3.0:
+		await _wait(0.1)
+		waited += 0.1
+
+
 func _board_landing_boat() -> bool:
 	var boat := -1
 	var nearest := INF
@@ -228,6 +236,7 @@ func _board_landing_boat() -> bool:
 	_key(KEY_W, false)
 	await _wait(0.3)
 	await _tap(KEY_E)
+	await _until_seated(true)
 	_check(bool(game.me.in_vehicle), "E steigt ein")
 	return game.me.in_vehicle
 
@@ -241,6 +250,7 @@ func _land_at_beach() -> bool:
 	_key(KEY_W, false)
 	await _wait(0.4)
 	await _tap(KEY_E)
+	await _until_seated(false)
 	var landed: bool = not game.me.in_vehicle and float(game.me.pos.z) < 92.0
 	_check(landed, "E steigt am Ufer aus")
 	return landed
