@@ -39,6 +39,18 @@ const SCENES := {
 		[0, 5, 38.5, 25, {"speed": 6.0}], [2, 8, 40, 25, {"speed": 6.0, "phase": 6}], [3, 0, 39, 20, {"crouch": true}], [1, 3, 42, 30, {"mode": PRONE}]]},
 	"map-insel": {"map": "insel", "from": Vector3(-120, 46, 250), "to": Vector3(-215, 12, 215), "vehicles": [
 		[PLANE, -150, 236, 70, {"y": 26.0, "roll": 16.0, "crew": [0]}]]},
+	"map-hafen": {"map": "hafen", "from": Vector3(40, 13, 34), "to": Vector3(-4, 4, -40), "vehicles": [
+		[TANK, 25, 4, 20, {}], [HELI, 2, -28, 60, {"y": 15.0, "pitch": -6.0, "crew": [0, 1, 2]}]],
+		"soldiers": [[0, 28, 12, 10, {"speed": 6.0}], [2, 31, 15, 10, {"speed": 6.0, "phase": 7}], [3, 24, 13, 10, {"speed": 6.0, "phase": 12}]]},
+	"map-oelfeld": {"map": "oelfeld", "from": Vector3(24, 9, 68), "to": Vector3(-8, 3, 24), "vehicles": [
+		[TANK, 1, 54, 0, {}], [HELI, -16, 46, -30, {"y": 13.0, "pitch": -7.0, "crew": [0, 1, 2]}]],
+		"soldiers": [[0, 7, 55, 10, {"speed": 6.0}], [2, 9, 58, 10, {"speed": 6.0, "phase": 7}]]},
+	"map-polar": {"map": "polar", "from": Vector3(42, 6, -86), "to": Vector3(16, 2.5, -132), "vehicles": [[TANK, 27, -101, 20, {}]],
+		"soldiers": [[0, 33, -100, 20, {"speed": 6.0}], [2, 35.5, -97, 20, {"speed": 6.0, "phase": 7}], [1, 38, -101, 25, {"mode": PRONE}]]},
+	"map-staudamm": {"map": "staudamm", "from": Vector3(4, 20, 86), "to": Vector3(-8, 11, 0), "vehicles": [[TANK, 4, 54.5, 80, {"roof": 8.0}]],
+		"soldiers": [[0, 11, 53.5, 80, {"roof": 8.0, "speed": 6.0}], [2, 13.5, 56, 80, {"roof": 8.0, "speed": 6.0, "phase": 7}]]},
+	"map-dschungel": {"map": "dschungel", "from": Vector3(27, 4.2, 66), "to": Vector3(23, -3.5, 20), "soldiers": [
+		[0, 26, 50, 0, {"speed": 6.0}], [2, 23, 53, 0, {"speed": 6.0, "phase": 7}], [3, 29, 54, 0, {"crouch": true}], [1, 31, 52, 10, {"crouch": true}]]},
 	"panzer": {"map": "flusstal", "from": Vector3(-1.5, 2.4, 150.5), "to": Vector3(-9.5, 1.3, 145), "vehicles": [[TANK, -9, 145, -80, {"turret": -14.0, "gun": 3.0}], [TANK, -24, 144, -90, {}]],
 		"soldiers": [[0, -14, 148.5, -90, {"speed": 5.0}], [3, -17, 149, -90, {"speed": 5.0, "phase": 7}]]},
 	"landungsboot": {"map": "coast", "from": Vector3(13, 3.2, 81), "to": Vector3(4, 0.8, 92), "vehicles": [

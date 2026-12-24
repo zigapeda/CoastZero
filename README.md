@@ -1,6 +1,6 @@
 # Coast Zero
 
-Coast Zero ist ein LAN-Koop-Egoshooter im Prototypstadium. Erkämpft euch als Team die Ziele auf sechs Karten, vom Flugzeugträger vor der Küste bis zu den Ruinen der Stadt. Bots verteidigen die Stellungen und versuchen, verlorene Ziele zurückzuerobern. Im selbst gehosteten Spiel ist Platz für 8 Personen, auf einem Dedicated Server für bis zu 16. Ihr könnt auch allein gegen Bots spielen.
+Coast Zero ist ein LAN-Koop-Egoshooter im Prototypstadium. Erkämpft euch als Team die Ziele auf elf Karten, vom Flugzeugträger vor der Küste bis zum Tempel im Dschungel. Bots verteidigen die Stellungen und versuchen, verlorene Ziele zurückzuerobern. Im selbst gehosteten Spiel ist Platz für 8 Personen, auf einem Dedicated Server für bis zu 16. Ihr könnt auch allein gegen Bots spielen.
 
 ![Jäger im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)
 
@@ -25,7 +25,7 @@ Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuer
 
 ## Maps
 
-Jede Map lässt sich von beiden Seiten spielen. Auf den Karten ist die erste Startseite blau, die Gegenseite orange und jedes Ziel rot. Die Ziele nehmt ihr nacheinander oder, außer bei „Letztes Signal“, in freier Reihenfolge ein.
+Jede Map lässt sich von beiden Seiten spielen. Auf den Karten ist die erste Startseite blau, die Gegenseite orange und jedes Ziel rot. Die Ziele nehmt ihr nacheinander oder, außer bei „Letztes Signal“ und „Staudamm“, in freier Reihenfolge ein.
 
 ### Küste
 
@@ -117,6 +117,81 @@ Durch ein enges Tal hinauf zum Antennenfeld und hinein in den Bunker. Nur mit Zi
 **Startseiten:** Tal oder Silokammer<br>
 **Gerät:** MG, keine Fahrzeuge
 
+### Hafen
+
+Zwischen Containerstapeln und Lagerhallen kämpft ihr euch zum Kai vor und über die Gangways auf den Frachter.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-hafen.jpg" alt="Panzer und Trupp zwischen Containern, dahinter die Hafenkräne"></td>
+<td width="36%"><img src="docs/screenshots/karte-hafen.jpg" alt="Übersichtskarte Hafen mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Zolltor, Containerlager, Lagerhalle, Krankai, Frachter<br>
+**Startseiten:** Landseite oder Hafenamt<br>
+**Gerät:** Panzer, Hubschrauber, Flak, MG
+
+### Ölfeld
+
+Weite Wüste mit wenig Deckung. In der Mitte liegt die ummauerte Karawanserei.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-oelfeld.jpg" alt="Panzer vor dem Tor der Karawanserei, hinten der Bohrturm"></td>
+<td width="36%"><img src="docs/screenshots/karte-oelfeld.jpg" alt="Übersichtskarte Ölfeld mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Wadi, Pumpenfeld, Karawanserei, Raffinerie, Bohrturm<br>
+**Startseiten:** Südlager oder Nordlager<br>
+**Gerät:** Panzer, Hubschrauber, Flak, MG
+
+### Polarstation
+
+Schnee, ein zugefrorener See mit Flugzeugwrack und eine Gletscherspalte auf dem Weg zur Forschungsstation.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-polar.jpg" alt="Panzer und Trupp vor der Forschungsstation"></td>
+<td width="36%"><img src="docs/screenshots/karte-polar.jpg" alt="Übersichtskarte Polarstation mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Depot, Flugzeugwrack, Gletscherspalte, Forschungsstation<br>
+**Startseiten:** Südlager oder Nordlager<br>
+**Gerät:** Panzer, Hubschrauber, Flak, MG
+
+### Staudamm
+
+Aus dem Tal am Kraftwerk vorbei, die Serpentine hinauf und über die Dammkrone. Nur mit Zielen in fester Reihenfolge.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-staudamm.jpg" alt="Panzer auf der Brücke im Tal, dahinter Kraftwerk und Staumauer"></td>
+<td width="36%"><img src="docs/screenshots/karte-staudamm.jpg" alt="Übersichtskarte Staudamm mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Dorf, Kraftwerk, Kehre, Dammkrone, Leitwarte<br>
+**Startseiten:** Tal oder Westplateau<br>
+**Gerät:** Panzer, Flak, MG
+
+### Dschungel
+
+Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte steht der Stufentempel.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-dschungel.jpg" alt="Trupp vor der Treppe des Tempels"></td>
+<td width="36%"><img src="docs/screenshots/karte-dschungel.jpg" alt="Übersichtskarte Dschungel mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Fischerdorf, Holzbrücke, Tempel, Flugzeugwrack, Funklager<br>
+**Startseiten:** Südwestbasis oder Nordostbasis<br>
+**Gerät:** Panzer, Hubschrauber, Flak, MG
+
 ## Fahrzeuge
 
 <table>
@@ -173,7 +248,7 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 <td width="50%" valign="top"><img src="docs/screenshots/spiel-zielfernrohr.jpg" alt="Blick durch das Zielfernrohr"><br><b>Zielfernrohr</b><br>Für Scharfschütze und Mechaniker. Die Kamera schwankt beim Laufen.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/spiel-karte.jpg" alt="Übersichtskarte im laufenden Spiel"><br><b>Übersichtskarte</b><br>M zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/spiel-karte.jpg" alt="Übersichtskarte im laufenden Spiel"><br><b>Übersichtskarte und Klassenwahl</b><br>M zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner. Hier wechselt ihr auch die Klasse, der Wiedereinstieg kostet 1 Nachschub.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/spiel-sieg.jpg" alt="Siegbildschirm mit Rangliste"><br><b>Runde gewonnen</b><br>Nach der Rangliste geht es mit der Gegenseite oder der nächsten Map weiter.</td>
 </tr>
 </table>
@@ -190,8 +265,9 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 | 1 bis 4 oder Mausrad | Hauptwaffe, Pistole, Ausrüstung |
 | R, F | Nachladen, heilen (Sanitäter) |
 | E | Ein- und aussteigen, Waffe aufheben |
-| F1 bis F4 | Klasse wechseln |
-| M, Tab, Esc, F11 | Karte, Rangliste, Menü, Vollbild |
+| M | Karte und Klassenwahl |
+| F1 bis F8 | Sitzplatz im Fahrzeug wechseln |
+| Tab, Esc, F11 | Rangliste, Menü, Vollbild |
 
 Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
 
