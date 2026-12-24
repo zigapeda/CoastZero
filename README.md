@@ -15,7 +15,7 @@ Im LAN kannst du offline und ohne Konto spielen. Die Grundsteuerung steht im Hau
 
 ## Screenshots
 
-![Doppeldecker im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)
+![Jäger im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)
 
 | Flusstal | Stadt |
 | --- | --- |
