@@ -347,9 +347,13 @@ pub const HEAL_COOLDOWN: f32 = 8.0;
 
 pub struct World {
     pub cfg: Config,
-    /// Alle Runden der Mapreihenfolge und die laufende.
+    /// Alle Runden der Mapreihenfolge und die Stelle, an der sie steht.
     legs: Vec<Leg>,
     leg: usize,
+    /// Die laufende Runde; nach einem Mapwechsel durch den Admin muss sie nicht in der Reihenfolge stehen.
+    current: Leg,
+    /// Gewünschter Modus; `cfg.free_order` weicht davon ab, solange die Map ihn nicht kennt.
+    free_wanted: bool,
     pub level: Level,
     pub nav: Nav,
     pub rng: Rng,
@@ -380,7 +384,9 @@ impl World {
         let vehicles = vehicles::park(&level);
         let round = round::Round::new(&cfg, 0, level.objectives.len());
         let mut w = World {
+            free_wanted: cfg.free_order,
             cfg,
+            current: legs[0],
             legs,
             leg: 0,
             level,
@@ -402,9 +408,9 @@ impl World {
         w
     }
 
-    /// Die laufende Runde der Mapreihenfolge.
+    /// Die laufende Runde.
     pub fn leg(&self) -> Leg {
-        self.legs[self.leg]
+        self.current
     }
 
     fn next_index(&self) -> usize {
@@ -416,10 +422,24 @@ impl World {
     }
 
     /// Nächste Runde der Reihenfolge, bei Bedarf auf einer anderen Map oder von der anderen Seite.
-    fn next_round(&mut self) {
-        let before = self.leg();
+    pub fn next_round(&mut self) {
         self.leg = self.next_index();
-        let now = self.leg();
+        self.begin(self.legs[self.leg]);
+    }
+
+    /// Wechselt sofort. Steht die Runde in der Reihenfolge, geht es von dort weiter, sonst ist sie ein
+    /// Abstecher, nach dem die Reihenfolge an der alten Stelle weiterläuft.
+    pub fn change_map(&mut self, to: Leg, free_order: bool) {
+        self.free_wanted = free_order;
+        if let Some(k) = self.legs.iter().position(|l| *l == to) {
+            self.leg = k;
+        }
+        self.begin(to);
+    }
+
+    fn begin(&mut self, now: Leg) {
+        self.restart_pending = false;
+        let before = std::mem::replace(&mut self.current, now);
         if now != before {
             self.level = Level::load(now.map, now.reversed);
             self.nav = Nav::build(&self.level);
@@ -428,6 +448,8 @@ impl World {
                 s.vehicle = None;
             }
         }
+        let allowed = |mode: &str| self.level.modes.iter().any(|m| *m == mode);
+        self.cfg.free_order = if self.free_wanted { allowed("free") } else { !allowed("ordered") };
         self.restart_round();
     }
 

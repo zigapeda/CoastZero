@@ -3,6 +3,8 @@ extends Node3D
 ## Verbindung, Eingabe, Vorhersage der eigenen Figur und Darstellung des Serverzustands.
 
 signal left(reason: String)
+## Antwort des Servers auf einen Adminbefehl (Net.ADMIN_…).
+signal admin_answered(action: int, result: int)
 
 const Fighter := preload("res://scripts/fighter.gd")
 const DT := 1.0 / 30.0
@@ -45,6 +47,13 @@ const EV_REVIVE := 8
 const EV_REPAIR := 9
 const EV_VEHICLE_HIT := 10
 
+const REJECTIONS := {
+	Net.REJECT_FULL: "Server ist voll.",
+	Net.REJECT_PASSWORD: "Der Server verlangt das richtige Passwort.",
+	Net.REJECT_KICKED: "Ein Admin hat dich vom Server geworfen.",
+	Net.REJECT_BANNED: "Ein Admin hat dich auf diesem Server gesperrt.",
+}
+
 const DEV_CLOUD := 2
 const DEV_ROCKET := 3
 const DEV_BOMB := 7
@@ -53,6 +62,23 @@ const DEV_WEAPON := 8
 
 var host := "127.0.0.1"
 var port := 47800
+## Adresse, wie sie eingegeben wurde
+var address := ""
+const Seal := preload("res://scripts/seal.gd")
+## Siegel des Serverpassworts, null ohne Passwort
+var join_seal: Seal
+## Meldet gleich nach dem Beitritt als Admin an und weist jeden Adminbefehl nach.
+var admin_seal: Seal
+## Unter dieser Adresse werden Siegel gemerkt; leer: gar nicht, etwa als Host.
+var seal_address := ""
+## Der Server hat das Passwort abgelehnt oder verlangt eins.
+var password_needed := false
+## Selbst gehostet: Der Server bietet die Verwaltung dann nur uns an, ohne sie in WELCOME zu nennen.
+var is_host := false
+## Der Server lässt sich im Spiel verwalten: Er hat ein Adminpasswort, oder es ist der eigene.
+var admin_available := false
+## Letzter ADMIN_STATE des Servers
+var admin := {}
 var player_name := "Rekrut"
 var wanted_class := 0
 var sensitivity := 0.0022
@@ -86,6 +112,14 @@ var my_id := 0
 var _nonce := 0
 var _hello_t := 0.0
 var _silence := 0.0
+## Adminbefehle [Nummer, Aktion, Daten]; der vorderste wird wiederholt, bis der Server ihn bestätigt.
+## Vom Server: vor dem Beitritt für das Serverpasswort, danach für die Adminbefehle dieser Sitzung
+var _challenge := PackedByteArray()
+## Der Nachweis zur jetzigen Challenge ging schon hinaus.
+var _proven := false
+var _admin_queue: Array = []
+var _admin_number := 0
+var _admin_t := 0.0
 
 var snapshots: Array[Dictionary] = []
 var latest: Dictionary = {}
@@ -416,9 +450,15 @@ func _receive(delta: float) -> void:
 	_silence += delta
 	if not connected:
 		_hello_t -= delta
+		var sealing := join_seal != null and join_seal.key().is_empty()
+		if sealing:
+			_silence = 0.0
+		elif join_seal != null and not _challenge.is_empty() and not _proven:
+			_proven = true
+			_hello_t = 0.0
 		if _hello_t <= 0.0:
 			_hello_t = 0.5
-			net.send_hello(_nonce, wanted_class, player_name)
+			net.send_hello(_nonce, wanted_class, player_name, join_seal, _challenge)
 		if _silence > 6.0:
 			_leave("Keine Antwort von %s:%d – läuft der Server, stimmt die IP, blockt die Firewall?" % [host, port])
 			return
@@ -439,10 +479,36 @@ func _receive(delta: float) -> void:
 					session = msg.session
 					my_id = msg.player
 					_silence = 0.0
+					if join_seal != null and not _challenge.is_empty():
+						join_seal.settle(seal_address)
+					_challenge = msg.challenge
+					admin_available = msg.admin_available or is_host
+					if admin_available and admin_seal != null:
+						admin_command(Net.ADMIN_LOGIN, admin_seal.id)
+			Net.CHALLENGE:
+				if msg.nonce == _nonce and not connected:
+					if join_seal == null:
+						password_needed = true
+						_leave(REJECTIONS[Net.REJECT_PASSWORD])
+						return
+					if msg.challenge != _challenge:
+						_challenge = msg.challenge
+						_proven = false
 			Net.REJECT:
 				if msg.nonce == _nonce:
-					_leave("Server ist voll." if msg.reason == 2 else "Protokollversion passt nicht zum Server.")
+					password_needed = msg.reason == Net.REJECT_PASSWORD
+					# Der Server führt diese Sitzung nicht mehr, Abmelden erübrigt sich.
+					connected = false
+					_leave(REJECTIONS.get(msg.reason, "Protokollversion passt nicht zum Server."))
 					return
+			Net.ADMIN_STATE:
+				admin = msg
+				if not _admin_queue.is_empty() and msg.ack == _admin_queue[0][0]:
+					_admin_t = 0.0
+					var action: int = _admin_queue.pop_front()[1]
+					if action == Net.ADMIN_LOGIN and msg.result == Net.ADMIN_OK:
+						admin_seal.settle(seal_address)
+					admin_answered.emit(action, msg.result)
 			Net.ROSTER:
 				roster = msg.players
 			Net.SNAPSHOT:
@@ -451,8 +517,30 @@ func _receive(delta: float) -> void:
 					# Beim Mapwechsel kann die Verbindung enden.
 					if not connected:
 						return
+	_admin_t -= delta
+	if connected and not _admin_queue.is_empty() and _admin_t <= 0.0 and not admin_seal.key().is_empty():
+		_admin_t = 0.3
+		net.send_admin.callv([session, _nonce, _challenge, admin_seal.key()] + _admin_queue[0])
 	if connected and _silence > 5.0:
 		_leave("Verbindung zum Server verloren.")
+
+
+func admin_login(password: String, keep: bool) -> void:
+	admin_seal = Seal.create(password, Seal.ADMIN, keep)
+	admin_command(Net.ADMIN_LOGIN, admin_seal.id)
+
+
+## Solange eine Anmeldung läuft, würde eine zweite deren Siegel ersetzen.
+func admin_login_pending() -> bool:
+	return _admin_queue.any(func(entry: Array) -> bool: return entry[1] == Net.ADMIN_LOGIN)
+
+
+func admin_command(action: int, args := PackedByteArray()) -> void:
+	# Ohne Anmeldung gibt es nichts, womit sich ein Befehl nachweisen ließe.
+	if admin_seal == null:
+		return
+	_admin_number += 1
+	_admin_queue.append([_admin_number, action, args])
 
 
 func _on_snapshot(s: Dictionary) -> void:

@@ -1,4 +1,4 @@
-# Protokoll (Version 15)
+# Protokoll (Version 16)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
@@ -7,11 +7,14 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 
 | Typ | Richtung | Inhalt |
 |---|---|---|
-| 1 HELLO | C→S | nonce u32, Klasse u8, Name (u8 Länge + UTF-8) |
-| 10 WELCOME | S→C | nonce, Sitzung u32, Spieler-ID u8, Level-Hash u32, Tickrate u8, Gegenrichtung u8 |
-| 11 REJECT | S→C | nonce, Grund u8 (1 Version, 2 voll) |
+| 1 HELLO | C→S | nonce u32, Klasse u8, Name (u8 Länge + UTF-8, höchstens 64 Byte); nach CHALLENGE zusätzlich Challenge (16 Byte), Kennung des Siegels (16 Byte) und Nachweis (32 Byte) |
+| 16 CHALLENGE | S→C | nonce, Challenge (16 Byte): Der Server verlangt ein Passwort |
+| 10 WELCOME | S→C | nonce, Sitzung u32, Spieler-ID u8, Level-Hash u32, Tickrate u8, Gegenrichtung u8, Verwaltung möglich u8, Challenge der Sitzung (16 Byte) |
+| 11 REJECT | S→C | nonce, Grund u8 (1 Version, 2 voll, 3 Passwort, 4 hinausgeworfen, 5 gesperrt) |
 | 2 INPUT | C→S | Sitzung, Anzahl u8, bis zu 4 Kommandos (älteste zuerst) |
 | 3 BYE | C→S | Sitzung |
+| 5 ADMIN | C→S | Sitzung, Nummer u32, Aktion u8, Daten je Aktion, Nachweis (32 Byte) |
+| 15 ADMIN_STATE | S→C | bestätigte Nummer u32, Ergebnis u8, angemeldet u8, Schwierigkeit u8, Bots je Mensch u8 (0 = feste Zahl), Sperren u8 |
 | 12 SNAPSHOT | S→C | 30×/s, siehe unten |
 | 13 ROSTER | S→C | 1×/s: ID, Klasse, Abschüsse, Ausfälle, Name |
 
@@ -55,7 +58,42 @@ Seine Position ist die Mitte des Kriegsschiffdecks, das mit ihm fährt; der Clie
 auf die neueste Lage und nimmt die eigene Figur an Deck in der Vorhersage mit.
 
 **Vertrauen:** Für ein LAN unter Bekannten gedacht. Der Server begrenzt Bewegung, Kadenz, Kommandorate
-und Rückspulzeit; es gibt keine Verschlüsselung oder Anmeldung. Nicht ins Internet freigeben.
+und Rückspulzeit; es gibt keine Verschlüsselung. Nicht ins Internet freigeben.
+
+**Nachweise:** Weder Passwort noch Siegel gehen über die Leitung (`server/src/auth.rs`, `client/scripts/seal.gd`):
+
+1. Grundschlüssel = PBKDF2-HMAC-SHA256(Passwort, Salt `coastzero password`, 600 000 Runden, 32 Byte). Der Server rechnet
+   ihn einmal beim Start.
+2. Siegel = HMAC-SHA256(Grundschlüssel, Zweck + Kennung). Zweck ist der ASCII-Text `coastzero join` oder
+   `coastzero admin`, die Kennung würfelt der Client je Eingabe (16 Byte).
+3. Nachweis = HMAC-SHA256(Siegel, nonce aus HELLO (u32) + Challenge + Befehl). Befehl ist beim Beitritt leer und sonst das
+   ADMIN-Paket ab der Nummer bis vor den Nachweis.
+
+Auf Wunsch merkt sich der Client Kennung und Siegel je `Host:Port` in `user://siegel.cfg` (unter macOS und Linux nur für den
+Benutzer lesbar). Das Passwort steht nicht darin, aber wer die Datei hat, kommt damit auf den Server, bis dieser ein anderes
+Passwort bekommt.
+
+Grenzen: Wer mitliest, kann schwache
+Passwörter offline durchprobieren; die langsame Ableitung bremst das nur. Wer Pakete unterwegs verändern kann, kann eine Anmeldung durchreichen und Antworten des
+Servers fälschen, denn nur Beitritt und Adminbefehle sind gesichert, nicht INPUT, BYE oder Pakete des Servers.
+
+**Passwort:** Auf HELLO ohne Nachweis antwortet ein Server mit Passwort mit CHALLENGE, der Client wiederholt HELLO mit
+Nachweis. Eine Challenge gilt für Adresse und nonce, einen gewerteten Versuch und höchstens 10 s; ist sie verfallen, kommt
+eine neue. Stimmt der Nachweis nicht, folgt REJECT 3.
+Nach einem falschen Passwort überhört er weitere Versuche dieser IP-Adresse eine Sekunde lang; weil der Client HELLO und
+ADMIN wiederholt, kommt der nächste richtige Versuch von selbst durch.
+
+**Verwaltung:** Nur wenn der Server ein Adminpasswort hat (Verwaltungsbyte in WELCOME). Startet der Client den Server selbst
+(`--hosted-ready`), würfelt er das Adminpasswort aus; das Byte bleibt dann 0, damit nur dem Host die Verwaltung offensteht. Der Client zählt seine Befehle ab 1
+und wiederholt jeden, bis ADMIN_STATE seine Nummer bestätigt; der Server führt jede Nummer nur einmal aus.
+Jeder Befehl trägt einen Nachweis mit der Challenge aus WELCOME und gilt deshalb nur in dieser Sitzung. Abgelehnte Befehle
+verbrauchen ihre Nummer nicht; stimmt der Nachweis eines angemeldeten Admins nicht, verwirft der Server das Paket stumm.
+Aktionen: 1 Anmelden (Kennung des Siegels, 16 Byte), 2 Kick (Spieler), 3 Sperren (Spieler; gilt für die IP-Adresse, bis der Server endet),
+4 alle Sperren aufheben, 5 Map (Index in `MAPS`, Gegenrichtung, freie Reihenfolge), 6 nächste Runde der Reihenfolge,
+7 Runde neu starten, 8 Schwierigkeit, 9 Bots je Mensch. Ergebnisse: 0 ausgeführt, 1 falsches Passwort, 2 nicht angemeldet,
+3 ungültig (auch Kick und Sperre gegen sich selbst). Angemeldete bekommen ADMIN_STATE zusätzlich mit jedem ROSTER.
+Eine Map außerhalb der Reihenfolge ist ein Abstecher, danach läuft die Reihenfolge an der alten Stelle weiter.
+Wer entfernt wurde, bekommt REJECT mit der Nonce seiner Sitzung, auch als Antwort auf jedes weitere INPUT.
 
 
 ## LAN-Suche
@@ -65,6 +103,6 @@ zusätzlich die Loopback-Adresse ab. `DISCOVER` (Typ 4) trägt nach dem Protokol
 `u32`-Nonce und 24 Auffüllbytes (32 Bytes insgesamt). Ein Server mit passender
 Protokollversion schickt `SERVER_INFO` (Typ 14) als Unicast an den Absender zurück.
 Die Nutzdaten enthalten die Nonce, menschliche Spielerzahl (`u8`), Kapazität (`u8`),
-Modus (`u8`, 0 = ordered, 1 = free) und die längenpräfixierte Map-Kennung. Der Browser
+Modus (`u8`, Bit 0 = freie Reihenfolge, Bit 1 = Passwort nötig) und die längenpräfixierte Map-Kennung. Der Browser
 verwendet IP und Port des Absenders als Beitrittsadresse. Die Antwort ist höchstens
 32 Bytes groß und die Abfrage belegt keinen Spielerplatz.

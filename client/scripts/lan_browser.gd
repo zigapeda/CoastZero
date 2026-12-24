@@ -89,6 +89,8 @@ func _process(_delta: float) -> void:
 		var line := "%s   %s   %d/%d   %s" % [
 			LevelData.TITLES.get(info.map, info.map),
 			"Frei" if info.free else "Reihenfolge", info.players, info.capacity, address]
+		if info.password:
+			line += "   (Passwort)"
 		changed = changed or _found.get(address, {}).get("line") != line
 		_found[address] = {"line": line, "expires": now + EXPIRY_MS}
 	for address: String in _found.keys():

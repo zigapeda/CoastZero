@@ -1,11 +1,12 @@
 //! Binärprotokoll über UDP, little-endian. Gegenstück: `client/scripts/net.gd`.
 //! Beschreibung in `docs/PROTOCOL.md`.
 
+use crate::auth::{Challenge, Id, Proof};
 use crate::math::V3;
 use crate::sim::Cmd;
 
 pub const MAGIC: u16 = 0x5A43; // "CZ"
-pub const VERSION: u8 = 15;
+pub const VERSION: u8 = 16;
 /// Obergrenze je Datagramm, damit nichts fragmentiert.
 pub const MAX_PACKET: usize = 1400;
 
@@ -13,15 +14,48 @@ pub const HELLO: u8 = 1;
 pub const INPUT: u8 = 2;
 pub const BYE: u8 = 3;
 pub const DISCOVER: u8 = 4;
+pub const ADMIN: u8 = 5;
 pub const WELCOME: u8 = 10;
 pub const REJECT: u8 = 11;
 pub const SNAPSHOT: u8 = 12;
 pub const ROSTER: u8 = 13;
 pub const SERVER_INFO: u8 = 14;
+pub const ADMIN_STATE: u8 = 15;
+pub const CHALLENGE: u8 = 16;
 pub const DISCOVER_BYTES: usize = 32;
 
 pub const REJECT_VERSION: u8 = 1;
 pub const REJECT_FULL: u8 = 2;
+pub const REJECT_PASSWORD: u8 = 3;
+pub const REJECT_KICKED: u8 = 4;
+pub const REJECT_BANNED: u8 = 5;
+
+/// Längstes Passwort in Bytes.
+pub const MAX_PASSWORD: usize = 64;
+
+// Adminbefehle: nach der Nummer Aktion u8, dann je Aktion das Angegebene, zuletzt der Nachweis.
+/// Kennung des Siegels (16 Byte)
+pub const ADMIN_LOGIN: u8 = 1;
+/// Spieler u8
+pub const ADMIN_KICK: u8 = 2;
+/// Spieler u8; sperrt dessen IP-Adresse, bis der Server endet
+pub const ADMIN_BAN: u8 = 3;
+pub const ADMIN_UNBAN_ALL: u8 = 4;
+/// Map u8 (Index in `MAPS`), Gegenrichtung u8, freie Reihenfolge u8
+pub const ADMIN_MAP: u8 = 5;
+pub const ADMIN_NEXT: u8 = 6;
+pub const ADMIN_RESTART: u8 = 7;
+/// Schwierigkeit u8
+pub const ADMIN_DIFFICULTY: u8 = 8;
+/// Bots je Mensch u8
+pub const ADMIN_BOTS: u8 = 9;
+
+pub const ADMIN_OK: u8 = 0;
+pub const ADMIN_WRONG_PASSWORD: u8 = 1;
+/// Nicht angemeldet
+pub const ADMIN_DENIED: u8 = 2;
+/// Unbekannter Spieler, ungültiger Wert oder gegen sich selbst gerichtet
+pub const ADMIN_INVALID: u8 = 3;
 
 pub const CMD_BYTES: usize = 27;
 pub const MAX_CMDS: usize = 4;
@@ -106,6 +140,9 @@ impl<'a> Reader<'a> {
     pub fn f32(&mut self) -> Option<f32> {
         self.take().map(f32::from_le_bytes)
     }
+    pub fn bytes<const N: usize>(&mut self) -> Option<[u8; N]> {
+        self.take()
+    }
     pub fn str(&mut self) -> Option<String> {
         let n = self.u8()? as usize;
         let s = self.buf.get(self.at..self.at + n)?;
@@ -129,11 +166,17 @@ impl<'a> Reader<'a> {
     }
 }
 
-pub fn hello(nonce: u32, class: u8, name: &str) -> Vec<u8> {
+/// `proof` erst, wenn der Server mit CHALLENGE nach dem Passwort gefragt hat.
+pub fn hello(nonce: u32, class: u8, name: &str, proof: Option<(Challenge, Id, Proof)>) -> Vec<u8> {
     let mut w = Writer::packet(HELLO);
     w.u32(nonce);
     w.u8(class);
     w.str(name);
+    if let Some((challenge, id, proof)) = proof {
+        w.0.extend_from_slice(&challenge);
+        w.0.extend_from_slice(&id);
+        w.0.extend_from_slice(&proof);
+    }
     w.0
 }
 
@@ -194,7 +237,7 @@ mod tests {
 
     #[test]
     fn truncated_packets_are_rejected() {
-        let p = hello(1, 0, "Test");
+        let p = hello(1, 0, "Test", None);
         for n in 0..4 {
             assert!(Reader::new(&p[..n]).header().is_none());
         }

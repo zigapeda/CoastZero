@@ -4,6 +4,7 @@ use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
+use crate::auth::{self, Challenge, Id, Proof};
 use crate::level::MAX_OBJECTIVES;
 use crate::math::V3;
 use crate::proto::*;
@@ -177,11 +178,34 @@ impl Snapshot {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AdminState {
+    pub ack: u32,
+    pub result: u8,
+    pub admin: bool,
+    pub difficulty: u8,
+    /// Bots je Mensch, 0 = feste Zahl
+    pub bots_per_player: u8,
+    pub bans: u8,
+}
+
+fn parse_admin(r: &mut Reader) -> Option<AdminState> {
+    Some(AdminState { ack: r.u32()?, result: r.u8()?, admin: r.u8()? != 0, difficulty: r.u8()?, bots_per_player: r.u8()?, bans: r.u8()? })
+}
+
 pub struct Client {
     socket: UdpSocket,
+    nonce: u32,
+    challenge: Challenge,
+    id: Id,
+    admin_seal: Proof,
     pub session: u32,
     pub player: u8,
     pub level_hash: u32,
+    pub admin_available: bool,
+    pub admin: AdminState,
+    /// Grund, falls der Server die Sitzung beendet hat.
+    pub rejected: Option<u8>,
     /// Wird mit fortlaufender Nummer bei jedem `send` übertragen.
     pub cmd: Cmd,
     history: Vec<Cmd>,
@@ -192,28 +216,50 @@ pub struct Client {
 
 impl Client {
     pub fn connect(server: SocketAddr, name: &str, class: Class) -> io::Result<Client> {
+        Self::connect_with(server, name, class, None)
+    }
+
+    /// `base`: Grundschlüssel des Serverpassworts
+    pub fn connect_with(server: SocketAddr, name: &str, class: Class, base: Option<&Proof>) -> io::Result<Client> {
         let socket = UdpSocket::bind(if server.ip().is_loopback() { "127.0.0.1:0" } else { "0.0.0.0:0" })?;
         socket.connect(server)?;
         socket.set_read_timeout(Some(Duration::from_millis(200)))?;
         let nonce = std::process::id() ^ (socket.local_addr()?.port() as u32) << 16;
         let started = Instant::now();
         let mut buf = [0u8; 2048];
+        let mut proof = None;
+        let id = auth::challenge();
         while started.elapsed() < Duration::from_secs(5) {
-            socket.send(&hello(nonce, class as u8, name))?;
+            socket.send(&hello(nonce, class as u8, name, proof))?;
             let Ok(n) = socket.recv(&mut buf) else { continue };
             let mut r = Reader::new(&buf[..n]);
             let Some((kind, _)) = r.header() else { continue };
             if kind == REJECT {
-                return Err(io::Error::other("vom Server abgelehnt"));
+                return Err(io::Error::other(format!("vom Server abgelehnt: {}", buf[8])));
+            }
+            if kind == CHALLENGE && r.u32() == Some(nonce) {
+                let Some(base) = base else {
+                    return Err(io::Error::other(format!("vom Server abgelehnt: {REJECT_PASSWORD}")));
+                };
+                proof = r.bytes().map(|c| (c, id, auth::proof(&auth::seal(base, auth::JOIN, &id), nonce, &c, &[])));
+                continue;
             }
             if kind == WELCOME && r.u32() == Some(nonce) {
                 let (Some(session), Some(player), Some(level_hash)) = (r.u32(), r.u8(), r.u32()) else { continue };
+                let (_, _, Some(flags), Some(challenge)) = (r.u8(), r.u8(), r.u8(), r.bytes()) else { continue };
                 socket.set_nonblocking(true)?;
                 return Ok(Client {
                     socket,
+                    nonce,
+                    challenge,
+                    id,
+                    admin_seal: Proof::default(),
                     session,
                     player,
                     level_hash,
+                    admin_available: flags & 1 != 0,
+                    admin: AdminState::default(),
+                    rejected: None,
                     cmd: Cmd { class: class as u8, ..Cmd::default() },
                     history: vec![],
                     last: Snapshot::default(),
@@ -237,6 +283,12 @@ impl Client {
     pub fn poll(&mut self) {
         let mut buf = [0u8; 2048];
         while let Ok(n) = self.socket.recv(&mut buf) {
+            let mut r = Reader::new(&buf[..n]);
+            match r.header() {
+                Some((ADMIN_STATE, _)) => self.admin = parse_admin(&mut r).unwrap_or(self.admin),
+                Some((REJECT, _)) => self.rejected = buf[..n].get(8).copied(),
+                _ => {}
+            }
             if let Some(mut s) = parse_snapshot(&buf[..n]) {
                 if s.tick > self.last.tick {
                     self.largest = self.largest.max(n);
@@ -250,6 +302,36 @@ impl Client {
 
     pub fn entity(&self, id: u8) -> Option<&Entity> {
         self.last.entities.iter().find(|e| e.id == id)
+    }
+
+    /// Adminbefehl mit Nachweis; `args` folgt der Aktion.
+    pub fn admin_packet(&self, number: u32, action: u8, args: &[u8]) -> Vec<u8> {
+        let mut w = Writer::packet(ADMIN);
+        w.u32(self.session);
+        w.u32(number);
+        w.u8(action);
+        w.0.extend_from_slice(args);
+        let proof = auth::proof(&self.admin_seal, self.nonce, &self.challenge, &w.0[8..]);
+        w.0.extend_from_slice(&proof);
+        w.0
+    }
+
+    pub fn id(&self) -> &Id {
+        &self.id
+    }
+
+    pub fn send_raw(&self, packet: &[u8]) {
+        let _ = self.socket.send(packet);
+    }
+
+    /// Schickt einen Adminbefehl einmal.
+    pub fn admin(&self, number: u32, action: u8, args: &[u8]) {
+        self.send_raw(&self.admin_packet(number, action, args));
+    }
+
+    pub fn login(&mut self, number: u32, base: &Proof) {
+        self.admin_seal = auth::seal(base, auth::ADMIN, &self.id);
+        self.admin(number, ADMIN_LOGIN, &self.id);
     }
 
     pub fn bye(&self) {

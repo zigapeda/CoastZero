@@ -2,8 +2,9 @@ class_name Net
 extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
+const Seal := preload("res://scripts/seal.gd")
 const MAGIC := 0x5A43
-const VERSION := 15
+const VERSION := 16
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -11,12 +12,37 @@ const HELLO := 1
 const INPUT := 2
 const BYE := 3
 const DISCOVER := 4
+const ADMIN := 5
 const WELCOME := 10
 const REJECT := 11
 const SNAPSHOT := 12
 const ROSTER := 13
 const SERVER_INFO := 14
+const ADMIN_STATE := 15
+const CHALLENGE := 16
 const DISCOVER_BYTES := 32
+const CHALLENGE_BYTES := 16
+
+const REJECT_VERSION := 1
+const REJECT_FULL := 2
+const REJECT_PASSWORD := 3
+const REJECT_KICKED := 4
+const REJECT_BANNED := 5
+
+## Wie MAX_PASSWORD im Server, in Bytes.
+const MAX_PASSWORD := 64
+const ADMIN_LOGIN := 1
+const ADMIN_KICK := 2
+const ADMIN_BAN := 3
+const ADMIN_UNBAN_ALL := 4
+const ADMIN_MAP := 5
+const ADMIN_NEXT := 6
+const ADMIN_RESTART := 7
+const ADMIN_DIFFICULTY := 8
+const ADMIN_BOTS := 9
+const ADMIN_OK := 0
+const ADMIN_WRONG_PASSWORD := 1
+const ADMIN_DENIED := 2
 
 ## Ein Insasse nennt statt der Position (6 Byte) nur Fahrzeug und Sitz (1 Byte).
 const ENTITY_BYTES := 13
@@ -62,15 +88,45 @@ static func discovery_query(nonce: int) -> PackedByteArray:
 	return data
 
 
-func send_hello(nonce: int, cls: int, player_name: String) -> void:
+## Länge als u8 und UTF-8, wie Reader::str im Server.
+static func text_bytes(text: String) -> PackedByteArray:
+	var raw := text.to_utf8_buffer().slice(0, 64)
+	var out := PackedByteArray([raw.size()])
+	out.append_array(raw)
+	return out
+
+
+## Einmaliger Nachweis, dass der Client sein Siegel kennt (server/src/auth.rs).
+static func _proof(key: PackedByteArray, nonce: int, challenge: PackedByteArray, command := PackedByteArray()) -> PackedByteArray:
+	var message := PackedByteArray([0, 0, 0, 0])
+	message.encode_u32(0, nonce)
+	message.append_array(challenge)
+	message.append_array(command)
+	return Seal.hmac(key, message)
+
+
+## Weder Passwort noch Siegel gehen über die Leitung; ohne Challenge oder fertiges Siegel fragt der Server danach.
+func send_hello(nonce: int, cls: int, player_name: String, seal: Seal = null, challenge := PackedByteArray()) -> void:
 	var b := _packet(HELLO)
 	b.put_u32(nonce)
 	b.put_u8(cls)
-	var raw := player_name.substr(0, 16).to_utf8_buffer()
-	raw = raw.slice(0, mini(raw.size(), 64))
-	b.put_u8(raw.size())
-	if not raw.is_empty():
-		b.put_data(raw)
+	b.put_data(text_bytes(player_name.substr(0, 16)))
+	if seal != null and not seal.key().is_empty() and not challenge.is_empty():
+		b.put_data(challenge)
+		b.put_data(seal.id)
+		b.put_data(_proof(seal.key(), nonce, challenge))
+	peer.put_packet(b.data_array)
+
+
+## Der Nachweis gilt nur für diesen Befehl mit dieser Nummer in dieser Sitzung.
+func send_admin(session: int, nonce: int, challenge: PackedByteArray, key: PackedByteArray, number: int, action: int, args: PackedByteArray) -> void:
+	var b := _packet(ADMIN)
+	b.put_u32(session)
+	b.put_u32(number)
+	b.put_u8(action)
+	if not args.is_empty():
+		b.put_data(args)
+	b.put_data(_proof(key, nonce, challenge, b.data_array.slice(8)))
 	peer.put_packet(b.data_array)
 
 
@@ -148,13 +204,21 @@ static func parse(data: PackedByteArray) -> Dictionary:
 		return {}
 	match kind:
 		WELCOME:
-			if _left(b) < 15:
+			if _left(b) < 16 + CHALLENGE_BYTES:
 				return {}
-			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "player": b.get_u8(), "level_hash": b.get_u32(), "tick_rate": b.get_u8(), "reversed": b.get_u8() != 0}
+			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "player": b.get_u8(), "level_hash": b.get_u32(), "tick_rate": b.get_u8(), "reversed": b.get_u8() != 0, "admin_available": b.get_u8() != 0, "challenge": b.get_data(CHALLENGE_BYTES)[1]}
+		CHALLENGE:
+			if _left(b) < 4 + CHALLENGE_BYTES:
+				return {}
+			return {"kind": kind, "nonce": b.get_u32(), "challenge": b.get_data(CHALLENGE_BYTES)[1]}
 		REJECT:
 			if _left(b) < 5:
 				return {}
 			return {"kind": kind, "nonce": b.get_u32(), "reason": b.get_u8()}
+		ADMIN_STATE:
+			if _left(b) < 9:
+				return {}
+			return {"kind": kind, "ack": b.get_u32(), "result": b.get_u8(), "admin": b.get_u8() != 0, "difficulty": b.get_u8(), "bots_per_player": b.get_u8(), "bans": b.get_u8()}
 		SERVER_INFO:
 			if data.size() < 13 or data.size() > DISCOVER_BYTES:
 				return {}
@@ -163,12 +227,12 @@ static func parse(data: PackedByteArray) -> Dictionary:
 			var capacity := b.get_u8()
 			var mode := b.get_u8()
 			var length := b.get_u8()
-			if length != _left(b) or capacity < players or capacity < 1 or capacity > 16 or mode > 1:
+			if length != _left(b) or capacity < players or capacity < 1 or capacity > 16 or mode > 3:
 				return {}
 			var map: String = b.get_data(length)[1].get_string_from_ascii()
 			if not map.is_valid_identifier():
 				return {}
-			return {"kind": kind, "nonce": nonce, "players": players, "capacity": capacity, "free": mode == 1, "map": map}
+			return {"kind": kind, "nonce": nonce, "players": players, "capacity": capacity, "free": (mode & 1) != 0, "password": (mode & 2) != 0, "map": map}
 		ROSTER:
 			return _parse_roster(b)
 		SNAPSHOT:
