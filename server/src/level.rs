@@ -590,6 +590,8 @@ impl Level {
                 "wade" => l.wade = num(1)?,
                 "tankmax" => l.tankmax = num(1)?,
                 "boatmin" => l.boatmin = num(1)?,
+                // Welches Flugzeugmodell der Client zeigt; für den Server ohne Bedeutung.
+                "planemodel" => {}
                 "h" => l.heights.push((num(1)?, num(2)?)),
                 "grid" => {
                     l.grid = Some(Grid { x0: num(1)?, z0: num(2)?, cell: num(3)?, nx: num(4)? as usize, nz: num(5)? as usize, values: vec![] })
@@ -1133,10 +1135,12 @@ impl Level {
         }
         // Dicht an Bordwänden: im Wasser rund um Schiffe und Boote und oben an der Deckkante.
         for d in l.decks.iter().filter(|d| d.hull) {
-            let (hx, hz) = (d.half_width, d.half_len);
+            let (across, along) = (d.half_width, d.half_len);
+            // Lage im Deck (längs, quer) in Weltkoordinaten, wie Deck::local umgekehrt.
+            let world = |u: f32, v: f32| (d.x + u * d.cos - v * d.sin, d.z + u * d.sin + v * d.cos);
             for t in [-0.8, -0.3, 0.2, 0.7] {
                 for side in [-1.0, 1.0] {
-                    starts.extend([(d.x + side * (hx + 0.6), d.z + t * hz), (d.x + side * (hx - 0.3), d.z + t * hz), (d.x + t * hx, d.z + side * (hz + 0.6))]);
+                    starts.extend([world(t * along, side * (across + 0.6)), world(t * along, side * (across - 0.3)), world(side * (along + 0.6), t * across)]);
                 }
             }
         }
@@ -1224,8 +1228,10 @@ mod tests {
             let (start_gap, reserve_gap) = if compact { (28.0, 12.0) } else { (70.0, 40.0) };
             for l in [&there, &back] {
                 let gap = |x: f32, z: f32| l.spawns.iter().filter(|s| s.stage == 0).map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
+                // Wer auf Schiffen beginnt, findet die Panzer erst an Land.
+                let at_sea = l.spawns.iter().filter(|s| s.stage == 0).all(|s| l.decks.iter().any(|d| d.hull && d.contains(s.x, s.z, 0.0)));
                 assert!(l.objectives.iter().all(|o| gap(o.x, o.z) > start_gap), "{}: Start zu nah an einem Ziel", m.id);
-                assert!(compact || l.vehicles.iter().any(|v| v.kind == 1 && !v.defender && gap(v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
+                assert!(compact || at_sea || l.vehicles.iter().any(|v| v.kind == 1 && !v.defender && gap(v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
                 for g in &l.guards {
                     let o = &l.objectives[g.stage];
                     assert!((g.x - o.x).hypot(g.z - o.z) < 95.0, "{}: Posten am falschen Ziel", m.id);

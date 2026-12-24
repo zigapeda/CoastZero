@@ -224,11 +224,17 @@ func _objectives(c: Control, size: Vector2, s: Dictionary) -> void:
 		var active := game.goal_open(i)
 		var attacked := game.goal_attacked(i)
 		# Blau gehört uns, Rot dem Gegner; noch gesperrte Ziele sind blasser.
-		var color := Color(0.55, 0.8, 1.0) if done else (Color(1.0, 0.55, 0.48) if active else Color(0.8, 0.55, 0.52))
+		var owner := game.goal_owner(i)
+		var color := Color(0.78, 0.78, 0.74) if owner == 0 else Color(0.55, 0.8, 1.0) if done else (Color(1.0, 0.55, 0.48) if active else Color(0.8, 0.55, 0.52))
 		_text(c, Vector2(x + w / 2.0, 22), "%s  %s" % [game.level.labels[i], game.level.objectives[i].name], 16, color, HORIZONTAL_ALIGNMENT_CENTER)
 		var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.012) if attacked else 1.0
-		c.draw_rect(Rect2(x, 30, w, 8), Color(0.82 * pulse, 0.2 * pulse, 0.16 * pulse) if active or done else Color(0.5, 0.2, 0.18))
-		c.draw_rect(Rect2(x, 30, w * s.progress[i], 8), Color(0.25, 0.55, 0.85))
+		# Leiste: Rot leert sich bis zur Mitte auf Grau, danach füllt sich Blau.
+		var p: float = s.progress[i]
+		c.draw_rect(Rect2(x, 30, w, 8), Color(0.5 * pulse, 0.5 * pulse, 0.48 * pulse))
+		if p < 0.5:
+			c.draw_rect(Rect2(x, 30, w * (1.0 - 2.0 * p), 8), Color(0.82 * pulse, 0.2 * pulse, 0.16 * pulse) if active or done else Color(0.5, 0.2, 0.18))
+		else:
+			c.draw_rect(Rect2(x, 30, w * (2.0 * p - 1.0), 8), Color(0.25, 0.55, 0.85))
 		if attacked:
 			_text(c, Vector2(x + w / 2.0, 54), "Gegner greift an", 14, Color(1.0, 0.4, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
 		elif active and s.contested & (1 << i):
@@ -369,7 +375,8 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 	for i in game.level.objectives.size():
 		var o: Dictionary = game.level.objectives[i]
 		var p := _screen(c, Vector3(o.x, 0, o.z))
-		var color := Color(0.3, 0.6, 1.0) if game.goal_done(i) else Color(1.0, 0.4, 0.32)
+		var owner := game.goal_owner(i)
+		var color := Color(0.75, 0.75, 0.72) if owner == 0 else Color(0.3, 0.6, 1.0) if game.goal_done(i) else Color(1.0, 0.4, 0.32)
 		# Der Kreis zeigt die Einnahmezone.
 		c.draw_arc(p, p.distance_to(_screen(c, Vector3(o.x + o.radius, 0, o.z))), 0, TAU, 48, color, 3.0 if game.goal_open(i) else 1.5, true)
 		_text(c, p + Vector2(0, 7), game.level.labels[i], 20, color.lightened(0.5), HORIZONTAL_ALIGNMENT_CENTER)

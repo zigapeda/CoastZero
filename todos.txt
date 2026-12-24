@@ -15,3 +15,11 @@
 [x] stege muessen raus neben den schiffen
 [x] waffenwechsel mit toten + begrenzte munition, sprich wenn leer muss ich tauschen?
 [ ] server immer neben spieldateien, damit die windows firewall cool ist?
+[ ] baeume mit panzern umfahren: umgefallener baum liegt als stamm, ohne kollision fuer spieler, fahrzeuge und schuesse; zur neuen runde stehen alle wieder
+[x] jaeger auf der graspiste (insel, reservefeld E) haengen an stuetzpunkt E: rot von bots geflogen, neutral olivgrau, erobert blau fuer spieler
+[ ] jaeger auf allen maps statt doppeldecker? - entscheiden
+[ ] kollision und trefferflaeche des jaegers im server an die neuen masse anpassen (10,3 m spannweite, server rechnet noch mit 7,6 m doppeldecker)
+[ ] wracks auch fuer boote, hubschrauber und flugzeuge (bisher nur panzer)
+[ ] insel in der gegenrichtung: traeger/kreuzer-start und rote jaeger gelten bisher nur vorwaerts, gegenrichtung pruefen
+[ ] eventuell kleines, schnelles beiboot als eigener fahrzeugtyp
+[ ] high-poly-flugzeugmodell vom nutzer einbinden (lizenz klaeren, in blender dezimieren, bis 50k polygone)

@@ -3,6 +3,8 @@
 use super::combat::{Damage, Shot, Target, BULLET_BASE, SHELL_BASE};
 use super::*;
 
+/// So lange liegt ein zerstörter Panzer als Wrack (Client: `WRECK_TIME` in game.gd).
+pub const WRECK_TIME: f32 = 10.0;
 pub const KIND_BOAT: u8 = 0;
 pub const KIND_TANK: u8 = 1;
 pub const KIND_HELI: u8 = 2;
@@ -104,8 +106,9 @@ const FLAK_VS_SOLDIER: f32 = 0.65;
 /// Panzerbrechende Einschläge wirken auf Soldaten nur aus der Nähe.
 /// Sprengradien (m): Bombe 15 (gear::BOMB_RADIUS) > Panzergranate 6 > Handgranate 5 > Rakete 4,5.
 pub const SHELL_SPLASH: f32 = 6.0;
-/// Kennzeichen für Flakfeuer in `Event::b` von EV_SHOT.
+/// Kennzeichen in `Event::b` von EV_SHOT: 1 Kanone, 2 Flak, 3 Schiffsgeschütz des Kreuzers.
 const SHOT_FLAK: u8 = 2;
+const SHOT_NAVAL: u8 = 3;
 
 pub struct Spec {
     pub hp: f32,
@@ -207,6 +210,8 @@ pub struct Vehicle {
     pub hp: f32,
     pub alive: bool,
     pub respawn_t: f32,
+    /// Ausgebrannter Panzer: Restzeit, in der das Wrack noch liegt, deckt und im Weg steht.
+    pub wreck_t: f32,
     /// Soldaten-IDs; Sitz 0 fährt.
     pub seats: Vec<Option<u8>>,
     pub turret_yaw: f32,
@@ -257,6 +262,7 @@ impl Vehicle {
             vel: V3::default(),
             hp: spec(home.kind).hp,
             alive: true,
+            wreck_t: 0.0,
             respawn_t: 0.0,
             seats: vec![None; spec(home.kind).seats],
             turret_yaw: home.yaw,
@@ -288,6 +294,11 @@ impl Vehicle {
     /// Ob das Fahrzeug über dem Kampfgebiet ist; draußen läuft der Countdown (`outside_t`).
     pub fn in_battle_area(&self, l: &Level) -> bool {
         self.pos.x >= l.xmin && self.pos.x <= l.xmax && self.pos.z >= l.zmin && self.pos.z <= l.zmax
+    }
+
+    /// Steht im Weg und deckt: ein heiles Fahrzeug oder ein Wrack, das noch liegt.
+    pub fn solid(&self) -> bool {
+        self.alive || self.wreck_t > 0.0
     }
 
     pub fn footprint(&self) -> Footprint {
@@ -461,7 +472,7 @@ impl World {
 
     /// Grundrisse aller Fahrzeuge, durch die man nicht läuft, ohne das Fahrzeug `except`.
     pub fn footprints(&self, except: Option<usize>) -> Vec<Footprint> {
-        let solid = |v: &Vehicle| v.alive && !footprint_parts(v.kind).is_empty();
+        let solid = |v: &Vehicle| v.solid() && !footprint_parts(v.kind).is_empty();
         self.vehicles.iter().enumerate().filter(|(k, v)| solid(v) && Some(*k) != except).map(|(_, v)| v.footprint()).collect()
     }
 
@@ -496,6 +507,26 @@ impl World {
     /// Fährt in einem beweglichen Fahrzeug mit; Bots zielen dann auf das Fahrzeug.
     pub fn aboard(&self, s: &Soldier) -> bool {
         s.vehicle.is_some_and(|(k, _)| !fixed_gun(self.vehicles[k].kind))
+    }
+
+    /// Zu welcher Seite ein Fahrzeug gehört: der Besatzung, sonst der Seite seines Startplatzes.
+    pub fn vehicle_side(&self, k: usize) -> u8 {
+        let neutral = self.vehicles[k].kind == KIND_PLANE && self.vehicles[k].home.needs.is_some_and(|g| !self.blue_holds(g));
+        self.vehicle_team(k).unwrap_or(if self.red_holds(k) { TEAM_BOTS } else if neutral { TEAM_NONE } else { TEAM_PLAYERS })
+    }
+
+    /// Hält Blau dieses Ziel ganz? Erobert und nicht gerade unter die Mitte zurückerobert.
+    pub fn blue_holds(&self, goal: usize) -> bool {
+        self.round.done[goal] && (self.round.counter_target != Some(goal) || self.round.progress[goal] >= super::round::NEUTRAL)
+    }
+
+    /// Gehört das Fahrzeug gerade Rot? Fahrzeuge der Bots immer; ein Flugzeug mit Zielbindung, solange Rot
+    /// seinen Stützpunkt ganz hält (Leiste unter der Mitte). Neutral gehört es keinem, erobert den Spielern.
+    pub fn red_holds(&self, k: usize) -> bool {
+        let home = &self.vehicles[k].home;
+        home.defender
+            || (self.vehicles[k].kind == KIND_PLANE
+                && home.needs.is_some_and(|goal| !self.round.done[goal] && self.round.progress[goal] < super::round::NEUTRAL))
     }
 
     pub fn vehicle_team(&self, k: usize) -> Option<u8> {
@@ -570,7 +601,11 @@ impl World {
         {
             return false;
         }
-        if v.home.needs.is_some_and(|goal| !self.round.done[goal]) {
+        let bot = s.bot.is_some();
+        if bot && v.kind == KIND_PLANE && v.home.needs.is_some() && !self.red_holds(k) {
+            return false; // Flugzeuge eines Stützpunkts fliegen Bots nur, solange Rot ihn hält
+        }
+        if !bot && v.home.needs.is_some_and(|goal| !self.blue_holds(goal)) {
             self.event(EV_MESSAGE, id, MSG_LOCKED, pos, pos);
             return false;
         }
@@ -752,6 +787,7 @@ impl World {
         v.alive = false;
         v.hp = 0.0;
         v.respawn_t = if v.kind == KIND_PLANE { 10.0 } else { 20.0 };
+        v.wreck_t = if v.kind == KIND_TANK { WRECK_TIME } else { 0.0 };
     }
 
     pub fn reset_vehicle(&mut self, k: usize) {
@@ -777,6 +813,7 @@ impl World {
         }
         for k in 0..self.vehicles.len() {
             if !self.vehicles[k].alive {
+                self.vehicles[k].wreck_t = (self.vehicles[k].wreck_t - DT).max(0.0);
                 let home = self.vehicles[k].home;
                 let berth_y = if home.kind == KIND_BOAT {
                     self.level.boat_height(home.x, home.z)
@@ -784,13 +821,14 @@ impl World {
                     self.level.height(home.x, home.z)
                 };
                 // Ein Kreuzer braucht seinen Liegeplatz: Kein anderes Fahrzeug darf in Rumpf oder Aufbauten stecken.
+                // Feste Geschütze zählen nicht: Sie bewegen sich nie, und die an Deck gehören zum Schiff.
                 let berth = self.vehicles[k].deck.map(|d| {
                     let a = deck_angle(home.yaw);
                     Deck { x: home.x, z: home.z, cos: a.cos(), sin: a.sin(), active: true, ..self.level.decks[d] }
                 });
                 let blocked = self.vehicles.iter().enumerate().any(|(n, other)| {
                     n != k && other.alive && match berth {
-                        Some(hull) => hull.contains(other.pos.x, other.pos.z, spec(other.kind).radius)
+                        Some(hull) => !fixed_gun(other.kind) && hull.contains(other.pos.x, other.pos.z, spec(other.kind).radius)
                             && other.pos.y > hull.y - CRUISER_DRAFT && other.pos.y < hull.y + 9.0,
                         None => home.restock_secs > 0.0 && (other.pos.x - home.x).hypot(other.pos.z - home.z) < 8.0
                             && (other.pos.y - berth_y).abs() < 5.0,
@@ -847,7 +885,56 @@ impl World {
             self.vehicle_weapon(k);
             self.tank_mg(k);
             self.carry_crew(k);
-            self.return_abandoned(k);
+            if self.deck_carrier(k).is_none() {
+                self.return_abandoned(k);
+            }
+        }
+        self.carry_deck_guns();
+    }
+
+    /// Der Kreuzer, auf dessen Liegeplatz ein festes Geschütz steht: Es gehört zum Schiff.
+    pub fn deck_carrier(&self, k: usize) -> Option<usize> {
+        let gun = &self.vehicles[k];
+        if !fixed_gun(gun.kind) {
+            return None;
+        }
+        self.vehicles.iter().position(|v| v.kind == KIND_CRUISER && v.deck.is_some_and(|d| {
+            let a = deck_angle(v.home.yaw);
+            let home = Deck { x: v.home.x, z: v.home.z, cos: a.cos(), sin: a.sin(), active: true, ..self.level.decks[d] };
+            home.contains(gun.home.x, gun.home.z, 0.0)
+        }))
+    }
+
+    /// Geschütze an Deck fahren und drehen mit ihrem Kreuzer wie der Turm mit dem Panzer;
+    /// sinkt er, gehen sie mit unter und kommen erst mit ihm wieder.
+    fn carry_deck_guns(&mut self) {
+        for k in 0..self.vehicles.len() {
+            let Some(c) = self.deck_carrier(k) else { continue };
+            let ship = &self.vehicles[c];
+            if !ship.alive {
+                if self.vehicles[k].alive {
+                    self.destroy_vehicle(k);
+                }
+                self.vehicles[k].respawn_t = self.vehicles[k].respawn_t.max(1.0);
+                continue;
+            }
+            if !self.vehicles[k].alive {
+                continue;
+            }
+            let turn = ship.yaw - ship.home.yaw;
+            let (s, co) = turn.sin_cos();
+            let y = ship.deck.map_or(ship.pos.y, |d| self.level.decks[d].y);
+            let (sx, sz, home) = (ship.pos.x, ship.pos.z, ship.home);
+            let gun = &mut self.vehicles[k];
+            let (rx, rz) = (gun.home.x - home.x, gun.home.z - home.z);
+            let yaw = gun.home.yaw + turn;
+            if !gun.occupied() {
+                gun.turret_yaw = wrap_angle(gun.turret_yaw + yaw - gun.yaw);
+            }
+            gun.pos = v3(sx + co * rx + s * rz, y, sz - s * rx + co * rz);
+            gun.yaw = yaw;
+            gun.idle_t = 0.0;
+            self.carry_crew(k);
         }
     }
 
@@ -1107,7 +1194,7 @@ impl World {
             let shot = Shot { shooter: captain, team, origin, dir, range: CRUISER_RANGE, damage: CRUISER_SHELL, rewind: 0.0, vehicle_damage: CRUISER_SHELL * SHELL_BASE, kind: Damage::Shell };
             let (target, dist) = self.trace_except(&shot, k);
             let end = origin.add(dir.scale(dist));
-            self.event(EV_SHOT, captain, 1, origin, end);
+            self.event(EV_SHOT, captain, SHOT_NAVAL, origin, end);
             let direct = if let Target::Vehicle(t) = target { Some(t) } else { None };
             if let Some(t) = direct {
                 self.hit_vehicle(t, shot.vehicle_damage, Damage::Shell, captain, end);

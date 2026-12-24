@@ -22,6 +22,8 @@ pub const TICK_RATE: u32 = 30;
 pub const DT: f32 = 1.0 / TICK_RATE as f32;
 pub const TEAM_PLAYERS: u8 = 0;
 pub const TEAM_BOTS: u8 = 1;
+/// Keiner Seite: ein Flugzeug, dessen Stützpunkt gerade neutral ist. Beide Seiten können es beschädigen.
+pub const TEAM_NONE: u8 = 255;
 pub const MAX_HUMANS: usize = 16;
 pub const MAX_BOTS: usize = 48;
 /// Standardverhältnis, damit weitere Menschen die Runde nicht leichter machen.

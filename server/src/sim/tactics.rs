@@ -329,7 +329,7 @@ impl World {
         let v = &self.vehicles[k];
         let ours = match self.vehicle_team(k) {
             Some(team) => team == TEAM_BOTS,
-            None => v.home.defender || v.kind == KIND_FLAK,
+            None => self.red_holds(k) || v.kind == KIND_FLAK,
         };
         ours && v.alive && v.hp < spec(v.kind).hp
     }

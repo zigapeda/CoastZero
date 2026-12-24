@@ -4,6 +4,7 @@ extends Node3D
 
 signal left(reason: String)
 
+const Fighter := preload("res://scripts/fighter.gd")
 const DT := 1.0 / 30.0
 const EYE := 1.6
 ## Darstellungsverzug in Server-Ticks (ca. 100 ms).
@@ -156,6 +157,11 @@ var _was_vehicle := 255
 var _soldiers := {}
 var _vehicles := {}
 var _vehicle_smoke := {}
+## Wrack je Panzer, solange der Server es meldet (Snapshot-Bit „Wrack“).
+var _wreck_of := {}
+## Ausgebrannte Panzerwracks: {node, turret, t, puff}. Nur Kulisse, ohne Kollision.
+var _wrecks: Array[Dictionary] = []
+const WRECK_TIME := 10.0
 ## Letzte Fahrt (m/s) und Drehung (rad/s) jedes Kreuzers, für das Mitfahren an Deck.
 var _ship_motion := {}
 ## Neueste Lage jedes Kreuzers: [Mitte (x, z), Drehung, schwimmt].
@@ -275,6 +281,28 @@ func goal_done(i: int) -> bool:
 	return (latest.done & (1 << i)) != 0
 
 
+## Wem ein Ziel gerade gehört: 1 uns (blau), -1 dem Gegner (rot), 0 keinem. Neutral ist es, solange die
+## Einnahmeleiste zwischen Mitte und voll steht (wie `NEUTRAL` im Server): erobert noch nicht ganz,
+## oder verloren noch nicht ganz.
+func goal_owner(i: int) -> int:
+	var p: float = latest.progress[i] if i < latest.progress.size() else 0.0
+	if goal_done(i):
+		return 1 if p >= 0.5 else 0
+	return 0 if p >= 0.5 else -1
+
+
+## Anstrich eines Fahrzeugs: Flugzeuge mit Zielbindung zeigen den Besitzer ihres Stützpunkts.
+func vehicle_livery(id: int) -> String:
+	if id >= level.vehicle_homes.size():
+		return "ally"
+	var home: Dictionary = level.vehicle_homes[id]
+	if home.bot:
+		return "enemy"
+	if home.needs >= 0:
+		return ["enemy", "neutral", "ally"][goal_owner(home.needs) + 1]
+	return "ally"
+
+
 ## Kann das Ziel gerade eingenommen werden?
 func goal_open(i: int) -> bool:
 	return latest.phase == 0 and not goal_done(i) and (latest.free or i == latest.stage)
@@ -330,6 +358,7 @@ func spawn_points() -> Array[Dictionary]:
 ## Kennung des ersten Ziels: gleich hinter der letzten Basis.
 func first_goal() -> int:
 	return 2 if level.second_base_spots.is_empty() else SECOND_BASE + 1
+
 
 
 func choose_spawn(id: int) -> void:
@@ -431,9 +460,11 @@ func _on_snapshot(s: Dictionary) -> void:
 	while snapshots.size() > 30:
 		snapshots.pop_front()
 	var open := 0
+	var neutral := 0
 	for i in level.objectives.size():
 		open |= int(goal_open(i)) << i
-	view.set_goals(s.done, open)
+		neutral |= int(goal_owner(i) == 0) << i
+	view.set_goals(s.done, open, neutral)
 	if first or new_round:
 		render_tick = s.tick - INTERP_TICKS
 		_smooth = Vector2.ZERO
@@ -627,7 +658,7 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	_feet = moved[1]
 	_vy = moved[2]
 	_chute = _chute and _vy != 0.0
-	var parked: Array = latest.vehicles.values().filter(func(v: Dictionary) -> bool: return LevelData.FOOTPRINTS.has(int(v.type)) and v.alive)
+	var parked: Array = latest.vehicles.values().filter(func(v: Dictionary) -> bool: return LevelData.FOOTPRINTS.has(int(v.type)) and (v.alive or v.wreck))
 	moved = level.push_from_vehicles(parked, moved[0], _feet)
 	_feet = moved[1]
 	return moved[0]
@@ -917,7 +948,11 @@ func _update_soldiers(delta: float) -> void:
 		if ride != null:
 			# Fahrer blicken nach vorn, alle anderen dorthin, wohin sie zielen; das Fahrzeug nimmt sie samt Neigung mit.
 			var aim := 0.0 if b.seat == 0 else (yaw if id == my_id else heading) - ride.rotation.y
-			node.transform = ride.transform * Transform3D(Basis(Vector3.UP, aim), seat_place(kind, b.seat, aim))
+			# Der Rumpf kann im Modell geneigt sein (Jäger am Boden): Die Figur sitzt mit ihm.
+			if kind == 3 and level.plane_model == "jaeger":
+				node.transform = ride.transform * Fighter.pilot((ride.get_node("Body") as Node3D).transform, aim)
+			else:
+				node.transform = ride.transform * Transform3D(Basis(Vector3.UP, aim), seat_place(kind, b.seat, aim))
 			pos = node.position
 		var body: Models.SoldierRig = node.get_node("Body")
 		var lies: bool = b.prone and b.alive
@@ -1011,6 +1046,7 @@ func enemy_vehicle(v: Dictionary) -> bool:
 
 
 func _update_vehicles(delta: float) -> void:
+	_update_wrecks(delta)
 	var br := _bracket()
 	var older: Dictionary = br[0]
 	var newer: Dictionary = br[1]
@@ -1022,8 +1058,18 @@ func _update_vehicles(delta: float) -> void:
 		var b: Dictionary = pair[1]
 		var t: float = pair[2]
 		if not _vehicles.has(id):
-			var node := Models.vehicle(b.type)
+			var node := Models.vehicle(b.type, level.plane_model, vehicle_livery(id))
+			node.set_meta("livery", vehicle_livery(id))
 			add_child(node)
+			_vehicles[id] = node
+		elif b.type == 3 and _vehicles[id].get_meta("livery", "") != vehicle_livery(id):
+			# Stützpunkt hat den Besitzer gewechselt: Flugzeug neu anstreichen.
+			var old: Node3D = _vehicles[id]
+			var node := Models.vehicle(b.type, level.plane_model, vehicle_livery(id))
+			node.set_meta("livery", vehicle_livery(id))
+			add_child(node)
+			node.transform = old.transform
+			old.queue_free()
 			_vehicles[id] = node
 		var node: Node3D = _vehicles[id]
 		node.visible = now.alive and not (_map_open and enemy_vehicle(now))
@@ -1032,6 +1078,8 @@ func _update_vehicles(delta: float) -> void:
 			var span := maxf(1.0, b.tick - a.tick) / 30.0
 			sound.engine(id, b.type, node.position, a.pos.distance_to(b.pos) / span, me.in_vehicle and me.vehicle == id)
 		node.rotation = Vector3(0.0 if b.type >= FLAK else lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), 0.0 if b.type == CRUISER else lerp_angle(a.roll, b.roll, t))
+		if b.type == 1:
+			_sync_wreck(id, node, now.get("wreck", false))
 		if b.type == 0 and view.water != null:  # Das Boot liegt auf der Welle, der Server kennt nur ruhiges Wasser.
 			node.quaternion = Quaternion(Vector3.UP, view.water.slope(node.position.x, node.position.z)) * node.quaternion
 			node.position.y += view.swell(node.position)
@@ -1077,8 +1125,9 @@ func _update_vehicles(delta: float) -> void:
 				# Beide Türme: der vordere absolut, der hintere halbiert relativ zur Gegenrichtung (siehe snapshot.rs).
 				# Den hinteren Turm je Snapshot entschlüsseln, erst dann interpolieren.
 				var rear := func(v: Dictionary) -> float: return v.turret + v.roll * 2.0 + PI
-				var yaws: Array[float] = [now.turret, rear.call(now)] if latest_pose else [lerp_angle(a.turret, b.turret, t), lerp_angle(rear.call(a), rear.call(b), t)]
-				var lifts: Array[float] = [now.pitch, now.pitch2] if latest_pose else [lerpf(a.pitch, b.pitch, t), lerpf(a.pitch2, b.pitch2, t)]
+				# Ungetypt: Ein Wenn-Ausdruck mit Array-Literalen ergibt kein Array[float].
+				var yaws: Array = [now.turret, rear.call(now)] if latest_pose else [lerp_angle(a.turret, b.turret, t), lerp_angle(rear.call(a), rear.call(b), t)]
+				var lifts: Array = [now.pitch, now.pitch2] if latest_pose else [lerpf(a.pitch, b.pitch, t), lerpf(a.pitch2, b.pitch2, t)]
 				for n in 2:
 					var tower: Node3D = body.get_node("Turret" if n == 0 else "Turret2")
 					tower.rotation.y = yaws[n] - node.rotation.y
@@ -1090,6 +1139,10 @@ func _update_vehicles(delta: float) -> void:
 			3:
 				if now.driver != 0:
 					(body.get_node("Prop") as Node3D).rotate_z(delta * 35.0)
+				if level.plane_model == "jaeger":
+					# Am Boden auf dem Spornrad mit hoher Nase, ab gut einem Meter Höhe waagerecht.
+					var above := node.position.y - level.ground(node.position.x, node.position.z)
+					body.transform = Fighter.stance(clampf(1.0 - above / 1.5, 0.0, 1.0))
 
 
 ## Blickrichtung (yaw, pitch) des Insassen auf einem Platz, ohne ihn Vector2.INF.
@@ -1102,6 +1155,81 @@ func _crew_view(older: Dictionary, newer: Dictionary, vehicle: int, seat: int, t
 			var a: Dictionary = older.entities.get(id, e)
 			return Vector2(lerp_angle(a.yaw, e.yaw, t), lerpf(a.pitch, e.pitch, t))
 	return Vector2.INF
+
+
+## Das Wrack folgt dem Bit des Servers: Es erscheint auch für Spieler, die erst später beitreten,
+## und sinkt ein, sobald der Server es entfernt hat.
+func _sync_wreck(id: int, node: Node3D, wreck: bool) -> void:
+	var w: Dictionary = _wreck_of.get(id, {})
+	if wreck and w.is_empty():
+		_wreck_of[id] = _leave_wreck(node)
+	elif not wreck and not w.is_empty():
+		_wreck_of.erase(id)
+		w.t = minf(w.t, 1.5)
+
+
+## Zerstörter Panzer: Kopie des Modells, verkohlt, der Turm fliegt ab und landet daneben.
+## Das Wrack brennt WRECK_TIME Sekunden, sinkt zuletzt ein und verschwindet. Der Server kennt es nicht.
+func _leave_wreck(node: Node3D) -> Dictionary:
+	var wreck := node.duplicate() as Node3D
+	add_child(wreck)
+	wreck.global_transform = node.global_transform
+	wreck.visible = true
+	var burnt := StandardMaterial3D.new()
+	burnt.albedo_color = Color(0.1, 0.095, 0.09)
+	burnt.roughness = 1.0
+	_char(wreck, burnt)
+	var body: Node3D = wreck.get_node("Body")
+	var turret := body.get_node_or_null("Turret") as Node3D
+	if turret != null:
+		var start := turret.global_transform
+		body.remove_child(turret)
+		wreck.add_child(turret)
+		turret.global_transform = start
+		var away := Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)).normalized()
+		var from := turret.position
+		var to := Vector3(from.x, 0.25, from.z) + away * randf_range(2.8, 4.0)
+		var tumble := Vector3(randf_range(0.5, 1.3) * signf(randf() - 0.5), randf_range(-2.0, 2.0), randf_range(0.3, 0.9))
+		var spin := turret.rotation
+		var tw := create_tween()
+		tw.tween_method(func(k: float) -> void:
+			if is_instance_valid(turret):
+				turret.position = from.lerp(to, k) + Vector3.UP * sin(k * PI) * 4.5
+				turret.rotation = spin + tumble * k, 0.0, 1.0, 1.1).set_trans(Tween.TRANS_LINEAR)
+	var rec := {"node": wreck, "turret": turret, "t": WRECK_TIME + 2.0, "puff": 0.0}
+	_wrecks.append(rec)
+	return rec
+
+
+static func _char(n: Node, mat: Material) -> void:
+	if n is MeshInstance3D:
+		(n as MeshInstance3D).material_override = mat
+	for c in n.get_children():
+		_char(c, mat)
+
+
+func _update_wrecks(delta: float) -> void:
+	for w: Dictionary in _wrecks.duplicate():
+		var node: Node3D = w.node
+		w.t -= delta
+		if w.t <= 0.0:
+			node.queue_free()
+			_wrecks.erase(w)
+			continue
+		if w.t < 1.5:
+			node.position.y -= delta * 1.2
+		w.puff -= delta
+		if w.puff > 0.0 or w.t < 1.0:
+			continue
+		var strong: bool = w.t > WRECK_TIME * 0.4
+		w.puff = 0.12 if strong else 0.25
+		var at := node.global_transform * Vector3(randf_range(-0.8, 0.8), 1.4, randf_range(-1.2, 1.2))
+		_burst(at, 1.6 if strong else 1.1, "soot", 2.4, 2.2)
+		if strong:
+			_burst(at, 0.6, "fire", 0.4, 1.6)
+		var turret := w.turret as Node3D
+		if is_instance_valid(turret) and randf() < 0.4:
+			_burst(turret.global_position + Vector3.UP * 0.5, 0.7, "haze", 1.6, 1.4)
 
 
 ## Ab halber Kraft raucht ein Fahrzeug, unter einem Viertel dichter, dunkel und mit Flammen.
@@ -1385,7 +1513,7 @@ func _on_event(e: Dictionary) -> void:
 		EV_SHOT:
 			stats.shots_seen += 1
 			var from: Vector3 = e.from
-			var heavy: bool = e.b == 1
+			var heavy: bool = e.b == 1 or e.b == 3
 			if e.a == my_id and not me.in_vehicle:
 				from = camera.global_transform * (gun.position + Models.muzzle_offset(me.gun if slot == 0 else me.cls, slot))
 				_recoil = 0.12 if me.gun == 1 and slot == 0 else 0.035
@@ -1536,10 +1664,10 @@ func _update_effects(delta: float) -> void:
 			mat.albedo_color.a = fx.alpha * (1.0 - k)
 
 
-## Ziel, das für dieses Fahrzeug noch erobert werden muss, sonst -1.
+## Ziel, das für dieses Fahrzeug noch erobert werden muss, sonst -1. Neutral gesperrt wie im Server (`blue_holds`).
 func vehicle_locked(id: int) -> int:
 	var needs: int = level.vehicle_homes[id].needs
-	return needs if needs >= 0 and not goal_done(needs) else -1
+	return needs if needs >= 0 and goal_owner(needs) != 1 else -1
 
 
 ## Fahrzeug in Einstiegsreichweite (für den Hinweis), sonst -1.

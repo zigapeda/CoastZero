@@ -288,7 +288,9 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	for i in n:
 		var id := b.get_u8()
 		var vkind := b.get_u8()
-		var alive := b.get_u8() != 0
+		var state := b.get_u8()
+		var alive := (state & 1) != 0
+		var wreck := (state & 2) != 0  # Ausgebrannter Panzer: liegt noch, steht im Weg
 		var hp := b.get_u8()
 		var pos := _pos(b)
 		var yaw := _angle(b)
@@ -302,7 +304,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 			pitch = _tilt(b)
 		var roll := _tilt(b)
 		var turret := _angle(b)
-		vehicles[id] = {"type": vkind, "alive": alive, "hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "pitch2": pitch2, "roll": roll, "turret": turret, "driver": 0, "crew": 0, "tick": s.tick}
+		vehicles[id] = {"type": vkind, "alive": alive, "wreck": wreck, "hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "pitch2": pitch2, "roll": roll, "turret": turret, "driver": 0, "crew": 0, "tick": s.tick}
 	s.vehicles = vehicles
 
 	# Bitmaske der belegten Geräteplätze

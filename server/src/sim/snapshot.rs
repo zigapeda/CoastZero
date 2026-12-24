@@ -52,7 +52,7 @@ fn vehicle_record(k: usize, v: &vehicles::Vehicle) -> Vec<u8> {
     let mut w = Writer(Vec::with_capacity(VEHICLE_BYTES));
     w.u8(k as u8);
     w.u8(v.kind);
-    w.u8(v.alive as u8);
+    w.u8(v.alive as u8 | ((!v.alive && v.wreck_t > 0.0) as u8) << 1);
     w.u8((v.hp / vehicles::spec(v.kind).hp * 100.0).ceil().clamp(0.0, 100.0) as u8);
     w.pos(v.pos);
     w.angle(v.yaw);

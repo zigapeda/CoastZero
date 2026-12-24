@@ -979,7 +979,7 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 				Models.box(scenery, Vector3(0.36, 2.5, 0.36), Vector3(c.x + (u if flat else 0.0), floor_y + 1.2, c.z + (0.0 if flat else u)), "steel")
 			Models.box(scenery, Vector3(reach, 0.14, 0.4) if flat else Vector3(0.4, 0.14, reach), Vector3(c.x, hi.y - 0.1, c.z), "steel")
 		PARKED_PLANE:  # Abgestelltes Flugzeug ohne Propeller, Nase nach Osten
-			var plane := Models.vehicle(3)
+			var plane := Models.vehicle(3, level.plane_model, "neutral")  # Wracks gehören keinem
 			plane.get_node("Body/Prop").free()
 			plane.position = Vector3(c.x, floor_y, c.z)
 			plane.rotation.y = -PI / 2.0
@@ -996,9 +996,9 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 
 
 ## Bitmasken der eroberten und der gerade offenen Ziele.
-func set_goals(done: int, open: int) -> void:
+func set_goals(done: int, open: int, neutral := 0) -> void:
 	for i in flags.size():
-		var color := "flag_ours" if done & (1 << i) else "flag_theirs"
+		var color := "flag_neutral" if neutral & (1 << i) else "flag_ours" if done & (1 << i) else "flag_theirs"
 		var cloth: MeshInstance3D = flags[i].cloth
 		cloth.material_override = Models.material(color)
 		var ring: MeshInstance3D = flags[i].ring

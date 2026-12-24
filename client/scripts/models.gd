@@ -7,12 +7,12 @@ const COLORS := {
 	"sand": Color("b59c66"), "grass": Color("5f7040"), "rock": Color("77736b"), "water": Color(0.16, 0.36, 0.48, 0.82),
 	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "plaster": Color("cfc3a8"), "sandbag": Color("927d57"), "linen": Color("a89263"),
 	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
-	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"),
+	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"), "mark": Color("c0261d"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "pane": Color(0.62, 0.82, 0.88, 0.28), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
 	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
 	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "olive": Color("6b7257"), "brass": Color("c29a48"), "burlap": Color("b3945f"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "bush": Color("4a8a24"), "bush_dark": Color("336b19"), "bark": Color("6e5238"), "canvas": Color("5b6440"),
-	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
+	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "flag_neutral": Color("8c8c86"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 
 static var _materials := {}
@@ -599,7 +599,11 @@ static func _cruiser(body: Node3D) -> void:
 			box(gun, Vector3(0.32, 0.32, 5.0), Vector3(side, 0, -2.5), "dark")
 
 
-static func vehicle(kind: int) -> Node3D:
+## `plane_model` wählt für Flugzeuge das Modell der Map ("jaeger", sonst Doppeldecker).
+## `livery`: "ally", "enemy" oder "neutral" (Anstrich der Flugzeuge).
+static func vehicle(kind: int, plane_model := "", livery := "ally") -> Node3D:
+	if kind == 3 and plane_model == "jaeger":
+		return load("res://scripts/fighter.gd").build(livery)
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO, "Body")
 	if kind == 8:
@@ -738,7 +742,7 @@ static func vehicle(kind: int) -> Node3D:
 				cylinder(body, 0.3, 0.14, Vector3(0.9 * side, 0.3, -0.9), "dark", 8).rotation.z = PI / 2.0
 				box(body, Vector3(0.08, 0.7, 0.08), Vector3(0.6 * side, 0.6, -0.9), "dark")
 			box(body, Vector3(2.8, 0.1, 0.8), Vector3(0, 1.2, 2.4), "linen")
-			box(body, Vector3(0.1, 1.1, 0.9), Vector3(0, 1.8, 2.4), "enemy")
+			box(body, Vector3(0.1, 1.1, 0.9), Vector3(0, 1.8, 2.4), {"ally": "ally", "enemy": "enemy"}.get(livery, "olive"))
 			var prop := pivot(body, Vector3(0, 1.1, -2.2), "Prop")
 			box(prop, Vector3(2.1, 0.16, 0.06), Vector3.ZERO, "dark")
 			box(prop, Vector3(0.3, 0.3, 0.2), Vector3.ZERO, "steel")

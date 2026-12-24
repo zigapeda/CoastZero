@@ -33,7 +33,7 @@ pub fn pierce(damage: Damage, kind: u8) -> f32 {
     use vehicles::*;
     match (damage, kind) {
         (Damage::Shell, _) => 1.0,
-        (Damage::Bullet, KIND_TANK) => 0.0,
+        (Damage::Bullet, KIND_TANK | KIND_CRUISER) => 0.0,
         (Damage::Bullet, KIND_PLANE) => 0.25,
         (Damage::Bullet, k) if fixed_gun(k) => 0.375,
         (Damage::Bullet, _) => 1.0,
@@ -136,13 +136,15 @@ impl World {
             }
         }
         for (i, v) in self.vehicles.iter().enumerate() {
-            if !v.alive || open & 1 << i != 0 || own == Some(i) {
+            if !v.solid() || open & 1 << i != 0 || own == Some(i) {
                 continue;
             }
             let hostile = shot.vehicle_damage > 0.0
                 && v.seats.iter().flatten().any(|id| self.index_of(*id).is_some_and(|s| self.soldiers[s].team != shot.team));
             // Rumpf und Aufbauten eines Kreuzers decken immer, auch unbemannt; Schaden nimmt er nur mit Gegnern an Bord.
-            if !hostile && v.kind != vehicles::KIND_CRUISER {
+            // Ein Wrack deckt ebenfalls, nimmt aber keinen Schaden mehr.
+            let hostile = hostile && v.alive;
+            if !hostile && v.kind != vehicles::KIND_CRUISER && v.alive {
                 continue;
             }
             if let Some(t) = v.ray_hit(shot.origin, shot.dir, shot.kind) {
@@ -232,6 +234,10 @@ impl World {
         if !v.alive {
             return;
         }
+        // Eigene Fahrzeuge nehmen auch bei direkten Treffern keinen Schaden, besetzt oder leer.
+        if self.index_of(attacker).is_some_and(|i| self.soldiers[i].team == self.vehicle_side(k)) {
+            return;
+        }
         let dmg = base * pierce(kind, v.kind);
         let shown = dmg.min(v.hp).ceil().clamp(0.0, 255.0) as u8;
         if self.index_of(attacker).is_some_and(|i| self.soldiers[i].human.is_some()) {
@@ -318,7 +324,7 @@ impl World {
             self.damage_soldier(i, dmg, attacker, center, chest);
         }
         for k in 0..self.vehicles.len() {
-            if direct == Some(k) || !self.vehicles[k].alive || self.vehicle_team(k).is_none_or(|t| t == team) {
+            if direct == Some(k) || !self.vehicles[k].alive || self.vehicle_side(k) == team {
                 continue;
             }
             let (min, max) = self.vehicles[k].hit_box();
