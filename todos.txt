@@ -22,4 +22,3 @@
 [ ] wracks auch fuer boote, hubschrauber und flugzeuge (bisher nur panzer)
 [ ] insel in der gegenrichtung: traeger/kreuzer-start und rote jaeger gelten bisher nur vorwaerts, gegenrichtung pruefen
 [ ] eventuell kleines, schnelles beiboot als eigener fahrzeugtyp
-[ ] high-poly-flugzeugmodell vom nutzer einbinden (lizenz klaeren, in blender dezimieren, bis 50k polygone)
