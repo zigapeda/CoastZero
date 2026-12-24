@@ -82,6 +82,8 @@ impl World {
         self.round.peak_humans = self.humans() as u32;
         self.events.clear();
         self.devices.clear();
+        self.level.raise_trees();
+        self.felled.clear();
         for k in 0..self.vehicles.len() {
             self.reset_vehicle(k);
             if k >= self.level.vehicles.len() {

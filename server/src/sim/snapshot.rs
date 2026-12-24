@@ -10,6 +10,8 @@ pub const DEVICE_BYTES: usize = 8;
 const RESERVED_EVENTS: usize = 8;
 /// Änderungen gehen so viele Ticks in Folge mit, damit ein verlorenes Paket nicht auffällt.
 const URGENT_TICKS: u32 = 3;
+/// So viele Bäume beschreibt ein Snapshot; größere Wälder gehen reihum durch.
+const TREE_WINDOW: usize = 64;
 /// Unverändertes wird höchstens so oft aufgefrischt.
 const REFRESH_TICKS: u32 = 8;
 
@@ -125,6 +127,15 @@ impl World {
         // Nächste Runde: Bit 0 Gegenrichtung, darüber der Index in `MAPS`.
         let next = self.next_leg();
         w.u8((next.map as u8) << 1 | next.reversed as u8);
+
+        // Umgefallene Bäume: Nummer des Fensters und ein Bit je Baum darin. Frisch gefallene haben Vorrang.
+        let windows = self.level.trees.len().div_ceil(TREE_WINDOW).max(1);
+        let fresh = self.felled.iter().rev().find(|f| self.tick.wrapping_sub(f.0) < URGENT_TICKS).map(|f| f.1 / TREE_WINDOW);
+        let window = fresh.unwrap_or(self.tick as usize % windows);
+        let down = self.level.trees.iter().skip(window * TREE_WINDOW).take(TREE_WINDOW).enumerate().fold(0u64, |m, (n, t)| m | (t.felled as u64) << n);
+        w.u8(window as u8);
+        w.u32(down as u32);
+        w.u32((down >> 32) as u32);
 
         // Eigenzustand unquantisiert, damit der Client sauber nachrechnen kann.
         w.u32(h.ack_seq);

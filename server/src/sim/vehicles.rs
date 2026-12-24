@@ -3,7 +3,7 @@
 use super::combat::{Damage, Shot, Target, BULLET_BASE, SHELL_BASE};
 use super::*;
 
-/// So lange liegt ein zerstörter Panzer als Wrack (Client: `WRECK_TIME` in game.gd).
+/// So lange liegt ein zerstörtes Fahrzeug als Wrack (Client: `WRECK_TIME` in game.gd).
 pub const WRECK_TIME: f32 = 10.0;
 pub const KIND_BOAT: u8 = 0;
 pub const KIND_TANK: u8 = 1;
@@ -43,6 +43,11 @@ const CRUISER_ARC: f32 = 2.6;
 /// Steuerstand vor der Brücke, an dem man an Bord geht, und Augpunkt über dem Schiff fürs Zielen.
 pub const CRUISER_HELM: V3 = v3(0.0, 0.0, -3.3);
 pub const CRUISER_EYE: f32 = 14.0;
+
+/// Was bleibt nach der Zerstörung als Wrack zurück? Der Kreuzer sinkt samt Deck, Geschütze verschwinden.
+fn leaves_wreck(kind: u8) -> bool {
+    matches!(kind, KIND_BOAT | KIND_TANK | KIND_HELI | KIND_PLANE)
+}
 
 pub fn fixed_gun(kind: u8) -> bool {
     matches!(kind, KIND_FLAK | KIND_CANNON | KIND_AA | KIND_MG)
@@ -129,7 +134,7 @@ pub fn spec(kind: u8) -> Spec {
         KIND_MG => Spec { hp: 300.0, seats: 1, radius: 0.6, height: 1.3, interval: 0.1, damage: 17.0 },
         KIND_FLAK => Spec { hp: 500.0, seats: 1, radius: 1.4, height: 1.8, interval: 0.2, damage: 30.0 },
         KIND_CRUISER => Spec { hp: 4000.0, seats: 1, radius: 2.5, height: 8.5, interval: CRUISER_RELOAD, damage: CRUISER_SHELL },
-        _ => Spec { hp: 700.0, seats: 1, radius: 2.4, height: 2.0, interval: 0.09, damage: 16.0 },
+        _ => Spec { hp: 700.0, seats: 1, radius: 2.4, height: 2.9, interval: 0.09, damage: 16.0 },
     }
 }
 
@@ -189,7 +194,12 @@ fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
         (v3(-0.95, 0.55, 0.45), v3(0.95, 2.05, 1.35)),
         (v3(-0.95, 2.0, -1.9), v3(0.95, 2.25, 1.3)),
     ];
-    const PLANE: [(V3, V3); 1] = [(v3(-0.45, 0.65, -2.1), v3(0.45, 1.55, 2.5))];
+    // Motorhaube, Cockpitwanne, Rumpf dahinter; der Kopf des Piloten sitzt unter Glas.
+    const PLANE: [(V3, V3); 3] = [
+        (v3(-0.8, 0.85, -3.6), v3(0.8, 2.4, -0.2)),
+        (v3(-0.65, 0.95, -0.2), v3(0.65, 2.1, 1.4)),
+        (v3(-0.45, 1.2, 1.4), v3(0.45, 2.3, 3.8)),
+    ];
     match kind {
         KIND_BOAT => &BOAT,
         KIND_HELI => &HELI,
@@ -197,6 +207,26 @@ fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
         _ => &[],
     }
 }
+
+/// So tief liegt ein Bootswrack, wenn andere darüber hinwegfahren.
+const BOAT_SUNK: f32 = 1.2;
+
+/// Trefferfläche des Jägers in Fahrzeugkoordinaten (fighter.gd im Flug): Rumpf vorn und hinten, Tragflächen,
+/// Höhenleitwerk, Seitenflosse. Dünne Flächen sind etwas dicker als gezeichnet.
+const PLANE_PARTS: [(V3, V3); 5] = [
+    (v3(-0.85, 0.85, -3.6), v3(0.85, 2.7, 0.5)),
+    (v3(-0.6, 1.1, 0.5), v3(0.6, 2.6, 3.8)),
+    (v3(-5.15, 0.95, -1.3), v3(5.15, 2.0, 1.2)),
+    (v3(-1.95, 1.5, 2.55), v3(1.95, 2.15, 3.85)),
+    (v3(-0.2, 1.9, 2.45), v3(0.2, 3.3, 3.9)),
+];
+/// Stellen des Jägers, die an Hindernissen zerschellen: Nase, Heck und die Tragflächen, so dicht,
+/// dass auch ein Baumstamm (0,5 m) nicht zwischen zwei Punkten hindurchpasst.
+const PLANE_EDGES: [V3; 14] = [
+    v3(0.0, 1.7, -3.3), v3(0.0, 1.8, 3.3),
+    v3(-4.7, 1.5, -0.1), v3(-4.0, 1.5, -0.1), v3(-3.3, 1.4, -0.1), v3(-2.6, 1.4, -0.1), v3(-1.9, 1.4, -0.1), v3(-1.2, 1.4, -0.1),
+    v3(1.2, 1.4, -0.1), v3(1.9, 1.4, -0.1), v3(2.6, 1.4, -0.1), v3(3.3, 1.4, -0.1), v3(4.0, 1.5, -0.1), v3(4.7, 1.5, -0.1),
+];
 
 pub struct Vehicle {
     pub kind: u8,
@@ -210,7 +240,7 @@ pub struct Vehicle {
     pub hp: f32,
     pub alive: bool,
     pub respawn_t: f32,
-    /// Ausgebrannter Panzer: Restzeit, in der das Wrack noch liegt, deckt und im Weg steht.
+    /// Ausgebranntes Fahrzeug: Restzeit, in der das Wrack noch liegt, deckt und im Weg steht.
     pub wreck_t: f32,
     /// Soldaten-IDs; Sitz 0 fährt.
     pub seats: Vec<Option<u8>>,
@@ -296,6 +326,11 @@ impl Vehicle {
         self.pos.x >= l.xmin && self.pos.x <= l.xmax && self.pos.z >= l.zmin && self.pos.z <= l.zmax
     }
 
+    /// Im Weg für andere Schiffe: heil oder als Wrack noch nicht untergegangen.
+    fn afloat(&self) -> bool {
+        self.alive || (self.wreck_t > 0.0 && self.pos.y > -BOAT_SUNK)
+    }
+
     /// Steht im Weg und deckt: ein heiles Fahrzeug oder ein Wrack, das noch liegt.
     pub fn solid(&self) -> bool {
         self.alive || self.wreck_t > 0.0
@@ -368,6 +403,10 @@ impl Vehicle {
             let tops = crate::level::footprint_parts(KIND_CRUISER).iter().map(|&[cx, cz, hx, hz, y0, y1]| (v3(cx - hx, y0, cz - hz), v3(cx + hx, y1, cz + hz)));
             return std::iter::once(straight).chain(steps).chain(tops).filter_map(|(min, max)| ray_aabb(o, d, min, max)).min_by(f32::total_cmp);
         }
+        if self.kind == KIND_PLANE {
+            let (o, d) = (self.to_local(origin.sub(self.pos)), self.to_local(dir));
+            return PLANE_PARTS.iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp);
+        }
         if !fixed_gun(self.kind) || kind == Damage::Shell {
             let (min, max) = self.hit_box();
             let hull = if kind == Damage::Bullet { self.hull_hit(origin, dir) } else { None };
@@ -378,6 +417,18 @@ impl Vehicle {
         let turn = |v: V3| v3(c * v.x - s * v.z, v.y, s * v.x + c * v.z);
         let (o, d) = (turn(origin.sub(self.pos)), turn(dir));
         gun_parts(self.kind).iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp)
+    }
+
+    /// Stelle des Fahrzeugs, die einer Explosion am nächsten ist.
+    pub fn nearest_point(&self, center: V3) -> V3 {
+        let clamp = |p: V3, min: V3, max: V3| v3(p.x.clamp(min.x, max.x), p.y.clamp(min.y, max.y), p.z.clamp(min.z, max.z));
+        if self.kind == KIND_PLANE {
+            let p = self.to_local(center.sub(self.pos));
+            let near = PLANE_PARTS.iter().map(|(min, max)| clamp(p, *min, *max)).min_by(|a, b| a.sub(p).len().total_cmp(&b.sub(p).len()));
+            return self.pos.add(self.to_world(near.unwrap_or_default()));
+        }
+        let (min, max) = self.hit_box();
+        clamp(center, min, max)
     }
 
     /// Wo eine Kugel an der Bordwand hängen bleibt, statt einen Insassen dahinter zu treffen.
@@ -442,7 +493,7 @@ impl Vehicle {
             (KIND_BOAT, _) => v3(if seat % 2 == 0 { -0.95 } else { 0.95 }, BOAT_BENCH, -0.5 + 0.9 * (seat / 2 - 1) as f32),
             (KIND_HELI, 0) => v3(0.0, 0.55, -1.0),
             (KIND_HELI, _) => v3(if seat == 1 { -0.6 } else { 0.6 }, 0.55, 0.05),
-            (KIND_PLANE, _) => v3(0.0, 0.85, 0.85),
+            (KIND_PLANE, _) => v3(0.0, 1.44, 0.72),
             // Der Kommandant steht geschützt im Brückenhaus.
             (KIND_CRUISER, _) => v3(0.0, 4.6, 1.98),
             _ => v3(0.0, 1.2, 0.0),
@@ -465,9 +516,9 @@ pub fn park(level: &Level) -> Vec<Vehicle> {
 }
 
 impl World {
-    /// Rümpfe aller Boote im Wasser, ohne das Boot `except`.
+    /// Rümpfe aller Boote im Wasser, ohne das Boot `except`; ein Wrack zählt, bis es unter der Oberfläche ist.
     pub fn boats(&self, except: Option<usize>) -> Vec<Boat> {
-        self.vehicles.iter().enumerate().filter(|(k, v)| v.kind == KIND_BOAT && v.alive && Some(*k) != except).map(|(_, v)| v.boat()).collect()
+        self.vehicles.iter().enumerate().filter(|(k, v)| v.kind == KIND_BOAT && v.afloat() && Some(*k) != except).map(|(_, v)| v.boat()).collect()
     }
 
     /// Grundrisse aller Fahrzeuge, durch die man nicht läuft, ohne das Fahrzeug `except`.
@@ -700,6 +751,10 @@ impl World {
             // Hinter dem Geschütz ist der Sandsackring offen.
             candidates.push((v.pos.x + s * r, v.pos.z + c * r));
         }
+        if v.kind == KIND_PLANE && !airborne {
+            // Neben dem Rumpf, in der Lücke zwischen Tragfläche und Leitwerk.
+            candidates.extend([-1.5, 1.5].map(|side| (v.pos.x + c * side + s * 1.85, v.pos.z - s * side + c * 1.85)));
+        }
         for dist in [r, r + 2.0, r + 5.0, r + 9.0] {
             // links, rechts, vorn, hinten
             for (rx, f) in [(-1.0, 0.0), (1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
@@ -784,10 +839,74 @@ impl World {
             self.level.decks[d].active = false;
         }
         let v = &mut self.vehicles[k];
+        // Was fliegt, trudelt mit einem Teil seiner Fahrt weiter.
+        v.vel = match v.kind {
+            KIND_PLANE => dir_from(v.yaw, v.pitch).scale(v.speed * 0.7),
+            KIND_HELI => v.vel,
+            _ => V3::default(),
+        };
+        v.speed = 0.0;
         v.alive = false;
         v.hp = 0.0;
         v.respawn_t = if v.kind == KIND_PLANE { 10.0 } else { 20.0 };
-        v.wreck_t = if v.kind == KIND_TANK { WRECK_TIME } else { 0.0 };
+        v.wreck_t = if leaves_wreck(v.kind) { WRECK_TIME } else { 0.0 };
+    }
+
+    /// Wracks fallen vom Himmel, bleiben an Land liegen und gehen im Wasser unter.
+    fn step_wreck(&mut self, k: usize) {
+        let v = &self.vehicles[k];
+        if v.wreck_t <= 0.0 || v.kind == KIND_TANK {
+            return;
+        }
+        let l = &self.level;
+        let flies = matches!(v.kind, KIND_HELI | KIND_PLANE);
+        // Ein Boot liegt über dem Grund, nicht auf einem Deck; Trümmer aus der Luft bleiben auch auf Dächern liegen.
+        let inside = |x: f32, z: f32| l.blocks.iter().filter(move |b| x + 1.0 > b.min.x && x - 1.0 < b.max.x && z + 1.0 > b.min.z && z - 1.0 < b.max.z);
+        let floor = |x: f32, z: f32| {
+            // Unter Brücken und Schiffen zählt der Grund, sonst spränge ein versunkenes Wrack aufs Deck.
+            let top = l.height(x, z);
+            let ground = if flies && top < v.pos.y + 1.5 { top } else { l.ground(x, z) };
+            inside(x, z).filter(|b| flies && b.max.y <= v.pos.y + 0.5).map(|b| b.max.y).fold(ground, f32::max)
+        };
+        let (mut pos, mut vel, mut pitch, mut roll, mut yaw) = (v.pos, v.vel, v.pitch, v.roll, v.yaw);
+        let (nx, nz) = (pos.x + vel.x * DT, pos.z + vel.z * DT);
+        if flies && inside(nx, nz).any(|b| b.max.y > pos.y + 0.5 && b.min.y < pos.y + 1.5) {
+            (vel.x, vel.z) = (0.0, 0.0); // an einer Wand zerschellt
+        } else {
+            (pos.x, pos.z) = (nx, nz);
+        }
+        let low = floor(pos.x, pos.z);
+        let wet = low < -0.5;
+        let falling = pos.y > low.max(0.0) + 0.01;
+        let mut crashed = false;
+        if flies && falling {
+            vel.y -= GRAVITY * 0.7 * DT;
+            pos.y += vel.y * DT;
+            pitch = approach(pitch, if v.kind == KIND_PLANE { -0.7 } else { -0.25 }, 0.6 * DT);
+            roll = approach(roll, 0.5, 0.5 * DT);
+            yaw = wrap_angle(yaw + if v.kind == KIND_HELI { 2.5 } else { 0.4 } * DT);
+            if pos.y <= low.max(0.0) {
+                crashed = vel.y < -4.0;
+                pos.y = low.max(0.0);
+                vel = V3::default();
+            }
+        } else if wet {
+            // Untergehen, mit einer Seite voran
+            vel = V3::default();
+            pos.y = (pos.y - 0.45 * DT).max(low);
+            roll = approach(roll, 0.45, 0.12 * DT);
+            pitch = approach(pitch, 0.25, 0.3 * DT);
+        } else {
+            vel = V3::default();
+            pos.y = low;
+            pitch = approach(pitch, 0.0, 3.0 * DT);
+            roll = approach(roll, if flies { 0.2 } else { 0.12 }, 1.5 * DT);
+        }
+        let v = &mut self.vehicles[k];
+        (v.pos, v.vel, v.pitch, v.roll, v.yaw) = (pos, vel, pitch, roll, yaw);
+        if crashed {
+            self.event(EV_EXPLOSION, 0, 0, pos, pos);
+        }
     }
 
     pub fn reset_vehicle(&mut self, k: usize) {
@@ -814,6 +933,7 @@ impl World {
         for k in 0..self.vehicles.len() {
             if !self.vehicles[k].alive {
                 self.vehicles[k].wreck_t = (self.vehicles[k].wreck_t - DT).max(0.0);
+                self.step_wreck(k);
                 let home = self.vehicles[k].home;
                 let berth_y = if home.kind == KIND_BOAT {
                     self.level.boat_height(home.x, home.z)
@@ -1036,7 +1156,7 @@ impl World {
         // Landungsboote haben kein Deck: Der Rumpf darf nicht über sie fahren.
         let a = deck_angle(yaw);
         let hull = Deck { x, z, cos: a.cos(), sin: a.sin(), ..l.decks[d] };
-        let boats = self.vehicles.iter().any(|v| v.alive && v.kind == KIND_BOAT && hull.contains(v.pos.x, v.pos.z, spec(KIND_BOAT).radius));
+        let boats = self.vehicles.iter().any(|v| v.kind == KIND_BOAT && v.afloat() && hull.contains(v.pos.x, v.pos.z, spec(v.kind).radius));
         !boats && points.into_iter().all(|(across, along)| {
             let (px, pz) = (x + c * across + s * along, z - s * across + c * along);
             px > l.xmin + 2.0 && px < l.xmax - 2.0 && pz > l.zmin + 2.0 && pz < l.zmax - 2.0
@@ -1242,9 +1362,18 @@ impl World {
         let v = &self.vehicles[k];
         let (gas, steer) = Self::throttle(v.buttons);
         let target = if gas > 0.0 { 8.0 } else if gas < 0.0 { -4.0 } else { 0.0 };
-        let speed = approach(v.speed, target, 9.0 * DT);
+        let mut speed = approach(v.speed, target, 9.0 * DT);
         let yaw = wrap_angle(v.yaw + steer * 1.0 * DT);
         let (dx, dz) = (-yaw.sin() * speed * DT, -yaw.cos() * speed * DT);
+        // Bäume im Weg fallen um und kosten etwas Fahrt.
+        if speed.abs() > 1.0 {
+            for n in self.level.trees_at(v.pos.x + dx, v.pos.z + dz, 2.1) {
+                self.level.fell_tree(n);
+                self.felled.push((self.tick, n));
+                speed *= 0.7;
+            }
+        }
+        let v = &self.vehicles[k];
         let l = &self.level;
         let (mut x, mut z) = l.slide(v.pos.x, v.pos.z, v.pos.y, dx, dz, 2.0);
         x = x.clamp(l.xmin + 2.5, l.xmax - 2.5);
@@ -1359,6 +1488,12 @@ impl World {
         z = z.clamp(l.zmin - edge, l.zmax + edge);
         let mut crash = hard_edge && !airborne && speed > 10.0;
         crash |= l.blocks.iter().any(|b| y < b.max.y && x > b.min.x - 1.0 && x < b.max.x + 1.0 && z > b.min.z - 1.0 && z < b.max.z + 1.0) && speed > 5.0;
+        // Die Tragflächen sind breiter als der Rumpf und bleiben an allem hängen, was in ihre Höhe ragt.
+        if speed > 5.0 {
+            let edges = PLANE_EDGES.map(|p| v3(x, y.max(floor), z).add(v.to_world(p)));
+            crash |= l.blocks.iter().filter(|b| x > b.min.x - 6.0 && x < b.max.x + 6.0 && z > b.min.z - 6.0 && z < b.max.z + 6.0)
+                .any(|b| edges.iter().any(|p| p.y > b.min.y && p.y < b.max.y && p.x > b.min.x - 0.2 && p.x < b.max.x + 0.2 && p.z > b.min.z - 0.2 && p.z < b.max.z + 0.2));
+        }
         if airborne && y <= floor + 0.4 {
             if pitch < -0.3 || !piloted {
                 crash = true;
@@ -1545,7 +1680,7 @@ pub fn muzzle_height(kind: u8) -> f32 {
         KIND_CANNON | KIND_AA => 1.7,
         KIND_MG => 1.25,
         KIND_HELI => 0.4,
-        KIND_PLANE => 1.0,
+        KIND_PLANE => 1.4,
         KIND_FLAK => 0.9,
         _ => BOAT_GUN.y,
     }

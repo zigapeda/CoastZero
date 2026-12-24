@@ -471,6 +471,10 @@ rev botspawn 3 48 -44
 rev botspawn 3 53 -44
 rev botspawn 4 44 20
 rev botspawn 4 62 20
+# MG der Verteidiger hinter vorhandenen Sandsackreihen: Nordkehre, Antennenfeld, Bunkertor
+botvehicle 7 -43 -45.6 180
+botvehicle 7 -0.4 -68 90
+botvehicle 7 45 5.6 0
 # Kulisse aus tools/clutter.py: Felsgruppen und Kistenstapel
 box -58.9 55.3 1.2 1.2 1.1 1
 box -57.65 55.3 1.2 1.2 2.2 1

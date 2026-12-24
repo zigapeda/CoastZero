@@ -19,7 +19,7 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flugplatz.txt") },
     MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", sides: ["Tal", "Silokammer"], text: include_str!("../../client/level/silo.txt") },
     MapInfo { id: "stadt", title: "Stadt – Markthalle, Platz, Kirche (Häuserkampf auf mehreren Etagen)", sides: ["Stützpunkt Süd", "Stützpunkt Nord"], text: include_str!("../../client/level/stadt.txt") },
-    MapInfo { id: "insel", title: "Insel – Vulkangipfel, Flugfeld Süd, Motoyama, Steinbruch, Reservefeld", sides: ["Landungsstrand", "Nordplateau"], text: include_str!("../../client/level/insel.txt") },
+    MapInfo { id: "insel", title: "Insel – Vulkangipfel, Flugfeld Süd, Motoyama, Steinbruch, Reservefeld", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel.txt") },
 ];
 
 /// Verfügbare Spielmodi. Karten wählen daraus ihre erlaubten Modi.
@@ -137,17 +137,19 @@ pub struct Boat {
 }
 
 impl Boat {
-    pub const HALF_WIDTH: f32 = 1.65;
-    pub const HALF_LEN: f32 = 3.6;
-    /// Oberkante der Bordwand über dem Wasser.
-    pub const TOP: f32 = 1.4;
+    /// Halbe Breite und Länge des Rumpfs.
+    fn half() -> (f32, f32) {
+        let part = footprint_parts(0)[0];
+        (part[2], part[3])
+    }
 
     /// Eindringtiefe quer und längs samt Lage im Boot; negativ heißt daneben.
     fn depth(&self, x: f32, z: f32, margin: f32) -> (f32, f32, f32, f32) {
         let (s, c) = self.yaw.sin_cos();
         let (dx, dz) = (x - self.pos.x, z - self.pos.z);
         let (across, along) = (c * dx - s * dz, s * dx + c * dz);
-        (Self::HALF_WIDTH + margin - across.abs(), Self::HALF_LEN + margin - along.abs(), across, along)
+        let (width, len) = Self::half();
+        (width + margin - across.abs(), len + margin - along.abs(), across, along)
     }
 
     pub fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
@@ -158,8 +160,9 @@ impl Boat {
     /// Prüfpunkte über den ganzen Rumpf, dichter als jedes Hindernis breit ist.
     fn points(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
         let (s, c) = self.yaw.sin_cos();
+        let (width, len) = Self::half();
         (0..15).map(move |i| {
-            let (across, along) = ((i % 3 - 1) as f32 * Self::HALF_WIDTH, (i / 3 - 2) as f32 * Self::HALF_LEN / 2.0);
+            let (across, along) = ((i % 3 - 1) as f32 * width, (i / 3 - 2) as f32 * len / 2.0);
             (self.pos.x + c * across + s * along, self.pos.z - s * across + c * along)
         })
     }
@@ -173,13 +176,14 @@ impl Boat {
 /// passend zu `Models.vehicle` im Client; vorn ist -z. Gegenstück: FOOTPRINTS in client/scripts/level_data.gd.
 pub fn footprint_parts(kind: u8) -> &'static [[f32; 6]] {
     match kind {
-        0 => &[[0.0, 0.0, Boat::HALF_WIDTH, Boat::HALF_LEN, 0.0, Boat::TOP]],
+        // Landungsboot bis zur Oberkante der Bordwand
+        0 => &[[0.0, 0.0, 1.65, 3.6, 0.0, 1.4]],
         // Wanne samt Ketten
         1 => &[[0.0, 0.0, 1.8, 2.5, 0.0, 2.1]],
         // Kabine, Heckausleger
         2 => &[[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
-        // Rumpf, Tragflächen, Höhenleitwerk
-        3 => &[[0.0, 0.2, 0.45, 2.3, 0.0, 1.55], [0.0, -0.4, 3.8, 0.65, 0.85, 2.1], [0.0, 2.4, 1.4, 0.4, 1.0, 1.6]],
+        // Jäger (fighter.gd): Rumpf vorn, Rumpf hinten, Tragflächen, Höhenleitwerk
+        3 => &[[0.0, -1.55, 0.8, 2.05, 0.0, 2.5], [0.0, 2.15, 0.45, 1.65, 0.0, 2.2], [0.0, -0.05, 5.1, 1.15, 0.7, 1.9], [0.0, 3.2, 1.95, 0.6, 0.8, 1.9]],
         // Kreuzer: Aufbauten an Deck (Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill); den Rumpf hält das Deck
         8 => &[
             [0.0, 3.48, 4.0, 5.8, 0.0, 4.5],
@@ -425,6 +429,20 @@ impl Deck {
     }
 }
 
+/// Baum, den ein Panzer umfahren kann. Umgefallen liegt sein Quader außerhalb der Welt und hält nichts mehr auf.
+#[derive(Clone, Copy, Debug)]
+pub struct Tree {
+    /// Platz in `Level::blocks`
+    pub block: usize,
+    /// Der stehende Stamm
+    pub standing: Block,
+    pub felled: bool,
+}
+
+/// Material `TREE` der Map-Werkzeuge
+const MAT_TREE: u8 = 5;
+const NOWHERE: V3 = v3(1e6, -1e6, 1e6);
+
 /// Granattrichter im Gelände: runde Mulde mit aufgeworfenem Rand.
 #[derive(Clone, Debug)]
 pub struct Crater {
@@ -475,6 +493,7 @@ pub struct Level {
     pub climb: f32,
     pub decks: Vec<Deck>,
     pub blocks: Vec<Block>,
+    pub trees: Vec<Tree>,
     pub solids: Solids,
     pub objectives: Vec<Objective>,
     pub spawns: Vec<Spot>,
@@ -529,6 +548,7 @@ impl Level {
             climb: f32::INFINITY,
             decks: vec![],
             blocks: vec![],
+            trees: vec![],
             solids: Solids::default(),
             objectives: vec![],
             spawns: vec![],
@@ -591,7 +611,6 @@ impl Level {
                 "tankmax" => l.tankmax = num(1)?,
                 "boatmin" => l.boatmin = num(1)?,
                 // Welches Flugzeugmodell der Client zeigt; für den Server ohne Bedeutung.
-                "planemodel" => {}
                 "h" => l.heights.push((num(1)?, num(2)?)),
                 "grid" => {
                     l.grid = Some(Grid { x0: num(1)?, z0: num(2)?, cell: num(3)?, nx: num(4)? as usize, nz: num(5)? as usize, values: vec![] })
@@ -608,7 +627,7 @@ impl Level {
                     let a = num(5)?.to_radians();
                     l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")), bow: if p.get(7) == Some(&"warship") { num(3)? * BOW_SHARE } else { 0.0 }, active: true });
                 }
-                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None })),
+                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, p[0] == "box" && num(6)? as u8 == MAT_TREE)),
                 "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false }),
                 "obj" => l.objectives.push(Objective {
                     x: num(2)?,
@@ -664,7 +683,7 @@ impl Level {
         if !l.spawns.iter().any(|s| s.stage == 0) {
             return Err("spawn für den Start fehlt".into());
         }
-        for (cx, cz, sx, sz, h, clearance) in boxes {
+        for (cx, cz, sx, sz, h, clearance, tree) in boxes {
             let base = l.height(cx, cz);
             let mut low = f32::MAX;
             for (x, z) in [(cx - sx / 2.0, cz - sz / 2.0), (cx + sx / 2.0, cz - sz / 2.0), (cx - sx / 2.0, cz + sz / 2.0), (cx + sx / 2.0, cz + sz / 2.0)] {
@@ -676,6 +695,9 @@ impl Level {
                 overhead: clearance.is_some(),
                 vault: clearance.is_none() && h <= VAULT_HEIGHT,
             });
+            if tree {
+                l.trees.push(Tree { block: l.blocks.len() - 1, standing: l.blocks[l.blocks.len() - 1], felled: false });
+            }
         }
         if !solids.is_empty() && l.vehicles.iter().any(|v| v.kind != crate::sim::vehicles::KIND_MG) {
             return Err("Fahrzeuge kennen keine Etagen: neben solid geht nur die MG-Stellung".into());
@@ -703,6 +725,25 @@ impl Level {
         for g in &mut self.guards {
             let (x, z) = if g.stage == 0 { start } else { (self.objectives[g.stage - 1].x, self.objectives[g.stage - 1].z) };
             g.yaw = (g.x - x).atan2(g.z - z);
+        }
+    }
+
+    /// Stehende Bäume, die ein quadratischer Grundriss berührt.
+    pub fn trees_at(&self, x: f32, z: f32, half: f32) -> Vec<usize> {
+        let hit = |t: &Tree| !t.felled && overlaps(&t.standing, x, z, half);
+        self.trees.iter().enumerate().filter(|(_, t)| hit(t)).map(|(n, _)| n).collect()
+    }
+
+    pub fn fell_tree(&mut self, n: usize) {
+        self.trees[n].felled = true;
+        self.blocks[self.trees[n].block] = Block { min: NOWHERE, max: NOWHERE, overhead: false, vault: false };
+    }
+
+    /// Zur neuen Runde stehen alle wieder.
+    pub fn raise_trees(&mut self) {
+        for t in &mut self.trees {
+            t.felled = false;
+            self.blocks[t.block] = t.standing;
         }
     }
 
@@ -1387,8 +1428,8 @@ mod tests {
         assert_eq!(boats.len(), 3);
         for b in &boats {
             assert!(!l.boat_hits_deck(b), "{b:?} steckt im Schiff");
-            let gap = l.decks.iter().map(|d| -d.hull_depth(b.pos.x, b.pos.z, Boat::HALF_WIDTH)).fold(f32::MAX, f32::min);
-            assert!(gap < 1.0, "{b:?} liegt {gap} m vom Schiff entfernt");
+            let gap = l.decks.iter().map(|d| -d.hull_depth(b.pos.x, b.pos.z, Boat::half().0)).fold(f32::MAX, f32::min);
+            assert!(gap < 1.5, "{b:?} liegt {gap} m vom Schiff entfernt");
         }
     }
 

@@ -1,6 +1,5 @@
 ## Jäger mit Möwenflügeln als Flugzeugmodell (Fahrzeugart 3), aus runden Netzen statt Quadern.
-## Bisher nur auf Maps mit der Zeile "planemodel jaeger" (Insel); sonst bleibt der Doppeldecker.
-## Die Kollision im Server (level.rs, footprint_parts) ist noch die des Doppeldeckers.
+## Kollision und Trefferfläche im Server: footprint_parts (level.rs), PLANE_PARTS und PLANE_EDGES (sim/vehicles.rs).
 extends RefCounted
 
 const M := preload("res://scripts/models.gd")

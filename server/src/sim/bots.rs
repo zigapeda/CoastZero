@@ -410,7 +410,16 @@ impl World {
             // Die Hälfte geht Sensormeldungen nach, die anderen halten den Posten.
             let hint = if seen.is_none() && id % 2 == 0 && self.cfg.difficulty > 0 { self.sensed(i) } else { None };
             let point = seen.and_then(|f| self.foe_point(f));
+            let wrecked = matches!(self.soldiers[i].bot.as_ref().unwrap().foe, Some(Foe::Vehicle(v)) if !self.vehicles[v].alive);
             let b = self.soldiers[i].bot.as_mut().unwrap();
+            if wrecked {
+                // Am Wrack gibt es nichts zu suchen: zurück auf den Posten.
+                b.foe = None;
+                if matches!(b.mode, Mode::Combat | Mode::Search) {
+                    b.mode = Mode::Return;
+                    b.mode_t = 0.0;
+                }
+            }
             if let (Some(f), Some(p)) = (seen, point) {
                 if b.mode != Mode::Combat {
                     b.mode = Mode::Combat;

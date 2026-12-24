@@ -141,7 +141,7 @@ func paint(c: Control) -> void:
 		if needs >= 0:
 			_text(c, Vector2(mid.x, size.y * 0.72), "%s gesperrt – erst %s %s erobern" % [label, game.level.labels[needs], game.level.objectives[needs].name], 22, Color(1.0, 0.75, 0.65), HORIZONTAL_ALIGNMENT_CENTER)
 		else:
-			_text(c, Vector2(mid.x, size.y * 0.72), ("E – %s bemannen" if s.vehicles[reach].type >= Game.FLAK else "E – %s besteigen") % label, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+			_text(c, Vector2(mid.x, size.y * 0.72), ("E – %s bemannen" if not Game.mobile(s.vehicles[reach].type) else "E – %s besteigen") % label, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	if not me.alive and s.phase == 0:
 		var line := "Warte auf einen Sanitäter – noch %.0f s" % ceilf(me.down)
 		if s.tickets == 0:
@@ -271,7 +271,7 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 		elif me.alive:
 			_loadout(c, size, me)
 		return
-	if v.type >= Game.CANNON and v.type != Game.CRUISER:
+	if v.type >= Game.CANNON and v.type != Game.CRUISER and not Game.mobile(v.type):
 		_text(c, Vector2(size.x - 16, y - 26), "%s · Zustand %d %%" % [Game.VEHICLE_NAMES[v.type], v.hp], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 		_text(c, Vector2(size.x - 16, y), "Maus zielen · Links feuern · E verlassen", 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 		return
@@ -368,7 +368,7 @@ func _map_allies(c: Control, s: Dictionary) -> void:
 func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 	for id: int in s.vehicles:
 		var v: Dictionary = s.vehicles[id]
-		if v.alive and v.type < Game.FLAK and not game.enemy_vehicle(v):
+		if v.alive and Game.mobile(v.type) and not game.enemy_vehicle(v):
 			var p := _screen(c, v.pos)
 			c.draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color(0.85, 0.9, 0.8))
 			_text(c, p + Vector2(0, 18), Game.VEHICLE_NAMES[v.type], 12, Color(0.85, 0.9, 0.8), HORIZONTAL_ALIGNMENT_CENTER)

@@ -232,6 +232,9 @@ for (const [x, z] of [[-9, 71], [-6, 71], [-3, 71], [0, 71], [3, 71], [6, 71], [
     [[44, 20], [62, 20]],
 ].forEach((spots, k) => spots.forEach(([x, z]) => lines.push(`rev botspawn ${k} ${x} ${z}`)));
 
+lines.push('# MG der Verteidiger hinter vorhandenen Sandsackreihen: Nordkehre, Antennenfeld, Bunkertor');
+for (const [x, z, yaw] of [[-43, -45.6, 180], [-0.4, -68, 90], [45, 5.6, 0]]) lines.push(`botvehicle 7 ${x} ${z} ${yaw}`);
+
 writeFileSync(new URL('../client/level/silo.txt', import.meta.url), lines.join('\n') + '\n');
 // Begehbare Gebäude, Kulisse und Büsche wie auf der Insel (tools/rooms.py, clutter.py, bushes.py, nur Python-Standardbibliothek)
 for (const tool of ['rooms.py', 'clutter.py', 'bushes.py']) {
