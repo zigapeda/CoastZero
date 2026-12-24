@@ -43,12 +43,12 @@ static func executable_path(temp: String) -> String:
 
 
 static func _unpack(packed: String, temp: String) -> String:
-	# Fester Pfad pro Server-Version, damit Firewall-Freigaben wiederverwendbar sind.
+	# Immer derselbe Pfad: Die Windows-Firewall merkt sich Freigaben pro Pfad, auch über Updates hinweg.
 	var digest := FileAccess.get_sha256(packed)
 	if digest.is_empty():
 		return ""
 	var windows := OS.get_name() == "Windows"
-	var path := "user://coastzero-server-" + digest + (".exe" if windows else "")
+	var path := "user://cz-server" + (".exe" if windows else "")
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != digest:
 		var file := FileAccess.open(temp, FileAccess.WRITE)
 		if file == null:
@@ -60,10 +60,18 @@ static func _unpack(packed: String, temp: String) -> String:
 			DirAccess.remove_absolute(temp)
 			if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != digest:
 				return ""
+		_remove_versioned()
 	if not windows and FileAccess.set_unix_permissions(
 			path, FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER | FileAccess.UNIX_EXECUTE_OWNER) != OK:
 		return ""
 	return ProjectSettings.globalize_path(path)
+
+
+## Räumt Serverdateien älterer Clients weg, die die Prüfsumme im Namen trugen.
+static func _remove_versioned() -> void:
+	for name in DirAccess.get_files_at("user://"):
+		if name.begins_with("coastzero-server-"):
+			DirAccess.remove_absolute("user://" + name)
 
 
 static func _executable() -> String:

@@ -29,8 +29,10 @@ const VEHICLE_RADIUS := [2.4, 2.3, 2.2, 2.4, 1.4, 1.5, 1.5, 0.6, 2.5]
 const CRUISER_HELM := Vector3(0, 0, -3.3)
 const CRUISER_EYE := 14.0
 const CRUISER_RELOAD := 6.0
-const VEHICLE_CAM := [11.0, 10.0, 12.0, 14.0, 3.2, 0.0, 0.0, 0.0, 0.0]
+const VEHICLE_CAM := [11.0, 10.0, 12.0, 14.0]
 const MUZZLE_HEIGHT := [1.6, 2.2, 0.4, 1.4, 0.9, 1.7, 1.7, 1.25, CRUISER_EYE]
+## Kamera schräg hinter dem Richtschützen: (rechts, hoch, zurück). Rechts vorbei, damit er das Fadenkreuz nie verdeckt.
+const GUNNER_CAM := {FLAK: Vector3(0.9, 2.7, 4.2), CANNON: Vector3(1.0, 3.0, 4.6), AA: Vector3(1.0, 3.0, 4.6), MG: Vector3(0.75, 2.0, 2.7)}
 
 const EV_SHOT := 1
 const EV_HIT := 2
@@ -72,6 +74,9 @@ var net := Net.new()
 var level: LevelData
 var view: LevelView
 var camera: Camera3D
+## Entfernung, in der das Fadenkreuz eines Fahrzeugs auf der Schusslinie liegt.
+const AIM_RANGE := 60.0
+var aim_range := AIM_RANGE
 var hud: Hud
 var gun: Node3D
 
@@ -937,7 +942,7 @@ func _update_soldiers(delta: float) -> void:
 	var gunners := {}
 	for v: Dictionary in newer.vehicles.values():
 		if v.alive and not mobile(v.type) and v.type != CRUISER and v.driver != 0:
-			gunners[v.driver] = true
+			gunners[v.driver] = v
 	for id: int in newer.entities:
 		var b: Dictionary = newer.entities[id]
 		var a: Dictionary = older.entities.get(id, b)
@@ -976,7 +981,10 @@ func _update_soldiers(delta: float) -> void:
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
 		# Von oben sind nur aufgeklärte Gegner zu sehen.
-		node.visible = (ride != null or id != my_id and (not b.seated or gunner)) and not (_map_open and b.bot and not b.spotted)
+		var shown: bool = ride != null or gunner or not b.seated
+		if id == my_id:  # Sich selbst sieht man, sobald die Kamera außerhalb der Figur steht.
+			shown = not me.alive or me.in_vehicle and (ride != null or gunner)
+		node.visible = shown and not (_map_open and b.bot and not b.spotted)
 		node.position = pos + Vector3(0, view.swell(pos) if swims else 0.0, 0)
 		var heading := lerp_angle(a.yaw, b.yaw, t)
 		node.rotation = Vector3(0, heading, 0)
@@ -989,6 +997,13 @@ func _update_soldiers(delta: float) -> void:
 			else:
 				node.transform = ride.transform * Transform3D(Basis(Vector3.UP, aim), seat_place(kind, b.seat, aim))
 			pos = node.position
+		elif gunner and _vehicles.has(b.vehicle):
+			# Der Schütze steht fest hinter dem gezeichneten Geschütz und schwenkt mit ihm.
+			var mount: Node3D = _vehicles[b.vehicle]
+			var facing := mount.rotation.y + (mount.get_node("Body/Turret") as Node3D).rotation.y
+			pos = mount.position + _seat_offset({"type": gunners[id].type, "turret": facing}, 0, facing)
+			node.position = pos
+			node.rotation.y = facing
 		var body: Models.SoldierRig = node.get_node("Body")
 		var lies: bool = b.prone and b.alive
 		body.rotation.x = _slope_under(pos, node.rotation.y) if lies else 0.0 if b.alive else PI / 2.0
@@ -1385,6 +1400,47 @@ func reach_from(v: Dictionary, at: Vector2) -> float:
 	return Vector2(v.pos.x - at.x, v.pos.z - at.y).length() - float(VEHICLE_RADIUS[v.type])
 
 
+## So weit vor der Mündung liegt das Fadenkreuz. Die Kamera steht neben dem Geschütz, auf nahe
+## Ziele zeigt es deshalb nur richtig, wenn es in deren Entfernung liegt.
+func _find_aim_range() -> float:
+	var nearest := AIM_RANGE
+	var hit := false
+	var ray := aim_ray()
+	var targets: Array = []
+	for e: Dictionary in latest.entities.values():
+		if e.bot and e.alive and not e.seated:
+			targets.append([e.pos + Vector3(0, 0.9, 0), 1.3])
+	for id: int in latest.vehicles:
+		var v: Dictionary = latest.vehicles[id]
+		if v.alive and enemy_vehicle(v):
+			targets.append([v.pos + Vector3(0, 1.2, 0), VEHICLE_RADIUS[v.type] + 1.0])
+	for target: Array in targets:
+		var way: Vector3 = target[0] - ray[0]
+		var along: float = way.dot(ray[1])
+		if along > 2.0 and (along < nearest or not hit) and way.distance_to(ray[1] * along) < target[1]:
+			nearest = along
+			hit = true
+	return nearest
+
+
+## Hinter dem Richtschützen; vor Wänden und Gelände rückt die Kamera näher heran.
+func _gunner_camera(center: Vector3, kind: int) -> void:
+	var offset: Vector3 = GUNNER_CAM[kind]
+	var top := center + Vector3(0, offset.y, 0)
+	camera.position = _clear_spot(top, top + Basis(Vector3.UP, yaw) * Vector3(offset.x, 0, offset.z))
+	camera.rotation = Vector3(pitch, yaw, 0)
+
+
+## Der Punkt am weitesten auf dem Weg von `from` nach `to`, vor dem weder Wand noch Gelände liegt.
+func _clear_spot(from: Vector3, to: Vector3) -> Vector3:
+	var margin := (to - from).normalized() * 0.25
+	for i in range(10, 0, -1):
+		var at := from.lerp(to, i / 10.0)
+		if at.y > level.height(at.x, at.z) + 0.3 and level.line_of_sight(from, at + margin):
+			return at
+	return from
+
+
 ## Steuert die eigene Figur gerade ein Flugzeug?
 func flying() -> bool:
 	return my_vehicle().get("type", -1) == 3
@@ -1401,7 +1457,8 @@ func _plane_camera(delta: float) -> void:
 	_plane_look = Vector2(lerp_angle(_plane_look.x, plane.rotation.x, turn), lerp_angle(_plane_look.y, heading, turn)) if turn < 1.0 else Vector2(plane.rotation.x, heading)
 	var at := plane.position + Basis.from_euler(Vector3(_plane_look.x, _plane_look.y, 0)) * PLANE_CAM
 	at.y = maxf(at.y, maxf(level.height(at.x, at.z), 0.0) + 2.0)
-	camera.position = at
+	# Im Hangar darf sie nicht in der Wand stecken.
+	camera.position = _clear_spot(plane.position + Vector3(0, 2.6, 0), at)
 	camera.rotation = Vector3(_plane_look.x + PLANE_TILT, _plane_look.y, 0)
 
 
@@ -1462,13 +1519,6 @@ func _update_camera(delta: float) -> void:
 		_plane_look = Vector2.INF
 	if flying() and _vehicles.has(me.vehicle):
 		_plane_camera(delta)
-	elif v.get("type", -1) == FLAK:
-		# Richtschütze: dicht hinter dem Geschütz, nach oben frei schwenkbar.
-		var center := vehicle_position(me.vehicle)
-		if center == Vector3.INF:
-			center = v.pos
-		camera.position = center + Vector3(0, 1.9, 0) - dir_from(yaw, 0.0) * float(VEHICLE_CAM[FLAK])
-		camera.rotation = Vector3(pitch, yaw, 0)
 	elif not v.is_empty():
 		var center := vehicle_position(me.vehicle)
 		if center == Vector3.INF:
@@ -1479,18 +1529,19 @@ func _update_camera(delta: float) -> void:
 			pitch = clampf(pitch, -0.6, 0.3)
 			camera.position = center + Vector3(0, CRUISER_EYE, 0) - dir_from(yaw, pitch) * 34.0
 			camera.rotation = Vector3(pitch, yaw, 0)
-		elif v.type == MG:
-			# Über das Gehäuse hinweg; die Kamera kippt mit dem MG.
-			pitch = clampf(pitch, MG_ARC.x, MG_ARC.y)
-			camera.position = center + Vector3(0, MUZZLE_HEIGHT[MG], 0) + Basis.from_euler(Vector3(pitch, yaw, 0)) * Vector3(0, 0.34, 0.8)
-		elif v.type >= CANNON:
-			camera.position = center + Vector3(0, 2.2, 0)
+			aim_range = AIM_RANGE
+		elif not mobile(v.type):
+			if v.type == MG:
+				pitch = clampf(pitch, MG_ARC.x, MG_ARC.y)
+			_gunner_camera(center, v.type)
+			aim_range = 1.0 / lerpf(1.0 / aim_range, 1.0 / _find_aim_range(), minf(1.0, delta * 15.0))
 		else:
 			var dir := dir_from(yaw, pitch)
 			var at: Vector3 = center + Vector3(0, 3.6, 0) - dir * float(VEHICLE_CAM[v.type])
 			at.y = maxf(at.y, maxf(level.height(at.x, at.z), view.swell(at)) + 1.0)
 			camera.position = at
-		camera.rotation = Vector3(pitch, yaw, 0)
+			camera.rotation = Vector3(pitch, yaw, 0)
+			aim_range = AIM_RANGE
 	elif me.alive:
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth
 		var feet := lerpf(_prev_feet, _feet, Engine.get_physics_interpolation_fraction())

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|wechsel|baeume|all]
+# Aufruf: tools/e2e.sh [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|wechsel|baeume|selbst|all]
 #         sowie [hafen|oelfeld|polar|staudamm|dschungel], jeweils auch mit angehängtem "back"
 #            Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
@@ -137,6 +137,13 @@ run() {
 		start_server death --bots 14 --difficulty 2
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=death >"$OUT/death.log" 2>&1 || status=1
 		stop_server; show "$OUT/death.log" ;;
+	selbst)
+		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
+		for map in coast flugplatz insel stadt; do
+			start_server selbst --map "$map" --bots 0
+			godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=self >"$OUT/selbst-$map.log" 2>&1 || status=1
+			stop_server; show "$OUT/selbst-$map.log"
+		done ;;
 	defeat)
 		start_server defeat --bots 14 --difficulty 2 --tickets 0
 		client defeat-a defeat rifle Anna || status=1
@@ -163,7 +170,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run wechsel; run baeume ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run wechsel; run baeume; run selbst ;;
 *) run "$1" ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

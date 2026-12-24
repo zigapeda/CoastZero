@@ -14,7 +14,7 @@
 [x] sichtbare insassen
 [x] stege muessen raus neben den schiffen
 [x] waffenwechsel mit toten + begrenzte munition, sprich wenn leer muss ich tauschen?
-[ ] server immer neben spieldateien, damit die windows firewall cool ist?
+[x] server immer neben spieldateien, damit die windows firewall cool ist?
 [x] update fortschritt, prozentzahl, fortschritsbalken, egal, irgendwas
 [ ] server passwort, server admin passwort, server administration ueber client
 [x] baeume mit panzern umfahren: umgefallener baum liegt als stamm, ohne kollision fuer spieler, fahrzeuge und schuesse; zur neuen runde stehen alle wieder
