@@ -16,6 +16,8 @@ const BOT_SPEED: f32 = 3.6;
 const BOT_RUN: f32 = 4.8;
 /// So lange bleibt ein Bot ohne Gegner an einem festen Geschütz.
 const GUN_STINT: f32 = 35.0;
+/// So lange bleibt ein Bot ohne Gegner im Panzer, wenn es nur wenige Bots gibt.
+const TANK_STINT: f32 = 30.0;
 /// Näher an den Gegner rückt niemand vor.
 const ADVANCE_MIN: f32 = 9.0;
 /// Jäger der Bots: Reisehöhe über Grund und Suchradius für Ziele.
@@ -620,9 +622,12 @@ impl World {
         // Am Geschütz wird abgelöst: Wer lange niemanden sieht, zieht weiter.
         let relieved = b.goal_t > GUN_STINT && matches!(b.goal, Goal::Vehicle(_));
         let abandon = b.stuck_t > 5.0 || (fixed_gun(kind) && target.is_none() && (distance > GUN_USEFUL || relieved));
-        if abandon && self.exit_vehicle(i) {
+        // Sind nur wenige da, geht es nach einer ruhigen Zeit im Panzer wieder zu Fuß weiter.
+        let stroll = kind == KIND_TANK && target.is_none() && b.goal_t > TANK_STINT && self.short_handed()
+            && !self.threatened(stage) && self.raid_target().is_none();
+        if (abandon || stroll) && self.exit_vehicle(i) {
             let b = self.soldiers[i].bot.as_mut().unwrap();
-            b.vehicle_retry = if fixed_gun(kind) { 40.0 } else { 18.0 };
+            b.vehicle_retry = if stroll { 60.0 } else if fixed_gun(kind) { 40.0 } else { 18.0 };
             b.mode = Mode::Move;
             self.go_home(i);
             return;

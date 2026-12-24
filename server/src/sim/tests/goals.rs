@@ -271,3 +271,67 @@ fn several_squads_attack_and_a_lone_survivor_does_not_stop_the_next() {
         assert!(seen.len() >= 6, "{back}: nur {} Trupps in drei Minuten", seen.len());
     }
 }
+
+/// Auch ein bis drei Bots patrouillieren, verteidigen und erobern zurück, auf jeder Map.
+#[test]
+fn even_a_single_bot_does_every_job() {
+    let runs: Vec<(usize, bool, usize)> = (0..MAPS.len()).flat_map(|m| [false, true].into_iter().flat_map(move |b| [1, 2, 3].map(|n| (m, b, n)))).collect();
+    std::thread::scope(|s| {
+        for (map, back, bots) in runs {
+            s.spawn(move || {
+                let id = MAPS[map].id;
+                let start = || {
+                    let mut w = world(Config { bots, difficulty: PRACTICE, rotation: on(id, back), ..Config::default() });
+                    let p = Pilot::join(&mut w, "A", Class::Rifle);
+                    (w, p)
+                };
+                // Ruhe: jeder wechselt zu Fuß die Posten.
+                let (mut w, mut p) = start();
+                let mut posts: Vec<std::collections::HashSet<usize>> = vec![Default::default(); w.soldiers.len()];
+                let mut foot = 0;
+                for _ in 0..30 * 180 {
+                    p.run(&mut w, 1);
+                    for i in 0..w.soldiers.len() {
+                        if let (Some(b), None) = (&w.soldiers[i].bot, w.soldiers[i].vehicle) {
+                            foot += 1;
+                            if b.mode == Mode::Guard {
+                                posts[i].insert(b.spot.0);
+                            }
+                        }
+                    }
+                }
+                let most = posts.iter().map(|p| p.len()).max().unwrap();
+                println!("{id} {back} {bots}: Posten {:?}, zu Fuß {}%", posts.iter().map(|p| p.len()).collect::<Vec<_>>(), foot / (54 * bots));
+                assert!(most >= 3, "{id} {back} {bots}: keine Patrouille");
+                // Angriff: jemand wird gerufen.
+                w.round.progress[0] = 0.3;
+                stand_on_objective(&mut w, &mut p, 0);
+                let mut called = false;
+                for _ in 0..30 * 20 {
+                    p.run(&mut w, 1);
+                    let o = &w.level.objectives[0];
+                    called |= !squad(&w, Goal::Defend(0)).is_empty()
+                        || w.soldiers.iter().any(|s| s.bot.is_some() && s.vehicle.is_some() && (s.pos.x - o.x).hypot(s.pos.z - o.z) < o.radius);
+                }
+                assert!(called, "{id} {back} {bots}: niemand verteidigt");
+                // Verlust: das Ziel wird zurückerobert.
+                if w.level.counterattacks {
+                    let (mut w, mut p) = start();
+                    first_objective_lost(&mut w);
+                    // Alle sind bei der Einnahme gefallen und kommen von hinten.
+                    for i in 0..w.soldiers.len() {
+                        if w.soldiers[i].bot.is_some() {
+                            w.kill(i, 0);
+                        }
+                    }
+                    let taken = (0..240).find(|_| {
+                        p.run(&mut w, 30);
+                        !w.round.done[0]
+                    });
+                    println!("{id} {back} {bots}: zurückerobert nach {taken:?} s");
+                    assert!(taken.is_some(), "{id} {back} {bots}: nicht zurückerobert");
+                }
+            });
+        }
+    });
+}

@@ -34,6 +34,8 @@ Kein Account, keine Cloud, Beitritt per LAN-IP.
   führt zum nächsten Auftrag. Rückeroberung in Trupps zu dritt: sammeln, dann gemeinsam stürmen.
   Trupps entstehen aus Bots, die nach Fußweg nahe beieinander sind (Treppen zählen mit), treffen sich
   vor dem Abmarsch und warten aufeinander. Je sechs Bots greift ein Trupp an, höchstens sechs zugleich.
+  Unter vier Bots macht jeder alles: Niemand bleibt an der Flak oder dauerhaft im Panzer, und ein
+  einzelner Bot stürmt allein.
   Verteidiger kommen nach Zahl der Angreifer, nicht alle. Dummys (0) bleiben auf Posten.
 - Navigation: A* auf 2-m-Gitter, Pfade gecacht, höchstens wenige A*-Läufe pro Tick.
   Wahrnehmung gestaffelt mit ca. 5 Hz.

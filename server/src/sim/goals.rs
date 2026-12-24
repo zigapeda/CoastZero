@@ -36,6 +36,8 @@ const WAVE_PAUSE: f32 = 8.0;
 const RAID_LEAD: f32 = 4.0;
 /// So weit entfernte Verteidiger anderer Ziele kommen zu Hilfe.
 const RELIEF_RANGE: f32 = 90.0;
+/// Darunter macht jeder Bot alles.
+const FEW_BOTS: usize = 4;
 const VEHICLE_RANGE: f32 = 56.0;
 const GUN_RANGE: f32 = 24.0;
 /// Weiter vom Ziel entfernt lohnt ein festes Geschütz nicht.
@@ -202,9 +204,14 @@ impl World {
         s.bot.is_some() && s.alive && s.vehicle.is_none() && !s.chute
     }
 
-    /// Flakschützen bleiben in Reichweite ihres Geschützes.
+    /// So wenige Bots, dass jeder alles machen muss: Niemand ist fest an ein Geschütz oder Fahrzeug gebunden.
+    pub fn short_handed(&self) -> bool {
+        self.target_bots() < FEW_BOTS
+    }
+
+    /// Flakschützen bleiben in Reichweite ihres Geschützes, solange genug andere da sind.
     fn flak_crew(&self, i: usize) -> bool {
-        self.mans_flak(self.level.guards[self.brain(i).guard])
+        !self.short_handed() && self.mans_flak(self.level.guards[self.brain(i).guard])
     }
 
     fn vehicle_free(&self, k: usize) -> bool {
@@ -435,7 +442,7 @@ impl World {
         for gun in [false, true] {
             for k in 0..self.level.vehicles.len() {
                 let kind = self.vehicles[k].kind;
-                let wanted = if gun { fixed_gun(kind) } else { matches!(kind, KIND_TANK | KIND_HELI | KIND_PLANE) };
+                let wanted = if gun { fixed_gun(kind) } else { kind == KIND_TANK || matches!(kind, KIND_HELI | KIND_PLANE) && total >= TEAM };
                 if room[gun as usize] == 0 || !wanted || taken.contains(&k) || !self.vehicle_free(k) {
                     continue;
                 }
