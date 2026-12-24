@@ -3,6 +3,8 @@
 use super::combat::{Damage, Shot, Target, BULLET_BASE, SHELL_BASE};
 use super::*;
 
+/// So lange liegt ein zerstörtes Fahrzeug als Wrack (Client: `WRECK_TIME` in game.gd).
+pub const WRECK_TIME: f32 = 10.0;
 pub const KIND_BOAT: u8 = 0;
 pub const KIND_TANK: u8 = 1;
 pub const KIND_HELI: u8 = 2;
@@ -13,6 +15,39 @@ pub const KIND_CANNON: u8 = 5;
 pub const KIND_AA: u8 = 6;
 /// Schweres MG auf Dreibein hinter Sandsäcken; das einzige Geschütz auf Maps mit Etagen.
 pub const KIND_MG: u8 = 7;
+/// Kreuzer: fährt mit seinem begehbaren Deck (`deck … warship`), zwei Geschütztürme zielen gemeinsam aufs Fadenkreuz.
+pub const KIND_CRUISER: u8 = 8;
+
+/// Maße und Fahrwerte des Kreuzers; alle Kreuzer sind gleich groß (58 × 16 m), wie die Aufbauten im Client.
+pub const CRUISER_HALF_LEN: f32 = 29.0;
+pub const CRUISER_HALF_WIDTH: f32 = 8.0;
+const CRUISER_MAX: f32 = 7.0;
+const CRUISER_REVERSE: f32 = 2.5;
+const CRUISER_ACCEL: f32 = 0.8;
+const CRUISER_TURN: f32 = 0.14;
+/// So tief muss das Wasser unter dem ganzen Rumpf sein.
+const CRUISER_DRAFT: f32 = 5.5;
+/// Nachladen beider Türme nach einer Salve.
+pub const CRUISER_RELOAD: f32 = 6.0;
+const CRUISER_SHELL: f32 = 200.0;
+const CRUISER_SPLASH: f32 = 8.0;
+const CRUISER_RANGE: f32 = 500.0;
+const CRUISER_TURRET_TURN: f32 = 0.5;
+/// Drehpunkte der Türme längs (vorn negativ, in Fahrzeugkoordinaten +z hinten) und Höhe der Rohre über Deck.
+pub const CRUISER_TURRETS: [f32; 2] = [-16.0, 18.56];
+/// Erhöhung der Rohre (rad), unten und oben.
+pub const CRUISER_PITCH: (f32, f32) = (-0.05, 0.6);
+const CRUISER_GUN_Y: f32 = 1.3;
+/// Kein Turm schießt durch die eigenen Aufbauten: so weit (rad) darf er sich aus seiner Richtung drehen.
+const CRUISER_ARC: f32 = 2.6;
+/// Steuerstand vor der Brücke, an dem man an Bord geht, und Augpunkt über dem Schiff fürs Zielen.
+pub const CRUISER_HELM: V3 = v3(0.0, 0.0, -3.3);
+pub const CRUISER_EYE: f32 = 14.0;
+
+/// Was bleibt nach der Zerstörung als Wrack zurück? Der Kreuzer sinkt samt Deck, Geschütze verschwinden.
+fn leaves_wreck(kind: u8) -> bool {
+    matches!(kind, KIND_BOAT | KIND_TANK | KIND_HELI | KIND_PLANE)
+}
 
 pub fn fixed_gun(kind: u8) -> bool {
     matches!(kind, KIND_FLAK | KIND_CANNON | KIND_AA | KIND_MG)
@@ -21,6 +56,11 @@ pub fn fixed_gun(kind: u8) -> bool {
 /// So viel Höhenunterschied ist beim Einsteigen erlaubt; ans MG kommt niemand durch die Decke.
 fn reach_height(kind: u8) -> f32 {
     if kind == KIND_MG { 1.5 } else { 3.5 }
+}
+
+/// Richtung des Kreuzerdecks (Winkel der Längsachse zum Bug) zu einem Fahrzeug-Gierwinkel.
+pub fn deck_angle(yaw: f32) -> f32 {
+    -yaw - std::f32::consts::FRAC_PI_2
 }
 
 /// Im Panzer sitzt man geschützt, in Boot, Hubschrauber und Flugzeug offen und treffbar.
@@ -71,8 +111,9 @@ const FLAK_VS_SOLDIER: f32 = 0.65;
 /// Panzerbrechende Einschläge wirken auf Soldaten nur aus der Nähe.
 /// Sprengradien (m): Bombe 15 (gear::BOMB_RADIUS) > Panzergranate 6 > Handgranate 5 > Rakete 4,5.
 pub const SHELL_SPLASH: f32 = 6.0;
-/// Kennzeichen für Flakfeuer in `Event::b` von EV_SHOT.
+/// Kennzeichen in `Event::b` von EV_SHOT: 1 Kanone, 2 Flak, 3 Schiffsgeschütz des Kreuzers.
 const SHOT_FLAK: u8 = 2;
+const SHOT_NAVAL: u8 = 3;
 
 pub struct Spec {
     pub hp: f32,
@@ -92,7 +133,8 @@ pub fn spec(kind: u8) -> Spec {
         KIND_AA => Spec { hp: 350.0, seats: 1, radius: 1.5, height: 2.0, interval: 0.12, damage: 28.0 },
         KIND_MG => Spec { hp: 300.0, seats: 1, radius: 0.6, height: 1.3, interval: 0.1, damage: 17.0 },
         KIND_FLAK => Spec { hp: 500.0, seats: 1, radius: 1.4, height: 1.8, interval: 0.2, damage: 30.0 },
-        _ => Spec { hp: 700.0, seats: 1, radius: 2.4, height: 2.0, interval: 0.09, damage: 16.0 },
+        KIND_CRUISER => Spec { hp: 4000.0, seats: 1, radius: 2.5, height: 8.5, interval: CRUISER_RELOAD, damage: CRUISER_SHELL },
+        _ => Spec { hp: 700.0, seats: 1, radius: 2.4, height: 2.9, interval: 0.09, damage: 16.0 },
     }
 }
 
@@ -152,7 +194,12 @@ fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
         (v3(-0.95, 0.55, 0.45), v3(0.95, 2.05, 1.35)),
         (v3(-0.95, 2.0, -1.9), v3(0.95, 2.25, 1.3)),
     ];
-    const PLANE: [(V3, V3); 1] = [(v3(-0.45, 0.65, -2.1), v3(0.45, 1.55, 2.5))];
+    // Motorhaube, Cockpitwanne, Rumpf dahinter; der Kopf des Piloten sitzt unter Glas.
+    const PLANE: [(V3, V3); 3] = [
+        (v3(-0.8, 0.85, -3.6), v3(0.8, 2.4, -0.2)),
+        (v3(-0.65, 0.95, -0.2), v3(0.65, 2.1, 1.4)),
+        (v3(-0.45, 1.2, 1.4), v3(0.45, 2.3, 3.8)),
+    ];
     match kind {
         KIND_BOAT => &BOAT,
         KIND_HELI => &HELI,
@@ -160,6 +207,26 @@ fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
         _ => &[],
     }
 }
+
+/// So tief liegt ein Bootswrack, wenn andere darüber hinwegfahren.
+const BOAT_SUNK: f32 = 1.2;
+
+/// Trefferfläche des Jägers in Fahrzeugkoordinaten (fighter.gd im Flug): Rumpf vorn und hinten, Tragflächen,
+/// Höhenleitwerk, Seitenflosse. Dünne Flächen sind etwas dicker als gezeichnet.
+const PLANE_PARTS: [(V3, V3); 5] = [
+    (v3(-0.85, 0.85, -3.6), v3(0.85, 2.7, 0.5)),
+    (v3(-0.6, 1.1, 0.5), v3(0.6, 2.6, 3.8)),
+    (v3(-5.15, 0.95, -1.3), v3(5.15, 2.0, 1.2)),
+    (v3(-1.95, 1.5, 2.55), v3(1.95, 2.15, 3.85)),
+    (v3(-0.2, 1.9, 2.45), v3(0.2, 3.3, 3.9)),
+];
+/// Stellen des Jägers, die an Hindernissen zerschellen: Nase, Heck und die Tragflächen, so dicht,
+/// dass auch ein Baumstamm (0,5 m) nicht zwischen zwei Punkten hindurchpasst.
+const PLANE_EDGES: [V3; 14] = [
+    v3(0.0, 1.7, -3.3), v3(0.0, 1.8, 3.3),
+    v3(-4.7, 1.5, -0.1), v3(-4.0, 1.5, -0.1), v3(-3.3, 1.4, -0.1), v3(-2.6, 1.4, -0.1), v3(-1.9, 1.4, -0.1), v3(-1.2, 1.4, -0.1),
+    v3(1.2, 1.4, -0.1), v3(1.9, 1.4, -0.1), v3(2.6, 1.4, -0.1), v3(3.3, 1.4, -0.1), v3(4.0, 1.5, -0.1), v3(4.7, 1.5, -0.1),
+];
 
 pub struct Vehicle {
     pub kind: u8,
@@ -173,6 +240,8 @@ pub struct Vehicle {
     pub hp: f32,
     pub alive: bool,
     pub respawn_t: f32,
+    /// Ausgebranntes Fahrzeug: Restzeit, in der das Wrack noch liegt, deckt und im Weg steht.
+    pub wreck_t: f32,
     /// Soldaten-IDs; Sitz 0 fährt.
     pub seats: Vec<Option<u8>>,
     pub turret_yaw: f32,
@@ -189,12 +258,29 @@ pub struct Vehicle {
     pub aim_pitch: f32,
     /// Vorgemerkter Klick in Sekunden Restgültigkeit.
     pub fire_request: f32,
+    /// Kreuzer: Platz seines Decks in `Level::decks`, hinterer Turm, Sollfahrt und Punkt unter dem Fadenkreuz.
+    pub deck: Option<usize>,
+    pub turret2_yaw: f32,
+    /// Rohrerhöhung des hinteren Kreuzerturms (`gun_pitch` gilt für den vorderen).
+    pub gun_pitch2: f32,
+    pub throttle: f32,
+    pub target: V3,
     pub news: snapshot::News,
 }
 
 impl Vehicle {
     pub fn new(home: VehicleSpot, level: &Level) -> Vehicle {
-        let y = if home.kind == KIND_BOAT { level.boat_height(home.x, home.z) } else { level.height(home.x, home.z) + if home.kind == KIND_FLAK { FLAK_BASE } else { 0.0 } };
+        // Ein Kreuzer gehört zum nächsten Kriegsschiffdeck; seine Lage ist die Mitte des Decks.
+        let deck = (home.kind == KIND_CRUISER)
+            .then(|| level.decks.iter().enumerate().filter(|(_, d)| d.bow > 0.0).min_by(|a, b| {
+                (a.1.x - home.x).hypot(a.1.z - home.z).total_cmp(&(b.1.x - home.x).hypot(b.1.z - home.z))
+            }).map(|(n, _)| n))
+            .flatten();
+        let y = match deck {
+            Some(n) => level.decks[n].y,
+            None if home.kind == KIND_BOAT => level.boat_height(home.x, home.z),
+            None => level.height(home.x, home.z) + if home.kind == KIND_FLAK { FLAK_BASE } else { 0.0 },
+        };
         Vehicle {
             kind: home.kind,
             home,
@@ -206,6 +292,7 @@ impl Vehicle {
             vel: V3::default(),
             hp: spec(home.kind).hp,
             alive: true,
+            wreck_t: 0.0,
             respawn_t: 0.0,
             seats: vec![None; spec(home.kind).seats],
             turret_yaw: home.yaw,
@@ -219,13 +306,34 @@ impl Vehicle {
             aim_yaw: home.yaw,
             aim_pitch: 0.0,
             fire_request: 0.0,
+            deck,
+            turret2_yaw: home.yaw + std::f32::consts::PI,
+            gun_pitch2: 0.0,
+            throttle: 0.0,
+            target: v3(home.x, y, home.z),
             news: Default::default(),
         }
+    }
+
+    /// Punkt in Fahrzeugkoordinaten (rechts, hoch, hinten) in der Welt, nur um die Hochachse gedreht.
+    pub fn flat_world(&self, at: V3) -> V3 {
+        let (s, c) = self.yaw.sin_cos();
+        self.pos.add(v3(c * at.x + s * at.z, at.y, -s * at.x + c * at.z))
     }
 
     /// Ob das Fahrzeug über dem Kampfgebiet ist; draußen läuft der Countdown (`outside_t`).
     pub fn in_battle_area(&self, l: &Level) -> bool {
         self.pos.x >= l.xmin && self.pos.x <= l.xmax && self.pos.z >= l.zmin && self.pos.z <= l.zmax
+    }
+
+    /// Im Weg für andere Schiffe: heil oder als Wrack noch nicht untergegangen.
+    fn afloat(&self) -> bool {
+        self.alive || (self.wreck_t > 0.0 && self.pos.y > -BOAT_SUNK)
+    }
+
+    /// Steht im Weg und deckt: ein heiles Fahrzeug oder ein Wrack, das noch liegt.
+    pub fn solid(&self) -> bool {
+        self.alive || self.wreck_t > 0.0
     }
 
     pub fn footprint(&self) -> Footprint {
@@ -234,6 +342,14 @@ impl Vehicle {
 
     fn boat(&self) -> Boat {
         Boat { pos: self.pos, yaw: self.yaw }
+    }
+
+    /// Abstand zum Einstieg: am Kreuzer vom Steuerstand, sonst vom Rand des Fahrzeugs.
+    pub fn reach_from(&self, pos: V3) -> f32 {
+        if self.kind == KIND_CRUISER {
+            return self.flat_world(CRUISER_HELM).sub(pos).len_xz();
+        }
+        (self.pos.x - pos.x).hypot(self.pos.z - pos.z) - spec(self.kind).radius
     }
 
     pub fn occupied(&self) -> bool {
@@ -258,6 +374,11 @@ impl Vehicle {
     }
 
     pub fn hit_box(&self) -> (V3, V3) {
+        if self.kind == KIND_CRUISER {
+            let (s, c) = (self.yaw.sin().abs(), self.yaw.cos().abs());
+            let (hx, hz) = (c * CRUISER_HALF_WIDTH + s * CRUISER_HALF_LEN, s * CRUISER_HALF_WIDTH + c * CRUISER_HALF_LEN);
+            return (v3(self.pos.x - hx, self.pos.y - 4.8, self.pos.z - hz), v3(self.pos.x + hx, self.pos.y + 8.5, self.pos.z + hz));
+        }
         let s = spec(self.kind);
         let r = s.radius * 0.85;
         (v3(self.pos.x - r, self.pos.y, self.pos.z - r), v3(self.pos.x + r, self.pos.y + s.height, self.pos.z + r))
@@ -267,6 +388,25 @@ impl Vehicle {
     /// sonst verdeckt die grobe `hit_box` den Schützen, der offen dahinter steht.
     /// Panzerbrechende Geschosse nehmen immer die grobe Box; ihre Splitter treffen den Schützen ohnehin.
     pub fn ray_hit(&self, origin: V3, dir: V3, kind: Damage) -> Option<f32> {
+        if self.kind == KIND_CRUISER {
+            // Rumpf unter dem Deck und die Aufbauten darauf, in Schiffskoordinaten.
+            let (o, d) = (self.to_local(origin.sub(self.pos)), self.to_local(dir));
+            // Der Rumpf läuft vorn (-z) spitz zu wie das Deck: gerades Stück und Stufen zum Bug.
+            let bow = 2.0 * CRUISER_HALF_LEN * crate::level::BOW_SHARE;
+            let straight = (v3(-CRUISER_HALF_WIDTH, -4.8, -CRUISER_HALF_LEN + bow), v3(CRUISER_HALF_WIDTH, 0.0, CRUISER_HALF_LEN));
+            const STEPS: usize = 8;
+            let steps = (0..STEPS).map(|i| {
+                let (a, b) = (-CRUISER_HALF_LEN + bow * i as f32 / STEPS as f32, -CRUISER_HALF_LEN + bow * (i + 1) as f32 / STEPS as f32);
+                let w = CRUISER_HALF_WIDTH * (i as f32 + 1.0) / STEPS as f32;
+                (v3(-w, -4.8, a), v3(w, 0.0, b))
+            });
+            let tops = crate::level::footprint_parts(KIND_CRUISER).iter().map(|&[cx, cz, hx, hz, y0, y1]| (v3(cx - hx, y0, cz - hz), v3(cx + hx, y1, cz + hz)));
+            return std::iter::once(straight).chain(steps).chain(tops).filter_map(|(min, max)| ray_aabb(o, d, min, max)).min_by(f32::total_cmp);
+        }
+        if self.kind == KIND_PLANE {
+            let (o, d) = (self.to_local(origin.sub(self.pos)), self.to_local(dir));
+            return PLANE_PARTS.iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp);
+        }
         if !fixed_gun(self.kind) || kind == Damage::Shell {
             let (min, max) = self.hit_box();
             let hull = if kind == Damage::Bullet { self.hull_hit(origin, dir) } else { None };
@@ -277,6 +417,18 @@ impl Vehicle {
         let turn = |v: V3| v3(c * v.x - s * v.z, v.y, s * v.x + c * v.z);
         let (o, d) = (turn(origin.sub(self.pos)), turn(dir));
         gun_parts(self.kind).iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp)
+    }
+
+    /// Stelle des Fahrzeugs, die einer Explosion am nächsten ist.
+    pub fn nearest_point(&self, center: V3) -> V3 {
+        let clamp = |p: V3, min: V3, max: V3| v3(p.x.clamp(min.x, max.x), p.y.clamp(min.y, max.y), p.z.clamp(min.z, max.z));
+        if self.kind == KIND_PLANE {
+            let p = self.to_local(center.sub(self.pos));
+            let near = PLANE_PARTS.iter().map(|(min, max)| clamp(p, *min, *max)).min_by(|a, b| a.sub(p).len().total_cmp(&b.sub(p).len()));
+            return self.pos.add(self.to_world(near.unwrap_or_default()));
+        }
+        let (min, max) = self.hit_box();
+        clamp(center, min, max)
     }
 
     /// Wo eine Kugel an der Bordwand hängen bleibt, statt einen Insassen dahinter zu treffen.
@@ -306,6 +458,9 @@ impl Vehicle {
 
     /// Mündung der Bordwaffe.
     pub fn muzzle(&self) -> V3 {
+        if self.kind == KIND_CRUISER {
+            return self.flat_world(v3(0.0, CRUISER_GUN_Y, CRUISER_TURRETS[0]));
+        }
         if self.kind == KIND_BOAT {
             return self.pos.add(self.to_world(BOAT_GUN));
         }
@@ -313,6 +468,9 @@ impl Vehicle {
     }
 
     pub fn aim_point(&self) -> V3 {
+        if self.kind == KIND_CRUISER {
+            return self.pos.add(v3(0.0, 3.0, 0.0));
+        }
         self.pos.add(v3(0.0, spec(self.kind).height * 0.6, 0.0))
     }
 
@@ -335,7 +493,9 @@ impl Vehicle {
             (KIND_BOAT, _) => v3(if seat % 2 == 0 { -0.95 } else { 0.95 }, BOAT_BENCH, -0.5 + 0.9 * (seat / 2 - 1) as f32),
             (KIND_HELI, 0) => v3(0.0, 0.55, -1.0),
             (KIND_HELI, _) => v3(if seat == 1 { -0.6 } else { 0.6 }, 0.55, 0.05),
-            (KIND_PLANE, _) => v3(0.0, 0.85, 0.85),
+            (KIND_PLANE, _) => v3(0.0, 1.44, 0.72),
+            // Der Kommandant steht geschützt im Brückenhaus.
+            (KIND_CRUISER, _) => v3(0.0, 4.6, 1.98),
             _ => v3(0.0, 1.2, 0.0),
         };
         // Die Trefferbox bleibt senkrecht: In Schräglage muss ihre Mitte stimmen, nicht die Füße.
@@ -356,14 +516,14 @@ pub fn park(level: &Level) -> Vec<Vehicle> {
 }
 
 impl World {
-    /// Rümpfe aller Boote im Wasser, ohne das Boot `except`.
+    /// Rümpfe aller Boote im Wasser, ohne das Boot `except`; ein Wrack zählt, bis es unter der Oberfläche ist.
     pub fn boats(&self, except: Option<usize>) -> Vec<Boat> {
-        self.vehicles.iter().enumerate().filter(|(k, v)| v.kind == KIND_BOAT && v.alive && Some(*k) != except).map(|(_, v)| v.boat()).collect()
+        self.vehicles.iter().enumerate().filter(|(k, v)| v.kind == KIND_BOAT && v.afloat() && Some(*k) != except).map(|(_, v)| v.boat()).collect()
     }
 
     /// Grundrisse aller Fahrzeuge, durch die man nicht läuft, ohne das Fahrzeug `except`.
     pub fn footprints(&self, except: Option<usize>) -> Vec<Footprint> {
-        let solid = |v: &Vehicle| v.alive && !footprint_parts(v.kind).is_empty();
+        let solid = |v: &Vehicle| v.solid() && !footprint_parts(v.kind).is_empty();
         self.vehicles.iter().enumerate().filter(|(k, v)| solid(v) && Some(*k) != except).map(|(_, v)| v.footprint()).collect()
     }
 
@@ -398,6 +558,26 @@ impl World {
     /// Fährt in einem beweglichen Fahrzeug mit; Bots zielen dann auf das Fahrzeug.
     pub fn aboard(&self, s: &Soldier) -> bool {
         s.vehicle.is_some_and(|(k, _)| !fixed_gun(self.vehicles[k].kind))
+    }
+
+    /// Zu welcher Seite ein Fahrzeug gehört: der Besatzung, sonst der Seite seines Startplatzes.
+    pub fn vehicle_side(&self, k: usize) -> u8 {
+        let neutral = self.vehicles[k].kind == KIND_PLANE && self.vehicles[k].home.needs.is_some_and(|g| !self.blue_holds(g));
+        self.vehicle_team(k).unwrap_or(if self.red_holds(k) { TEAM_BOTS } else if neutral { TEAM_NONE } else { TEAM_PLAYERS })
+    }
+
+    /// Hält Blau dieses Ziel ganz? Erobert und nicht gerade unter die Mitte zurückerobert.
+    pub fn blue_holds(&self, goal: usize) -> bool {
+        self.round.done[goal] && (self.round.counter_target != Some(goal) || self.round.progress[goal] >= super::round::NEUTRAL)
+    }
+
+    /// Gehört das Fahrzeug gerade Rot? Fahrzeuge der Bots immer; ein Flugzeug mit Zielbindung, solange Rot
+    /// seinen Stützpunkt ganz hält (Leiste unter der Mitte). Neutral gehört es keinem, erobert den Spielern.
+    pub fn red_holds(&self, k: usize) -> bool {
+        let home = &self.vehicles[k].home;
+        home.defender
+            || (self.vehicles[k].kind == KIND_PLANE
+                && home.needs.is_some_and(|goal| !self.round.done[goal] && self.round.progress[goal] < super::round::NEUTRAL))
     }
 
     pub fn vehicle_team(&self, k: usize) -> Option<u8> {
@@ -440,6 +620,12 @@ impl World {
     }
 
     fn enter_vehicle(&mut self, i: usize) {
+        let Some(k) = self.vehicle_in_reach(i) else { return };
+        self.board_vehicle(i, k);
+    }
+
+    /// Nächstes Fahrzeug, das dieser Soldat mit der Benutzen-Taste besteigen würde.
+    pub fn vehicle_in_reach(&self, i: usize) -> Option<usize> {
         let pos = self.soldiers[i].pos;
         let best = self
             .vehicles
@@ -447,25 +633,30 @@ impl World {
             .enumerate()
             .filter(|(k, v)| v.alive && (v.pos.y - pos.y).abs() < reach_height(v.kind)
                 && self.vehicle_team(*k).is_none_or(|team| team == self.soldiers[i].team))
-            .map(|(k, v)| ((v.pos.x - pos.x).hypot(v.pos.z - pos.z) - spec(v.kind).radius, k))
+            .map(|(k, v)| (v.reach_from(pos), k))
             .filter(|(d, _)| *d <= ENTER_REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, k)) = best else { return };
-        self.board_vehicle(i, k);
+        best.map(|(_, k)| k)
     }
 
     pub fn board_vehicle(&mut self, i: usize, k: usize) -> bool {
         let s = &self.soldiers[i];
         let v = &self.vehicles[k];
         let (id, pos) = (s.id, s.pos);
-        let reach = if v.kind == KIND_FLAK && s.bot.is_some() { FLAK_CREW_REACH } else { spec(v.kind).radius + ENTER_REACH };
+        let reach = if v.kind == KIND_FLAK && s.bot.is_some() { FLAK_CREW_REACH - spec(v.kind).radius } else { ENTER_REACH };
+        // Kreuzer steuern nur Menschen.
         if s.vehicle.is_some() || !v.alive || (v.pos.y - pos.y).abs() >= reach_height(v.kind)
-            || v.pos.sub(pos).len_xz() > reach
+            || v.reach_from(pos) > reach
+            || (v.kind == KIND_CRUISER && s.bot.is_some())
             || self.vehicle_team(k).is_some_and(|team| team != s.team)
         {
             return false;
         }
-        if v.home.needs.is_some_and(|goal| !self.round.done[goal]) {
+        let bot = s.bot.is_some();
+        if bot && v.kind == KIND_PLANE && v.home.needs.is_some() && !self.red_holds(k) {
+            return false; // Flugzeuge eines Stützpunkts fliegen Bots nur, solange Rot ihn hält
+        }
+        if !bot && v.home.needs.is_some_and(|goal| !self.blue_holds(goal)) {
             self.event(EV_MESSAGE, id, MSG_LOCKED, pos, pos);
             return false;
         }
@@ -545,6 +736,10 @@ impl World {
     /// Freier Platz neben dem Fahrzeug bzw. am Boden darunter.
     pub fn exit_spot(&self, k: usize) -> Option<(f32, f32)> {
         let v = &self.vehicles[k];
+        if v.kind == KIND_CRUISER {
+            let at = v.flat_world(CRUISER_HELM);
+            return Some((at.x, at.z));
+        }
         let r = spec(v.kind).radius + 0.8;
         let airborne = self.airborne(k);
         let (s, c) = (v.yaw.sin(), v.yaw.cos());
@@ -555,6 +750,10 @@ impl World {
         if v.kind == KIND_MG {
             // Hinter dem Geschütz ist der Sandsackring offen.
             candidates.push((v.pos.x + s * r, v.pos.z + c * r));
+        }
+        if v.kind == KIND_PLANE && !airborne {
+            // Neben dem Rumpf, in der Lücke zwischen Tragfläche und Leitwerk.
+            candidates.extend([-1.5, 1.5].map(|side| (v.pos.x + c * side + s * 1.85, v.pos.z - s * side + c * 1.85)));
         }
         for dist in [r, r + 2.0, r + 5.0, r + 9.0] {
             // links, rechts, vorn, hinten
@@ -635,10 +834,79 @@ impl World {
             self.damage_soldier(i, 40.0, 0, center, center);
         }
         self.event(EV_EXPLOSION, 0, 0, center, center);
+        // Ein versenkter Kreuzer nimmt sein Deck mit: Wer darauf stand, schwimmt.
+        if let Some(d) = self.vehicles[k].deck {
+            self.level.decks[d].active = false;
+        }
         let v = &mut self.vehicles[k];
+        // Was fliegt, trudelt mit einem Teil seiner Fahrt weiter.
+        v.vel = match v.kind {
+            KIND_PLANE => dir_from(v.yaw, v.pitch).scale(v.speed * 0.7),
+            KIND_HELI => v.vel,
+            _ => V3::default(),
+        };
+        v.speed = 0.0;
         v.alive = false;
         v.hp = 0.0;
         v.respawn_t = if v.kind == KIND_PLANE { 10.0 } else { 20.0 };
+        v.wreck_t = if leaves_wreck(v.kind) { WRECK_TIME } else { 0.0 };
+    }
+
+    /// Wracks fallen vom Himmel, bleiben an Land liegen und gehen im Wasser unter.
+    fn step_wreck(&mut self, k: usize) {
+        let v = &self.vehicles[k];
+        if v.wreck_t <= 0.0 || v.kind == KIND_TANK {
+            return;
+        }
+        let l = &self.level;
+        let flies = matches!(v.kind, KIND_HELI | KIND_PLANE);
+        // Ein Boot liegt über dem Grund, nicht auf einem Deck; Trümmer aus der Luft bleiben auch auf Dächern liegen.
+        let inside = |x: f32, z: f32| l.blocks.iter().filter(move |b| x + 1.0 > b.min.x && x - 1.0 < b.max.x && z + 1.0 > b.min.z && z - 1.0 < b.max.z);
+        let floor = |x: f32, z: f32| {
+            // Unter Brücken und Schiffen zählt der Grund, sonst spränge ein versunkenes Wrack aufs Deck.
+            let top = l.height(x, z);
+            let ground = if flies && top < v.pos.y + 1.5 { top } else { l.ground(x, z) };
+            inside(x, z).filter(|b| flies && b.max.y <= v.pos.y + 0.5).map(|b| b.max.y).fold(ground, f32::max)
+        };
+        let (mut pos, mut vel, mut pitch, mut roll, mut yaw) = (v.pos, v.vel, v.pitch, v.roll, v.yaw);
+        let (nx, nz) = (pos.x + vel.x * DT, pos.z + vel.z * DT);
+        if flies && inside(nx, nz).any(|b| b.max.y > pos.y + 0.5 && b.min.y < pos.y + 1.5) {
+            (vel.x, vel.z) = (0.0, 0.0); // an einer Wand zerschellt
+        } else {
+            (pos.x, pos.z) = (nx, nz);
+        }
+        let low = floor(pos.x, pos.z);
+        let wet = low < -0.5;
+        let falling = pos.y > low.max(0.0) + 0.01;
+        let mut crashed = false;
+        if flies && falling {
+            vel.y -= GRAVITY * 0.7 * DT;
+            pos.y += vel.y * DT;
+            pitch = approach(pitch, if v.kind == KIND_PLANE { -0.7 } else { -0.25 }, 0.6 * DT);
+            roll = approach(roll, 0.5, 0.5 * DT);
+            yaw = wrap_angle(yaw + if v.kind == KIND_HELI { 2.5 } else { 0.4 } * DT);
+            if pos.y <= low.max(0.0) {
+                crashed = vel.y < -4.0;
+                pos.y = low.max(0.0);
+                vel = V3::default();
+            }
+        } else if wet {
+            // Untergehen, mit einer Seite voran
+            vel = V3::default();
+            pos.y = (pos.y - 0.45 * DT).max(low);
+            roll = approach(roll, 0.45, 0.12 * DT);
+            pitch = approach(pitch, 0.25, 0.3 * DT);
+        } else {
+            vel = V3::default();
+            pos.y = low;
+            pitch = approach(pitch, 0.0, 3.0 * DT);
+            roll = approach(roll, if flies { 0.2 } else { 0.12 }, 1.5 * DT);
+        }
+        let v = &mut self.vehicles[k];
+        (v.pos, v.vel, v.pitch, v.roll, v.yaw) = (pos, vel, pitch, roll, yaw);
+        if crashed {
+            self.event(EV_EXPLOSION, 0, 0, pos, pos);
+        }
     }
 
     pub fn reset_vehicle(&mut self, k: usize) {
@@ -649,7 +917,13 @@ impl World {
                 s.crouching = false;
             }
         }
+        // Die Deckzuordnung stammt vom Kartenladen; ein gefahrenes Deck liegt nicht mehr am Liegeplatz.
+        let deck = self.vehicles[k].deck;
         self.vehicles[k] = Vehicle::new(home, &self.level);
+        if self.vehicles[k].kind == KIND_CRUISER {
+            self.vehicles[k].deck = deck;
+            self.berth_cruiser(k);
+        }
     }
 
     pub fn step_vehicles(&mut self) {
@@ -658,18 +932,30 @@ impl World {
         }
         for k in 0..self.vehicles.len() {
             if !self.vehicles[k].alive {
+                self.vehicles[k].wreck_t = (self.vehicles[k].wreck_t - DT).max(0.0);
+                self.step_wreck(k);
                 let home = self.vehicles[k].home;
                 let berth_y = if home.kind == KIND_BOAT {
                     self.level.boat_height(home.x, home.z)
                 } else {
                     self.level.height(home.x, home.z)
                 };
-                let blocked = home.restock_secs > 0.0 && self.vehicles.iter().any(|other| {
-                    other.alive && (other.pos.x - home.x).hypot(other.pos.z - home.z) < 8.0
-                        && (other.pos.y - berth_y).abs() < 5.0
+                // Ein Kreuzer braucht seinen Liegeplatz: Kein anderes Fahrzeug darf in Rumpf oder Aufbauten stecken.
+                // Feste Geschütze zählen nicht: Sie bewegen sich nie, und die an Deck gehören zum Schiff.
+                let berth = self.vehicles[k].deck.map(|d| {
+                    let a = deck_angle(home.yaw);
+                    Deck { x: home.x, z: home.z, cos: a.cos(), sin: a.sin(), active: true, ..self.level.decks[d] }
+                });
+                let blocked = self.vehicles.iter().enumerate().any(|(n, other)| {
+                    n != k && other.alive && match berth {
+                        Some(hull) => !fixed_gun(other.kind) && hull.contains(other.pos.x, other.pos.z, spec(other.kind).radius)
+                            && other.pos.y > hull.y - CRUISER_DRAFT && other.pos.y < hull.y + 9.0,
+                        None => home.restock_secs > 0.0 && (other.pos.x - home.x).hypot(other.pos.z - home.z) < 8.0
+                            && (other.pos.y - berth_y).abs() < 5.0,
+                    }
                 });
                 if blocked {
-                    self.vehicles[k].respawn_t = home.restock_secs;
+                    self.vehicles[k].respawn_t = home.restock_secs.max(1.0);
                 } else {
                     self.vehicles[k].respawn_t -= DT;
                     if self.vehicles[k].respawn_t <= 0.0 {
@@ -686,6 +972,7 @@ impl World {
                 KIND_HELI => self.step_heli(k),
                 KIND_PLANE => self.step_plane(k),
                 KIND_FLAK => self.step_flak(k),
+                KIND_CRUISER => self.step_cruiser(k),
                 KIND_MG => {
                     let v = &mut self.vehicles[k];
                     if v.seats[0].is_some() {
@@ -709,12 +996,65 @@ impl World {
             if matches!(self.vehicles[k].kind, KIND_HELI | KIND_PLANE) && self.left_battle_area(k) {
                 continue;
             }
+            if self.vehicles[k].kind == KIND_CRUISER {
+                self.carry_crew(k);
+                continue;
+            }
             self.run_over(k);
             self.drop_bomb(k);
             self.vehicle_weapon(k);
             self.tank_mg(k);
             self.carry_crew(k);
-            self.return_abandoned(k);
+            if self.deck_carrier(k).is_none() {
+                self.return_abandoned(k);
+            }
+        }
+        self.carry_deck_guns();
+    }
+
+    /// Der Kreuzer, auf dessen Liegeplatz ein festes Geschütz steht: Es gehört zum Schiff.
+    pub fn deck_carrier(&self, k: usize) -> Option<usize> {
+        let gun = &self.vehicles[k];
+        if !fixed_gun(gun.kind) {
+            return None;
+        }
+        self.vehicles.iter().position(|v| v.kind == KIND_CRUISER && v.deck.is_some_and(|d| {
+            let a = deck_angle(v.home.yaw);
+            let home = Deck { x: v.home.x, z: v.home.z, cos: a.cos(), sin: a.sin(), active: true, ..self.level.decks[d] };
+            home.contains(gun.home.x, gun.home.z, 0.0)
+        }))
+    }
+
+    /// Geschütze an Deck fahren und drehen mit ihrem Kreuzer wie der Turm mit dem Panzer;
+    /// sinkt er, gehen sie mit unter und kommen erst mit ihm wieder.
+    fn carry_deck_guns(&mut self) {
+        for k in 0..self.vehicles.len() {
+            let Some(c) = self.deck_carrier(k) else { continue };
+            let ship = &self.vehicles[c];
+            if !ship.alive {
+                if self.vehicles[k].alive {
+                    self.destroy_vehicle(k);
+                }
+                self.vehicles[k].respawn_t = self.vehicles[k].respawn_t.max(1.0);
+                continue;
+            }
+            if !self.vehicles[k].alive {
+                continue;
+            }
+            let turn = ship.yaw - ship.home.yaw;
+            let (s, co) = turn.sin_cos();
+            let y = ship.deck.map_or(ship.pos.y, |d| self.level.decks[d].y);
+            let (sx, sz, home) = (ship.pos.x, ship.pos.z, ship.home);
+            let gun = &mut self.vehicles[k];
+            let (rx, rz) = (gun.home.x - home.x, gun.home.z - home.z);
+            let yaw = gun.home.yaw + turn;
+            if !gun.occupied() {
+                gun.turret_yaw = wrap_angle(gun.turret_yaw + yaw - gun.yaw);
+            }
+            gun.pos = v3(sx + co * rx + s * rz, y, sz - s * rx + co * rz);
+            gun.yaw = yaw;
+            gun.idle_t = 0.0;
+            self.carry_crew(k);
         }
     }
 
@@ -773,6 +1113,218 @@ impl World {
         (bit(BTN_FWD) - bit(BTN_BACK), bit(BTN_LEFT) - bit(BTN_RIGHT))
     }
 
+    /// Kreuzer: Fahrt mit Sollgeschwindigkeit (W/S stellen sie ein), Ruder (A/D), dann trägt das Deck mit,
+    /// wer und was darauf steht. Zuletzt zielen die Türme und feuern.
+    fn step_cruiser(&mut self, k: usize) {
+        let Some(d) = self.vehicles[k].deck else { return };
+        let v = &self.vehicles[k];
+        let crewed = v.seats[0].is_some();
+        let (gas, steer) = if crewed { Self::throttle(v.buttons) } else { (0.0, 0.0) };
+        let throttle = if crewed { (v.throttle + gas * 2.0 * DT).clamp(-CRUISER_REVERSE, CRUISER_MAX) } else { 0.0 };
+        let speed = approach(v.speed, throttle, CRUISER_ACCEL * DT);
+        let yaw = wrap_angle(v.yaw + steer * CRUISER_TURN * (speed.abs() / 3.0).clamp(0.2, 1.0) * DT);
+        let (px, pz, old_yaw) = (v.pos.x, v.pos.z, v.yaw);
+        let (x, z) = (px - yaw.sin() * speed * DT, pz - yaw.cos() * speed * DT);
+        let (x, z, yaw, stopped) = [(x, z, yaw), (px, pz, yaw)]
+            .into_iter()
+            .find(|&(x, z, yaw)| self.cruiser_clear(d, x, z, yaw))
+            .map_or((px, pz, old_yaw, true), |(x, z, yaw)| (x, z, yaw, x == px && z == pz));
+        {
+            let v = &mut self.vehicles[k];
+            v.throttle = if stopped && speed.abs() > 0.5 { 0.0 } else { throttle };
+            v.speed = if stopped { 0.0 } else { speed };
+            v.yaw = yaw;
+            v.pos = v3(x, v.pos.y, z);
+        }
+        self.move_deck(d, (px, pz, old_yaw), (x, z, yaw));
+        self.aim_cruiser(k);
+        self.fire_cruiser(k);
+    }
+
+    /// Ob der Rumpf an dieser Stelle tief genug im Wasser liegt, in der Karte bleibt und kein anderes Deck berührt.
+    fn cruiser_clear(&self, d: usize, x: f32, z: f32, yaw: f32) -> bool {
+        let l = &self.level;
+        let (s, c) = yaw.sin_cos();
+        let mut points = vec![(0.0, -CRUISER_HALF_LEN)];
+        for i in 0..=14 {
+            let along = -CRUISER_HALF_LEN + i as f32 * CRUISER_HALF_LEN / 7.0;
+            // Am Bug schmaler, wie das Deck
+            let half = l.decks[d].half_width_at_bow(-along);
+            points.push((half, along));
+            points.push((-half, along));
+        }
+        // Landungsboote haben kein Deck: Der Rumpf darf nicht über sie fahren.
+        let a = deck_angle(yaw);
+        let hull = Deck { x, z, cos: a.cos(), sin: a.sin(), ..l.decks[d] };
+        let boats = self.vehicles.iter().any(|v| v.kind == KIND_BOAT && v.afloat() && hull.contains(v.pos.x, v.pos.z, spec(v.kind).radius));
+        !boats && points.into_iter().all(|(across, along)| {
+            let (px, pz) = (x + c * across + s * along, z - s * across + c * along);
+            px > l.xmin + 2.0 && px < l.xmax - 2.0 && pz > l.zmin + 2.0 && pz < l.zmax - 2.0
+                && l.ground(px, pz) < -CRUISER_DRAFT
+                && !l.decks.iter().enumerate().any(|(n, other)| n != d && other.contains(px, pz, 1.0))
+        })
+    }
+
+    /// Setzt das Deck auf die neue Lage und nimmt mit, wer darauf steht oder springt, samt liegenden Geräten.
+    fn move_deck(&mut self, d: usize, from: (f32, f32, f32), to: (f32, f32, f32)) {
+        let turn = to.2 - from.2;
+        if from == to {
+            return;
+        }
+        let (s, c) = turn.sin_cos();
+        let carry = |p: V3| {
+            let (rx, rz) = (p.x - from.0, p.z - from.1);
+            v3(to.0 + c * rx + s * rz, p.y, to.1 - s * rx + c * rz)
+        };
+        let deck = self.level.decks[d];
+        let aboard = |p: V3| deck.contains(p.x, p.z, 0.3) && p.y > deck.y - 0.3 && p.y < deck.y + 4.0;
+        for s in &mut self.soldiers {
+            if s.alive && s.vehicle.is_none() && aboard(s.pos) {
+                s.pos = carry(s.pos);
+            }
+        }
+        for dev in &mut self.devices {
+            if dev.vel.len() < 0.01 && aboard(dev.pos) {
+                dev.pos = carry(dev.pos);
+            }
+        }
+        let a = deck_angle(to.2);
+        let deck = &mut self.level.decks[d];
+        (deck.x, deck.z, deck.cos, deck.sin) = (to.0, to.1, a.cos(), a.sin());
+    }
+
+    /// Ein neuer Kreuzer liegt wieder an seinem Platz: Deck dorthin, und wer jetzt im Rumpf schwimmt, steht an Deck.
+    fn berth_cruiser(&mut self, k: usize) {
+        let Some(d) = self.vehicles[k].deck else { return };
+        let v = &self.vehicles[k];
+        let a = deck_angle(v.yaw);
+        let deck = &mut self.level.decks[d];
+        (deck.x, deck.z, deck.cos, deck.sin, deck.active) = (v.pos.x, v.pos.z, a.cos(), a.sin(), true);
+        let deck = *deck;
+        for s in &mut self.soldiers {
+            if s.alive && s.vehicle.is_none() && deck.contains(s.pos.x, s.pos.z, 0.0) && s.pos.y < deck.y {
+                s.pos.y = deck.y;
+                s.vy = 0.0;
+            }
+        }
+    }
+
+    /// Ein Startplatz auf dem Deck eines Kreuzers an seinem Liegeplatz liegt jetzt dort, wo das Schiff ist.
+    /// None, wenn der Kreuzer versenkt ist; andere Plätze bleiben, wie sie sind.
+    /// Liegt der Platz (in Kartenlage) an Deck eines Kreuzers?
+    pub fn on_ship(&self, spot: Spot) -> bool {
+        self.vehicles.iter().filter(|v| v.kind == KIND_CRUISER).any(|v| {
+            v.deck.is_some_and(|d| {
+                let home = Deck { x: v.home.x, z: v.home.z, cos: deck_angle(v.home.yaw).cos(), sin: deck_angle(v.home.yaw).sin(), active: true, ..self.level.decks[d] };
+                home.contains(spot.x, spot.z, 0.0)
+            })
+        })
+    }
+
+    pub fn ship_spot(&self, spot: Spot) -> Option<Spot> {
+        for v in self.vehicles.iter().filter(|v| v.kind == KIND_CRUISER) {
+            let Some(d) = v.deck else { continue };
+            let home = Deck { x: v.home.x, z: v.home.z, cos: deck_angle(v.home.yaw).cos(), sin: deck_angle(v.home.yaw).sin(), active: true, ..self.level.decks[d] };
+            if !home.contains(spot.x, spot.z, 0.0) {
+                continue;
+            }
+            if !v.alive {
+                return None;
+            }
+            let turn = v.yaw - v.home.yaw;
+            let (s, c) = turn.sin_cos();
+            let (rx, rz) = (spot.x - v.home.x, spot.z - v.home.z);
+            return Some(Spot { x: v.pos.x + c * rx + s * rz, z: v.pos.z - s * rx + c * rz, y: self.level.decks[d].y, yaw: spot.yaw + turn, ..spot });
+        }
+        Some(spot)
+    }
+
+    /// Punkt unter dem Fadenkreuz: Strahl vom Augpunkt über dem Schiff bis Gelände, Wasser oder Reichweite.
+    /// Beide Türme drehen darauf zu, jeder nur in seinem Schwenkbereich.
+    fn aim_cruiser(&mut self, k: usize) {
+        let v = &self.vehicles[k];
+        if v.seats[0].is_none() {
+            return;
+        }
+        let eye = v.pos.add(v3(0.0, CRUISER_EYE, 0.0));
+        // Gleiche Grenzen wie die Kamera des Kapitäns (game.gd), sonst läge das Ziel nicht im Fadenkreuz.
+        let dir = dir_from(v.aim_yaw, v.aim_pitch.clamp(-0.6, 0.3));
+        let mut t = self.level.raycast(eye, dir, CRUISER_RANGE);
+        if dir.y < -0.001 {
+            t = t.min(eye.y / -dir.y);
+        }
+        // Fahrzeuge im Fadenkreuz zählen wie beim Schuss, das eigene Schiff nicht.
+        for (n, other) in self.vehicles.iter().enumerate() {
+            if n != k && other.alive {
+                if let Some(hit) = other.ray_hit(eye, dir, Damage::Shell) {
+                    t = t.min(hit);
+                }
+            }
+        }
+        let target = eye.add(dir.scale(t));
+        let (yaw, front) = (v.yaw, [v.turret_yaw, v.turret2_yaw]);
+        let mut turned = [0.0; 2];
+        let mut pitch = [0.0; 2];
+        for (n, along) in CRUISER_TURRETS.into_iter().enumerate() {
+            let pivot = v.flat_world(v3(0.0, CRUISER_GUN_Y, along));
+            let (want, up) = yaw_pitch_to(pivot, target);
+            // Der hintere Turm schaut nach achtern; beide bleiben in ihrem Bereich um diese Richtung.
+            let rest = yaw + if n == 0 { 0.0 } else { std::f32::consts::PI };
+            // Im Winkel zur Ruherichtung drehen, so nimmt der Turm nie den Weg durch den gesperrten Bereich.
+            let want = wrap_angle(want - rest).clamp(-CRUISER_ARC, CRUISER_ARC);
+            let now = wrap_angle(front[n] - rest).clamp(-CRUISER_ARC, CRUISER_ARC);
+            turned[n] = wrap_angle(rest + approach(now, want, CRUISER_TURRET_TURN * DT));
+            pitch[n] = up.clamp(CRUISER_PITCH.0, CRUISER_PITCH.1);
+        }
+        let v = &mut self.vehicles[k];
+        (v.turret_yaw, v.turret2_yaw, v.gun_pitch, v.gun_pitch2, v.target) = (turned[0], turned[1], pitch[0], pitch[1], target);
+    }
+
+    /// Klick: Jeder Turm, der auf das Ziel gerichtet ist, feuert eine Granate. Danach laden beide nach.
+    fn fire_cruiser(&mut self, k: usize) {
+        let v = &mut self.vehicles[k];
+        let request = v.fire_request > 0.0;
+        v.fire_request = (v.fire_request - DT).max(0.0);
+        let Some(captain) = v.seats[0] else { return };
+        if !request || v.cooldown > 0.0 {
+            return;
+        }
+        let Some(i) = self.index_of(captain) else { return };
+        let team = self.soldiers[i].team;
+        let v = &self.vehicles[k];
+        let mut guns = vec![];
+        for (n, along) in CRUISER_TURRETS.into_iter().enumerate() {
+            let muzzle = v.flat_world(v3(0.0, CRUISER_GUN_Y, along));
+            let (want, up) = yaw_pitch_to(muzzle, v.target);
+            let yaw = if n == 0 { v.turret_yaw } else { v.turret2_yaw };
+            // Geschossen wird, wohin das Rohr zeigt: Turmrichtung und begrenzte Erhöhung.
+            let lift = up.clamp(CRUISER_PITCH.0, CRUISER_PITCH.1);
+            if wrap_angle(want - yaw).abs() < 0.05 && (up - lift).abs() < 0.05 {
+                guns.push((muzzle, dir_from(yaw, lift)));
+            }
+        }
+        // Eine Salve gibt es nur, wenn beide Türme auf das Ziel zeigen.
+        if guns.len() < CRUISER_TURRETS.len() {
+            return;
+        }
+        let v = &mut self.vehicles[k];
+        v.cooldown = CRUISER_RELOAD;
+        v.fire_request = 0.0;
+        for (origin, dir) in guns {
+            let shot = Shot { shooter: captain, team, origin, dir, range: CRUISER_RANGE, damage: CRUISER_SHELL, rewind: 0.0, vehicle_damage: CRUISER_SHELL * SHELL_BASE, kind: Damage::Shell };
+            let (target, dist) = self.trace_except(&shot, k);
+            let end = origin.add(dir.scale(dist));
+            self.event(EV_SHOT, captain, SHOT_NAVAL, origin, end);
+            let direct = if let Target::Vehicle(t) = target { Some(t) } else { None };
+            if let Some(t) = direct {
+                self.hit_vehicle(t, shot.vehicle_damage, Damage::Shell, captain, end);
+            }
+            let center = origin.add(dir.scale((dist - 0.3).max(0.0)));
+            self.explode(center, CRUISER_SPLASH, CRUISER_SHELL, team, captain, direct);
+        }
+        self.soldiers[i].fired_t = 0.0;
+    }
+
     fn step_boat(&mut self, k: usize) {
         let v = &self.vehicles[k];
         let (gas, steer) = Self::throttle(v.buttons);
@@ -810,9 +1362,18 @@ impl World {
         let v = &self.vehicles[k];
         let (gas, steer) = Self::throttle(v.buttons);
         let target = if gas > 0.0 { 8.0 } else if gas < 0.0 { -4.0 } else { 0.0 };
-        let speed = approach(v.speed, target, 9.0 * DT);
+        let mut speed = approach(v.speed, target, 9.0 * DT);
         let yaw = wrap_angle(v.yaw + steer * 1.0 * DT);
         let (dx, dz) = (-yaw.sin() * speed * DT, -yaw.cos() * speed * DT);
+        // Bäume im Weg fallen um und kosten etwas Fahrt.
+        if speed.abs() > 1.0 {
+            for n in self.level.trees_at(v.pos.x + dx, v.pos.z + dz, 2.1) {
+                self.level.fell_tree(n);
+                self.felled.push((self.tick, n));
+                speed *= 0.7;
+            }
+        }
+        let v = &self.vehicles[k];
         let l = &self.level;
         let (mut x, mut z) = l.slide(v.pos.x, v.pos.z, v.pos.y, dx, dz, 2.0);
         x = x.clamp(l.xmin + 2.5, l.xmax - 2.5);
@@ -927,6 +1488,12 @@ impl World {
         z = z.clamp(l.zmin - edge, l.zmax + edge);
         let mut crash = hard_edge && !airborne && speed > 10.0;
         crash |= l.blocks.iter().any(|b| y < b.max.y && x > b.min.x - 1.0 && x < b.max.x + 1.0 && z > b.min.z - 1.0 && z < b.max.z + 1.0) && speed > 5.0;
+        // Die Tragflächen sind breiter als der Rumpf und bleiben an allem hängen, was in ihre Höhe ragt.
+        if speed > 5.0 {
+            let edges = PLANE_EDGES.map(|p| v3(x, y.max(floor), z).add(v.to_world(p)));
+            crash |= l.blocks.iter().filter(|b| x > b.min.x - 6.0 && x < b.max.x + 6.0 && z > b.min.z - 6.0 && z < b.max.z + 6.0)
+                .any(|b| edges.iter().any(|p| p.y > b.min.y && p.y < b.max.y && p.x > b.min.x - 0.2 && p.x < b.max.x + 0.2 && p.z > b.min.z - 0.2 && p.z < b.max.z + 0.2));
+        }
         if airborne && y <= floor + 0.4 {
             if pitch < -0.3 || !piloted {
                 crash = true;
@@ -1113,7 +1680,7 @@ pub fn muzzle_height(kind: u8) -> f32 {
         KIND_CANNON | KIND_AA => 1.7,
         KIND_MG => 1.25,
         KIND_HELI => 0.4,
-        KIND_PLANE => 1.0,
+        KIND_PLANE => 1.4,
         KIND_FLAK => 0.9,
         _ => BOAT_GUN.y,
     }

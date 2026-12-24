@@ -125,8 +125,7 @@ lines.push(
 );
 box(-22, 181, 5, 15, 5.2, 8);
 box(-22, 181, 2, 3, 10.5, 7);
-box(43, 170, 8, 15, 4.5, 8);
-box(43, 177, 2, 2, 8.5, 7);
+// Das Kriegsschiff ist ein Kreuzer (Fahrzeug 8): Seine Aufbauten zeichnet und prüft das Spiel selbst, er fährt mit seinem Deck.
 // "fwd" gilt nur beim Angriff vom Meer, "rev" nur beim Angriff vom Festland.
 lines.push(
     // Die Boote liegen längsseits, knapp neben der Bordwand und vom Deck aus in Reichweite.
@@ -134,6 +133,7 @@ lines.push(
     'fwd vehicle 0 -15.6 151 0',
     'fwd vehicle 0 32.6 174 0',
     'fwd vehicle 1 21 54 0',
+    'vehicle 8 43 168 -180',
     'fwd reservevehicle 2 -24 201 0 22',
     'fwd reservevehicle 3 -34 210 0 25',
     'rev vehicle 1 -7 -130 180',
@@ -189,6 +189,14 @@ for (const [a, b] of [[-151, -83], [-49, 48], [80, 156]]) {
     for (let x = a; x < b; x += 8) {
         box(x, -46 + 2 * Math.sin(x * 0.2), 8.5, 4 + Math.abs(x % 3), 3.5, 4);
     }
+}
+// MG-Stellungen wie auf der Insel: niedriger Sandsackbogen zur Blickrichtung (hier zur See), hinten offen.
+for (const [x, z] of [[-11, 35], [-53, -58], [51, -58]]) {
+    for (let k = -11; k <= 11; k++) {
+        const a = (180 + k * 9) * Math.PI / 180;
+        lines.push(`box ${(x - Math.sin(a) * 1.9).toFixed(2)} ${(z - Math.cos(a) * 1.9).toFixed(2)} 0.5 0.5 0.9 3`);
+    }
+    botVehicle(7, x, z, 180);
 }
 for (let i = 0; i < 32; i++) {
     const x = (i * 97 % 287) - 144;

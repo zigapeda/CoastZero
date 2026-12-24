@@ -10,6 +10,8 @@ pub const DEVICE_BYTES: usize = 8;
 const RESERVED_EVENTS: usize = 8;
 /// Änderungen gehen so viele Ticks in Folge mit, damit ein verlorenes Paket nicht auffällt.
 const URGENT_TICKS: u32 = 3;
+/// So viele Bäume beschreibt ein Snapshot; größere Wälder gehen reihum durch.
+const TREE_WINDOW: usize = 64;
 /// Unverändertes wird höchstens so oft aufgefrischt.
 const REFRESH_TICKS: u32 = 8;
 
@@ -52,12 +54,20 @@ fn vehicle_record(k: usize, v: &vehicles::Vehicle) -> Vec<u8> {
     let mut w = Writer(Vec::with_capacity(VEHICLE_BYTES));
     w.u8(k as u8);
     w.u8(v.kind);
-    w.u8(v.alive as u8);
+    w.u8(v.alive as u8 | ((!v.alive && v.wreck_t > 0.0) as u8) << 1);
     w.u8((v.hp / vehicles::spec(v.kind).hp * 100.0).ceil().clamp(0.0, 100.0) as u8);
     w.pos(v.pos);
     w.angle(v.yaw);
-    w.tilt(v.pitch);
-    w.tilt(v.roll);
+    if v.kind == vehicles::KIND_CRUISER {
+        // Der Kreuzer liegt waagerecht: statt Neigung die Rohrerhöhungen (je 4 Bit, vorn oben) und den hinteren
+        // Turm relativ zum vorderen, gegenüber der Gegenrichtung und halbiert, damit ±π in `tilt` passt.
+        let step = |p: f32| (((p - vehicles::CRUISER_PITCH.0) / (vehicles::CRUISER_PITCH.1 - vehicles::CRUISER_PITCH.0)) * 15.0).round().clamp(0.0, 15.0) as u8;
+        w.u8(step(v.gun_pitch) << 4 | step(v.gun_pitch2));
+        w.tilt(wrap_angle(v.turret2_yaw - v.turret_yaw - std::f32::consts::PI) / 2.0);
+    } else {
+        w.tilt(v.pitch);
+        w.tilt(v.roll);
+    }
     w.angle(v.turret_yaw);
     w.0
 }
@@ -118,6 +128,15 @@ impl World {
         let next = self.next_leg();
         w.u8((next.map as u8) << 1 | next.reversed as u8);
 
+        // Umgefallene Bäume: Nummer des Fensters und ein Bit je Baum darin. Frisch gefallene haben Vorrang.
+        let windows = self.level.trees.len().div_ceil(TREE_WINDOW).max(1);
+        let fresh = self.felled.iter().rev().find(|f| self.tick.wrapping_sub(f.0) < URGENT_TICKS).map(|f| f.1 / TREE_WINDOW);
+        let window = fresh.unwrap_or(self.tick as usize % windows);
+        let down = self.level.trees.iter().skip(window * TREE_WINDOW).take(TREE_WINDOW).enumerate().fold(0u64, |m, (n, t)| m | (t.felled as u64) << n);
+        w.u8(window as u8);
+        w.u32(down as u32);
+        w.u32((down >> 32) as u32);
+
         // Eigenzustand unquantisiert, damit der Client sauber nachrechnen kann.
         w.u32(h.ack_seq);
         w.f32(me.pos.x);
@@ -149,6 +168,10 @@ impl World {
         // Bomben im eigenen Flugzeug, sonst 0; Zehntelsekunden außerhalb des Kampfgebiets.
         w.u8(me.vehicle.map_or(0, |(v, _)| self.vehicles[v].bombs));
         w.u8(me.vehicle.map_or(0, |(v, _)| (self.vehicles[v].outside_t * 10.0).ceil().min(255.0) as u8));
+        // Ersatzmunition der Waffe in der Hand (255 = unbegrenzt) und Klasse der Hauptwaffe.
+        let reserve = if me.slot >= 2 { 0 } else if me.bot.is_some() { 255 } else { me.reserve[(me.slot == 1) as usize].min(254) };
+        w.u8(reserve as u8);
+        w.u8(me.primary as u8);
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);

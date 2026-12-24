@@ -33,7 +33,7 @@ pub fn pierce(damage: Damage, kind: u8) -> f32 {
     use vehicles::*;
     match (damage, kind) {
         (Damage::Shell, _) => 1.0,
-        (Damage::Bullet, KIND_TANK) => 0.0,
+        (Damage::Bullet, KIND_TANK | KIND_CRUISER) => 0.0,
         (Damage::Bullet, KIND_PLANE) => 0.25,
         (Damage::Bullet, k) if fixed_gun(k) => 0.375,
         (Damage::Bullet, _) => 1.0,
@@ -88,8 +88,17 @@ impl World {
         self.trace_past(shot, &[])
     }
 
+    /// Wie `trace`, aber am eigenen Fahrzeug `own` vorbei (die Kreuzertürme schießen über das eigene Deck).
+    pub fn trace_except(&self, shot: &Shot, own: usize) -> (Target, f32) {
+        self.trace_full(shot, &[], Some(own))
+    }
+
     /// Wie `trace`, aber durch die Figuren in `passed` hindurch.
     fn trace_past(&self, shot: &Shot, passed: &[usize]) -> (Target, f32) {
+        self.trace_full(shot, passed, None)
+    }
+
+    fn trace_full(&self, shot: &Shot, passed: &[usize], own: Option<usize>) -> (Target, f32) {
         let mut best = self.level.raycast(shot.origin, shot.dir, shot.range);
         let mut target = Target::None;
         // Fahrzeuge, an deren Wand die Kugel vorbei einen Insassen trifft.
@@ -126,18 +135,22 @@ impl World {
                 }
             }
         }
-        if shot.vehicle_damage > 0.0 {
-            for (i, v) in self.vehicles.iter().enumerate() {
-                if !v.alive || open & 1 << i != 0 || !v.seats.iter().flatten().any(|id| {
-                    self.index_of(*id).is_some_and(|s| self.soldiers[s].team != shot.team)
-                }) {
-                    continue;
-                }
-                if let Some(t) = v.ray_hit(shot.origin, shot.dir, shot.kind) {
-                    if t < best {
-                        best = t;
-                        target = Target::Vehicle(i);
-                    }
+        for (i, v) in self.vehicles.iter().enumerate() {
+            if !v.solid() || open & 1 << i != 0 || own == Some(i) {
+                continue;
+            }
+            let hostile = shot.vehicle_damage > 0.0
+                && v.seats.iter().flatten().any(|id| self.index_of(*id).is_some_and(|s| self.soldiers[s].team != shot.team));
+            // Rumpf und Aufbauten eines Kreuzers decken immer, auch unbemannt; Schaden nimmt er nur mit Gegnern an Bord.
+            // Ein Wrack deckt ebenfalls, nimmt aber keinen Schaden mehr.
+            let hostile = hostile && v.alive;
+            if !hostile && v.kind != vehicles::KIND_CRUISER && v.alive {
+                continue;
+            }
+            if let Some(t) = v.ray_hit(shot.origin, shot.dir, shot.kind) {
+                if t < best {
+                    best = t;
+                    target = if hostile { Target::Vehicle(i) } else { Target::None };
                 }
             }
         }
@@ -221,6 +234,10 @@ impl World {
         if !v.alive {
             return;
         }
+        // Eigene Fahrzeuge nehmen auch bei direkten Treffern keinen Schaden, besetzt oder leer.
+        if self.index_of(attacker).is_some_and(|i| self.soldiers[i].team == self.vehicle_side(k)) {
+            return;
+        }
         let dmg = base * pierce(kind, v.kind);
         let shown = dmg.min(v.hp).ceil().clamp(0.0, 255.0) as u8;
         if self.index_of(attacker).is_some_and(|i| self.soldiers[i].human.is_some()) {
@@ -255,6 +272,13 @@ impl World {
     }
 
     pub fn kill(&mut self, i: usize, attacker: u8) {
+        // Wer zu Fuß fällt, lässt seine Hauptwaffe liegen.
+        let s = &self.soldiers[i];
+        if s.alive && s.vehicle.is_none() && !s.chute {
+            let (class, rounds, pos, id) = (s.primary, s.primary_rounds(), s.pos, s.id);
+            self.drop_weapon(class, rounds, pos, id);
+            self.soldiers[i].dropped = true;
+        }
         let fell = self.aboard(&self.soldiers[i]);
         self.vacate_seat(i);
         if fell {
@@ -300,11 +324,10 @@ impl World {
             self.damage_soldier(i, dmg, attacker, center, chest);
         }
         for k in 0..self.vehicles.len() {
-            if direct == Some(k) || !self.vehicles[k].alive || self.vehicle_team(k).is_none_or(|t| t == team) {
+            if direct == Some(k) || !self.vehicles[k].alive || self.vehicle_side(k) == team {
                 continue;
             }
-            let (min, max) = self.vehicles[k].hit_box();
-            let hull = v3(center.x.clamp(min.x, max.x), center.y.clamp(min.y, max.y), center.z.clamp(min.z, max.z));
+            let hull = self.vehicles[k].nearest_point(center);
             let d = hull.sub(center).len();
             if d <= radius && self.level.line_of_sight(probe, self.vehicles[k].aim_point()) {
                 self.hit_vehicle(k, damage * (1.0 - 0.6 * d / radius), Damage::Blast, attacker, hull);
@@ -318,13 +341,17 @@ impl World {
         }
         let s = &self.soldiers[i];
         let slot = s.slot as usize;
-        let w = gun(s.class, s.slot);
+        let w = gun(s.primary, s.slot);
         let held = s.buttons & BTN_FIRE != 0;
         if !(s.queued_shot > 0.0 || (w.auto && held)) || s.cooldown > 0.0 || s.reload_t > 0.0 {
             return;
         }
         if s.ammo[slot] == 0 {
-            self.soldiers[i].reload_t = w.reload;
+            // Leer und nichts mehr zum Nachladen: tauschen, Pistole nehmen oder Munitionskiste suchen.
+            if s.can_reload() {
+                self.soldiers[i].reload_t = w.reload;
+            }
+            self.soldiers[i].queued_shot = 0.0;
             return;
         }
         let aiming = s.buttons & BTN_UP != 0;
@@ -340,7 +367,7 @@ impl World {
         s.cooldown = w.interval + s.cooldown.max(-DT);
         s.fired_t = 0.0;
         s.queued_shot = 0.0;
-        if s.ammo[slot] == 0 {
+        if s.ammo[slot] == 0 && s.can_reload() {
             s.reload_t = w.reload;
         }
         self.fire_gun(Shot { shooter: id, team, origin, dir: dir_from(yaw, pitch), range: w.range, damage: w.damage, rewind, vehicle_damage: w.damage * BULLET_BASE, kind: Damage::Bullet }, &w);

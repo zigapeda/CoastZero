@@ -13,6 +13,8 @@ import sys
 
 import numpy as np
 
+from emplace import nest, settle
+
 CELL_M = 12.0
 SIZE = 32 * CELL_M
 HALF = SIZE / 2
@@ -490,6 +492,29 @@ def yaw(a, b):
     return round(math.degrees(math.atan2(-(b[0] - a[0]), -(b[1] - a[1]))))
 
 
+def ground_at(x, z):
+    return float(H[min(n - 1, max(0, round((z + HALF) / GRID))), min(n - 1, max(0, round((x + HALF) / GRID)))])
+
+
+# ------------------------------------------------------------------ Stellungen wie auf der Insel
+# Erst hier, damit Wald und Posten bleiben, wie sie waren; nur Bäume direkt an einer Stellung fallen weg.
+rows = sandbag_rows(boxes)
+solid = [b for b in rows if b[5] != TREE]
+tarmac = lambda x, z: paint[min(m - 1, int((z + HALF) / PAINT)), min(m - 1, int((x + HALF) / PAINT))] in "awy"
+off_tarmac = lambda x, z: 0.0 if tarmac(x, z) else ground_at(x, z)  # auf Asphalt rollen die Flugzeuge
+busy = [(*p, 2.6) for group in SPAWNS + GUARDS + [REV_SPAWNS] for p in group]
+busy += [(*W(*p), 2.6) for group in BOTSPAWNS + REV_BOTSPAWNS for p in group]
+busy += [(*W(v[1], v[2]), 7) for v in VEHICLES + REV_VEHICLES] + [(*W(o[1], o[2]), 4) for o in OBJ]
+# MG (Ort, Blickrichtung): Flakstellung nach Westen, Lager nach Süden, Rollfeld nach Osten, Höhenposten nach Osten
+NESTS = []
+for p, a in [((512, 596), 90), ((482, 462), 180), ((324, 440), -90), ((177, 197), -90)]:
+    NESTS.append((*settle(*W(*p), 2.6, solid, busy, off_tarmac, 0.5, cell=True), a))
+    busy.append((*NESTS[-1][:2], 6))
+# Roter Panzer am Lager, je Richtung auf der Seite, von der die Angreifer nicht kommen
+BOT_TANKS = [(way, *settle(*W(*p), 3.4, solid, busy, off_tarmac, 0.5), a) for way, p, a in [("fwd", (544, 402), 180), ("rev", (396, 424), 90)]]
+rows = [b for b in rows if b[5] != TREE or all(math.dist(b[:2], s[:2]) > 4.5 for s in NESTS + [t[1:] for t in BOT_TANKS])]
+rows += [b for s in NESTS for b in nest(*s)]
+
 out = ['# Coast Zero – Level "Flugplatz". Erzeugt von tools/make_flugplatz.py, nicht von Hand ändern.',
        f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(HALF)}", "labels " + " ".join(o[0] for o in OBJ),
        "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern",
@@ -497,7 +522,7 @@ out = ['# Coast Zero – Level "Flugplatz". Erzeugt von tools/make_flugplatz.py,
 out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]
 out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {m} {m}"]
 out += ["p " + "".join(row) for row in paint]
-out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in sandbag_rows(boxes)]
+out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in rows]
 out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {team}" for k, x, z, team in props]
 objs = [W(o[1], o[2]) for o in OBJ]
 out += [f"obj {i} {num(objs[i][0])} {num(objs[i][1])} {o[3]} {o[4]}" for i, o in enumerate(OBJ)]
@@ -513,6 +538,8 @@ out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
 own = VEHICLES[:3]
 out += [("fwd " if v in own else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]
 out += [f"rev vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in REV_VEHICLES]
+out += [f"{way} botvehicle 1 {num(x)} {num(z)} {a}" for way, x, z, a in BOT_TANKS]
+out += [f"botvehicle 7 {num(x)} {num(z)} {a}" for x, z, a in NESTS]
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "flugplatz.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")

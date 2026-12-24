@@ -14,6 +14,8 @@ const RESTART_LOCK: f32 = 3.0;
 const EXTRA_TICKETS_PER_PLAYER: u32 = 10;
 const COUNTERATTACK_DELAY: f32 = 8.0;
 const RECAPTURE_SECS: f32 = 18.0;
+/// Mitte der Einnahmeleiste: darunter gehört ein Ziel noch Rot, darüber füllt es sich blau.
+pub const NEUTRAL: f32 = 0.5;
 
 pub struct Round {
     pub id: u16,
@@ -80,6 +82,8 @@ impl World {
         self.round.peak_humans = self.humans() as u32;
         self.events.clear();
         self.devices.clear();
+        self.level.raise_trees();
+        self.felled.clear();
         for k in 0..self.vehicles.len() {
             self.reset_vehicle(k);
             if k >= self.level.vehicles.len() {
@@ -143,10 +147,11 @@ impl World {
     /// Plätze für Neuzugänge und den Rundenbeginn: möglichst weit vorn. Ohne Wahl verteilt
     /// die Reihenfolge der `spawn`-Zeilen die Spieler auf beide Basen.
     pub fn rally_for(&self, i: usize) -> Vec<Spot> {
-        let mut groups: Vec<Vec<Spot>> = self.rally_groups().into_iter().map(|g| g.1).collect();
-        if self.goal_spawn(0) > SPAWN_SECOND_BASE {
-            groups.remove(1);
-        }
+        // Beide Basen zählen als eine; die Reihenfolge der Plätze verteilt dann auf sie. Ohne zweite Basis
+        // trägt das erste eroberte Ziel die Nummer SPAWN_SECOND_BASE und bleibt.
+        let second_base = self.goal_spawn(0) > SPAWN_SECOND_BASE;
+        let mut groups: Vec<Vec<Spot>> =
+            self.rally_groups().into_iter().filter(|g| !second_base || g.0 != SPAWN_SECOND_BASE).map(|g| g.1).collect();
         groups[0] = self.base_spots();
         if !self.round.free_order {
             return self.facing_front(groups.pop().unwrap());
@@ -263,7 +268,10 @@ impl World {
         if a > d {
             *p += DT / self.cfg.capture_secs * (a - d).min(3) as f32;
         } else if a == 0 {
-            *p = (*p - DT / 40.0).max(0.0);
+            // Bis zur Mitte (NEUTRAL) leert sich Rot, danach füllt sich Blau. Ohne Angreifer fällt ein halb
+            // eingenommenes Ziel auf neutral zurück; nur wo Verteidiger stehen oder es noch rot ist, wird es wieder rot.
+            let floor = if *p >= NEUTRAL && d == 0 { NEUTRAL } else { 0.0 };
+            *p = (*p - DT / 40.0).max(floor);
         }
         if *p < 1.0 {
             return false;
@@ -295,8 +303,12 @@ impl World {
         let progress = &mut self.round.progress[k];
         if defenders > players {
             *progress = (*progress - DT * (defenders - players).min(2) as f32 / RECAPTURE_SECS).max(0.0);
-        } else if players > defenders || defenders == 0 {
+        } else if players > defenders || (defenders == 0 && *progress > NEUTRAL) {
+            // Verlassen wird ein noch blaues Ziel wieder ganz blau.
             *progress = (*progress + DT / RECAPTURE_SECS).min(1.0);
+        } else if defenders == 0 && players == 0 {
+            // Verlassen, nachdem Rot schon über die Mitte war: läuft zurück auf neutral, wie beim Angriff.
+            *progress = (*progress + DT / 40.0).min(NEUTRAL);
         }
         if *progress > 0.0 {
             return;

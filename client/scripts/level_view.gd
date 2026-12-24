@@ -56,6 +56,7 @@ func build(data: LevelData) -> void:
 	_place_sacks()
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	Models.bake(scenery, [], true)
+	_plant_trees()
 	for o in level.objectives:
 		var x: float = o.x
 		var z: float = o.z
@@ -248,6 +249,8 @@ func _blocks(scenery: Node3D) -> void:
 		var size := hi - lo
 		var center := (lo + hi) / 2.0
 		var mat: int = b.material
+		if mat == LevelData.TREE and not b.overhead:
+			continue  # _plant_trees
 		if mat == BOX_HEDGEHOG:
 			_box_hedgehog(scenery, Vector3(center.x, level.height(center.x, center.z), center.z), Vector3(size.x, hi.y - level.height(center.x, center.z), size.z))
 			continue
@@ -734,13 +737,15 @@ func _paint_image() -> Image:
 ## Brücken: Fahrbahn, bei Holz mit Bohlen und Geländer, dazu Pfeiler bis zum Flussbett.
 func _decks(scenery: Node3D) -> void:
 	for d in level.decks:
+		if d.cruiser >= 0:  # Kreuzer zeichnet sein Fahrzeugmodell, das Deck fährt mit
+			continue
 		var length: float = d.half_len * 2.0
 		var width: float = d.half_width * 2.0
 		var stone := width > 10.0
 		var root := Models.pivot(scenery, Vector3(d.x, d.y, d.z))
 		root.rotation.y = -d.angle
 		if d.hull:
-			_ship(root, length, width, d.style == "carrier")
+			_ship(root, length, width, d.style == "carrier", d.bow)
 			continue
 		Models.box(root, Vector3(length, 0.6, width), Vector3(0, -0.3, 0), "stone" if stone else "wood")
 		var piers := maxi(2, int(length / 11.0))
@@ -761,15 +766,33 @@ func _decks(scenery: Node3D) -> void:
 				Models.box(root, Vector3(0.18, 1.1, 0.18), Vector3(-length / 2.0 + i * 4.0, 0.5, side * (width / 2.0 - 0.1)), "wood")
 
 
-func _ship(root: Node3D, length: float, width: float, carrier: bool) -> void:
-	Models.box(root, Vector3(length, 0.5, width), Vector3(0, -0.25, 0), "asphalt" if carrier else "steel")
+## Eine Lage des Schiffsrumpfs: hinten gerade, am Bug (Länge `bow`, Fahrtrichtung +x) in Stufen spitz zulaufend
+## wie die Kollision (LevelData.half_width_at).
+func _hull_layer(root: Node3D, length: float, width: float, y: float, h: float, color: String, bow: float) -> void:
+	if bow <= 0.0:
+		Models.box(root, Vector3(length, h, width), Vector3(0, y, 0), color)
+		return
+	var straight := length - bow
+	Models.box(root, Vector3(straight, h, width), Vector3(-bow / 2.0, y, 0), color)
+	var steps := int(ceil(bow / 1.2))
+	for i in steps:
+		var a := -length / 2.0 + straight + bow * i / steps
+		var b := -length / 2.0 + straight + bow * (i + 1) / steps
+		var w := width * (1.0 - (i + 0.5) / steps)
+		Models.box(root, Vector3(b - a, h, maxf(w, 0.2)), Vector3((a + b) / 2.0, y, 0), color)
+
+
+func _ship(root: Node3D, length: float, width: float, carrier: bool, bow: float) -> void:
+	# Bei spitzem Bug kürzen die inneren Lagen vorn mit, damit sie nicht aus der schrägen Bordwand ragen.
+	_hull_layer(root, length, width, -0.25, 0.5, "asphalt" if carrier else "steel", bow)
 	# Die Bordwand steht fast senkrecht unter der Deckkante, genau dort hält der Rumpf Schwimmer auf.
-	Models.box(root, Vector3(length - 0.4, 2.0, width - 0.4), Vector3(0, -1.45, 0), "steel")
-	Models.box(root, Vector3(length - 0.6, 1.0, width - 0.6), Vector3(0, -2.72, 0), "enemy_dark")
-	Models.box(root, Vector3(length * 0.93, 1.8, width * 0.86), Vector3(0, -3.9, 0), "dark")
+	_hull_layer(root, length - 0.4, width - 0.4, -1.45, 2.0, "steel", bow)
+	_hull_layer(root, length - 0.6, width - 0.6, -2.72, 1.0, "enemy_dark", bow)
+	_hull_layer(root, length * 0.93, width * 0.86, -3.9, 1.8, "dark", bow * 0.93)
+	var rail := length - 2 - bow  # Deckslinie und Poller nur am geraden Teil
 	for side: float in [-1.0, 1.0]:
-		Models.box(root, Vector3(length - 2, 0.035, 0.16), Vector3(0, 0.02, side * (width / 2 - 0.85)), "white")
-		for i in int(length / 6):
+		Models.box(root, Vector3(rail, 0.035, 0.16), Vector3(-bow / 2.0, 0.02, side * (width / 2 - 0.85)), "white")
+		for i in int((length - bow) / 6):
 			Models.box(root, Vector3(0.36, 0.38, 0.42), Vector3(-length / 2 + 3 + i * 6, 0.19, side * (width / 2 - 0.37)), "dark")
 	if carrier:
 		for i in 12:
@@ -893,6 +916,121 @@ func _branch(parent: Node3D, from: Vector3, to: Vector3, thick: float) -> void:
 	part.basis = Basis.looking_at(to - from, Vector3.UP if absf((to - from).normalized().y) < 0.99 else Vector3.RIGHT)
 
 
+## Kachel, in der die Bäume zu einem Netz verbunden sind; fällt einer, entsteht nur sie neu.
+const GROVE := 32.0
+var _groves := {}
+var _logs := {}
+
+
+func _grove_of(n: int) -> Vector2i:
+	var lo: Vector3 = level.trees[n].min
+	return Vector2i(floori(lo.x / GROVE), floori(lo.z / GROVE))
+
+
+func _plant_trees() -> void:
+	for n in level.trees.size():
+		var key := _grove_of(n)
+		if not _groves.has(key):
+			_groves[key] = {"trees": [], "node": null}
+		_groves[key].trees.append(n)
+	for key: Vector2i in _groves:
+		_bake_grove(key)
+
+
+func _bake_grove(key: Vector2i) -> void:
+	var grove: Dictionary = _groves[key]
+	if grove.node != null:
+		grove.node.queue_free()
+	var node := Node3D.new()
+	add_child(node)
+	for n: int in grove.trees:
+		if not level.trees[n].felled:
+			_trunk(node, n)
+			_crown(node, n)
+	Models.bake(node, [], true)
+	grove.node = node
+
+
+func _trunk(parent: Node3D, n: int) -> void:
+	var t := level.trees[n]
+	Models.box(parent, t.max - t.min, (t.min + t.max) / 2.0, "bark")
+
+
+## Äste vom Stamm in die Krone, Krone in Blöcken, Größe wechselt mit der Nummer.
+func _crown(parent: Node3D, n: int) -> void:
+	var index: int = level.trees[n].block
+	var c: Vector3 = (level.trees[n].min + level.trees[n].max) / 2.0
+	var floor_y := level.height(c.x, c.z)
+	var r := 4.6 + (index * 7 % 5) * 0.35
+	var rng := RandomNumberGenerator.new()
+	rng.seed = index
+	var turn := rng.randf() * TAU
+	# Äste bleiben in der Hauptkrone (r × 3,4 × r um floor_y + 5), damit nichts herausragt.
+	var reach := r / 2.0 - 0.6
+	var inside := func(q: Vector3) -> Vector3:
+		return Vector3(clampf(q.x, c.x - reach, c.x + reach), minf(q.y, floor_y + 6.2), clampf(q.z, c.z - reach, c.z + reach))
+	for k in 5:
+		var a := turn + k * TAU / 5.0 + rng.randf_range(-0.3, 0.3)
+		var out := Vector3(cos(a), 0, sin(a))
+		var from := Vector3(c.x, floor_y + rng.randf_range(3.4, 4.6), c.z)
+		var to: Vector3 = inside.call(from + out * r * rng.randf_range(0.3, 0.4) + Vector3(0, rng.randf_range(0.8, 1.4), 0))
+		_branch(parent, from, to, 0.3)
+		var tip: Vector3 = inside.call(to + out.rotated(Vector3.UP, rng.randf_range(-0.9, 0.9)) * r * 0.15 + Vector3(0, rng.randf_range(0.3, 0.7), 0))
+		_branch(parent, to, tip, 0.16)
+	var leaf := "leaf" if index % 3 != 0 else "leaf_dark"
+	Models.box(parent, Vector3(r, 3.4, r), Vector3(c.x, floor_y + 5.0, c.z), leaf)
+	Models.box(parent, Vector3(r * 0.65, 1.5, r * 0.65), Vector3(c.x + 0.3, floor_y + 7.3, c.z - 0.2), "leaf")
+	Models.box(parent, Vector3(r * 1.2, 2.0, r * 0.7), Vector3(c.x, floor_y + 4.6, c.z + 0.2), "leaf_dark")
+
+
+## Fuß eines Baums auf dem Boden.
+func tree_foot(n: int) -> Vector3:
+	var c: Vector3 = (level.trees[n].min + level.trees[n].max) / 2.0
+	return Vector3(c.x, level.height(c.x, c.z), c.z)
+
+
+## Baum `n` fällt in Richtung `dir` (waagerecht) um und bleibt ohne Krone als Stamm liegen.
+func fell_tree(n: int, dir: Vector3, animate: bool) -> void:
+	_bake_grove(_grove_of(n))
+	var foot := tree_foot(n)
+	var log := Node3D.new()
+	add_child(log)
+	log.position = foot
+	var trunk := Models.pivot(log, -foot)
+	_trunk(trunk, n)
+	Models.bake(trunk, [], true)
+	var crown: Node3D = null
+	if animate:
+		crown = Models.pivot(log, Vector3(0, 5.0, 0))
+		var leaves := Models.pivot(crown, -foot - Vector3(0, 5.0, 0))
+		_crown(leaves, n)
+		Models.bake(leaves, [], true)
+	_logs[n] = log
+	# Am Hang liegt der Stamm auf dem Boden auf.
+	var far := foot + dir * 5.0
+	var angle := PI / 2.0 - clampf(atan2(level.height(far.x, far.z) - foot.y, 5.0), -0.6, 0.6)
+	var axis := Vector3.UP.cross(dir).normalized()
+	var thick: float = (level.trees[n].max.x - level.trees[n].min.x) * 0.4
+	var lean := func(k: float) -> void:
+		log.basis = Basis(axis, angle * k)
+		log.position.y = foot.y + thick * k
+	if not animate:
+		lean.call(1.0)
+		return
+	var tw := log.create_tween()
+	tw.tween_method(lean, 0.0, 1.0, 1.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tw.tween_property(crown, "scale", Vector3.ONE * 0.01, 0.45)
+	tw.tween_callback(crown.queue_free)
+
+
+## Zur neuen Runde steht der Baum wieder.
+func raise_tree(n: int) -> void:
+	if _logs.has(n):
+		_logs[n].queue_free()
+		_logs.erase(n)
+	_bake_grove(_grove_of(n))
+
+
 func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) -> void:
 	var size := hi - lo
 	var c := (lo + hi) / 2.0
@@ -903,27 +1041,6 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 			for side: float in [-1.0, 1.0]:
 				Models.box(scenery, Vector3(size.x * 0.6, 0.6, 0.1), Vector3(c.x, floor_y + 2.0, c.z + side * (size.z / 2.0 + 0.02)), "dark")
 				Models.box(scenery, Vector3(0.1, 0.6, size.z * 0.6), Vector3(c.x + side * (size.x / 2.0 + 0.02), floor_y + 2.0, c.z), "dark")
-		5:  # Baum: Äste vom Stamm in die Krone, Krone in Blöcken, Größe wechselt mit der Nummer
-			var r := 4.6 + (index * 7 % 5) * 0.35
-			var rng := RandomNumberGenerator.new()
-			rng.seed = index
-			var turn := rng.randf() * TAU
-			# Äste bleiben in der Hauptkrone (r × 3,4 × r um floor_y + 5), damit nichts herausragt.
-			var reach := r / 2.0 - 0.6
-			var inside := func(q: Vector3) -> Vector3:
-				return Vector3(clampf(q.x, c.x - reach, c.x + reach), minf(q.y, floor_y + 6.2), clampf(q.z, c.z - reach, c.z + reach))
-			for k in 5:
-				var a := turn + k * TAU / 5.0 + rng.randf_range(-0.3, 0.3)
-				var out := Vector3(cos(a), 0, sin(a))
-				var from := Vector3(c.x, floor_y + rng.randf_range(3.4, 4.6), c.z)
-				var to: Vector3 = inside.call(from + out * r * rng.randf_range(0.3, 0.4) + Vector3(0, rng.randf_range(0.8, 1.4), 0))
-				_branch(scenery, from, to, 0.3)
-				var tip: Vector3 = inside.call(to + out.rotated(Vector3.UP, rng.randf_range(-0.9, 0.9)) * r * 0.15 + Vector3(0, rng.randf_range(0.3, 0.7), 0))
-				_branch(scenery, to, tip, 0.16)
-			var leaf := "leaf" if index % 3 != 0 else "leaf_dark"
-			Models.box(scenery, Vector3(r, 3.4, r), Vector3(c.x, floor_y + 5.0, c.z), leaf)
-			Models.box(scenery, Vector3(r * 0.65, 1.5, r * 0.65), Vector3(c.x + 0.3, floor_y + 7.3, c.z - 0.2), "leaf")
-			Models.box(scenery, Vector3(r * 1.2, 2.0, r * 0.7), Vector3(c.x, floor_y + 4.6, c.z + 0.2), "leaf_dark")
 		6:  # Zelt: abgestufter First
 			Models.box(scenery, Vector3(size.x * 0.7, 0.6, size.z + 0.2), Vector3(c.x, hi.y + 0.3, c.z), "hull")
 			Models.box(scenery, Vector3(size.x * 0.35, 0.5, size.z + 0.3), Vector3(c.x, hi.y + 0.8, c.z), "canvas")
@@ -959,7 +1076,7 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 				Models.box(scenery, Vector3(0.36, 2.5, 0.36), Vector3(c.x + (u if flat else 0.0), floor_y + 1.2, c.z + (0.0 if flat else u)), "steel")
 			Models.box(scenery, Vector3(reach, 0.14, 0.4) if flat else Vector3(0.4, 0.14, reach), Vector3(c.x, hi.y - 0.1, c.z), "steel")
 		PARKED_PLANE:  # Abgestelltes Flugzeug ohne Propeller, Nase nach Osten
-			var plane := Models.vehicle(3)
+			var plane := Models.vehicle(3, "neutral")  # Wracks gehören keinem
 			plane.get_node("Body/Prop").free()
 			plane.position = Vector3(c.x, floor_y, c.z)
 			plane.rotation.y = -PI / 2.0
@@ -976,9 +1093,9 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 
 
 ## Bitmasken der eroberten und der gerade offenen Ziele.
-func set_goals(done: int, open: int) -> void:
+func set_goals(done: int, open: int, neutral := 0) -> void:
 	for i in flags.size():
-		var color := "flag_ours" if done & (1 << i) else "flag_theirs"
+		var color := "flag_neutral" if neutral & (1 << i) else "flag_ours" if done & (1 << i) else "flag_theirs"
 		var cloth: MeshInstance3D = flags[i].cloth
 		cloth.material_override = Models.material(color)
 		var ring: MeshInstance3D = flags[i].ring
