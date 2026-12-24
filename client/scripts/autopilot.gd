@@ -161,6 +161,11 @@ func _ready() -> void:
 				["level", "flusstal", true], ["shot", "73_nordostbasis"], ["board", 2],
 				["drive", {"buttons": UP, "secs": 3.0, "yaw": 1.57, "min_alt": 8.0, "name": "Hubschrauber steigt"}], ["leave"], ["glide"],
 				["assault", 0], ["shot", "74_depot"]]
+		"baeume":
+			# Insel rückwärts: mit dem Panzer einen Baum umfahren
+			_steps = [["join", 1], ["level", "insel", true], ["shot", "90_plateau"], ["board", 1],
+				["drive", {"buttons": LevelData.BTN_RIGHT, "secs": 1.57, "name": "Panzer dreht"}], ["drive", {"buttons": FWD, "secs": 4.7, "min_move": 25.0, "name": "Panzer fährt"}],
+				["felled"], ["shot", "91_baum"], ["drive", {"buttons": 0, "secs": 1.5, "name": "Panzer hält"}], ["shot", "92_stamm"], ["leave"]]
 		"idle":
 			_steps = [["join", 1], ["idle", 600.0]]
 		"perf":
@@ -228,23 +233,25 @@ func _cell(p: Vector2) -> Vector2i:
 	return c
 
 
-## Sperrt Zellen unter Booten für die nächste Wegsuche; liefert die neu gesperrten.
-func _block_boats() -> Array[Vector2i]:
+## Sperrt Zellen unter stehenden Fahrzeugen und Wracks für die nächste Wegsuche; liefert die neu gesperrten.
+func _block_vehicles() -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	for v: Dictionary in _game.latest.vehicles.values():
-		if v.type != 0 or not v.alive:
+		if not LevelData.FOOTPRINTS.has(int(v.type)) or not (v.alive or v.wreck):
 			continue
 		var at := Vector2(v.pos.x, v.pos.z)
 		var middle := Vector2i(((at - _astar.offset) / 2.0).round())
-		for dx in range(-3, 4):
-			for dz in range(-3, 4):
-				var cell := middle + Vector2i(dx, dz)
-				if not _astar.region.has_point(cell) or _astar.is_point_solid(cell):
-					continue
-				var off := (_astar.get_point_position(cell) - at).rotated(v.yaw)
-				if absf(off.x) < LevelData.BOAT_HALF_WIDTH + 0.8 and absf(off.y) < LevelData.BOAT_HALF_LEN + 0.8:
-					_astar.set_point_solid(cell, true)
-					cells.append(cell)
+		for part: Array in LevelData.FOOTPRINTS[int(v.type)]:
+			var reach := ceili((Vector2(part[0], part[1]).length() + Vector2(part[2], part[3]).length() + 0.8) / 2.0)
+			for dx in range(-reach, reach + 1):
+				for dz in range(-reach, reach + 1):
+					var cell := middle + Vector2i(dx, dz)
+					if not _astar.region.has_point(cell) or _astar.is_point_solid(cell):
+						continue
+					var off := (_astar.get_point_position(cell) - at).rotated(v.yaw) - Vector2(part[0], part[1])
+					if absf(off.x) < float(part[2]) + 0.8 and absf(off.y) < float(part[3]) + 0.8:
+						_astar.set_point_solid(cell, true)
+						cells.append(cell)
 	return cells
 
 
@@ -285,9 +292,9 @@ func _walk_to(goal: Vector2, tolerance := 1.5) -> bool:
 		return true
 	if goal.distance_to(_path_goal) > 2.0 or _path.is_empty():
 		_path_goal = goal
-		var boats := _block_boats()
+		var parked := _block_vehicles()
 		_path = _astar.get_point_path(_cell(here), _cell(goal))
-		for cell in boats:
+		for cell in parked:
 			_astar.set_point_solid(cell, false)
 	while not _path.is_empty() and here.distance_to(_path[0]) < 1.4:
 		_path.remove_at(0)
@@ -310,6 +317,29 @@ func _walk_to(goal: Vector2, tolerance := 1.5) -> bool:
 		_dodge_t -= 1.0 / 30.0
 		_data.buttons = LevelData.BTN_BACK | _dodge_side
 	return false
+
+
+## Munition ist begrenzt: erst die Pistole, dann eine liegende Waffe holen. true, solange er dafür unterwegs ist.
+func _rearm() -> bool:
+	var me := _game.me
+	if me.in_vehicle or me.ammo > 0 or me.reserve > 0 or me.reload > 0.0 or me.slot != _game.slot:
+		return false
+	if me.slot == 0:
+		_game.select_slot(1)
+		return false
+	var here := Vector2(_game._pred.x, _game._pred.y)
+	var best := Vector2.INF
+	for d: Dictionary in _game.latest.devices.values():
+		var at := Vector2(d.pos.x, d.pos.z)
+		if d.type >= Game.DEV_WEAPON and here.distance_to(at) < here.distance_to(best):
+			best = at
+	if best == Vector2.INF:
+		return false
+	if _walk_to(best, 1.0) and _cool <= 0.0:
+		_game.press("use")
+		_game.select_slot(0)
+		_cool = 0.8
+	return true
 
 
 ## Trifft das Feuer auf einen Bot nichts, etwa hinter einer Kuppe, ignoriert ihn der Autopilot kurz und läuft weiter.
@@ -351,7 +381,13 @@ func _engage(id: int) -> int:
 	var d := _game.soldier_position(id) + Vector3(0, 1.1, 0) - eye
 	_game.yaw = atan2(-d.x, -d.z)
 	_game.pitch = atan2(d.y, Vector2(d.x, d.z).length())
-	if _game.me.cls == 1:
+	if _game.me.slot == 1:
+		# Die Pistole feuert nur einmal je Klick.
+		if _cool <= 0.0:
+			_game.press("shot")
+			_cool = 0.25
+		return UP
+	if _game.me.gun == 1:
 		if _cool <= 0.0 and _data.get("aimed", 0.0) > 0.25:
 			_game.press("shot")
 			_cool = 1.3
@@ -478,7 +514,12 @@ func _run_step(step: Array) -> bool:
 			if not me.in_vehicle:
 				_check(me.alive and me.pos.z < 92.0, "Vom Boot am Strand ausgestiegen")
 				return true
-			if _game.my_vehicle().get("pos", me.pos).z > 74.0:
+			# Am Strand sitzt das Boot auf, je nach Stelle etwas früher oder später.
+			var bow: float = _game.my_vehicle().get("pos", me.pos).z
+			if bow < float(_data.get("bow", INF)) - 0.2:
+				_data.bow = bow
+				_data.since = _t
+			if bow > 74.0 and (bow > 84.0 or _t - float(_data.since) < 1.0):
 				_data.buttons = FWD
 			elif _cool <= 0.0:
 				_game.press("use")
@@ -550,6 +591,10 @@ func _run_step(step: Array) -> bool:
 				if _game.latest.entities[id].seated and body.visible and body.position.distance_to(_game.vehicle_position(me.vehicle)) < 4.0:
 					aboard += 1
 			_check(aboard == int(step[1]), "%d Insassen sichtbar an Bord" % aboard)
+			return true
+		"felled":
+			var down := _game.level.trees.filter(func(t: Dictionary) -> bool: return t.felled).size()
+			_check(down > 0, "%d Baum umgefahren" % down)
 			return true
 		"fired":
 			var fired: bool = _game.latest.entities[_game.my_id].firing
@@ -687,8 +732,12 @@ func _assault(objective: int) -> bool:
 	var goal := Vector2(o.x, o.z) + offset
 	if me.cls == 2 and me.ability <= 0.0 and me.hp < 100:
 		_game.press("ability")
+	if _rearm():
+		return false
 	var bot := _nearest_bot(55.0)
-	if bot >= 0 and not _gives_up_on(bot):
+	# Ohne einen Schuss läuft er weiter zum Ziel, statt mit leerer Waffe zu zielen.
+	var dry: bool = me.ammo == 0 and me.reserve == 0 and me.reload <= 0.0
+	if bot >= 0 and not dry and not _gives_up_on(bot):
 		if not _data.has("scoped") and me.cls == 1 and _data.get("aimed", 0.0) > 0.5:
 			_data.scoped = true
 			_screenshot("06_zielfernrohr")

@@ -13,5 +13,14 @@
 [x] durch fenster springen
 [x] sichtbare insassen
 [x] stege muessen raus neben den schiffen
-[ ] waffenwechsel mit toten + begrenzte munition, sprich wenn leer muss ich tauschen?
+[x] waffenwechsel mit toten + begrenzte munition, sprich wenn leer muss ich tauschen?
 [ ] server immer neben spieldateien, damit die windows firewall cool ist?
+[x] update fortschritt, prozentzahl, fortschritsbalken, egal, irgendwas
+[ ] server passwort, server admin passwort, server administration ueber client
+[x] baeume mit panzern umfahren: umgefallener baum liegt als stamm, ohne kollision fuer spieler, fahrzeuge und schuesse; zur neuen runde stehen alle wieder
+[x] jaeger auf der graspiste (insel, reservefeld E) haengen an stuetzpunkt E: rot von bots geflogen, neutral olivgrau, erobert blau fuer spieler
+[x] jaeger auf allen maps statt doppeldecker
+[x] kollision und trefferflaeche des jaegers im server an die neuen masse anpassen (10,3 m spannweite, server rechnet noch mit 7,6 m doppeldecker)
+[x] wracks auch fuer boote, hubschrauber und flugzeuge (bisher nur panzer)
+[x] insel in der gegenrichtung: traeger/kreuzer-start und rote jaeger gelten bisher nur vorwaerts, gegenrichtung pruefen
+[x] eventuell kleines, schnelles beiboot als eigener fahrzeugtyp (verworfen: landungsboote reichen)

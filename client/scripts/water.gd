@@ -5,6 +5,9 @@ extends MeshInstance3D
 ## Ohne class_name, damit auch per Update nachgeladene Pakete das Skript finden.
 
 const CELL := 3.0
+## Wasser reicht so weit über die feine Fläche hinaus, mit diesem gröberen Raster.
+const HORIZON := 1000.0
+const OUTER_CELL := 40.0
 ## Ab diesem Wasseranteil gilt die Map als Meer, sonst als Fluss.
 const SEA_SHARE := 0.2
 ## Dünung: Richtung in x und z (Bogenmaß je Meter), Höhe in Metern, Tempo. Der Shader bekommt dieselben Werte.
@@ -125,6 +128,30 @@ func setup(level: LevelData, border: float) -> void:
 	mesh = plane
 	position = Vector3((level.xmin + level.xmax) / 2.0, 0, (level.zmin + level.zmax) / 2.0)
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_horizon(plane.size, m)
+
+
+## Bis zum Horizont: ein Ring aus vier grob unterteilten Flächen um das feine Wasser, damit man beim
+## Fliegen außerhalb des Kampfgebiets Meer sieht statt Leere. Weit draußen sieht man von der Dünung nichts mehr.
+func _horizon(inner: Vector2, m: ShaderMaterial) -> void:
+	var outer := inner + Vector2.ONE * HORIZON * 2.0
+	var side := (outer.y - inner.y) / 2.0
+	for piece: Array in [
+		[Vector2(outer.x, side), Vector2(0, -(inner.y + side) / 2.0)],
+		[Vector2(outer.x, side), Vector2(0, (inner.y + side) / 2.0)],
+		[Vector2(side, inner.y), Vector2(-(inner.x + side) / 2.0, 0)],
+		[Vector2(side, inner.y), Vector2((inner.x + side) / 2.0, 0)],
+	]:
+		var plane := PlaneMesh.new()
+		plane.size = piece[0]
+		plane.subdivide_width = int(plane.size.x / OUTER_CELL)
+		plane.subdivide_depth = int(plane.size.y / OUTER_CELL)
+		plane.material = m
+		var far := MeshInstance3D.new()
+		far.mesh = plane
+		far.position = Vector3(piece[1].x, 0, piece[1].y)
+		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(far)
 
 
 func _process(delta: float) -> void:

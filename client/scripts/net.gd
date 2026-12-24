@@ -3,7 +3,7 @@ extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
 const MAGIC := 0x5A43
-const VERSION := 12
+const VERSION := 15
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -22,6 +22,9 @@ const DISCOVER_BYTES := 32
 const ENTITY_BYTES := 13
 const SEATED_BYTES := 8
 const VEHICLE_BYTES := 16
+## Kreuzer: Fahrzeugart und Bereich der Rohrerhöhung (CRUISER_PITCH im Server)
+const CRUISER := 8
+const CRUISER_PITCH := Vector2(-0.05, 0.6)
 const EVENT_BYTES := 18
 const DEVICE_BYTES := 8
 
@@ -189,9 +192,9 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (20 + Fortschritt) + Eigenzustand (36) + vier Zähler; Fahrzeuge und Geräte sind
+	# Kopf (29 + Fortschritt) + Eigenzustand (36) + vier Zähler; Fahrzeuge und Geräte sind
 	# unvollständig, _complete_snapshot in game.gd ergänzt sie.
-	if _left(b) < 60 + MAX_OBJECTIVES:
+	if _left(b) < 69 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
@@ -213,6 +216,9 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	var next := b.get_u8()
 	s.next_map = next >> 1
 	s.next_reversed = (next & 1) != 0
+	s.tree_window = b.get_u8()
+	s.tree_mask = b.get_u32()
+	s.tree_mask |= b.get_u32() << 32
 
 	var me := {}
 	me.ack = b.get_u32()
@@ -243,6 +249,10 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		me.charges[i] = b.get_u8()
 		me.recharge[i] = b.get_u8()
 	me.down = b.get_u8() / 10.0
+	me.bombs = b.get_u8()
+	me.outside = b.get_u8() / 10.0
+	me.reserve = b.get_u8()  # Ersatzmunition der Waffe in der Hand, 255 = unbegrenzt
+	me.gun = b.get_u8()  # Klasse der Hauptwaffe in der Hand; nach dem Aufheben nicht mehr die eigene
 	s.me = me
 
 	var entities := {}
@@ -281,14 +291,23 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	for i in n:
 		var id := b.get_u8()
 		var vkind := b.get_u8()
-		var alive := b.get_u8() != 0
+		var state := b.get_u8()
+		var alive := (state & 1) != 0
+		var wreck := (state & 2) != 0  # Ausgebrannter Panzer: liegt noch, steht im Weg
 		var hp := b.get_u8()
 		var pos := _pos(b)
 		var yaw := _angle(b)
-		var pitch := _tilt(b)
+		var pitch := 0.0
+		var pitch2 := 0.0
+		if vkind == CRUISER:  # zwei Rohrerhöhungen zu je 4 Bit (snapshot.rs)
+			var both := b.get_u8()
+			pitch = CRUISER_PITCH.x + (both >> 4) / 15.0 * (CRUISER_PITCH.y - CRUISER_PITCH.x)
+			pitch2 = CRUISER_PITCH.x + (both & 15) / 15.0 * (CRUISER_PITCH.y - CRUISER_PITCH.x)
+		else:
+			pitch = _tilt(b)
 		var roll := _tilt(b)
 		var turret := _angle(b)
-		vehicles[id] = {"type": vkind, "alive": alive, "hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "roll": roll, "turret": turret, "driver": 0, "crew": 0, "tick": s.tick}
+		vehicles[id] = {"type": vkind, "alive": alive, "wreck": wreck, "hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "pitch2": pitch2, "roll": roll, "turret": turret, "driver": 0, "crew": 0, "tick": s.tick}
 	s.vehicles = vehicles
 
 	# Bitmaske der belegten Geräteplätze

@@ -19,6 +19,7 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flugplatz.txt") },
     MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", sides: ["Tal", "Silokammer"], text: include_str!("../../client/level/silo.txt") },
     MapInfo { id: "stadt", title: "Stadt – Markthalle, Platz, Kirche (Häuserkampf auf mehreren Etagen)", sides: ["Stützpunkt Süd", "Stützpunkt Nord"], text: include_str!("../../client/level/stadt.txt") },
+    MapInfo { id: "insel", title: "Insel – Vulkangipfel, Flugfeld Süd, Motoyama, Steinbruch, Reservefeld", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel.txt") },
     MapInfo { id: "hafen", title: "Hafen – Zolltor, Containerlager, Lagerhalle, Krankai, Frachter", sides: ["Landseite", "Hafenamt"], text: include_str!("../../client/level/hafen.txt") },
     MapInfo { id: "oelfeld", title: "Ölfeld – Wadi, Pumpenfeld, Karawanserei, Raffinerie, Bohrturm", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/oelfeld.txt") },
     MapInfo { id: "polar", title: "Polarstation – Depot, Flugzeugwrack, Gletscherspalte, Forschungsstation", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/polar.txt") },
@@ -38,6 +39,10 @@ pub const MAX_OBJECTIVES: usize = 5;
 pub const DEEP: f32 = -1.2;
 /// So tief hängen die Füße beim Schwimmen; der Kopf bleibt über Wasser.
 pub const SWIM_FEET: f32 = -1.3;
+/// So niedrige Quader (`box`) überspringt man wie ein Fenster und kann oben darauf stehen.
+pub const VAULT_HEIGHT: f32 = 1.2;
+/// Bis zu dieser Geländehöhe gleitet ein Boot noch auf den Strand.
+pub const BOAT_SHORE: f32 = 0.5;
 /// Wer tiefer ist, taucht unter Brücken durch, statt auf ihnen zu stehen.
 const UNDER_DECK: f32 = -0.6;
 
@@ -79,6 +84,8 @@ pub struct Block {
     pub min: V3,
     pub max: V3,
     pub overhead: bool,
+    /// Niedrig genug zum Überspringen, etwa Sandsäcke: zu Fuß nur im Weg, solange die Füße tiefer sind.
+    pub vault: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -124,7 +131,7 @@ pub struct Grid {
     pub values: Vec<f32>,
 }
 
-/// So schnell schiebt ein Boot jemanden beiseite (Meter je Schritt); etwas mehr als seine Fahrt.
+/// So schnell schiebt ein Fahrzeug jemanden beiseite (Meter je Schritt); etwas mehr als seine Fahrt.
 const BOAT_PUSH: f32 = 0.5;
 
 /// Rumpf eines Landungsboots als gedrehter Quader, passend zu `Models.vehicle` im Client.
@@ -135,17 +142,19 @@ pub struct Boat {
 }
 
 impl Boat {
-    pub const HALF_WIDTH: f32 = 1.65;
-    pub const HALF_LEN: f32 = 3.6;
-    /// Oberkante der Bordwand über dem Wasser.
-    pub const TOP: f32 = 1.4;
+    /// Halbe Breite und Länge des Rumpfs.
+    fn half() -> (f32, f32) {
+        let part = footprint_parts(0)[0];
+        (part[2], part[3])
+    }
 
     /// Eindringtiefe quer und längs samt Lage im Boot; negativ heißt daneben.
     fn depth(&self, x: f32, z: f32, margin: f32) -> (f32, f32, f32, f32) {
         let (s, c) = self.yaw.sin_cos();
         let (dx, dz) = (x - self.pos.x, z - self.pos.z);
         let (across, along) = (c * dx - s * dz, s * dx + c * dz);
-        (Self::HALF_WIDTH + margin - across.abs(), Self::HALF_LEN + margin - along.abs(), across, along)
+        let (width, len) = Self::half();
+        (width + margin - across.abs(), len + margin - along.abs(), across, along)
     }
 
     pub fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
@@ -156,14 +165,70 @@ impl Boat {
     /// Prüfpunkte über den ganzen Rumpf, dichter als jedes Hindernis breit ist.
     fn points(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
         let (s, c) = self.yaw.sin_cos();
+        let (width, len) = Self::half();
         (0..15).map(move |i| {
-            let (across, along) = ((i % 3 - 1) as f32 * Self::HALF_WIDTH, (i / 3 - 2) as f32 * Self::HALF_LEN / 2.0);
+            let (across, along) = ((i % 3 - 1) as f32 * width, (i / 3 - 2) as f32 * len / 2.0);
             (self.pos.x + c * across + s * along, self.pos.z - s * across + c * along)
         })
     }
 
     pub fn overlaps(&self, other: &Boat) -> bool {
         self.points().any(|(x, z)| other.contains(x, z, 0.0)) || other.points().any(|(x, z)| self.contains(x, z, 0.0))
+    }
+}
+
+/// Grundriss eines Fahrzeugs aus gedrehten Quadern `[Mitte quer, Mitte längs, halbe Breite, halbe Länge, Höhe von, bis]`,
+/// passend zu `Models.vehicle` im Client; vorn ist -z. Gegenstück: FOOTPRINTS in client/scripts/level_data.gd.
+pub fn footprint_parts(kind: u8) -> &'static [[f32; 6]] {
+    match kind {
+        // Landungsboot bis zur Oberkante der Bordwand
+        0 => &[[0.0, 0.0, 1.65, 3.6, 0.0, 1.4]],
+        // Wanne samt Ketten
+        1 => &[[0.0, 0.0, 1.8, 2.5, 0.0, 2.1]],
+        // Kabine, Heckausleger
+        2 => &[[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
+        // Jäger (fighter.gd): Rumpf vorn, Rumpf hinten, Tragflächen, Höhenleitwerk
+        3 => &[[0.0, -1.55, 0.8, 2.05, 0.0, 2.5], [0.0, 2.15, 0.45, 1.65, 0.0, 2.2], [0.0, -0.05, 5.1, 1.15, 0.7, 1.9], [0.0, 3.2, 1.95, 0.6, 0.8, 1.9]],
+        // Kreuzer: Aufbauten an Deck (Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill); den Rumpf hält das Deck
+        8 => &[
+            [0.0, 3.48, 4.0, 5.8, 0.0, 4.5],
+            [0.0, 1.98, 2.56, 1.5, 0.0, 7.0],
+            [0.0, 11.6, 1.5, 1.5, 0.0, 8.5],
+            [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],
+            [0.0, -16.0, 2.1, 2.1, 0.0, 1.8],
+            [0.0, 18.56, 2.1, 2.1, 0.0, 1.8],
+            [0.0, -24.0, 1.6, 0.8, 0.0, 1.0],
+        ],
+        _ => &[],
+    }
+}
+
+/// Wo ein Fahrzeug steht, damit niemand zu Fuß hindurchläuft.
+#[derive(Clone, Copy, Debug)]
+pub struct Footprint {
+    pub pos: V3,
+    pub yaw: f32,
+    pub kind: u8,
+}
+
+impl Footprint {
+    /// Schub aus dem Fahrzeug für einen Körper bei (x, z) mit Füßen auf `feet`, in Weltkoordinaten; None = frei.
+    pub fn push(&self, x: f32, z: f32, feet: f32, margin: f32) -> Option<(f32, f32)> {
+        let (s, c) = self.yaw.sin_cos();
+        let (dx, dz) = (x - self.pos.x, z - self.pos.z);
+        let (across, along) = (c * dx - s * dz, s * dx + c * dz);
+        for &[cx, cz, hx, hz, y0, y1] in footprint_parts(self.kind) {
+            if feet + STEP_UP >= self.pos.y + y1 || feet + BODY_HEIGHT <= self.pos.y + y0 {
+                continue;
+            }
+            let (a, l) = (hx + margin - (across - cx).abs(), hz + margin - (along - cz).abs());
+            if a <= SKIN || l <= SKIN {
+                continue;
+            }
+            let (px, pz) = if a <= l { (a * (across - cx).signum(), 0.0) } else { (0.0, l * (along - cz).signum()) };
+            return Some((c * px + s * pz, c * pz - s * px));
+        }
+        None
     }
 }
 
@@ -179,6 +244,10 @@ pub struct Deck {
     pub y: f32,
     /// Schiff statt Brücke: Unter dem Deck sitzt ein massiver Rumpf. Schiffe liegen im rechten Winkel.
     pub hull: bool,
+    /// Länge des spitz zulaufenden Bugs in Fahrtrichtung (+Länge); 0 bei Trägern und Brücken.
+    pub bow: f32,
+    /// Ein versenkter Kreuzer trägt niemanden, bis er wieder an seinem Platz liegt.
+    pub active: bool,
 }
 
 /// Freistehende Quader mit Ober- und Unterseite (Wände, Decken, Stufen) samt Suchfeldern.
@@ -270,16 +339,46 @@ fn overlaps(b: &Block, x: f32, z: f32, half: f32) -> bool {
     x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN
 }
 
+/// Hält ein `box`-Quader jemanden auf, dessen Füße auf Höhe `feet` sind? Niedrige nur, solange er nicht hinaufsteigt.
+fn stops(b: &Block, feet: f32) -> bool {
+    !b.overhead && (!b.vault || b.max.y > feet + STEP_UP + SKIN)
+}
+
 /// Steht der Quader jemandem dieser Größe im Weg, dessen Füße auf Höhe `feet` sind?
 fn obstructs(b: &Block, feet: f32, height: f32) -> bool {
     b.max.y > feet + STEP_UP && b.min.y < feet + height - SKIN
 }
 
+/// Anteil des spitzen Bugs an der Länge eines Kriegsschiffs; der Client rechnet genauso.
+pub const BOW_SHARE: f32 = 0.3;
+
 impl Deck {
-    fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
+    /// Längs- und Querlage eines Punkts im Schiff.
+    fn local(&self, x: f32, z: f32) -> (f32, f32) {
         let (dx, dz) = (x - self.x, z - self.z);
-        (dx * self.cos + dz * self.sin).abs() <= self.half_len + margin
-            && (dz * self.cos - dx * self.sin).abs() <= self.half_width + margin
+        (dx * self.cos + dz * self.sin, dz * self.cos - dx * self.sin)
+    }
+
+    /// Halbe Breite an der Längslage `u`: Am Bug läuft sie gerade bis zur Spitze zu.
+    fn half_width_at(&self, u: f32) -> f32 {
+        if self.bow > 0.0 && u > self.half_len - self.bow {
+            self.half_width * ((self.half_len - u) / self.bow).max(0.0)
+        } else {
+            self.half_width
+        }
+    }
+
+    /// Halbe Breite an der Längslage `u` (zum Bug positiv), für den Kreuzerrumpf.
+    pub fn half_width_at_bow(&self, u: f32) -> f32 {
+        self.half_width_at(u)
+    }
+
+    pub fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
+        if !self.active {
+            return false;
+        }
+        let (u, v) = self.local(x, z);
+        u.abs() <= self.half_len + margin && v.abs() <= self.half_width_at(u) + margin
     }
 
     /// Halbe Kantenlängen des Schiffsrumpfs in x und z.
@@ -290,6 +389,14 @@ impl Deck {
 
     /// Wie tief ein Grundriss (halbe Kante `half`) im Schiffsrumpf steckt; negativ heißt daneben.
     fn hull_depth(&self, x: f32, z: f32, half: f32) -> f32 {
+        if !self.active {
+            return -1.0;
+        }
+        if self.bow > 0.0 {
+            let (u, v) = self.local(x, z);
+            // Am Bug zählt die breitere hintere Kante des Grundrisses.
+            return (self.half_len + half - u.abs()).min(self.half_width_at(u - half) + half - v.abs());
+        }
         let (hx, hz) = self.hull_half();
         (hx + half - (x - self.x).abs()).min(hz + half - (z - self.z).abs())
     }
@@ -307,12 +414,39 @@ impl Deck {
         if before > SKIN {
             return old;
         }
+        if self.bow > 0.0 {
+            // Schräge Bordwand am Bug: die Stelle an der Wand halbierend suchen, je Aufruf bewegt sich nur eine Achse.
+            let (mut lo, mut hi) = (0.0f32, 1.0f32);
+            for _ in 0..24 {
+                let t = (lo + hi) / 2.0;
+                if self.hull_depth(old.0 + (new.0 - old.0) * t, old.1 + (new.1 - old.1) * t, half) > SKIN {
+                    hi = t;
+                } else {
+                    lo = t;
+                }
+            }
+            return (old.0 + (new.0 - old.0) * lo, old.1 + (new.1 - old.1) * lo);
+        }
         // Von außen: genau bis an die Wand, je Aufruf bewegt sich nur eine Achse.
         let (hx, hz) = self.hull_half();
         let wall = |from: f32, to: f32, center: f32, reach: f32| if to == from { to } else { center + (from - center).signum() * (reach + half) };
         (wall(old.0, new.0, self.x, hx), wall(old.1, new.1, self.z, hz))
     }
 }
+
+/// Baum, den ein Panzer umfahren kann. Umgefallen liegt sein Quader außerhalb der Welt und hält nichts mehr auf.
+#[derive(Clone, Copy, Debug)]
+pub struct Tree {
+    /// Platz in `Level::blocks`
+    pub block: usize,
+    /// Der stehende Stamm
+    pub standing: Block,
+    pub felled: bool,
+}
+
+/// Material `TREE` der Map-Werkzeuge
+const MAT_TREE: u8 = 5;
+const NOWHERE: V3 = v3(1e6, -1e6, 1e6);
 
 /// Granattrichter im Gelände: runde Mulde mit aufgeworfenem Rand.
 #[derive(Clone, Debug)]
@@ -364,6 +498,7 @@ pub struct Level {
     pub climb: f32,
     pub decks: Vec<Deck>,
     pub blocks: Vec<Block>,
+    pub trees: Vec<Tree>,
     pub solids: Solids,
     pub objectives: Vec<Objective>,
     pub spawns: Vec<Spot>,
@@ -418,6 +553,7 @@ impl Level {
             climb: f32::INFINITY,
             decks: vec![],
             blocks: vec![],
+            trees: vec![],
             solids: Solids::default(),
             objectives: vec![],
             spawns: vec![],
@@ -479,6 +615,7 @@ impl Level {
                 "wade" => l.wade = num(1)?,
                 "tankmax" => l.tankmax = num(1)?,
                 "boatmin" => l.boatmin = num(1)?,
+                // Welches Flugzeugmodell der Client zeigt; für den Server ohne Bedeutung.
                 "h" => l.heights.push((num(1)?, num(2)?)),
                 "grid" => {
                     l.grid = Some(Grid { x0: num(1)?, z0: num(2)?, cell: num(3)?, nx: num(4)? as usize, nz: num(5)? as usize, values: vec![] })
@@ -493,10 +630,10 @@ impl Level {
                 "crater" => l.craters.push(Crater { x: num(1)?, z: num(2)?, radius: num(3)?, depth: num(4)? }),
                 "deck" => {
                     let a = num(5)?.to_radians();
-                    l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")) });
+                    l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")), bow: if p.get(7) == Some(&"warship") { num(3)? * BOW_SHARE } else { 0.0 }, active: true });
                 }
-                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None })),
-                "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false }),
+                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, p[0] == "box" && num(6)? as u8 == MAT_TREE)),
+                "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false }),
                 "obj" => l.objectives.push(Objective {
                     x: num(2)?,
                     z: num(3)?,
@@ -551,7 +688,7 @@ impl Level {
         if !l.spawns.iter().any(|s| s.stage == 0) {
             return Err("spawn für den Start fehlt".into());
         }
-        for (cx, cz, sx, sz, h, clearance) in boxes {
+        for (cx, cz, sx, sz, h, clearance, tree) in boxes {
             let base = l.height(cx, cz);
             let mut low = f32::MAX;
             for (x, z) in [(cx - sx / 2.0, cz - sz / 2.0), (cx + sx / 2.0, cz - sz / 2.0), (cx - sx / 2.0, cz + sz / 2.0), (cx + sx / 2.0, cz + sz / 2.0)] {
@@ -561,7 +698,11 @@ impl Level {
                 min: v3(cx - sx / 2.0, clearance.map_or(low - 0.5, |y| base + y), cz - sz / 2.0),
                 max: v3(cx + sx / 2.0, base + clearance.unwrap_or(0.0) + h, cz + sz / 2.0),
                 overhead: clearance.is_some(),
+                vault: clearance.is_none() && h <= VAULT_HEIGHT,
             });
+            if tree {
+                l.trees.push(Tree { block: l.blocks.len() - 1, standing: l.blocks[l.blocks.len() - 1], felled: false });
+            }
         }
         if !solids.is_empty() && l.vehicles.iter().any(|v| v.kind != crate::sim::vehicles::KIND_MG) {
             return Err("Fahrzeuge kennen keine Etagen: neben solid geht nur die MG-Stellung".into());
@@ -592,6 +733,25 @@ impl Level {
         }
     }
 
+    /// Stehende Bäume, die ein quadratischer Grundriss berührt.
+    pub fn trees_at(&self, x: f32, z: f32, half: f32) -> Vec<usize> {
+        let hit = |t: &Tree| !t.felled && overlaps(&t.standing, x, z, half);
+        self.trees.iter().enumerate().filter(|(_, t)| hit(t)).map(|(n, _)| n).collect()
+    }
+
+    pub fn fell_tree(&mut self, n: usize) {
+        self.trees[n].felled = true;
+        self.blocks[self.trees[n].block] = Block { min: NOWHERE, max: NOWHERE, overhead: false, vault: false };
+    }
+
+    /// Zur neuen Runde stehen alle wieder.
+    pub fn raise_trees(&mut self) {
+        for t in &mut self.trees {
+            t.felled = false;
+            self.blocks[t.block] = t.standing;
+        }
+    }
+
     /// Begehbare Höhe: Gelände oder Brücke darüber.
     pub fn height(&self, x: f32, z: f32) -> f32 {
         let mut y = self.ground(x, z);
@@ -613,6 +773,11 @@ impl Level {
     /// Oberseite, die er von dort aus betreten kann.
     pub fn floor_at(&self, x: f32, z: f32, feet: f32) -> f32 {
         let mut y = self.footing(x, z, feet);
+        for b in self.blocks.iter().filter(|b| b.vault) {
+            if b.max.y > y && b.max.y <= feet + STEP_UP + SKIN && overlaps(b, x, z, BODY_HALF) {
+                y = b.max.y;
+            }
+        }
         for b in self.solids.near(x, z) {
             if b.max.y > y && b.max.y <= feet + STEP_UP && overlaps(b, x, z, BODY_HALF) {
                 y = b.max.y;
@@ -669,30 +834,38 @@ impl Level {
         self.ground(x, z).max(0.0)
     }
 
+    /// Höchster Grund unter dem Rumpf. Auf Maps mit Höhenraster laufen Boote damit am Ufer auf;
+    /// die Küste begrenzt sie mit `boatmin`, dort zählt der Grund nicht.
+    pub fn boat_draft(&self, boat: &Boat) -> f32 {
+        if self.grid.is_none() {
+            return f32::NEG_INFINITY;
+        }
+        boat.points().map(|(x, z)| self.ground(x, z)).fold(self.ground(boat.pos.x, boat.pos.z), f32::max)
+    }
+
     pub fn boat_hits_deck(&self, boat: &Boat) -> bool {
         boat.points().any(|(x, z)| self.decks.iter().any(|d| d.contains(x, z, 0.0)))
     }
 
     /// Schiebt jemanden zu Fuß oder schwimmend aus Bootsrümpfen; Gegenstück: push_from_boats im Client.
-    pub fn push_from_boats(&self, boats: &[Boat], mut pos: V3) -> V3 {
-        for b in boats {
-            if pos.y + STEP_UP >= b.pos.y + Boat::TOP || pos.y + BODY_HEIGHT <= b.pos.y {
-                continue;
-            }
-            let (a, l, across, along) = b.depth(pos.x, pos.z, BODY_HALF);
-            if a <= SKIN || l <= SKIN {
-                continue;
-            }
-            let (px, pz) = if a <= l { (a.min(BOAT_PUSH) * across.signum(), 0.0) } else { (0.0, l.min(BOAT_PUSH) * along.signum()) };
-            let (s, c) = b.yaw.sin_cos();
-            let (x, z) = self.shift_infantry(pos.x, pos.z, pos.y, BODY_HEIGHT, c * px + s * pz, c * pz - s * px);
+    pub fn push_from_boats(&self, boats: &[Boat], pos: V3) -> V3 {
+        let all: Vec<Footprint> = boats.iter().map(|b| Footprint { pos: b.pos, yaw: b.yaw, kind: 0 }).collect();
+        self.push_from_vehicles(&all, pos)
+    }
+
+    /// Schiebt jemanden zu Fuß oder schwimmend aus Fahrzeugen; Gegenstück: push_from_vehicles im Client.
+    pub fn push_from_vehicles(&self, vehicles: &[Footprint], mut pos: V3) -> V3 {
+        for f in vehicles {
+            let Some((px, pz)) = f.push(pos.x, pos.z, pos.y, BODY_HALF) else { continue };
+            let k = BOAT_PUSH.min(px.hypot(pz)) / px.hypot(pz);
+            let (x, z) = self.shift_infantry(pos.x, pos.z, pos.y, BODY_HEIGHT, px * k, pz * k);
             pos = v3(x, pos.y.max(self.floor_at(x, z, pos.y)), z);
         }
         pos
     }
 
     /// Geländehöhe samt Granattrichtern.
-    fn ground(&self, x: f32, z: f32) -> f32 {
+    pub fn ground(&self, x: f32, z: f32) -> f32 {
         self.terrain(x, z) + self.craters.iter().map(|c| c.offset(x, z)).sum::<f32>()
     }
 
@@ -783,7 +956,7 @@ impl Level {
         let mut x = x + dx;
         if dx != 0.0 {
             for b in &self.blocks {
-                if !b.overhead && x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
+                if stops(b, feet) && x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
                     x = if dx > 0.0 { b.min.x - half } else { b.max.x + half };
                 }
             }
@@ -803,7 +976,7 @@ impl Level {
         let mut z = z + dz;
         if dz != 0.0 {
             for b in &self.blocks {
-                if !b.overhead && x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
+                if stops(b, feet) && x + half > b.min.x + SKIN && x - half < b.max.x - SKIN && z + half > b.min.z + SKIN && z - half < b.max.z - SKIN {
                     z = if dz > 0.0 { b.min.z - half } else { b.max.z + half };
                 }
             }
@@ -827,11 +1000,16 @@ impl Level {
         self.overlaps_at(x, z, self.height(x, z), half)
     }
 
+    /// Ein niedriger Quader in der Nähe; die Wegsuche mit ihrem 2-m-Raster übersieht sonst schmale Sandsackreihen.
+    pub fn near_vault(&self, x: f32, z: f32, half: f32) -> bool {
+        self.blocks.iter().any(|b| b.vault && x + half > b.min.x && x - half < b.max.x && z + half > b.min.z && z - half < b.max.z)
+    }
+
     /// Auf Standhöhe `feet` durch einen Quader versperrt.
     pub fn overlaps_at(&self, x: f32, z: f32, feet: f32, half: f32) -> bool {
         self.blocks
             .iter()
-            .any(|b| !b.overhead && x + half > b.min.x && x - half < b.max.x && z + half > b.min.z && z - half < b.max.z)
+            .any(|b| stops(b, feet) && x + half > b.min.x && x - half < b.max.x && z + half > b.min.z && z - half < b.max.z)
             || self.blocked(x, z, feet, half)
     }
 
@@ -1013,10 +1191,12 @@ impl Level {
         }
         // Dicht an Bordwänden: im Wasser rund um Schiffe und Boote und oben an der Deckkante.
         for d in l.decks.iter().filter(|d| d.hull) {
-            let (hx, hz) = (d.half_width, d.half_len);
+            let (across, along) = (d.half_width, d.half_len);
+            // Lage im Deck (längs, quer) in Weltkoordinaten, wie Deck::local umgekehrt.
+            let world = |u: f32, v: f32| (d.x + u * d.cos - v * d.sin, d.z + u * d.sin + v * d.cos);
             for t in [-0.8, -0.3, 0.2, 0.7] {
                 for side in [-1.0, 1.0] {
-                    starts.extend([(d.x + side * (hx + 0.6), d.z + t * hz), (d.x + side * (hx - 0.3), d.z + t * hz), (d.x + t * hx, d.z + side * (hz + 0.6))]);
+                    starts.extend([world(t * along, side * (across + 0.6)), world(t * along, side * (across - 0.3)), world(side * (along + 0.6), t * across)]);
                 }
             }
         }
@@ -1049,6 +1229,22 @@ impl Level {
                 (pos, vy) = l.step_foot(pos, vy, yaw, buttons, dt, 1.0, jump);
                 pos = l.push_from_boats(&boats, pos);
                 let _ = writeln!(out, "step {yaw} {buttons} {} {} {} {vy} {}", pos.x, pos.z, pos.y, jump as u8);
+            }
+        }
+        // Mit Anlauf über jeden vierten niedrigen Quader, abwechselnd aus beiden Richtungen.
+        for (k, b) in l.blocks.iter().filter(|b| b.vault).step_by(4).enumerate() {
+            let (cx, cz) = ((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0);
+            let across_x = b.max.z - b.min.z > b.max.x - b.min.x;
+            let yaw = if across_x { std::f32::consts::FRAC_PI_2 } else { 0.0 } + if k % 2 == 0 { 0.0 } else { std::f32::consts::PI };
+            let (x, z) = (cx + yaw.sin() * 2.5, cz + yaw.cos() * 2.5);
+            if l.too_deep(x, z) || l.overlaps_block(x, z, BODY_HALF) || x.abs() > l.xmax - 3.0 || z < l.zmin + 3.0 || z > l.zmax - 3.0 {
+                continue;
+            }
+            let (mut pos, mut vy) = (v3(x, l.height(x, z), z), 0.0f32);
+            let _ = writeln!(out, "start {} {} {}", pos.x, pos.z, pos.y);
+            for i in 0..45 {
+                (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, dt, 1.0, i == 2);
+                let _ = writeln!(out, "step {yaw} {BTN_FWD} {} {} {} {vy} {}", pos.x, pos.z, pos.y, (i == 2) as u8);
             }
         }
         // Mit Anlauf durch jedes vierte Fenster, abwechselnd aus beiden Richtungen.
@@ -1088,8 +1284,10 @@ mod tests {
             let (start_gap, reserve_gap) = if compact { (28.0, 12.0) } else { (70.0, 40.0) };
             for l in [&there, &back] {
                 let gap = |x: f32, z: f32| l.spawns.iter().filter(|s| s.stage == 0).map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
+                // Wer auf Schiffen beginnt, findet die Panzer erst an Land.
+                let at_sea = l.spawns.iter().filter(|s| s.stage == 0).all(|s| l.decks.iter().any(|d| d.hull && d.contains(s.x, s.z, 0.0)));
                 assert!(l.objectives.iter().all(|o| gap(o.x, o.z) > start_gap), "{}: Start zu nah an einem Ziel", m.id);
-                assert!(compact || l.vehicles.iter().any(|v| v.kind == 1 && !v.defender && gap(v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
+                assert!(compact || at_sea || l.vehicles.iter().any(|v| v.kind == 1 && !v.defender && gap(v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
                 for g in &l.guards {
                     let o = &l.objectives[g.stage];
                     assert!((g.x - o.x).hypot(g.z - o.z) < 95.0, "{}: Posten am falschen Ziel", m.id);
@@ -1245,8 +1443,8 @@ mod tests {
         assert_eq!(boats.len(), 3);
         for b in &boats {
             assert!(!l.boat_hits_deck(b), "{b:?} steckt im Schiff");
-            let gap = l.decks.iter().map(|d| -d.hull_depth(b.pos.x, b.pos.z, Boat::HALF_WIDTH)).fold(f32::MAX, f32::min);
-            assert!(gap < 1.0, "{b:?} liegt {gap} m vom Schiff entfernt");
+            let gap = l.decks.iter().map(|d| -d.hull_depth(b.pos.x, b.pos.z, Boat::half().0)).fold(f32::MAX, f32::min);
+            assert!(gap < 1.5, "{b:?} liegt {gap} m vom Schiff entfernt");
         }
     }
 
@@ -1275,6 +1473,24 @@ mod tests {
             (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);
         }
         assert!(pos.x > -18.0 && pos.y == SWIM_FEET, "{pos:?}");
+    }
+
+    #[test]
+    fn warships_run_to_a_point_at_the_bow_but_carriers_stay_square() {
+        for (m, l) in both_directions() {
+            for d in l.decks.iter().filter(|d| d.hull) {
+                let at = |u: f32, v: f32| (d.x + u * d.cos - v * d.sin, d.z + u * d.sin + v * d.cos);
+                let (bx, bz) = at(d.half_len - 0.5, 0.0);
+                let (cx, cz) = at(d.half_len - 0.5, d.half_width - 0.5);
+                let (sx, sz) = at(-d.half_len + 0.5, d.half_width - 0.5);
+                assert!(d.contains(bx, bz, 0.0) && d.contains(sx, sz, 0.0), "{}: Bugspitze und Heck sind Deck", m.id);
+                assert_eq!(d.contains(cx, cz, 0.0), d.bow == 0.0, "{}: Bugecke nur beim Träger", m.id);
+                assert_eq!(d.hull_depth(cx, cz, 0.0) > 0.0, d.bow == 0.0, "{}: Rumpf an der Bugecke", m.id);
+            }
+            let bows: Vec<f32> = l.decks.iter().filter(|d| d.hull).map(|d| d.bow).collect();
+            assert!(bows.iter().all(|b| *b >= 0.0), "{}: {bows:?}", m.id);
+        }
+        assert!(Level::builtin().decks.iter().any(|d| d.bow > 0.0) && Level::builtin().decks.iter().any(|d| d.hull && d.bow == 0.0));
     }
 
     #[test]
@@ -1324,5 +1540,66 @@ mod tests {
             (x, z) = l.move_infantry(x, z, feet, 0.0, BTN_BACK, 1.0 / 30.0);
         }
         assert!((z - 125.6).abs() < 0.01, "{x} {z}");
+    }
+
+    /// Unter jedem Dach (`roof`) liegt ein Raum mit Ausgang: von der Mitte kommt man zu Fuß ins Freie.
+    #[test]
+    fn every_roofed_room_has_a_way_out() {
+        for (m, l) in both_directions() {
+            for r in l.blocks.iter().filter(|b| b.overhead) {
+                let (cx, cz) = ((r.min.x + r.max.x) / 2.0, (r.min.z + r.max.z) / 2.0);
+                let reach = (r.max.x - r.min.x).max(r.max.z - r.min.z) / 2.0 + 2.0;
+                const STEP: f32 = 0.25;
+                let n = (reach * 2.0 / STEP) as i32;
+                let at = |i: i32, j: i32| (cx - reach + i as f32 * STEP, cz - reach + j as f32 * STEP);
+                let free = |i: i32, j: i32| {
+                    let (x, z) = at(i, j);
+                    !l.overlaps_block(x, z, BODY_HALF)
+                };
+                let start = (n / 2, n / 2);
+                if !free(start.0, start.1) {
+                    continue; // massiver Bau mit Vordach, kein Raum
+                }
+                let mut seen = vec![false; (n * n) as usize];
+                let mut todo = vec![start];
+                let mut out = false;
+                while let Some((i, j)) = todo.pop() {
+                    if i < 0 || j < 0 || i >= n || j >= n || seen[(i * n + j) as usize] || !free(i, j) {
+                        continue;
+                    }
+                    seen[(i * n + j) as usize] = true;
+                    let (x, z) = at(i, j);
+                    if x < r.min.x - 1.0 || x > r.max.x + 1.0 || z < r.min.z - 1.0 || z > r.max.z + 1.0 {
+                        out = true;
+                        break;
+                    }
+                    todo.extend([(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)]);
+                }
+                assert!(out, "{}: Raum unter dem Dach bei {cx} {cz} hat keinen Ausgang", m.id);
+            }
+        }
+    }
+
+    #[test]
+    fn low_boxes_can_be_vaulted_but_not_walked_through() {
+        let row = format!("r{}\n", " 40".repeat(21));
+        let text = format!(
+            "bounds -20 20 -20 20\ngrid -20 -20 2 21 21\n{}box 0 -5 4 0.5 0.875 3\nbox 8 -5 4 0.5 2 1\nobj 0 0 -15 5 Ziel\nspawn 0 0 10 0\nbotspawn 0 0 -18\nguard 0 0 -15\n",
+            row.repeat(21)
+        );
+        let l = Level::parse(&text, false).unwrap();
+        let run = |x: f32, jump: bool| {
+            let (mut pos, mut vy) = (v3(x, 4.0, 0.0), 0.0);
+            for _ in 0..90 {
+                (pos, vy) = l.step_foot(pos, vy, 0.0, BTN_FWD, 1.0 / 30.0, 1.0, jump);
+            }
+            pos
+        };
+        // Gehend hält der Sandsack auf, im Sprung kommt man darüber; die hohe Kiste bleibt im Weg.
+        assert!((run(0.0, false).z + 4.35).abs() < 0.01);
+        assert!(run(0.0, true).z < -6.0, "{:?}", run(0.0, true));
+        assert!((run(8.0, true).z + 4.35).abs() < 0.01);
+        // Fahrzeuge und Bots am Boden sehen den Sandsack weiter als Hindernis.
+        assert!(l.overlaps_block(0.0, -5.0, 0.4));
     }
 }

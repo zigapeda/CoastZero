@@ -2,7 +2,7 @@
 
 use super::combat::Shot;
 use super::tactics::{burst, skill, Job, Use};
-use super::vehicles::{fixed_gun, muzzle_height, KIND_HELI, KIND_TANK};
+use super::vehicles::{fixed_gun, muzzle_height, KIND_HELI, KIND_PLANE, KIND_TANK};
 use super::*;
 
 const VIEW_RANGE: f32 = 65.0;
@@ -10,6 +10,10 @@ const SNIPER_VIEW_RANGE: f32 = 85.0;
 const VEHICLE_VIEW_RANGE: f32 = 90.0;
 const LEASH: f32 = 28.0;
 const BOT_SPEED: f32 = 3.6;
+/// Jäger der Bots: Reisehöhe über Grund und Suchradius für Ziele.
+const PLANE_CRUISE: f32 = 45.0;
+const PLANE_SEARCH: f32 = 450.0;
+const PLANE_EXTEND: f32 = 4.0;
 /// Wahrnehmung jedes Bots alle 6 Ticks (5 Hz), über die Ticks verteilt.
 const SENSE_EVERY: u32 = 6;
 /// Um die Sammelpunkte werden Menschen erst beachtet, wenn sie selbst schießen.
@@ -54,6 +58,8 @@ pub struct Bot {
     pub using: Option<(u8, Use)>,
     pub gadget_cd: f32,
     vehicle_retry: f32,
+    /// Jäger: Restzeit, in der er nach Abwurf oder Überflug geradeaus wegfliegt, um neu anzufliegen.
+    extend_t: f32,
 }
 
 impl Bot {
@@ -181,6 +187,7 @@ impl World {
             // Versetzt, damit nicht alle zugleich werfen und legen.
             gadget_cd: 2.0 + (k % 5) as f32,
             vehicle_retry: 0.0,
+            extend_t: 0.0,
         });
         s
     }
@@ -403,7 +410,16 @@ impl World {
             // Die Hälfte geht Sensormeldungen nach, die anderen halten den Posten.
             let hint = if seen.is_none() && id % 2 == 0 && self.cfg.difficulty > 0 { self.sensed(i) } else { None };
             let point = seen.and_then(|f| self.foe_point(f));
+            let wrecked = matches!(self.soldiers[i].bot.as_ref().unwrap().foe, Some(Foe::Vehicle(v)) if !self.vehicles[v].alive);
             let b = self.soldiers[i].bot.as_mut().unwrap();
+            if wrecked {
+                // Am Wrack gibt es nichts zu suchen: zurück auf den Posten.
+                b.foe = None;
+                if matches!(b.mode, Mode::Combat | Mode::Search) {
+                    b.mode = Mode::Return;
+                    b.mode_t = 0.0;
+                }
+            }
             if let (Some(f), Some(p)) = (seen, point) {
                 if b.mode != Mode::Combat {
                     b.mode = Mode::Combat;
@@ -506,13 +522,13 @@ impl World {
         let choice = self.vehicles.iter().enumerate().filter_map(|(id, v)| {
             let distance = v.pos.sub(pos).len_xz();
             let eligible = if pilot {
-                v.kind == KIND_HELI && distance < 56.0
+                matches!(v.kind, KIND_HELI | KIND_PLANE) && distance < 56.0
             } else if k % 6 == 2 {
                 v.kind == KIND_TANK && distance < 56.0
             } else {
                 fixed_gun(v.kind) && distance < 24.0
             };
-            if !v.home.defender || !v.alive || v.occupied() || !eligible || id >= self.level.vehicles.len()
+            if !self.red_holds(id) || !v.alive || v.occupied() || !eligible || id >= self.level.vehicles.len()
                 || (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) > 3.0
             {
                 return None;
@@ -531,6 +547,10 @@ impl World {
     }
 
     fn bot_drive(&mut self, i: usize, k: usize) {
+        if self.vehicles[k].kind == KIND_PLANE {
+            self.bot_fly_plane(i, k);
+            return;
+        }
         let s = &self.soldiers[i];
         let b = s.bot.as_ref().unwrap();
         let v = &self.vehicles[k];
@@ -613,6 +633,93 @@ impl World {
             (aim, pitch)
         };
         self.drive_input(k, controls, aim, pitch, armed);
+        let s = &mut self.soldiers[i];
+        s.yaw = aim;
+        s.pitch = pitch;
+    }
+
+    /// Nächstes Ziel eines Jägers: zuerst Fahrzeuge der Spieler am Boden oder im Wasser, sonst Fußtruppen.
+    fn plane_target(&self, pos: V3) -> Option<(V3, bool)> {
+        let ground = self.vehicles.iter().enumerate()
+            .filter(|(n, v)| v.alive && matches!(v.kind, vehicles::KIND_BOAT | KIND_TANK | vehicles::KIND_CRUISER) && self.vehicle_side(*n) == TEAM_PLAYERS)
+            .map(|(_, v)| (v.pos, true));
+        let troops = self.soldiers.iter()
+            .filter(|s| s.alive && s.team == TEAM_PLAYERS && s.vehicle.is_none())
+            .map(|s| (s.pos, false));
+        let near = |list: Vec<(V3, bool)>| list.into_iter().map(|t| (t.0.sub(pos).len_xz(), t)).filter(|(d, _)| *d < PLANE_SEARCH)
+            .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t)| t);
+        near(ground.collect()).or_else(|| near(troops.collect()))
+    }
+
+    /// Bot als Pilot: Startlauf geradeaus, Steigflug auf Angriffshöhe, Bomben mit Vorhalt auf Fahrzeuge,
+    /// im flachen Sturz mit den Bordwaffen auf alles andere; nie zu dicht über dem Gelände.
+    fn bot_fly_plane(&mut self, i: usize, k: usize) {
+        let v = &self.vehicles[k];
+        let (pos, yaw, speed) = (v.pos, v.yaw, v.speed);
+        let floor = |x: f32, z: f32| self.level.height(x, z).max(0.0);
+        let height = pos.y - floor(pos.x, pos.z);
+        let mut buttons = BTN_FWD;
+        let mut armed = false;
+        let mut extend = self.soldiers[i].bot.as_ref().unwrap().extend_t;
+        let (aim, pitch) = if height <= 0.4 {
+            (yaw, 0.3) // Startlauf: geradeaus, bis die Maschine abhebt
+        } else {
+            let stage = self.soldiers[i].bot.as_ref().unwrap().stage;
+            let goal = &self.level.objectives[stage];
+            let target = self.plane_target(pos);
+            let point = target.map_or(v3(goal.x, 0.0, goal.z), |t| t.0);
+            let (mut want, dive) = yaw_pitch_to(pos, point);
+            let off = wrap_angle(want - yaw).abs();
+            let distance = point.sub(pos).len_xz();
+            // Höhe halten: Fehler zur Reisehöhe in sanfte Neigung umsetzen.
+            let mut pitch = ((PLANE_CRUISE - height) * 0.03).clamp(-0.3, 0.4);
+            // Mindestabstand für einen geraden Anflug; näher dran und schief: erst wegfliegen, dann neu anfliegen.
+            let mut run_in = 60.0;
+            match target {
+                Some((p, true)) if v.bombs > 0 => {
+                    // Fallzeit aus Höhe über dem Ziel, Startgeschwindigkeit 2 m/s nach unten (drop_bomb).
+                    let drop = (pos.y - p.y).max(1.0);
+                    let fall = (-2.0 + (4.0 + 2.0 * GRAVITY * drop).sqrt()) / GRAVITY;
+                    let release = speed * v.pitch.cos() * fall;
+                    run_in = release;
+                    if extend <= 0.0 && off < 0.08 && (distance - release).abs() < 5.0 {
+                        buttons |= BTN_UP;
+                        extend = PLANE_EXTEND;
+                    }
+                }
+                Some((_, _)) if extend <= 0.0 && distance < 150.0 && off < 0.5 && height > 18.0 => {
+                    pitch = dive.clamp(-0.5, 0.1);
+                    armed = off < 0.06 && (dive - v.pitch).abs() < 0.08;
+                    if distance < 30.0 {
+                        extend = PLANE_EXTEND;
+                    }
+                }
+                _ => {}
+            }
+            if extend <= 0.0 && target.is_some() && distance < run_in * 0.8 && off > 0.3 {
+                extend = PLANE_EXTEND;
+            }
+            if extend > 0.0 {
+                want = yaw; // geradeaus weg vom Ziel, Abstand für den nächsten Anflug gewinnen
+            }
+            // Gelände voraus: rechtzeitig hochziehen.
+            let ahead = pos.add(dir_from(yaw, 0.0).scale(speed * 2.0));
+            if height < 15.0 || pos.y - floor(ahead.x, ahead.z) < 14.0 {
+                pitch = 0.45;
+                armed = false;
+            }
+            (want, pitch)
+        };
+        let b = self.soldiers[i].bot.as_mut().unwrap();
+        b.stuck_t = 0.0;
+        b.stuck_pos = pos;
+        b.extend_t = extend - DT;
+        let armed = armed && b.pause <= 0.0;
+        b.pause -= DT;
+        if armed {
+            b.pause = 0.05;
+        }
+        self.drive_input(k, buttons, aim, pitch, armed);
         let s = &mut self.soldiers[i];
         s.yaw = aim;
         s.pitch = pitch;

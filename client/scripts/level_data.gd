@@ -6,11 +6,11 @@ extends RefCounted
 const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
-const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt",
+const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt", "insel": "Insel",
 	"hafen": "Hafen", "oelfeld": "Ölfeld", "polar": "Polarstation", "staudamm": "Staudamm", "dschungel": "Dschungel"}
 ## Startseiten der Menschen, vorwärts und in Gegenrichtung; wie `sides` im Server.
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
-	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"],
+	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Flugzeugträger", "Nordplateau"],
 	"hafen": ["Landseite", "Hafenamt"], "oelfeld": ["Südlager", "Nordlager"], "polar": ["Südlager", "Nordlager"], "staudamm": ["Tal", "Westplateau"], "dschungel": ["Südwestbasis", "Nordostbasis"]}
 const MODE_TITLES := {"ordered": "Reihenfolge der Ziele", "free": "Ziele frei"}
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
@@ -32,12 +32,18 @@ const HALF := 0.4
 const BODY_HEIGHT := 1.8
 const TUCK_HEIGHT := 1.3
 const STEP_UP := 0.45
+## So niedrige Quader (`box`) überspringt man wie ein Fenster; wie VAULT_HEIGHT im Server.
+const VAULT_HEIGHT := 1.2
 const SCOPE_PACE := 0.45
 const JUMP_SPEED := 5.5
 ## Rumpf eines Landungsboots, wie `Boat` im Server.
 const BOAT_HALF_WIDTH := 1.65
 const BOAT_HALF_LEN := 3.6
 const BOAT_TOP := 1.4
+## Material der Bäume; umgefallen liegt ihr Quader außerhalb der Welt.
+const TREE := 5
+const TREE_WINDOW := 64
+const NOWHERE := Vector3(1e6, -1e6, 1e6)
 const BOAT_PUSH := 0.5
 const GRAVITY := 15.0
 ## Suchfelder für `solid`-Quader; der Rand deckt Körper und einen Schritt ab.
@@ -45,6 +51,10 @@ const SOLID_BUCKET := 2.0
 const SOLID_MARGIN := 0.8
 ## Bloßes Berühren zählt nicht; so entscheiden f32 (Server) und f64 (Client) gleich.
 const SKIN := 0.001
+## Anteil des spitzen Bugs an der Länge eines Kriegsschiffs (BOW_SHARE im Server)
+const BOW_SHARE := 0.3
+## Fahrzeugart Kreuzer (KIND_CRUISER im Server)
+const CRUISER := 8
 
 const BTN_FWD := 1
 const BTN_BACK := 2
@@ -80,6 +90,8 @@ var paint_size := Vector2i.ZERO
 ## {kind: String, x, z, team}
 var props: Array[Dictionary] = []
 var labels := PackedStringArray(["A", "B", "C", "D", "E"])
+## Bäume, die ein Panzer umfahren kann: {block, min, max, felled}; Gegenstück zu Level::trees im Server.
+var trees: Array[Dictionary] = []
 ## {min: Vector3, max: Vector3, material: int, top: float}
 var blocks: Array[Dictionary] = []
 ## Freistehende Quader (Wände, Decken, Stufen): man kann auf, unter und über ihnen sein.
@@ -214,7 +226,9 @@ func parse(text: String) -> void:
 				var angle := deg_to_rad(p[5].to_float())
 				decks.append({"x": p[1].to_float(), "z": p[2].to_float(), "half_len": p[3].to_float() / 2.0, "half_width": p[4].to_float() / 2.0,
 					"cos": cos(angle), "sin": sin(angle), "y": p[6].to_float(), "angle": angle, "style": p[7] if p.size() > 7 else "",
-					"hull": p.size() > 7 and p[7] in ["carrier", "warship"]})
+					"hull": p.size() > 7 and p[7] in ["carrier", "warship"],
+					"bow": p[3].to_float() * BOW_SHARE if p.size() > 7 and p[7] == "warship" else 0.0,
+					"active": true, "cruiser": -1})
 			"prop":
 				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int()})
 			"labels":
@@ -243,12 +257,13 @@ func parse(text: String) -> void:
 				elif reversed or p[1].to_int() == 0:
 					base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
 			"vehicle", "botvehicle", "reservevehicle":
-				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(),
+				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(), "bot": p[0] == "botvehicle",
 					"needs": p[5].to_int() if p[0] == "vehicle" and p.size() > 5 else -1})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
 	if reversed:
 		_reverse_goals()
+	_bind_cruisers()
 	if has_grid():
 		wade = zmax - HALF
 	for p in boxes:
@@ -269,7 +284,10 @@ func parse(text: String) -> void:
 			"max": Vector3(cx + sx / 2.0, base + clearance + h, cz + sz / 2.0),
 			"material": p[6].to_int(),
 			"overhead": overhead,
+			"vault": not overhead and h <= VAULT_HEIGHT,
 		})
+		if p[0] == "box" and p[6].to_int() == TREE:
+			trees.append({"block": blocks.size() - 1, "min": blocks[-1].min, "max": blocks[-1].max, "felled": false})
 	_fill_buckets()
 	for k in solid_min.size():
 		var lo := solid_min[k]
@@ -303,6 +321,12 @@ func _obstructs(k: int, feet: float, body: float) -> bool:
 ## Boden unter jemandem, dessen Füße auf Höhe `feet` sind.
 func floor_at(x: float, z: float, feet: float) -> float:
 	var y := footing(x, z, feet)
+	for b: Dictionary in _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), []):
+		var hi: Vector3 = b.max
+		var lo: Vector3 = b.min
+		if b.vault and hi.y > y and hi.y <= feet + STEP_UP + SKIN \
+				and x + HALF > lo.x + SKIN and x - HALF < hi.x - SKIN and z + HALF > lo.z + SKIN and z - HALF < hi.z - SKIN:
+			y = hi.y
 	for k in _solids_near(x, z):
 		var top := solid_max[k].y
 		if top > y and top <= feet + STEP_UP and _overlaps(k, x, z, HALF):
@@ -349,31 +373,53 @@ func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, d
 	return [to, y, vy]
 
 
+## Grundriss je Fahrzeugtyp: [Mitte quer, Mitte längs, halbe Breite, halbe Länge, Höhe von, bis]; vorn ist -z.
+## Gegenstück: footprint_parts in server/src/level.rs
+const FOOTPRINTS := {
+	0: [[0.0, 0.0, BOAT_HALF_WIDTH, BOAT_HALF_LEN, 0.0, BOAT_TOP]],
+	1: [[0.0, 0.0, 1.8, 2.5, 0.0, 2.1]],
+	2: [[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
+	3: [[0.0, -1.55, 0.8, 2.05, 0.0, 2.5], [0.0, 2.15, 0.45, 1.65, 0.0, 2.2], [0.0, -0.05, 5.1, 1.15, 0.7, 1.9], [0.0, 3.2, 1.95, 0.6, 0.8, 1.9]],
+	# Kreuzer: Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill (footprint_parts im Server)
+	8: [[0.0, 3.48, 4.0, 5.8, 0.0, 4.5], [0.0, 1.98, 2.56, 1.5, 0.0, 7.0], [0.0, 11.6, 1.5, 1.5, 0.0, 8.5], [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],
+		[0.0, -16.0, 2.1, 2.1, 0.0, 1.8], [0.0, 18.56, 2.1, 2.1, 0.0, 1.8], [0.0, -24.0, 1.6, 0.8, 0.0, 1.0]],
+}
+
+
 ## Schiebt jemanden zu Fuß oder schwimmend aus Bootsrümpfen; `boats` enthält {pos, yaw}.
-## Liefert [Vector2(x, z), Fußhöhe]; Gegenstück: push_from_boats in server/src/level.rs
 func push_from_boats(boats: Array, pos: Vector2, feet: float) -> Array:
-	for b: Dictionary in boats:
-		var at: Vector3 = b.pos
-		if feet + STEP_UP >= at.y + BOAT_TOP or feet + BODY_HEIGHT <= at.y:
-			continue
-		var s := sin(b.yaw as float)
-		var c := cos(b.yaw as float)
+	return push_from_vehicles(boats, pos, feet)
+
+
+## Schiebt jemanden zu Fuß oder schwimmend aus Fahrzeugen; `vehicles` enthält {pos, yaw, type} (ohne type: Boot).
+## Liefert [Vector2(x, z), Fußhöhe]; Gegenstück: push_from_vehicles in server/src/level.rs
+func push_from_vehicles(vehicles: Array, pos: Vector2, feet: float) -> Array:
+	for v: Dictionary in vehicles:
+		var at: Vector3 = v.pos
+		var s := sin(v.yaw as float)
+		var c := cos(v.yaw as float)
 		var dx := pos.x - at.x
 		var dz := pos.y - at.z
 		var across := c * dx - s * dz
 		var along := s * dx + c * dz
-		var deep_x := BOAT_HALF_WIDTH + HALF - absf(across)
-		var deep_z := BOAT_HALF_LEN + HALF - absf(along)
-		if deep_x <= SKIN or deep_z <= SKIN:
-			continue
-		var px := 0.0
-		var pz := 0.0
-		if deep_x <= deep_z:
-			px = minf(deep_x, BOAT_PUSH) * (1.0 if across >= 0.0 else -1.0)
-		else:
-			pz = minf(deep_z, BOAT_PUSH) * (1.0 if along >= 0.0 else -1.0)
-		pos = _inside(slide(pos.x, pos.y, feet, c * px + s * pz, c * pz - s * px, HALF))
-		feet = maxf(feet, floor_at(pos.x, pos.y, feet))
+		for part: Array in FOOTPRINTS.get(int(v.get("type", 0)), []):
+			if feet + STEP_UP >= at.y + float(part[5]) or feet + BODY_HEIGHT <= at.y + float(part[4]):
+				continue
+			var off_x: float = across - float(part[0])
+			var off_z: float = along - float(part[1])
+			var deep_x: float = float(part[2]) + HALF - absf(off_x)
+			var deep_z: float = float(part[3]) + HALF - absf(off_z)
+			if deep_x <= SKIN or deep_z <= SKIN:
+				continue
+			var px := 0.0
+			var pz := 0.0
+			if deep_x <= deep_z:
+				px = minf(deep_x, BOAT_PUSH) * (1.0 if off_x >= 0.0 else -1.0)
+			else:
+				pz = minf(deep_z, BOAT_PUSH) * (1.0 if off_z >= 0.0 else -1.0)
+			pos = _inside(slide(pos.x, pos.y, feet, c * px + s * pz, c * pz - s * px, HALF))
+			feet = maxf(feet, floor_at(pos.x, pos.y, feet))
+			break
 	return [pos, feet]
 
 
@@ -415,6 +461,22 @@ func _fill_buckets() -> void:
 				_buckets[key].append(b)
 
 
+## Stand der Bäume aus einem Snapshot übernehmen; liefert die Nummern der geänderten.
+func set_trees(window: int, mask: int) -> PackedInt32Array:
+	var changed := PackedInt32Array()
+	var start := window * TREE_WINDOW
+	for n in range(start, mini(start + TREE_WINDOW, trees.size())):
+		var t := trees[n]
+		var down := (mask >> (n - start)) & 1 == 1
+		if t.felled != down:
+			t.felled = down
+			# Dasselbe Dictionary steht auch in _buckets.
+			blocks[t.block].min = NOWHERE if down else t.min
+			blocks[t.block].max = NOWHERE if down else t.max
+			changed.append(n)
+	return changed
+
+
 func base_center() -> Vector2:
 	return _center(base_spots)
 
@@ -436,9 +498,66 @@ func height(x: float, z: float) -> float:
 	for d in decks:
 		var dx: float = x - d.x
 		var dz: float = z - d.z
-		if absf(dx * d.cos + dz * d.sin) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= d.half_width:
+		var u: float = dx * d.cos + dz * d.sin
+		if d.active and absf(u) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= half_width_at(d, u):
 			y = maxf(y, d.y)
 	return y
+
+
+## Jeder Kreuzer (Fahrzeug 8) gehört zum nächsten Kriegsschiffdeck, wie im Server (`Vehicle::new`).
+## Das Deck fährt dann mit ihm (`move_deck`) und wird mit ihm gezeichnet, nicht als feste Kulisse.
+func _bind_cruisers() -> void:
+	for id in vehicle_homes.size():
+		var home: Dictionary = vehicle_homes[id]
+		if home.type != CRUISER:
+			continue
+		var best := -1
+		var nearest := INF
+		for n in decks.size():
+			var gap := Vector2(decks[n].x - home.x, decks[n].z - home.z).length()
+			if decks[n].bow > 0.0 and gap < nearest:
+				best = n
+				nearest = gap
+		if best >= 0:
+			decks[best].cruiser = id
+
+
+## Deck eines Kreuzers auf seine Lage setzen; `yaw` wie beim Fahrzeug (vorn = -z).
+func move_deck(vehicle: int, pos: Vector2, yaw: float, active: bool) -> void:
+	for d in decks:
+		if d.cruiser == vehicle:
+			var a := -yaw - PI / 2.0
+			d.x = pos.x
+			d.z = pos.y
+			d.cos = cos(a)
+			d.sin = sin(a)
+			d.angle = a
+			d.active = active
+
+
+## Deck des Kreuzers, auf dem jemand mit Füßen auf `feet` steht oder springt, sonst {}.
+func deck_under(pos: Vector2, feet: float) -> Dictionary:
+	for d in decks:
+		if d.cruiser >= 0 and d.active and feet > d.y - 0.3 and feet < d.y + 4.0 and on_deck(d, pos.x, pos.y, 0.3):
+			return d
+	return {}
+
+
+## Liegt der Punkt auf dem Deck (wie Deck::contains im Server)?
+func on_deck(d: Dictionary, x: float, z: float, margin: float) -> bool:
+	if not d.active:
+		return false
+	var dx: float = x - d.x
+	var dz: float = z - d.z
+	var u: float = dx * d.cos + dz * d.sin
+	return absf(u) <= d.half_len + margin and absf(dz * d.cos - dx * d.sin) <= half_width_at(d, u) + margin
+
+
+## Halbe Deckbreite an der Längslage `u`; am Bug von Kriegsschiffen läuft sie spitz zu (Deck::half_width_at).
+static func half_width_at(d: Dictionary, u: float) -> float:
+	if d.bow > 0.0 and u > d.half_len - d.bow:
+		return d.half_width * maxf((d.half_len - u) / d.bow, 0.0)
+	return d.half_width
 
 
 ## Worauf Menschen stehen oder schwimmen, abhängig von ihrer jetzigen Fußhöhe.
@@ -530,6 +649,14 @@ func _hull_half(d: Dictionary) -> Vector2:
 
 ## Wie tief ein Grundriss im Schiffsrumpf steckt (Deck::hull_depth); negativ heißt daneben.
 func _hull_depth(d: Dictionary, x: float, z: float, half: float) -> float:
+	if not d.active:
+		return -1.0
+	if d.bow > 0.0:
+		var dx: float = x - d.x
+		var dz: float = z - d.z
+		var u: float = dx * d.cos + dz * d.sin
+		var v: float = dz * d.cos - dx * d.sin
+		return minf(d.half_len + half - absf(u), half_width_at(d, u - half) + half - absf(v))  # hintere Kante zählt
 	var size := _hull_half(d)
 	return minf(size.x + half - absf(x - d.x), size.y + half - absf(z - d.z))
 
@@ -546,12 +673,29 @@ func _hull_stop(old: Vector2, new: Vector2, feet: float, half: float) -> Vector2
 		if before > SKIN:
 			new = old
 			continue
+		if d.bow > 0.0:  # schräge Bordwand am Bug: halbierend suchen wie Deck::hull_stop
+			var lo := 0.0
+			var hi := 1.0
+			for i in 24:
+				var t := (lo + hi) / 2.0
+				var at: Vector2 = old + (new - old) * t  # in Vector2 gerundet wie im Server
+				if _hull_depth(d, at.x, at.y, half) > SKIN:
+					hi = t
+				else:
+					lo = t
+			new = old + (new - old) * lo
+			continue
 		var size := _hull_half(d)
 		if new.x != old.x:
 			new.x = d.x + signf(old.x - d.x) * (size.x + half)
 		if new.y != old.y:
 			new.y = d.z + signf(old.y - d.z) * (size.y + half)
 	return new
+
+
+## Niedrige Quader halten nur auf, solange die Füße tiefer sind (wie `stops` im Server).
+func _stops(b: Dictionary, feet: float) -> bool:
+	return not b.vault or (b.max as Vector3).y > feet + STEP_UP + SKIN
 
 
 ## Liefert (x, z) nach achsweiser Verschiebung mit Quaderkollision.
@@ -565,7 +709,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, b
 		for b: Dictionary in near:
 			var lo: Vector3 = b.min
 			var hi: Vector3 = b.max
-			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN:
+			if _stops(b, feet) and nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and z + half > lo.z + SKIN and z - half < hi.z - SKIN:
 				nx = lo.x - half if dx > 0.0 else hi.x + half
 		for k in solids:
 			if _obstructs(k, feet, body) and _overlaps(k, nx, z, half) and not _overlaps(k, x, z, half):
@@ -578,7 +722,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, b
 		for b: Dictionary in near:
 			var lo: Vector3 = b.min
 			var hi: Vector3 = b.max
-			if nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and nz + half > lo.z + SKIN and nz - half < hi.z - SKIN:
+			if _stops(b, feet) and nx + half > lo.x + SKIN and nx - half < hi.x - SKIN and nz + half > lo.z + SKIN and nz - half < hi.z - SKIN:
 				nz = lo.z - half if dz > 0.0 else hi.z + half
 		for k in solids:
 			if _obstructs(k, feet, body) and _overlaps(k, nx, nz, half) and not _overlaps(k, nx, z, half):

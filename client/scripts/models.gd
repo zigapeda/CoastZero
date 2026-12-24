@@ -7,15 +7,15 @@ const COLORS := {
 	"sand": Color("b59c66"), "grass": Color("5f7040"), "rock": Color("77736b"), "water": Color(0.16, 0.36, 0.48, 0.82),
 	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "plaster": Color("cfc3a8"), "sandbag": Color("927d57"), "linen": Color("a89263"),
 	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
-	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"),
+	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"), "mark": Color("c0261d"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "pane": Color(0.62, 0.82, 0.88, 0.28), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
 	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
-	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "olive": Color("6b7257"), "brass": Color("c29a48"), "burlap": Color("b3945f"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "canvas": Color("5b6440"),
+	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "olive": Color("6b7257"), "brass": Color("c29a48"), "burlap": Color("b3945f"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "bush": Color("4a8a24"), "bush_dark": Color("336b19"), "bark": Color("6e5238"), "canvas": Color("5b6440"),
 	"palm_leaf": Color("4f8f2c"), "palm_trunk": Color("8a6238"), "fir": Color("24502f"), "fir_light": Color("2f6339"), "snow": Color("c3ccd6"),
 	"cont_red": Color("a83a30"), "cont_blue": Color("2f5c9c"), "cont_green": Color("3f7d3a"), "cont_orange": Color("cf6a26"), "crane": Color("e0741c"),
 	"adobe": Color("c79a66"), "adobe_dark": Color("9c5f42"), "temple": Color("7f8279"), "moss": Color("5b7a34"), "ice": Color("6f9fc2"), "ship_red": Color("8c3226"), "yellow": Color("d9a321"),
-	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
+	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "flag_neutral": Color("8c8c86"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 
 static var _materials := {}
@@ -231,13 +231,28 @@ class Batch:
 ## Vertexfarben zusammen (ein Draw Call statt eines je Quader). Teilbäume in
 ## `keep` bleiben eigenständig, weil sie sich bewegen. `textured` legt Pixeltexturen auf.
 static func bake(root: Node3D, keep: Array = [], textured := false) -> void:
+	var parts: Array = []
+	_collect(root, Transform3D.IDENTITY, keep, parts)
+	if not textured:
+		_bake_parts(root, parts, false, null)
+		return
+	# Laub kommt in ein eigenes, beidseitiges Netz mit Lücken (Surfaces.foliage), der Rest bleibt deckend.
+	var solid: Array = []
+	var leaves: Array = []
+	for part: Array in parts:
+		var mi: MeshInstance3D = part[0]
+		var mat: StandardMaterial3D = mi.material_override if mi.material_override != null else (mi.mesh as PrimitiveMesh).material
+		(leaves if Surfaces.is_foliage(mat.resource_name) else solid).append(part)
+	_bake_parts(root, solid, true, null)
+	_bake_parts(root, leaves, true, Surfaces.foliage())
+
+
+static func _bake_parts(root: Node3D, parts: Array, textured: bool, material: Material) -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var layers := PackedVector2Array()
 	var indices := PackedInt32Array()
-	var parts: Array = []
-	_collect(root, Transform3D.IDENTITY, keep, parts)
 	for part: Array in parts:
 		var mi: MeshInstance3D = part[0]
 		var xf: Transform3D = part[1]
@@ -288,7 +303,7 @@ static func bake(root: Node3D, keep: Array = [], textured := false) -> void:
 	data[Mesh.ARRAY_INDEX] = indices
 	var baked := ArrayMesh.new()
 	baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
-	baked.surface_set_material(0, Surfaces.baked() if textured else _vertex_color_material())
+	baked.surface_set_material(0, material if material != null else (Surfaces.baked() if textured else _vertex_color_material()))
 	var out := MeshInstance3D.new()
 	out.mesh = baked
 	root.add_child(out)
@@ -423,7 +438,7 @@ static func _held(g: Node3D, cls: int, slot: int, first_person: bool) -> void:
 ## Gelegte Geräte der Bots tragen eine rote Marke, damit man sie von eigenen unterscheidet.
 static func device(kind: int, enemy := false) -> Node3D:
 	var root := Node3D.new()
-	if enemy and kind >= 4:
+	if enemy and kind in [4, 5, 6]:  # Markierung über gegnerischen Kisten, Minen und Sensoren
 		box(root, Vector3(0.14, 0.14, 0.14), Vector3(0, 0.75, 0), "enemy", true)
 		box(root, Vector3(0.03, 0.7, 0.03), Vector3(0, 0.35, 0), "dark")
 	match kind:
@@ -444,10 +459,22 @@ static func device(kind: int, enemy := false) -> Node3D:
 			_place(root, ROCKET)
 			box(root, Vector3(0.1, 0.1, 0.08), Vector3(0, 0, 0.28), "fire", true)
 			return root
+		7:  # Fliegerbombe, Nase nach -z; Leitwerk als Kreuz am Heck
+			box(root, Vector3(0.34, 0.34, 1.0), Vector3(0, 0, 0), "dark")
+			box(root, Vector3(0.24, 0.24, 0.22), Vector3(0, 0, -0.6), "steel")
+			box(root, Vector3(0.36, 0.06, 0.06), Vector3(0, 0, -0.2), "brass")
+			box(root, Vector3(0.7, 0.04, 0.26), Vector3(0, 0, 0.58), "steel")
+			box(root, Vector3(0.04, 0.7, 0.26), Vector3(0, 0, 0.58), "steel")
 		4:
 			_place(root, AMMO)
 		5:
 			_place(root, CLAYMORE)
+		8, 9, 10, 11:  # liegende Hauptwaffe, auf der Seite, dazu ein heller Rahmen zum Finden
+			var lying := weapon(root, kind - 8, Vector3(0, 0.06, 0))
+			lying.rotation = Vector3(0, 0.6, PI / 2.0)
+			box(root, Vector3(0.9, 0.02, 0.06), Vector3(0, 0.01, 0.35), "brass")
+			box(root, Vector3(0.9, 0.02, 0.06), Vector3(0, 0.01, -0.35), "brass")
+			return root
 		_:
 			_place(root, SENSOR)
 	bake(root)
@@ -529,9 +556,66 @@ static func swim_arm() -> Node3D:
 	return root
 
 
-static func vehicle(kind: int) -> Node3D:
+## Eine Lage des Kreuzerrumpfs, vorn (-z) in Stufen spitz wie das Deck (LevelData.half_width_at).
+static func _cruiser_layer(body: Node3D, length: float, width: float, y: float, h: float, color: String, bow: float) -> void:
+	var straight := length - bow
+	box(body, Vector3(width, h, straight), Vector3(0, y, bow / 2.0), color)
+	var steps := int(ceil(bow / 1.2))
+	for i in steps:
+		var a := length / 2.0 - straight - bow * i / steps
+		var b := length / 2.0 - straight - bow * (i + 1) / steps
+		var w := width * (1.0 - (i + 0.5) / steps)
+		box(body, Vector3(maxf(w, 0.2), h, a - b), Vector3(0, y, (a + b) / 2.0), color)
+
+
+## Kreuzer, 58 × 16 m, Mitte auf Deckhöhe, Bug nach -z. Aufbauten wie footprint_parts(8) im Server.
+static func _cruiser(body: Node3D) -> void:
+	var length := 58.0
+	var width := 16.0
+	var bow := length * LevelData.BOW_SHARE
+	_cruiser_layer(body, length, width, -0.25, 0.5, "steel", bow)
+	_cruiser_layer(body, length - 0.4, width - 0.4, -1.45, 2.0, "steel", bow)
+	_cruiser_layer(body, length - 0.6, width - 0.6, -2.72, 1.0, "enemy_dark", bow)
+	_cruiser_layer(body, length * 0.93, width * 0.86, -3.9, 1.8, "dark", bow * 0.93)
+	for side: float in [-1.0, 1.0]:
+		box(body, Vector3(0.16, 0.035, length - 2 - bow), Vector3(side * (width / 2 - 0.85), 0.02, bow / 2.0), "white")
+		box(body, Vector3(0.17, 0.75, 17), Vector3(side * (width / 2 - 0.3), 0.37, 6.0), "steel")
+	# Brücke, Brückenhaus mit Fenstern, Schornstein, Mast, Ankerspill
+	box(body, Vector3(8.0, 4.5, 11.6), Vector3(0, 2.25, 3.48), "stone")
+	box(body, Vector3(5.12, 2.5, 3.0), Vector3(0, 5.75, 1.98), "steel")
+	box(body, Vector3(4.6, 0.7, 0.06), Vector3(0, 6.2, 0.47), "dark")
+	for i in 4:
+		box(body, Vector3(1.3, 0.8, 0.06), Vector3(-2.4 + i * 1.6, 3.0, -2.35), "dark")
+	box(body, Vector3(3.0, 8.5, 3.0), Vector3(0, 4.25, 11.6), "stone")
+	box(body, Vector3(3.2, 0.5, 3.2), Vector3(0, 8.3, 11.6), "dark")
+	box(body, Vector3(0.6, 12.0, 0.6), Vector3(0, 6.0, -4.64), "steel")
+	box(body, Vector3(5.0, 0.2, 0.2), Vector3(0, 10.5, -4.64), "steel")
+	box(body, Vector3(3.2, 1.0, 1.6), Vector3(0, 0.5, -24.0), "steel")
+	# Zwei Türme: vorn und achtern, Rohre zeigen in Ruhe nach außen; der Client dreht "Turret" und "Turret2".
+	for n in 2:
+		var at := -16.0 if n == 0 else 18.56
+		var turret := pivot(body, Vector3(0, 0, at), "Turret" if n == 0 else "Turret2")
+		box(turret, Vector3(4.2, 1.8, 4.2), Vector3(0, 0.9, 0), "steel")
+		box(turret, Vector3(3.4, 0.4, 3.0), Vector3(0, 1.95, 0.2), "dark")
+		var gun := pivot(turret, Vector3(0, 1.3, -1.6), "Gun")
+		for side: float in [-0.5, 0.5]:
+			box(gun, Vector3(0.32, 0.32, 5.0), Vector3(side, 0, -2.5), "dark")
+
+
+## `livery`: "ally", "enemy" oder "neutral" (Anstrich der Flugzeuge).
+static func vehicle(kind: int, livery := "ally") -> Node3D:
+	if kind == 3:
+		return load("res://scripts/fighter.gd").build(livery)
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO, "Body")
+	if kind == 8:
+		_cruiser(body)
+		bake(body, ["Turret", "Turret2"], true)
+		for name in ["Turret", "Turret2"]:
+			var t := body.get_node(name) as Node3D
+			bake(t, ["Gun"], true)
+			bake(t.get_node("Gun"), [], true)
+		return root
 	match kind:
 		0:  # Landungsboot: flacher Rumpf, Bugklappe, Bordwände
 			box(body, Vector3(3.2, 0.5, 7.0), Vector3(0, 0.15, 0), "steel")
@@ -560,8 +644,9 @@ static func vehicle(kind: int) -> Node3D:
 					wheel.rotation.z = PI / 2.0
 			box(body, Vector3(2.4, 0.7, 4.6), Vector3(0, 0.95, 0), "hull")
 			var turret := pivot(body, Vector3(0, 1.3, 0.2), "Turret")
-			box(turret, Vector3(2.0, 0.7, 2.2), Vector3(0, 0.45, 0), "hull")
-			box(turret, Vector3(0.6, 0.25, 0.6), Vector3(0.4, 0.95, 0.3), "dark")
+			# Der Turm sitzt direkt auf dem Wannendeck (Oberkante 1,3 m), die Luke auf dem Turmdach.
+			box(turret, Vector3(2.0, 0.8, 2.2), Vector3(0, 0.4, 0), "hull")
+			box(turret, Vector3(0.6, 0.25, 0.6), Vector3(0.4, 0.92, 0.3), "dark")
 			var gun := pivot(turret, Vector3(0, 0.5, -1.0), "Gun")
 			box(gun, Vector3(0.24, 0.24, 2.8), Vector3(0, 0, -1.4), "steel")
 			box(gun, Vector3(0.34, 0.34, 0.4), Vector3(0, 0, -2.7), "dark")
@@ -645,25 +730,7 @@ static func vehicle(kind: int) -> Node3D:
 				box(guns, Vector3(0.14, 0.14, 2.8), Vector3(side, 0.05, -1.7), "dark")
 				box(guns, Vector3(0.2, 0.2, 0.35), Vector3(side, 0.05, -3.0), "steel")
 				box(guns, Vector3(0.18, 0.4, 0.3), Vector3(side, 0.35, 0.1), "steel")
-		_:  # Flugzeug: Doppeldecker-Silhouette
-			box(body, Vector3(0.9, 0.9, 4.6), Vector3(0, 1.1, 0.2), "hull")
-			# Offenes Cockpit: Rand und Windschutz um den Piloten.
-			for side: float in [-1.0, 1.0]:
-				box(body, Vector3(0.08, 0.1, 1.0), Vector3(0.38 * side, 1.59, 0.85), "dark")
-				box(body, Vector3(0.84, 0.1, 0.08), Vector3(0, 1.59, 0.85 + 0.5 * side), "dark")
-			box(body, Vector3(0.6, 0.3, 0.03), Vector3(0, 1.75, 0.36), "pane")
-			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 0.95, -0.4), "linen")
-			box(body, Vector3(7.6, 0.14, 1.3), Vector3(0, 2.0, -0.5), "linen")
-			for side in [-1.0, 1.0]:
-				box(body, Vector3(0.1, 1.05, 0.1), Vector3(2.6 * side, 1.48, -0.4), "wood")
-				cylinder(body, 0.3, 0.14, Vector3(0.9 * side, 0.3, -0.9), "dark", 8).rotation.z = PI / 2.0
-				box(body, Vector3(0.08, 0.7, 0.08), Vector3(0.6 * side, 0.6, -0.9), "dark")
-			box(body, Vector3(2.8, 0.1, 0.8), Vector3(0, 1.2, 2.4), "linen")
-			box(body, Vector3(0.1, 1.1, 0.9), Vector3(0, 1.8, 2.4), "enemy")
-			var prop := pivot(body, Vector3(0, 1.1, -2.2), "Prop")
-			box(prop, Vector3(2.1, 0.16, 0.06), Vector3.ZERO, "dark")
-			box(prop, Vector3(0.3, 0.3, 0.2), Vector3.ZERO, "steel")
-	bake(body, ["Turret", "Rotor", "TailRotor", "Prop"], true)
+	bake(body, ["Turret", "Rotor", "TailRotor"], true)
 	var turned := body.get_node_or_null("Turret") as Node3D
 	if turned != null:
 		bake(turned, ["Gun"], true)

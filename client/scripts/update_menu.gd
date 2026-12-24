@@ -8,8 +8,11 @@ const FullUpdate = preload("res://scripts/full_update.gd")
 
 var status := Label.new()
 var button := Button.new()
+var bar := ProgressBar.new()
 var current := str(ProjectSettings.get_setting(Store.VERSION))
 var pending := ""
+var _download: HTTPRequest
+var _label := ""
 var _full: FullUpdate
 
 
@@ -24,6 +27,10 @@ func _ready() -> void:
 	status.clip_text = true
 	status.text = "v" + current
 	add_child(status)
+	bar.custom_minimum_size = Vector2(150, 0)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.visible = false
+	add_child(bar)
 	add_child(button)
 	button.text = "Update suchen"
 	button.pressed.connect(_check)
@@ -35,6 +42,22 @@ func _ready() -> void:
 	else:
 		button.disabled = true
 		status.text += " · Updates deaktiviert"
+
+
+func _process(_delta: float) -> void:
+	bar.visible = is_instance_valid(_download)
+	if bar.visible:
+		_show_progress(_download.get_downloaded_bytes(), _download.get_body_size())
+
+
+## Die Größe ist erst mit der Antwort des Servers bekannt (vorher -1).
+func _show_progress(loaded: int, total: int) -> void:
+	if total <= 0:
+		bar.value = 0.0
+		status.text = _label + " …"
+		return
+	bar.value = minf(100.0, 100.0 * loaded / total)
+	status.text = "%s · %d von %d MB" % [_label, roundi(loaded / 1e6), roundi(total / 1e6)]
 
 
 func _check() -> void:
@@ -66,7 +89,10 @@ func _request(url: String, limit: int, file := "") -> Dictionary:
 	if http.request(url, ["User-Agent: CoastZero"]) != OK:
 		http.queue_free()
 		return {}
+	if not file.is_empty():
+		_download = http
 	var result: Array = await http.request_completed
+	_download = null
 	http.queue_free()
 	if result[0] != HTTPRequest.RESULT_SUCCESS or result[1] != 200:
 		return {}
@@ -92,7 +118,8 @@ func _fetch() -> void:
 	var digest := _asset_sha(assets, archive)
 	if not digest.is_empty():
 		_full = FullUpdate.new()
-		status.text = "Lade Client v" + version + " …"
+		_label = "Lade v" + version
+		status.text = _label + " …"
 		var result := await _request(_asset_url(tag, archive), 536870912, _full.archive)
 		if result.is_empty():
 			DirAccess.remove_absolute(_full.archive)

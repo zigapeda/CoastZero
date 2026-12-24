@@ -5,8 +5,8 @@ extends Node
 const RATE := 22050
 const SOUNDS := [
 	"step1", "step2", "step3", "step4", "splash1", "splash2", "land", "reload",
-	"rifle", "sniper", "smg", "carbine", "pistol", "mg", "cannon", "flak", "flakburst",
-	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap",
+	"rifle", "sniper", "smg", "carbine", "pistol", "mg", "cannon", "naval", "flak", "flakburst",
+	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap", "tree",
 ]
 const LOOPS := ["weld", "tank", "boat", "heli", "plane"]
 const GUNS := ["rifle", "sniper", "smg", "carbine"]
@@ -148,15 +148,21 @@ func engine(id: int, type: int, at: Vector3, speed: float, mine: bool) -> void:
 	_loop("engine%d" % id, e[0], at, db, lerpf(e[2], e[3], load_level), 0.25)
 
 
+func tree_falls(at: Vector3) -> void:
+	_world("tree", at, -5.0, _rng.randf_range(0.92, 1.08))
+
+
 ## Ein Gerät ist neu in der Welt: geworfen, abgefeuert, aufgestellt oder als Rauchwolke.
 func on_device(type: int, at: Vector3) -> void:
 	match type:
-		0, 1:
+		0, 1, Game.DEV_BOMB:
 			_world("throw", at, -14.0)
 		Game.DEV_CLOUD:
 			_world("smoke", at, -10.0)
 		Game.DEV_ROCKET:
 			_world("launch", at, -7.0)
+		8, 9, 10, 11:  # liegen gebliebene Waffe: kein eigenes Geräusch
+			pass
 		_:
 			_world("place", at, -12.0)
 
@@ -169,6 +175,8 @@ func on_event(e: Dictionary, game: Game) -> void:
 			var key: String = GUNS[clampi(shooter.get("cls", 0), 0, 3)]
 			if e.b == 1:
 				key = "cannon"
+			elif e.b == 3:
+				key = "naval"
 			elif e.b == 2:
 				key = "flak"
 				_world("flakburst", e.to, -7.0, _rng.randf_range(0.88, 1.12))
@@ -178,9 +186,9 @@ func on_event(e: Dictionary, game: Game) -> void:
 				key = "pistol"
 			var pitch := _rng.randf_range(0.96, 1.04)
 			if mine:
-				_local(key, -6 if key == "cannon" else -10, pitch)
+				_local(key, {"cannon": -6, "naval": -4}.get(key, -10), pitch)
 			else:
-				_world(key, e.from, {"cannon": -6.0, "flak": -8.0}.get(key, -11.0), pitch)
+				_world(key, e.from, {"cannon": -6.0, "naval": -2.0, "flak": -8.0}.get(key, -11.0), pitch)
 		Game.EV_EXPLOSION:
 			# Ohne Verursacher ist es ein zerstörtes Fahrzeug (destroy_vehicle im Server).
 			if e.a == 0:
