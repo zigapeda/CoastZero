@@ -68,7 +68,7 @@ impl World {
 
     /// Das verlorene Ziel, das Rot gerade zurückerobern kann.
     pub fn raid_target(&self) -> Option<usize> {
-        self.round.counter_target.filter(|_| self.cfg.difficulty > PRACTICE && self.round.counter_delay <= RAID_LEAD)
+        self.round.counter_target.filter(|_| self.cfg.difficulty > DUMMY && self.round.counter_delay <= RAID_LEAD)
     }
 
     /// Wohin eine Fahrzeugbesatzung fährt: das eigene Ziel, ein bedrohtes in der Nähe oder mit dem Sturmtrupp.

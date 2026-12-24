@@ -37,7 +37,7 @@ Kein Account, keine Cloud, Beitritt per LAN-IP.
   Wahrnehmung gestaffelt mit ca. 5 Hz.
 - Verständlichkeit: sichtbares „!“ bei Alarm, Tracer, Richtungsanzeige bei Treffern.
 - `--bots 0..48`, `--difficulty 0..5`: 0 Dummys (stehen, kein Schaden, für Tests), 1 Übung
-  (volle KI, kein Schaden, keine Gegenangriffe), 2 einfach, 3 normal, 4 schwer, 5 extrem.
+  (volle KI samt Gegenangriffen, kein Schaden), 2 einfach, 3 normal, 4 schwer, 5 extrem.
 
 ## Runde
 - Landungszone (Meer/Strand) → Ziel A (Strandstellung) → B (Dorf) → C (Höhenbatterie), nacheinander.

@@ -187,3 +187,34 @@ fn practice_bots_fight_for_objectives_but_never_hurt_anyone() {
     w.damage_soldier(me, 500.0, id, at, at);
     assert!(!p.me(&w).alive);
 }
+
+#[test]
+fn practice_bots_strike_back_after_losing_an_objective_but_dummies_do_not() {
+    for (difficulty, strikes) in [(DUMMY, false), (PRACTICE, true)] {
+        for back in [false, true] {
+            let mut w = world(Config { bots: 12, difficulty, rotation: on("coast", back), ..Config::default() });
+            let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            first_objective_lost(&mut w);
+            // Der Mensch bleibt im eroberten Kreis.
+            stand_on_objective(&mut w, &mut p, 0);
+            let (mut sent, mut inside, mut lost) = (None, None, None);
+            for t in 0..30 * 120 {
+                p.run(&mut w, 1);
+                let o = &w.level.objectives[0];
+                if !squad(&w, Goal::Capture(0)).is_empty() {
+                    sent.get_or_insert(t / 30);
+                }
+                if w.soldiers.iter().any(|s| s.bot.is_some() && s.alive && (s.pos.x - o.x).hypot(s.pos.z - o.z) < o.radius) {
+                    inside.get_or_insert(t / 30);
+                }
+                if !w.round.done[0] {
+                    lost.get_or_insert(t / 30);
+                }
+            }
+            println!("Stufe {difficulty} {back}: los {sent:?}, im Kreis {inside:?}, verloren {lost:?}");
+            assert_eq!(sent.is_some(), strikes);
+            assert_eq!(lost.is_some(), strikes);
+            assert_eq!(p.me(&w).hp, 100.0);
+        }
+    }
+}
