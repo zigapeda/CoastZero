@@ -37,8 +37,9 @@ const HELP: &str = "Coast Zero – LAN-Server
                      Beide gehen auch über die Umgebungsvariablen COASTZERO_PASSWORD
                      und COASTZERO_ADMIN_PASSWORD, dann stehen sie nicht in der Prozessliste.
                      Übertragen wird nur ein Nachweis (HMAC-SHA256); kurze lassen sich trotzdem erraten.
-  --difficulty N     0 = Bots ohne Schaden, 1 = normal, 2 = schwer, 3 = extrem
-                     (Standard 1)
+  --difficulty N     0 = Dummys (stehen, kein Schaden), 1 = Übung (volle KI, kein Schaden),
+                     2 = einfach, 3 = normal, 4 = schwer, 5 = extrem
+                     (Standard 3)
   --tickets N        gemeinsamer Nachschub; +10 je weiterer Person (Standard 30)
   --time-limit S     Rundenzeit in Sekunden (Standard 1200)
   --capture-secs S   Einnahmedauer für eine Person (Standard 12)

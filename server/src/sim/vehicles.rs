@@ -1605,7 +1605,7 @@ impl World {
                 bot.mode_t += DT;
                 if bot.mode_t > 4.0 && self.exit_vehicle(i) {
                     let bot = self.soldiers[i].bot.as_mut().unwrap();
-                    bot.mode = bots::Mode::Return;
+                    bot.mode = bots::Mode::Move;
                     bot.mode_t = 0.0;
                 }
             }

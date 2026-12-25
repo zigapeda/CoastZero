@@ -1,6 +1,6 @@
 extends "res://tests/gear_probe.gd"
 ## Ausfall, Aufgeben, Einstiegskarte und Schadenszahlen mit echten Eingaben.
-## Aufruf: ... -- --connect=IP:PORT --input-test=death   (Server mit --difficulty 2, coast)
+## Aufruf: ... -- --connect=IP:PORT --input-test=death   (Server mit --difficulty 4, coast)
 
 var _fake_done := 0
 ## Karte ohne echten Ausfall zeigen (nur Anzeige).

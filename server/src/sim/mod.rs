@@ -3,6 +3,7 @@
 pub mod bots;
 pub mod combat;
 pub mod gear;
+pub mod goals;
 pub mod round;
 pub mod snapshot;
 pub mod tactics;
@@ -28,7 +29,14 @@ pub const MAX_HUMANS: usize = 16;
 pub const MAX_BOTS: usize = 48;
 /// Standardverhältnis, damit weitere Menschen die Runde nicht leichter machen.
 pub const BOTS_PER_PLAYER: usize = 3;
-pub const MAX_DIFFICULTY: u8 = 3;
+/// Schwierigkeitsgrade: Attrappen bleiben auf ihren Posten, in der Übung spielt die volle KI ohne Schaden.
+pub const DUMMY: u8 = 0;
+pub const PRACTICE: u8 = 1;
+pub const EASY: u8 = 2;
+pub const NORMAL: u8 = 3;
+pub const HARD: u8 = 4;
+pub const EXTREME: u8 = 5;
+pub const MAX_DIFFICULTY: u8 = EXTREME;
 /// Gefallene Bots kommen frühestens danach zurück; so lange kann ein Bot-Sanitäter sie retten.
 pub const BOT_DOWN_SECS: f32 = 12.0;
 pub const FIRST_BOT_ID: u8 = 32;
@@ -90,7 +98,7 @@ impl Default for Config {
             bots: 18,
             bots_per_player: None,
             max_players: 8,
-            difficulty: 1,
+            difficulty: NORMAL,
             tickets: 30,
             time_limit_s: 20 * 60,
             capture_secs: 12.0,
@@ -373,6 +381,10 @@ pub struct World {
     restart_pending: bool,
     /// Wartezeit bis zum nächsten Bot-Nachschub je Ziel.
     pub reinforce_cd: [f32; MAX_OBJECTIVES],
+    /// Wartezeit bis zum nächsten Sturmtrupp, siehe `goals`.
+    raid_cd: f32,
+    /// Nummer des zuletzt gebildeten Sturmtrupps.
+    last_squad: u32,
     pub devices: Vec<gear::Device>,
     next_device: u8,
     /// Umgefahrene Bäume dieser Runde: Tick und Nummer in `Level::trees`
@@ -406,6 +418,8 @@ impl World {
             next_event: 1,
             restart_pending: false,
             reinforce_cd: [0.0; MAX_OBJECTIVES],
+            raid_cd: 0.0,
+            last_squad: 0,
             devices: vec![],
             next_device: 0,
             felled: vec![],
@@ -585,6 +599,7 @@ impl World {
         if self.tick % TICK_RATE == 0 && self.round.playing() {
             self.sync_bots();
         }
+        self.step_orders();
         for i in 0..self.soldiers.len() {
             if self.soldiers[i].human.is_some() {
                 self.run_human(i);

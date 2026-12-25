@@ -11,7 +11,7 @@ use coastzero_server::client::Client;
 use coastzero_server::level::{Level, BTN_FWD};
 use coastzero_server::proto::*;
 use coastzero_server::server::{Access, NetSim, Server};
-use coastzero_server::sim::{Class, Config};
+use coastzero_server::sim::{Class, Config, DUMMY};
 
 /// Grundschlüssel aller Testpasswörter, einmal vorab: Ohne Optimierung dauert jeder Sekunden, mitten in
 /// einem Test liefe derweil die Sitzung ab.
@@ -77,7 +77,7 @@ fn drive(clients: &mut [Client], secs: f32, mut done: impl FnMut(&[Client]) -> b
 }
 
 fn two_clients_share_a_round(netsim: NetSim) {
-    let server = start(Config { bots: 12, difficulty: 0, ..Config::default() }, netsim);
+    let server = start(Config { bots: 12, difficulty: DUMMY, ..Config::default() }, netsim);
     let mut c = vec![
         Client::connect(server.addr, "Sani", Class::Medic).unwrap(),
         Client::connect(server.addr, "Schütze", Class::Sniper).unwrap(),

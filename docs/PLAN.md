@@ -29,10 +29,19 @@ Kein Account, keine Cloud, Beitritt per LAN-IP.
 ## Bots
 - Server-seitig, Verteidiger an Zielen. Zustände: Wache/Patrouille → Alarm (Reaktionszeit) →
   Gefecht (Sichtlinie gegen Boxen, Streuung, Feuerstöße, Seitwärtsschritte) → Suchen → Rückkehr.
+- Aufträge (`server/src/sim/goals.rs`), zweimal pro Sekunde zentral verteilt: Ziel verteidigen >
+  Ziel zurückerobern > Fahrzeug holen > Position beziehen. Wichtigeres unterbricht, Erledigtes
+  führt zum nächsten Auftrag. Rückeroberung in Trupps zu dritt: sammeln, dann gemeinsam stürmen.
+  Trupps entstehen aus Bots, die nach Fußweg nahe beieinander sind (Treppen zählen mit), treffen sich
+  vor dem Abmarsch und warten aufeinander. Je sechs Bots greift ein Trupp an, höchstens sechs zugleich.
+  Unter vier Bots macht jeder alles: Niemand bleibt an der Flak oder dauerhaft im Panzer, und ein
+  einzelner Bot stürmt allein.
+  Verteidiger kommen nach Zahl der Angreifer, nicht alle. Dummys (0) bleiben auf Posten.
 - Navigation: A* auf 2-m-Gitter, Pfade gecacht, höchstens wenige A*-Läufe pro Tick.
   Wahrnehmung gestaffelt mit ca. 5 Hz.
 - Verständlichkeit: sichtbares „!“ bei Alarm, Tracer, Richtungsanzeige bei Treffern.
-- `--bots 0..48`, `--difficulty 0..3` (0 = schießen ohne Schaden, für Tests).
+- `--bots 0..48`, `--difficulty 0..5`: 0 Dummys (stehen, kein Schaden, für Tests), 1 Übung
+  (volle KI samt Gegenangriffen, kein Schaden), 2 einfach, 3 normal, 4 schwer, 5 extrem.
 
 ## Runde
 - Landungszone (Meer/Strand) → Ziel A (Strandstellung) → B (Dorf) → C (Höhenbatterie), nacheinander.

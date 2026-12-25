@@ -195,7 +195,7 @@ impl World {
 
         let mut captured = false;
         self.round.contested = 0;
-        if self.cfg.difficulty > 0 && self.level.counterattacks {
+        if self.cfg.difficulty > DUMMY && self.level.counterattacks {
             self.step_counterattack();
         }
         for k in 0..self.level.objectives.len() {

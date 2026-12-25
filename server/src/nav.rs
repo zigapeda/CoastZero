@@ -230,14 +230,16 @@ impl Nav {
         })
     }
 
-    pub fn to_berth(&self, vehicle: usize, p: V3) -> Option<(f32, f32)> {
+    /// Nächster Schritt zum Fahrzeug; die Höhe gilt wie bei `next_step`.
+    pub fn to_berth(&self, vehicle: usize, p: V3) -> Option<V3> {
         let field = self.berths.get(vehicle)?.as_ref()?;
         if let Some(floors) = &self.floors {
-            let step = floors.next_step(field, p);
-            return (field[floors.nearest(p)?] != UNREACHED).then_some((step.x, step.z));
+            return (field[floors.nearest(p)?] != UNREACHED).then(|| floors.next_step(field, p));
         }
-        let (x, z) = (p.x, p.z);
-        self.reachable_or_adjacent(field, x, z).then(|| self.follow(field, x, z))
+        self.reachable_or_adjacent(field, p.x, p.z).then(|| {
+            let (x, z) = self.follow(field, p.x, p.z);
+            v3(x, p.y, z)
+        })
     }
 
     pub fn drive_to(&self, objective: usize, x: f32, z: f32) -> Option<(f32, f32)> {
@@ -270,6 +272,21 @@ impl Nav {
     /// Steht hier jemand auf dem Wegenetz? Simse und Trümmerkanten ohne Rückweg gehören nicht dazu.
     pub fn on_net(&self, p: V3) -> bool {
         self.floors.as_ref().is_none_or(|f| f.nearest(p).is_some_and(|n| (f.nodes[n].y - p.y).abs() < 1.0))
+    }
+
+    /// Länge des Fußwegs in Metern zum Wachposten `field`; None ohne Weg.
+    pub fn distance(&self, field: usize, p: V3) -> Option<f32> {
+        let f = &self.fields[field];
+        if let Some(floors) = &self.floors {
+            return floors.nearest(p).map(|n| f[n]).filter(|d| *d != UNREACHED).map(|d| d as f32 / 10.0);
+        }
+        // Direkt neben Deckung zählt die Nachbarzelle.
+        let here = self.cell(p.x, p.z);
+        let mut best = f[here];
+        if best == UNREACHED {
+            self.neighbours(here, |n, _, _, _| best = best.min(f[n]));
+        }
+        (best != UNREACHED).then(|| best as f32 / 10.0 * CELL)
     }
 
     pub fn reachable(&self, field: usize, p: V3) -> bool {

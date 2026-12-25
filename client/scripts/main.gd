@@ -236,14 +236,14 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 	direct.add_child(join)
 
 	var host := HostMenu.new(config.get_value("host", "rotation", ""), config.get_value("host", "mode", "ordered"),
-			config.get_value("host", "bots_per_player", HostMenu.DEFAULT_BOTS), config.get_value("host", "difficulty", 1))
+			config.get_value("host", "bots_per_player", HostMenu.DEFAULT_BOTS), _saved_difficulty(config))
 	host.host_requested.connect(func(rotation: String, mode: String, bots_per_player: int, difficulty: int, password: String) -> void:
 		var saved := ConfigFile.new()
 		saved.load(SETTINGS)
 		saved.set_value("host", "rotation", rotation)
 		saved.set_value("host", "mode", mode)
 		saved.set_value("host", "bots_per_player", bots_per_player)
-		saved.set_value("host", "difficulty", difficulty)
+		saved.set_value("host", "level", difficulty)
 		saved.save(SETTINGS)
 		host.set_busy(true)
 		await _start_host(rotation, mode, bots_per_player, difficulty, password)
@@ -251,8 +251,14 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 	column.add_child(host)
 
 
+## Früher gab es nur vier Stufen unter `difficulty`: stehende Bots, Normal, Schwer und Extrem.
+static func _saved_difficulty(config: ConfigFile) -> int:
+	var old: int = config.get_value("host", "difficulty", 1)
+	return config.get_value("host", "level", old + 2 if old > 0 else 0)
+
+
 ## rotation: eine Map oder die ganze Mapreihenfolge, wie sie `--map` des Servers erwartet.
-func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEFAULT_BOTS, difficulty := 1, password := "") -> void:
+func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEFAULT_BOTS, difficulty := HostMenu.DEFAULT_DIFFICULTY, password := "") -> void:
 	if _game != null or _starting_host:
 		return
 	if password.to_utf8_buffer().size() > Net.MAX_PASSWORD:
