@@ -1,8 +1,10 @@
 # Coast Zero
 
-Coast Zero ist ein LAN-Koop-Egoshooter im Prototypstadium. Erkämpft euch als Team die Ziele auf verschiedenen Karten, vom Flugzeugträger vor der Küste bis zu den Ruinen der Stadt. Bots verteidigen die Stellungen und versuchen, verlorene Ziele zurückzuerobern. Ihr könnt auch allein gegen Bots spielen.
+Coast Zero ist ein LAN-Koop-Egoshooter im Prototypstadium. Erkämpft euch als Team die Ziele auf elf Karten, vom Flugzeugträger vor der Küste bis zum Tempel im Dschungel. Bots verteidigen die Stellungen und versuchen, verlorene Ziele zurückzuerobern. Im selbst gehosteten Spiel ist Platz für 8 Personen, auf einem Dedicated Server für bis zu 16. Ihr könnt auch allein gegen Bots spielen.
 
-Wählt zwischen Schütze, Scharfschütze, Sanitäter und Mechaniker. Je nach Karte stehen euch Panzer, Landungsboote, Kreuzer, Hubschrauber und Flugzeuge zur Verfügung. Ziele lassen sich je nach Modus nacheinander oder in freier Reihenfolge einnehmen.
+![Jäger im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)
+
+**[Herunterladen](https://github.com/zigapeda/CoastZero/releases)** · [Spielen](#spielen) · [Maps](#maps) · [Fahrzeuge](#fahrzeuge) · [Klassen](#klassen) · [Im Gefecht](#im-gefecht) · [Steuerung](#steuerung) · [Dedicated Server](#dedicated-server)
 
 ## Spielen
 
@@ -12,15 +14,262 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client
 - **Passwort und Verwaltung.** Das Serverpasswort beim Hosten ist freiwillig. Damit kommt nur herein, wer es kennt. Wer selbst hostet, ist immer und als Einziger Admin. Als Admin hast du im Spiel unter **Esc → Serververwaltung** Knöpfe zum Hinauswerfen und Sperren von Spielern, für Mapwechsel und Rundenneustart sowie für Zahl und Schwierigkeit der Bots. Bei einem Dedicated Server meldest du dich dort mit dessen Adminpasswort an. Hat er keins, fehlt die Verwaltung. Mit **Auf diesem Gerät merken** musst du ein Passwort je Server-IP nur einmal eingeben. Gespeichert wird nicht das Passwort, sondern ein daraus berechnetes Siegel nur für diesen Server; **Gemerkte Passwörter löschen** im Startmenü entfernt alle.
 - **Beitreten.** Wähle den Server in der LAN-Liste oder gib unter **Direkt beitreten** seine IP-Adresse oder seinen Hostnamen ein, zum Beispiel `192.168.1.20:47800`.
 
-Im LAN kannst du offline und ohne Konto spielen. Die Grundsteuerung steht im Hauptmenü.
+Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü.
 
-## Screenshots
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/menue.jpg" alt="Hauptmenü mit Serverliste und eigenem Spiel"><br><b>Hauptmenü</b><br>Server suchen, beitreten oder selbst hosten.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/verwaltung.jpg" alt="Serververwaltung im Spiel"><br><b>Serververwaltung</b><br>Spieler, Map und Bots mitten im Spiel ändern.</td>
+</tr>
+</table>
 
-![Jäger im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)
+## Maps
 
-| Flusstal | Stadt |
+Jede Map lässt sich von beiden Seiten spielen. Auf den Karten ist die erste Startseite blau, die Gegenseite orange und jedes Ziel rot. Die Ziele nehmt ihr nacheinander oder, außer bei „Letztes Signal“ und „Staudamm“, in freier Reihenfolge ein.
+
+### Küste
+
+Vom Flugzeugträger geht es mit Landungsbooten an den Strand, dann den Hang hinauf zu den beiden Bunkern.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-coast.jpg" alt="Landungsboote erreichen den Strand, darüber ein Jäger"></td>
+<td width="36%"><img src="docs/screenshots/karte-coast.jpg" alt="Übersichtskarte Küste mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Strandkopf, Westbunker, Ostbunker<br>
+**Startseiten:** Flugzeugträger (dazu das Kriegsschiff als zweiter Einstieg) oder Festland<br>
+**Gerät:** Landungsboote, Kreuzer, Panzer, Hubschrauber, Jäger, Festgeschütze, Flak, MG
+
+### Flusstal
+
+Ein Fluss teilt das Tal. Drei Brücken führen hinüber, die mittlere ist selbst ein Ziel.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-flusstal.jpg" alt="Hubschrauber vor der Steinbrücke"></td>
+<td width="36%"><img src="docs/screenshots/karte-flusstal.jpg" alt="Übersichtskarte Flusstal mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Dorf, Steinbrücke, Burgruine, Waldlager, Depot<br>
+**Startseiten:** Südwestbasis oder Nordostbasis<br>
+**Gerät:** Panzer, Hubschrauber, Flak, MG
+
+### Flugplatz
+
+Offenes Gelände rund um Startbahn und Hangars. Wer das Rollfeld hält, darf die Jäger fliegen.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-flugplatz.jpg" alt="Jäger auf der Startbahn, dahinter Hangars und Tower"></td>
+<td width="36%"><img src="docs/screenshots/karte-flugplatz.jpg" alt="Übersichtskarte Flugplatz mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Flakstellung, Lager, Rollfeld, Höhenposten<br>
+**Startseiten:** Südwestbasis oder Nordostbasis<br>
+**Gerät:** Panzer, Hubschrauber, Jäger, Flak, MG
+
+### Insel
+
+Die größte Map: ein Vulkan, mehrere Flugfelder und ein Steinbruch, rundherum Meer. Mit den Flugfeldern erobert ihr auch deren Jäger.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-insel.jpg" alt="Jäger fliegt auf den Vulkan zu"></td>
+<td width="36%"><img src="docs/screenshots/karte-insel.jpg" alt="Übersichtskarte Insel mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Vulkangipfel, Flugfeld Süd, Motoyama, Steinbruch, Reservefeld<br>
+**Startseiten:** Flugzeugträger (dazu der Kreuzer als zweiter Einstieg) oder Nordplateau<br>
+**Gerät:** Landungsboote, zwei Kreuzer, Panzer, Hubschrauber, Jäger, Flak, MG
+
+### Stadt
+
+Häuserkampf zwischen Ruinen. Viele Gebäude sind über mehrere Etagen begehbar.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-stadt.jpg" alt="Trupp auf dem Platz vor zerschossenen Häusern"></td>
+<td width="36%"><img src="docs/screenshots/karte-stadt.jpg" alt="Übersichtskarte Stadt mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Markthalle, Platz, Kirche<br>
+**Startseiten:** Stützpunkt Süd oder Stützpunkt Nord<br>
+**Gerät:** MG, keine Fahrzeuge
+
+### Letztes Signal
+
+Durch ein enges Tal hinauf zum Antennenfeld und hinein in den Bunker. Nur mit Zielen in fester Reihenfolge und ohne Gegenangriffe.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-silo.jpg" alt="Trupp vor dem Bunkertor"></td>
+<td width="36%"><img src="docs/screenshots/karte-silo.jpg" alt="Übersichtskarte Letztes Signal mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Talposten, Nordkehre, Antennenfeld, Bunkertor, Leitstand<br>
+**Startseiten:** Tal oder Silokammer<br>
+**Gerät:** MG, keine Fahrzeuge
+
+### Hafen
+
+Zwischen Containerstapeln und Lagerhallen kämpft ihr euch zum Kai vor und über die Gangways auf den Frachter.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-hafen.jpg" alt="Panzer und Trupp zwischen Containern, dahinter die Hafenkräne"></td>
+<td width="36%"><img src="docs/screenshots/karte-hafen.jpg" alt="Übersichtskarte Hafen mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Zolltor, Containerlager, Lagerhalle, Krankai, Frachter<br>
+**Startseiten:** Landseite oder Hafenamt<br>
+**Gerät:** Panzer, Hubschrauber, Flak, MG
+
+### Ölfeld
+
+Weite Wüste mit wenig Deckung. In der Mitte liegt die ummauerte Karawanserei.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-oelfeld.jpg" alt="Panzer vor dem Tor der Karawanserei, hinten der Bohrturm"></td>
+<td width="36%"><img src="docs/screenshots/karte-oelfeld.jpg" alt="Übersichtskarte Ölfeld mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Wadi, Pumpenfeld, Karawanserei, Raffinerie, Bohrturm<br>
+**Startseiten:** Südlager oder Nordlager<br>
+**Gerät:** Panzer, Hubschrauber, Flak, MG
+
+### Polarstation
+
+Schnee, ein zugefrorener See mit Flugzeugwrack und eine Gletscherspalte auf dem Weg zur Forschungsstation.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-polar.jpg" alt="Panzer und Trupp vor der Forschungsstation"></td>
+<td width="36%"><img src="docs/screenshots/karte-polar.jpg" alt="Übersichtskarte Polarstation mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Depot, Flugzeugwrack, Gletscherspalte, Forschungsstation<br>
+**Startseiten:** Südlager oder Nordlager<br>
+**Gerät:** Panzer, Hubschrauber, Flak, MG
+
+### Staudamm
+
+Aus dem Tal am Kraftwerk vorbei, die Serpentine hinauf und über die Dammkrone. Nur mit Zielen in fester Reihenfolge.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-staudamm.jpg" alt="Panzer auf der Brücke im Tal, dahinter Kraftwerk und Staumauer"></td>
+<td width="36%"><img src="docs/screenshots/karte-staudamm.jpg" alt="Übersichtskarte Staudamm mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Dorf, Kraftwerk, Kehre, Dammkrone, Leitwarte<br>
+**Startseiten:** Tal oder Westplateau<br>
+**Gerät:** Panzer, Flak, MG
+
+### Dschungel
+
+Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte steht der Stufentempel.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-dschungel.jpg" alt="Trupp vor der Treppe des Tempels"></td>
+<td width="36%"><img src="docs/screenshots/karte-dschungel.jpg" alt="Übersichtskarte Dschungel mit allen Zielen"></td>
+</tr>
+</table>
+
+**Ziele:** Fischerdorf, Holzbrücke, Tempel, Flugzeugwrack, Funklager<br>
+**Startseiten:** Südwestbasis oder Nordostbasis<br>
+**Gerät:** Panzer, Hubschrauber, Flak, MG
+
+## Fahrzeuge
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/panzer.jpg" alt="Zwei Panzer mit Infanterie auf einer Straße"><br><b>Panzer</b><br>Kanone und MG, Platz für drei. Fährt Bäume einfach um.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/hubschrauber.jpg" alt="Hubschrauber mit Besatzung über der Steinbrücke"><br><b>Hubschrauber</b><br>Der Pilot fliegt und feuert das Bord-MG, zwei Mitfahrer schießen mit ihrer eigenen Waffe.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/landungsboot.jpg" alt="Voll besetztes Landungsboot vor dem Strand"><br><b>Landungsboot</b><br>Bringt acht Leute an Land. Der zweite Platz bedient das Buggeschütz.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Nur Menschen können ihn steuern.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/fallschirm.jpg" alt="Drei Soldaten am Fallschirm über dem Flugplatz"><br><b>Fallschirm</b><br>Wer in der Luft aussteigt, landet am Schirm und lenkt mit WASD.</td>
+</tr>
+</table>
+
+### Geschütze
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/screenshots/festgeschuetz.jpg" alt="Festgeschütz auf dem Deck des Flugzeugträgers"><br><b>Festgeschütz</b><br>Schwere Kanone gegen Fahrzeuge und Stellungen.</td>
+<td width="33%" valign="top"><img src="docs/screenshots/flak.jpg" alt="Bemannte Flak auf dem Flugplatz"><br><b>Flak</b><br>Holt Jäger und Hubschrauber vom Himmel.</td>
+<td width="33%" valign="top"><img src="docs/screenshots/mg.jpg" alt="Bemanntes MG hinter Sandsäcken in der Stadt"><br><b>MG-Stellung</b><br>Dauerfeuer aus der Deckung, auf jeder Map.</td>
+</tr>
+</table>
+
+## Klassen
+
+Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waffe eines Gefallenen aufheben.
+
+<table>
+<tr>
+<td width="25%" valign="top"><img src="docs/screenshots/klasse-schuetze.jpg" alt="Schütze"><br><b>Schütze</b><br>Sturmgewehr<br>Splittergranaten, Munitionskiste</td>
+<td width="25%" valign="top"><img src="docs/screenshots/klasse-scharfschuetze.jpg" alt="Scharfschütze"><br><b>Scharfschütze</b><br>Scharfschützengewehr mit Zielfernrohr<br>Claymores, Bewegungssensor</td>
+<td width="25%" valign="top"><img src="docs/screenshots/klasse-sanitaeter.jpg" alt="Sanitäter"><br><b>Sanitäter</b><br>Maschinenpistole<br>Defibrillator, Rauchgranaten; heilt mit F alle im Umkreis</td>
+<td width="25%" valign="top"><img src="docs/screenshots/klasse-mechaniker.jpg" alt="Mechaniker"><br><b>Mechaniker</b><br>Karabiner mit Zielfernrohr<br>Schweißgerät für Fahrzeuge, Panzerfaust</td>
+</tr>
+</table>
+
+## Im Gefecht
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/spiel-strand.jpg" alt="Angriff auf den Strandkopf aus der Egoansicht"><br><b>Ziele einnehmen</b><br>Bringt mehr Leute in den Kreis als der Gegner. Ein erobertes Ziel ist euer nächster Einstiegspunkt.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/spiel-haus.jpg" alt="Blick aus einem oberen Stockwerk auf den Platz"><br><b>Häuser</b><br>Treppen, Etagen und Fenster, durch die ihr springen könnt.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/rauch.jpg" alt="Trupp rückt hinter einer Rauchwolke vor"><br><b>Rauch</b><br>Nimmt den Bots die Sicht, wenn ihr über offenes Gelände müsst.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/spiel-baum.jpg" alt="Panzer walzt einen Baum um"><br><b>Bäume umfahren</b><br>Umgestürzte Bäume geben die Sicht frei und stehen erst zur nächsten Runde wieder.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/schwimmen.jpg" alt="Drei Soldaten schwimmen durch den Fluss"><br><b>Schwimmen</b><br>Flüsse und Meer sind kein Hindernis, aber im Wasser bleiben die Waffen weg.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/spiel-zielfernrohr.jpg" alt="Blick durch das Zielfernrohr"><br><b>Zielfernrohr</b><br>Für Scharfschütze und Mechaniker. Die Kamera schwankt beim Laufen.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/spiel-karte.jpg" alt="Übersichtskarte im laufenden Spiel"><br><b>Übersichtskarte und Klassenwahl</b><br>M zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner. Hier wechselt ihr auch die Klasse, der Wiedereinstieg kostet 1 Nachschub.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/spiel-sieg.jpg" alt="Siegbildschirm mit Rangliste"><br><b>Runde gewonnen</b><br>Nach der Rangliste geht es mit der Gegenseite oder der nächsten Map weiter.</td>
+</tr>
+</table>
+
+<sub>Bilder ohne Anzeigen im Bild sind mit den Maps und Modellen des Spiels gestellt (<code>client/tests/readme_shots.gd</code>), die übrigen stammen aus laufenden Runden.</sub>
+
+## Steuerung
+
+| Taste | Zu Fuß |
 | --- | --- |
-| ![Hubschrauber über Dorf und Fluss](docs/screenshots/flusstal-hubschrauber.png) | ![Egoansicht in der gerade eingenommenen Markthalle](docs/screenshots/stadt-markthalle.png) |
+| WASD, Shift, Leertaste | Laufen, sprinten, springen |
+| Strg, C | Ducken, hinlegen |
+| Linksklick, Rechtsklick | Schießen, zielen |
+| 1 bis 4 oder Mausrad | Hauptwaffe, Pistole, Ausrüstung |
+| R, F | Nachladen, heilen (Sanitäter) |
+| E | Ein- und aussteigen, Waffe aufheben |
+| M | Karte und Klassenwahl |
+| F1 bis F8 | Sitzplatz im Fahrzeug wechseln |
+| Tab, Esc, F11 | Rangliste, Menü, Vollbild |
+
+Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
 
 ## Dedicated Server
 
