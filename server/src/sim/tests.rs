@@ -4129,3 +4129,128 @@ fn an_admin_changes_the_map_at_any_time() {
     assert_eq!((w.leg().id(), w.next_leg().id()), ("stadt", "coast"));
     p.run(&mut w, 30);
 }
+
+#[test]
+fn a_tank_never_gets_wedged() {
+    // Ziellos über die Maps fahren, auch schräg gegen Wände: Irgendein Manöver befreit ihn immer.
+    let drive = |map: &'static str, seed: u32| {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+        let mut r = seed;
+        let mut roll = |n: u32| {
+            r = r.wrapping_mul(1664525).wrapping_add(1013904223);
+            (r >> 16) % n
+        };
+        let spots: Vec<_> = w.level.objectives.iter().map(|o| (o.x, o.z)).collect();
+        for leg in 0..60 {
+            if leg % 6 == 0 {
+                let (x, z) = spots[leg / 6 % spots.len()];
+                let free = (0..200).map(|_| (x + roll(60) as f32 - 30.0, z + roll(60) as f32 - 30.0)).find(|(x, z)| {
+                    let y = w.level.height(*x, *z);
+                    let l = &w.level;
+                    let inside = *x > l.xmin + 5.0 && *x < l.xmax - 5.0 && *z > l.zmin + 5.0 && *z < l.tankmax - 5.0;
+                    inside && y > 0.5 && !w.level.overlaps_at(*x, *z, y, 3.4)
+                });
+                let Some((x, z)) = free else { continue };
+                (w.vehicles[k].pos, w.vehicles[k].yaw) = (v3(x, w.level.height(x, z), z), roll(628) as f32 / 100.0);
+            }
+            for _ in 0..5 {
+                p.cmd.buttons = [BTN_FWD, BTN_FWD | BTN_LEFT, BTN_FWD | BTN_RIGHT, BTN_BACK | BTN_LEFT][roll(4) as usize];
+                for _ in 0..30 {
+                    let was = w.vehicles[k].pos;
+                    p.run(&mut w, 1);
+                    let step = w.vehicles[k].pos.sub(was).len_xz();
+                    assert!(step < 0.6, "{map}: springt {step} m bei {was:?}");
+                }
+            }
+            if w.soldiers[0].vehicle.is_none() {
+                break; // im Wasser oder zerstört
+            }
+            let start = w.vehicles[k].pos;
+            let mut best: f32 = 0.0;
+            // Rangieren wie ein Mensch: abwechselnd vor und zurück, dabei lenken.
+            for n in 0..16 {
+                let gas = if n % 2 == 0 { BTN_BACK } else { BTN_FWD };
+                p.cmd.buttons = gas | [0, BTN_LEFT, BTN_RIGHT][roll(3) as usize];
+                for _ in 0..60 {
+                    p.run(&mut w, 1);
+                    best = best.max(w.vehicles[k].pos.sub(start).len_xz());
+                }
+                if best > 4.0 {
+                    break;
+                }
+            }
+            assert!(best > 3.0, "{map}: steckt bei {start:?}, Richtung {}, nur {best} m", w.vehicles[k].yaw);
+        }
+    };
+    let maps = ["coast", "flusstal", "flugplatz", "insel", "hafen", "oelfeld", "polar", "staudamm", "dschungel"];
+    let runs: Vec<_> = maps.into_iter().map(|m| (m, std::thread::spawn(move || (1..4).for_each(|s| drive(m, s))))).collect();
+    let bad: Vec<_> = runs.into_iter().filter_map(|(m, t)| t.join().err().map(|_| m)).collect();
+    assert!(bad.is_empty(), "festgefahren auf {bad:?}");
+}
+
+#[test]
+fn helicopters_and_tanks_have_room_at_their_pads() {
+    let mut bad = vec![];
+    for (m, info) in crate::level::MAPS.iter().enumerate() {
+        for reversed in [false, true] {
+            let l = crate::level::Level::load(m, reversed);
+            for (n, v) in l.vehicles.iter().enumerate().filter(|(_, v)| matches!(v.kind, vehicles::KIND_HELI | vehicles::KIND_TANK)) {
+                let half = if v.kind == vehicles::KIND_HELI { 2.05 } else { 2.0 };
+                let floor = l.height(v.x, v.z);
+                if l.blocks.iter().any(|b| b.max.y > floor + 0.3 && v.x + half > b.min.x && v.x - half < b.max.x && v.z + half > b.min.z && v.z - half < b.max.z) {
+                    bad.push(format!("{} {reversed}: Art {} bei {} {} steht in einem Hindernis", info.id, v.kind, v.x, v.z));
+                }
+                for o in l.vehicles.iter().skip(n + 1) {
+                    let gap = (o.x - v.x).hypot(o.z - v.z);
+                    if gap < vehicles::spec(v.kind).radius + vehicles::spec(o.kind).radius {
+                        bad.push(format!("{} {reversed}: Art {} bei {} {} nur {gap:.1} m neben Art {}", info.id, v.kind, v.x, v.z, o.kind));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_tank_is_hit_along_its_whole_length_but_not_beside_it() {
+    let mut w = world(quiet());
+    let k = enemy_vehicle(&mut w, vehicles::KIND_TANK);
+    for yaw in [0.0, 0.8, 1.5] {
+        let v = &mut w.vehicles[k];
+        (v.yaw, v.pitch, v.roll) = (yaw, 0.0, 0.0);
+        let (ahead, right) = (v3(-yaw.sin(), 0.0, -yaw.cos()), v3(yaw.cos(), 0.0, -yaw.sin()));
+        let hit = |along: f32, up: f32| v.ray_hit(v.pos.add(right.scale(10.0)).add(ahead.scale(along)).add(v3(0.0, up, 0.0)), right.scale(-1.0), combat::Damage::Shell);
+        for along in [-3.1, 0.0, 3.1] {
+            assert!(hit(along, 1.0).is_some_and(|d| (d - 7.66).abs() < 0.02), "Kette bei {along} m, Drehung {yaw}");
+        }
+        assert!(hit(0.0, 2.6).is_some(), "Turm");
+        assert!(hit(3.5, 1.0).is_none() && hit(3.0, 2.6).is_none(), "daneben und über dem Bug");
+    }
+}
+
+#[test]
+fn a_tank_only_runs_people_over_while_it_really_moves() {
+    for blocked in [true, false] {
+        let mut w = world(quiet());
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+        p.cmd.buttons = BTN_FWD;
+        p.run(&mut w, 40);
+        let v = &w.vehicles[k];
+        let (at, yaw) = (v.pos, v.yaw);
+        assert!(v.speed > 6.0, "fährt ({})", v.speed);
+        let foe = add_bot_at(&mut w, at.x + yaw.cos() * 2.5, at.z - yaw.sin() * 2.5);
+        let hp = w.soldiers[foe].hp;
+        if blocked {
+            // Mauer direkt vor dem Bug: Der Motor dreht weiter, der Panzer steht.
+            let wall = v3(at.x - yaw.sin() * 5.5, at.y, at.z - yaw.cos() * 5.5);
+            let (min, max) = (wall.add(v3(-3.0, -2.0, -3.0)), wall.add(v3(3.0, 4.0, 3.0)));
+            w.level.blocks.push(crate::level::Block { min, max, overhead: false, vault: false });
+        }
+        p.run(&mut w, 1);
+        assert_eq!(w.soldiers[foe].hp < hp, !blocked, "blockiert: {blocked}");
+    }
+}

@@ -124,11 +124,15 @@ pub struct Spec {
     pub damage: f32,
 }
 
+/// Mitte und halbe Breite des Kastens, mit dem Bug und Heck des Panzers anstoßen.
+const TANK_END: f32 = 1.75;
+const TANK_END_HALF: f32 = 1.5;
+
 pub fn spec(kind: u8) -> Spec {
     match kind {
         KIND_BOAT => Spec { hp: 400.0, seats: 8, radius: 2.4, height: 1.8, interval: 0.16, damage: 14.0 },
-        KIND_TANK => Spec { hp: 600.0, seats: 3, radius: 2.3, height: 2.6, interval: 2.5, damage: 140.0 },
-        KIND_HELI => Spec { hp: 300.0, seats: 3, radius: 2.2, height: 2.6, interval: 0.1, damage: 16.0 },
+        KIND_TANK => Spec { hp: 600.0, seats: 3, radius: 3.0, height: 3.2, interval: 2.5, damage: 140.0 },
+        KIND_HELI => Spec { hp: 300.0, seats: 3, radius: 2.5, height: 3.0, interval: 0.1, damage: 16.0 },
         KIND_CANNON => Spec { hp: 500.0, seats: 1, radius: 1.5, height: 2.0, interval: 2.5, damage: 155.0 },
         KIND_AA => Spec { hp: 350.0, seats: 1, radius: 1.5, height: 2.0, interval: 0.12, damage: 28.0 },
         KIND_MG => Spec { hp: 300.0, seats: 1, radius: 0.6, height: 1.3, interval: 0.1, damage: 17.0 },
@@ -189,10 +193,10 @@ fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
     ];
     // Boden, Nase, Rückwand, Dach
     const HELI: [(V3, V3); 4] = [
-        (v3(-0.95, 0.35, -2.3), v3(0.95, 0.55, 1.5)),
-        (v3(-0.9, 0.5, -2.3), v3(0.9, 0.95, -1.9)),
-        (v3(-0.95, 0.55, 0.45), v3(0.95, 2.05, 1.35)),
-        (v3(-0.95, 2.0, -1.9), v3(0.95, 2.25, 1.3)),
+        (v3(-1.1, 0.35, -2.9), v3(1.1, 0.66, 1.7)),
+        (v3(-0.95, 0.5, -3.0), v3(0.95, 1.1, -2.2)),
+        (v3(-1.1, 0.55, 0.6), v3(1.1, 2.55, 1.95)),
+        (v3(-1.05, 2.28, -1.7), v3(1.05, 2.6, 1.8)),
     ];
     // Motorhaube, Cockpitwanne, Rumpf dahinter; der Kopf des Piloten sitzt unter Glas.
     const PLANE: [(V3, V3); 3] = [
@@ -210,6 +214,9 @@ fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
 
 /// So tief liegt ein Bootswrack, wenn andere darüber hinwegfahren.
 const BOAT_SUNK: f32 = 1.2;
+
+/// Trefferfläche des Panzers in Fahrzeugkoordinaten: Wanne samt Ketten, Turm (in jeder Drehung).
+const TANK_PARTS: [(V3, V3); 2] = [(v3(-2.34, 0.0, -3.25), v3(2.34, 2.0, 3.25)), (v3(-1.5, 2.0, -1.5), v3(1.5, 3.15, 1.8))];
 
 /// Trefferfläche des Jägers in Fahrzeugkoordinaten (fighter.gd im Flug): Rumpf vorn und hinten, Tragflächen,
 /// Höhenleitwerk, Seitenflosse. Dünne Flächen sind etwas dicker als gezeichnet.
@@ -407,6 +414,10 @@ impl Vehicle {
             let (o, d) = (self.to_local(origin.sub(self.pos)), self.to_local(dir));
             return PLANE_PARTS.iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp);
         }
+        if self.kind == KIND_TANK {
+            let (o, d) = (self.to_local(origin.sub(self.pos)), self.to_local(dir));
+            return TANK_PARTS.iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp);
+        }
         if !fixed_gun(self.kind) || kind == Damage::Shell {
             let (min, max) = self.hit_box();
             let hull = if kind == Damage::Bullet { self.hull_hit(origin, dir) } else { None };
@@ -491,8 +502,9 @@ impl Vehicle {
             }
             // Je drei Mitfahrer auf den Bänken links und rechts.
             (KIND_BOAT, _) => v3(if seat % 2 == 0 { -0.95 } else { 0.95 }, BOAT_BENCH, -0.5 + 0.9 * (seat / 2 - 1) as f32),
-            (KIND_HELI, 0) => v3(0.0, 0.55, -1.0),
-            (KIND_HELI, _) => v3(if seat == 1 { -0.6 } else { 0.6 }, 0.55, 0.05),
+            (KIND_HELI, 0) => v3(0.0, 0.67, -1.24),
+            // Mitfahrer sitzen auf der Türkante, die Beine hängen hinaus.
+            (KIND_HELI, _) => v3(if seat == 1 { -0.84 } else { 0.84 }, 0.33, -0.45),
             (KIND_PLANE, _) => v3(0.0, 1.44, 0.72),
             // Der Kommandant steht geschützt im Brückenhaus.
             (KIND_CRUISER, _) => v3(0.0, 4.6, 1.98),
@@ -1388,33 +1400,49 @@ impl World {
         let (dx, dz) = (-yaw.sin() * speed * DT, -yaw.cos() * speed * DT);
         // Bäume im Weg fallen um und kosten etwas Fahrt.
         if speed.abs() > 1.0 {
-            for n in self.level.trees_at(v.pos.x + dx, v.pos.z + dz, 2.1) {
-                self.level.fell_tree(n);
-                self.felled.push((self.tick, n));
-                speed *= 0.7;
+            let (x, z) = (v.pos.x + dx, v.pos.z + dz);
+            for (end, half) in [(0.0, 2.34), (-TANK_END, TANK_END_HALF + 0.2), (TANK_END, TANK_END_HALF + 0.2)] {
+                for n in self.level.trees_at(x + yaw.sin() * end, z + yaw.cos() * end, half) {
+                    self.level.fell_tree(n);
+                    self.felled.push((self.tick, n));
+                    speed *= 0.7;
+                }
             }
         }
         let v = &self.vehicles[k];
         let l = &self.level;
+        // Schmaler als das Modell: Einige Durchfahrten der Maps sind nur gut 4 m breit.
         let (mut x, mut z) = l.slide(v.pos.x, v.pos.z, v.pos.y, dx, dz, 2.0);
-        x = x.clamp(l.xmin + 2.5, l.xmax - 2.5);
-        z = z.clamp(l.zmin + 2.5, l.tankmax);
+        // Vorwärts stößt auch der Bug an, rückwärts das Heck. Drehen und Wegfahren gehen immer, damit er nie festklemmt.
+        let end = if speed > 0.0 { -TANK_END } else { TANK_END };
+        let (ex, ez) = (v.pos.x + yaw.sin() * end, v.pos.z + yaw.cos() * end);
+        let (mx, mz) = (x - v.pos.x, z - v.pos.z);
+        let got = l.slide(ex, ez, v.pos.y, mx, mz, TANK_END_HALF);
+        x = v.pos.x + (got.0 - ex).clamp(mx.min(0.0), mx.max(0.0));
+        z = v.pos.z + (got.1 - ez).clamp(mz.min(0.0), mz.max(0.0));
+        // Steckt er am Hang in einer Sandsackreihe, gleitet er heraus, statt auf die andere Seite zu springen.
+        x = v.pos.x + (x - v.pos.x).clamp(-0.4, 0.4);
+        z = v.pos.z + (z - v.pos.z).clamp(-0.4, 0.4);
+        x = x.clamp(l.xmin + 3.2, l.xmax - 3.2);
+        z = z.clamp(l.zmin + 3.2, l.tankmax);
         // Neigung aus der Geländehöhe vorn/hinten und rechts/links.
-        let (s, c) = (yaw.sin() * 1.5, yaw.cos() * 1.5);
-        let pitch = ((l.height(x - s, z - c) - l.height(x + s, z + c)) / 3.0).atan();
-        let roll = ((l.height(x + c, z - s) - l.height(x - c, z + s)) / 3.0).atan();
+        let (s, c) = (yaw.sin() * 2.0, yaw.cos() * 2.0);
+        let pitch = ((l.height(x - s, z - c) - l.height(x + s, z + c)) / 4.0).atan();
+        let roll = ((l.height(x + c, z - s) - l.height(x - c, z + s)) / 4.0).atan();
         let y = l.height(x, z);
         let has_driver = v.seats[0].is_some();
         let (aim_yaw, aim_pitch) = (v.aim_yaw, v.aim_pitch);
         // Panzer treffen beim Überrollen nur die Gegenseite.
         let pos = v3(x, y, z);
         let driver = v.seats[0];
-        if let Some(i) = driver.filter(|_| speed.abs() > 3.0).and_then(|id| self.index_of(id)) {
+        // Es zählt die wirkliche Fahrt: Wer an einer Wand festhängt, überrollt niemanden.
+        let moved = (x - v.pos.x).hypot(z - v.pos.z) / DT;
+        if let Some(i) = driver.filter(|_| moved > 3.0).and_then(|id| self.index_of(id)) {
             let (driver, team) = (self.soldiers[i].id, self.soldiers[i].team);
             let dmg = if team == TEAM_BOTS { 200.0 * self.bot_vehicle_power() } else { 200.0 };
             for i in 0..self.soldiers.len() {
                 let s = &self.soldiers[i];
-                if dmg > 0.0 && s.alive && s.team != team && s.vehicle.is_none() && s.pos.sub(pos).len_xz() < 2.2 {
+                if dmg > 0.0 && s.alive && s.team != team && s.vehicle.is_none() && s.pos.sub(pos).len_xz() < 2.8 && (s.pos.y - pos.y).abs() < 2.5 {
                     self.damage_soldier(i, dmg, driver, pos, pos);
                 }
             }
@@ -1459,7 +1487,7 @@ impl World {
         let mut x = (v.pos.x + vx * DT).clamp(l.xmin - OUTSIDE_MARGIN, l.xmax + OUTSIDE_MARGIN);
         let mut z = (v.pos.z + vz * DT).clamp(l.zmin - OUTSIDE_MARGIN, l.zmax + OUTSIDE_MARGIN);
         // Hindernisse, die höher als die Flughöhe sind, blockieren.
-        if l.blocks.iter().any(|b| v.pos.y < b.max.y && x + 1.8 > b.min.x && x - 1.8 < b.max.x && z + 1.8 > b.min.z && z - 1.8 < b.max.z) {
+        if l.blocks.iter().any(|b| v.pos.y < b.max.y && x + 2.05 > b.min.x && x - 2.05 < b.max.x && z + 2.05 > b.min.z && z - 2.05 < b.max.z) {
             crash = adrift && vx.hypot(vz) > 5.0;
             x = v.pos.x;
             z = v.pos.z;
@@ -1724,7 +1752,7 @@ impl World {
 /// Höhe der Mündung über dem Fahrzeugursprung; der Client zielt mit denselben Werten.
 pub fn muzzle_height(kind: u8) -> f32 {
     match kind {
-        KIND_TANK => 2.2,
+        KIND_TANK => 2.45,
         KIND_CANNON | KIND_AA => 1.7,
         KIND_MG => 1.25,
         KIND_HELI => 0.4,

@@ -378,8 +378,8 @@ func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, d
 ## Gegenstück: footprint_parts in server/src/level.rs
 const FOOTPRINTS := {
 	0: [[0.0, 0.0, BOAT_HALF_WIDTH, BOAT_HALF_LEN, 0.0, BOAT_TOP]],
-	1: [[0.0, 0.0, 1.8, 2.5, 0.0, 2.1]],
-	2: [[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
+	1: [[0.0, 0.0, 2.34, 3.25, 0.0, 2.7]],
+	2: [[0.0, -0.58, 1.15, 2.43, 0.0, 2.6], [0.0, 3.98, 0.29, 2.12, 1.4, 3.55]],
 	3: [[0.0, -1.55, 0.8, 2.05, 0.0, 2.5], [0.0, 2.15, 0.45, 1.65, 0.0, 2.2], [0.0, -0.05, 5.1, 1.15, 0.7, 1.9], [0.0, 3.2, 1.95, 0.6, 0.8, 1.9]],
 	# Kreuzer: Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill (footprint_parts im Server)
 	8: [[0.0, 3.48, 4.0, 5.8, 0.0, 4.5], [0.0, 1.98, 2.56, 1.5, 0.0, 7.0], [0.0, 11.6, 1.5, 1.5, 0.0, 8.5], [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],

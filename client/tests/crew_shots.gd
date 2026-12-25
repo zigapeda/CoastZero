@@ -34,9 +34,13 @@ func _run() -> void:
 			var aim := 0.0 if crew else (PI / 2 if seat % 2 == (0 if kind == 0 else 1) else -PI / 2)
 			var man := Models.soldier(false, seat % 4, false, 0, not crew)
 			car.add_child(man)
+			var ledge := Game.on_ledge(kind, seat)
+			if ledge:  # leicht schräg nach vorn gedreht
+				aim = Game.ledge_aim(seat, aim * 0.6)
+				(man.get_node("Body") as Models.SoldierRig).legs_turn = Game.ledge_side(seat) - aim
 			man.transform = Transform3D(Basis(Vector3.UP, aim), Game.seat_place(kind, seat, aim))
-			(man.get_node("Body") as Models.SoldierRig).animate(0.0, Vector3.ZERO, not stands, Models.SoldierRig.Mode.FOOT if stands else Models.SoldierRig.Mode.SIT)
-		for view: Array in [["seite", Vector3(-6, 3.2, -4)], ["hinten", Vector3(2.5, 4.5, 7)]]:
+			(man.get_node("Body") as Models.SoldierRig).animate(0.0, Vector3.ZERO, not stands, Models.SoldierRig.Mode.FOOT if stands else Models.SoldierRig.Mode.LEDGE if ledge else Models.SoldierRig.Mode.SIT)
+		for view: Array in [["seite", Vector3(-6, 3.2, -4)], ["hinten", Vector3(2.5, 4.5, 7)], ["nah", Vector3(-3.3, 1.7, -2.2)]]:
 			camera.look_at_from_position(view[1], Vector3(0, 1.1, 0))
 			for i in 4:
 				await process_frame

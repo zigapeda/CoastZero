@@ -183,10 +183,10 @@ pub fn footprint_parts(kind: u8) -> &'static [[f32; 6]] {
     match kind {
         // Landungsboot bis zur Oberkante der Bordwand
         0 => &[[0.0, 0.0, 1.65, 3.6, 0.0, 1.4]],
-        // Wanne samt Ketten
-        1 => &[[0.0, 0.0, 1.8, 2.5, 0.0, 2.1]],
-        // Kabine, Heckausleger
-        2 => &[[0.0, -0.4, 1.0, 1.95, 0.0, 2.25], [0.0, 3.0, 0.25, 1.9, 1.25, 2.7]],
+        // Wanne samt Ketten (tank.gd, 1,3-fach vergrößert)
+        1 => &[[0.0, 0.0, 2.34, 3.25, 0.0, 2.7]],
+        // Kabine, Heckausleger (heli.gd, 1,15-fach vergrößert)
+        2 => &[[0.0, -0.58, 1.15, 2.43, 0.0, 2.6], [0.0, 3.98, 0.29, 2.12, 1.4, 3.55]],
         // Jäger (fighter.gd): Rumpf vorn, Rumpf hinten, Tragflächen, Höhenleitwerk
         3 => &[[0.0, -1.55, 0.8, 2.05, 0.0, 2.5], [0.0, 2.15, 0.45, 1.65, 0.0, 2.2], [0.0, -0.05, 5.1, 1.15, 0.7, 1.9], [0.0, 3.2, 1.95, 0.6, 0.8, 1.9]],
         // Kreuzer: Aufbauten an Deck (Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill); den Rumpf hält das Deck

@@ -604,6 +604,12 @@ static func _cruiser(body: Node3D) -> void:
 
 ## `livery`: "ally", "enemy" oder "neutral" (Anstrich der Flugzeuge).
 static func vehicle(kind: int, livery := "ally") -> Node3D:
+	if kind == 0:
+		return load("res://scripts/boat.gd").build()
+	if kind == 1:
+		return load("res://scripts/tank.gd").build()
+	if kind == 2:
+		return load("res://scripts/heli.gd").build()
 	if kind == 3:
 		return load("res://scripts/fighter.gd").build(livery)
 	var root := Node3D.new()
@@ -617,63 +623,6 @@ static func vehicle(kind: int, livery := "ally") -> Node3D:
 			bake(t.get_node("Gun"), [], true)
 		return root
 	match kind:
-		0:  # Landungsboot: flacher Rumpf, Bugklappe, Bordwände
-			box(body, Vector3(3.2, 0.5, 7.0), Vector3(0, 0.15, 0), "steel")
-			box(body, Vector3(0.2, 1.0, 6.4), Vector3(-1.55, 0.9, 0.2), "hull")
-			box(body, Vector3(0.2, 1.0, 6.4), Vector3(1.55, 0.9, 0.2), "hull")
-			var ramp := box(body, Vector3(2.9, 1.4, 0.18), Vector3(0, 0.9, -3.5), "hull")
-			ramp.rotation.x = -0.25
-			for side: float in [-1.0, 1.0]:
-				box(body, Vector3(0.9, 0.25, 2.9), Vector3(1.0 * side, 0.525, 0.2), "steel")
-				box(body, Vector3(0.42, 0.38, 2.5), Vector3(0.97 * side, 0.84, 0.4), "wood")
-			box(body, Vector3(1.6, 0.7, 0.5), Vector3(0, 0.75, 3.2), "hull")
-			box(body, Vector3(0.9, 1.0, 0.25), Vector3(0, 0.9, 1.87), "hull")
-			box(body, Vector3(0.6, 0.06, 0.1), Vector3(0, 1.45, 1.98), "dark")
-			cylinder(body, 0.07, 1.1, Vector3(0, 0.95, -1.8), "steel", 8)
-			var mount := pivot(body, Vector3(0, 1.6, -1.8), "Turret")
-			var gun := pivot(mount, Vector3.ZERO, "Gun")
-			box(gun, Vector3(0.16, 0.2, 0.7), Vector3(0, 0, -0.05), "dark")
-			box(gun, Vector3(0.07, 0.07, 1.0), Vector3(0, 0.03, -0.85), "steel")
-			box(gun, Vector3(0.22, 0.2, 0.26), Vector3(0.18, -0.02, -0.1), "hull")
-			box(gun, Vector3(0.5, 0.05, 0.05), Vector3(0, -0.05, 0.32), "dark")
-		1:  # Panzer
-			for side in [-1.0, 1.0]:
-				box(body, Vector3(0.8, 0.8, 5.0), Vector3(1.4 * side, 0.4, 0), "dark")
-				for i in 5:
-					var wheel := cylinder(body, 0.36, 0.84, Vector3(1.4 * side, 0.36, -1.9 + i * 0.95), "steel", 8)
-					wheel.rotation.z = PI / 2.0
-			box(body, Vector3(2.4, 0.7, 4.6), Vector3(0, 0.95, 0), "hull")
-			var turret := pivot(body, Vector3(0, 1.3, 0.2), "Turret")
-			# Der Turm sitzt direkt auf dem Wannendeck (Oberkante 1,3 m), die Luke auf dem Turmdach.
-			box(turret, Vector3(2.0, 0.8, 2.2), Vector3(0, 0.4, 0), "hull")
-			box(turret, Vector3(0.6, 0.25, 0.6), Vector3(0.4, 0.92, 0.3), "dark")
-			var gun := pivot(turret, Vector3(0, 0.5, -1.0), "Gun")
-			box(gun, Vector3(0.24, 0.24, 2.8), Vector3(0, 0, -1.4), "steel")
-			box(gun, Vector3(0.34, 0.34, 0.4), Vector3(0, 0, -2.7), "dark")
-		2:  # Hubschrauber
-			box(body, Vector3(1.9, 0.2, 3.8), Vector3(0, 0.45, -0.4), "hull")
-			box(body, Vector3(1.8, 0.45, 0.4), Vector3(0, 0.73, -2.1), "hull")
-			box(body, Vector3(0.8, 0.12, 0.25), Vector3(0, 0.98, -1.85), "dark")
-			box(body, Vector3(1.7, 1.05, 0.04), Vector3(0, 1.47, -2.0), "pane")
-			box(body, Vector3(0.45, 0.38, 0.42), Vector3(0, 0.74, -0.95), "dark")
-			box(body, Vector3(0.45, 0.7, 0.08), Vector3(0, 1.1, -0.66), "dark")
-			for side: float in [-1.0, 1.0]:
-				box(body, Vector3(0.08, 1.1, 0.08), Vector3(0.88 * side, 1.47, -1.85), "hull")
-				box(body, Vector3(0.45, 0.38, 0.42), Vector3(0.6 * side, 0.74, 0.15), "dark")
-			box(body, Vector3(1.9, 1.5, 0.9), Vector3(0, 1.3, 0.9), "hull")
-			box(body, Vector3(1.9, 0.25, 3.2), Vector3(0, 2.1, -0.3), "hull")
-			box(body, Vector3(0.4, 0.4, 3.6), Vector3(0, 1.5, 3.0), "hull")
-			box(body, Vector3(0.1, 1.3, 0.6), Vector3(0, 2.0, 4.6), "enemy")
-			for side in [-1.0, 1.0]:
-				box(body, Vector3(0.12, 0.12, 3.4), Vector3(0.9 * side, 0.06, -0.2), "dark")
-				box(body, Vector3(0.1, 0.45, 0.1), Vector3(0.9 * side, 0.25, -0.9), "dark")
-				box(body, Vector3(0.1, 0.45, 0.1), Vector3(0.9 * side, 0.25, 0.8), "dark")
-			var rotor := pivot(body, Vector3(0, 2.45, -0.2), "Rotor")
-			box(rotor, Vector3(8.0, 0.06, 0.3), Vector3.ZERO, "dark")
-			box(rotor, Vector3(0.3, 0.06, 8.0), Vector3.ZERO, "dark")
-			var tail := pivot(body, Vector3(0.3, 1.6, 4.6), "TailRotor")
-			box(tail, Vector3(0.05, 1.5, 0.14), Vector3.ZERO, "dark")
-			box(body, Vector3(0.12, 0.12, 0.9), Vector3(0, 0.4, -2.6), "dark")
 		5, 6:
 			cylinder(body, 1.4, 0.35, Vector3(0, 0.18, 0), "dark", 10)
 			cylinder(body, 0.9, 0.95, Vector3(0, 0.65, 0), "steel", 10)
@@ -730,7 +679,7 @@ static func vehicle(kind: int, livery := "ally") -> Node3D:
 				box(guns, Vector3(0.14, 0.14, 2.8), Vector3(side, 0.05, -1.7), "dark")
 				box(guns, Vector3(0.2, 0.2, 0.35), Vector3(side, 0.05, -3.0), "steel")
 				box(guns, Vector3(0.18, 0.4, 0.3), Vector3(side, 0.35, 0.1), "steel")
-	bake(body, ["Turret", "Rotor", "TailRotor"], true)
+	bake(body, ["Turret"], true)
 	var turned := body.get_node_or_null("Turret") as Node3D
 	if turned != null:
 		bake(turned, ["Gun"], true)

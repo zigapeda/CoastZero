@@ -8,6 +8,17 @@ func _height() -> float:
 	return at.y - game.level.height(at.x, at.z)
 
 
+func _cam_range() -> float:
+	return game.camera.position.distance_to(game._vehicles[game.me.vehicle].position)
+
+
+func _wheel(way: MouseButton, notches: int, pause := 0.5) -> void:
+	for i in notches:
+		_button(way, true)
+		_button(way, false)
+	await _wait(pause)
+
+
 func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shots="):
@@ -54,6 +65,22 @@ func _run() -> void:
 	await _wait(0.4)
 	var top := _height()
 	_check(top > 25.0 and not game.rides_ego() and not game.gun.visible, "Pilot steigt, Kamera außen (%.0f m)" % top)
+	await _shot("pilot")
+	var away := _cam_range()
+	await _wheel(MOUSE_BUTTON_WHEEL_UP, 8)
+	var near := _cam_range()
+	await _shot("zoom_nah")
+	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, 16)
+	var far := _cam_range()
+	await _shot("zoom_fern")
+	_check(near < away * 0.75 and far > away * 1.3 and game.slot == 0, "Mausrad zoomt im Fahrzeug (%.1f, %.1f, %.1f m)" % [near, away, far])
+	await _tap(KEY_V)
+	await _wait(0.1)
+	_check(game.inside_view() and _cam_range() < 3.0 and not game._soldiers[game.my_id].node.visible, "V: Innenansicht des Piloten")
+	await _shot("innen")
+	await _tap(KEY_V)
+	await _wait(0.1)
+	_check(not game.inside_view() and _cam_range() > 10.0, "V: wieder von außen")
 	await _tap(KEY_F3)
 	await _wait(0.15)
 	var side: float = game.my_vehicle().yaw - PI / 2.0
@@ -63,6 +90,10 @@ func _run() -> void:
 	var eye: float = game.camera.position.distance_to(game._ride_eye(game._vehicles[game.me.vehicle], 2))
 	_check(game.me.seat == 2 and game.rides_ego() and game.gun.visible and eye < 0.3, "F3: Blick aus den eigenen Augen mit Waffe")
 	_check(game.pilotless(), "Warnung ohne Pilot")
+	var held: float = game.zoom
+	await _wheel(MOUSE_BUTTON_WHEEL_DOWN, 1, 0.1)
+	_check(game.slot == 1 and game.zoom == held, "Mausrad wechselt als Mitfahrer die Waffe")
+	await _wheel(MOUSE_BUTTON_WHEEL_UP, 1, 0.4)  # bis der Server wieder das Gewehr meldet
 	var ammo: int = game.me.ammo
 	_button(MOUSE_BUTTON_LEFT, true)
 	await _wait(0.35)
