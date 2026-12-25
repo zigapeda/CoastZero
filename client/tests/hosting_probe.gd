@@ -25,7 +25,7 @@ func _run() -> void:
 
 	var menu: Node = load("res://menu.tscn").instantiate()
 	root.add_child(menu)
-	await menu._start_host("flusstal:back,coast:once", "free")
+	await menu._start_host("flusstal:back,coast:once")
 	if menu._game == null:
 		_fail(menu._message.text)
 		return
@@ -42,10 +42,10 @@ func _run() -> void:
 	var address := "127.0.0.1:%d" % Browser.DEFAULT_PORT
 	while Time.get_ticks_msec() < deadline:
 		var listing: Dictionary = browser._found.get(address, {})
-		if menu._game.connected and listing.get("line", "").contains("Flusstal   Frei   1/8"):
+		if menu._game.connected and listing.get("line", "").contains("Flusstal   Gefecht   1/8"):
 			break
 		await create_timer(0.05).timeout
-	if not menu._game.connected or not browser._found.get(address, {}).get("line", "").contains("Flusstal   Frei   1/8"):
+	if not menu._game.connected or not browser._found.get(address, {}).get("line", "").contains("Flusstal   Gefecht   1/8"):
 		_fail("Host oder LAN-Eintrag fehlt")
 		return
 
@@ -75,7 +75,7 @@ func _run() -> void:
 			_fail("Serverport nach Verlassen weiterhin belegt")
 			return
 		await create_timer(0.05).timeout
-	await menu._start_host("coast", "ordered")
+	await menu._start_host("coast")
 	if menu._game != null or not menu._message.text.contains(str(Browser.DEFAULT_PORT)):
 		_fail("Ein belegter Port muss den lokalen Serverstart ablehnen")
 		return

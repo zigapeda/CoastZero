@@ -6,7 +6,7 @@ use crate::math::V3;
 use crate::sim::Cmd;
 
 pub const MAGIC: u16 = 0x5A43; // "CZ"
-pub const VERSION: u8 = 16;
+pub const VERSION: u8 = 17;
 /// Obergrenze je Datagramm, damit nichts fragmentiert.
 pub const MAX_PACKET: usize = 1400;
 
@@ -41,7 +41,7 @@ pub const ADMIN_KICK: u8 = 2;
 /// Spieler u8; sperrt dessen IP-Adresse, bis der Server endet
 pub const ADMIN_BAN: u8 = 3;
 pub const ADMIN_UNBAN_ALL: u8 = 4;
-/// Map u8 (Index in `MAPS`), Gegenrichtung u8, freie Reihenfolge u8
+/// Map u8 (Index in `MAPS`), Gegenrichtung u8
 pub const ADMIN_MAP: u8 = 5;
 pub const ADMIN_NEXT: u8 = 6;
 pub const ADMIN_RESTART: u8 = 7;
@@ -49,6 +49,8 @@ pub const ADMIN_RESTART: u8 = 7;
 pub const ADMIN_DIFFICULTY: u8 = 8;
 /// Bots je Mensch u8
 pub const ADMIN_BOTS: u8 = 9;
+/// Nachschub der Menschen und je Bot, Minuten für Angriff, Verteidigung und Gefecht (je u8); gilt ab der nächsten Runde.
+pub const ADMIN_RULES: u8 = 10;
 
 pub const ADMIN_OK: u8 = 0;
 pub const ADMIN_WRONG_PASSWORD: u8 = 1;

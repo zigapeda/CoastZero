@@ -1,7 +1,5 @@
 # Letztes Signal – erzeugt von tools/make_silo.mjs, nicht von Hand ändern.
-modes ordered
 defenders all
-counterattacks off
 climb 0.9
 bounds -88 88 -108 108
 grid -88 -108 4 45 55
@@ -413,6 +411,7 @@ box 16.2 31.7 0.5 0.5 5 5
 spawn 0 -57 86 0
 spawn 0 -52 89 0
 spawn 0 -47 86 0
+sections 1 2 3 4 5
 obj 0 -50 38 10 Talposten
 guard 0 -57 37 180
 guard 0 -43 38 180

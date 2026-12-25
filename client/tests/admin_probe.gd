@@ -69,7 +69,7 @@ func _run() -> void:
 	_menu = load("res://menu.tscn").instantiate()
 	root.add_child(_menu)
 	await _shot("menue")
-	await _menu._start_host("coast:once,flusstal:once", "ordered", 3, 0, "geheim")
+	await _menu._start_host("coast:once,flusstal:once", {"bots_per_player": 3, "difficulty": 0, "tickets": 44, "attack": 12}, "geheim")
 	var game: Game = _menu._game
 	if not _check(game != null, "Host gestartet"):
 		quit(1)
@@ -98,17 +98,20 @@ func _run() -> void:
 		_check(kicked, "Gast hinausgeworfen")
 
 	panel._map.select(LevelData.TITLES.keys().find("silo"))
-	panel._mode.select(1)
 	panel._map.item_selected.emit(panel._map.selected)
-	_check(panel._mode.selected == 0, "Silo kennt keine freie Reihenfolge")
+	_check(panel._start.get_item_text(1) == "Verteidigen: Silokammer", "Startseite nennt den Auftrag")
 	panel._start.select(1)
 	panel._change.pressed.emit()
 	_check(await _until(func() -> bool: return game.level.id == "silo" and game.level.reversed), "Map gewechselt")
 	panel._difficulty.item_selected.emit(2)
 	panel._bots.item_selected.emit(4)
 	_check(await _until(func() -> bool: return game.admin.difficulty == 2 and game.admin.bots_per_player == 5), "Bots eingestellt")
+	_check(game.latest.tickets == Net.UNLIMITED and game.latest.bot_tickets < Net.UNLIMITED, "als Verteidiger unbegrenzter Nachschub")
+	_check(panel._rules.values() == {"tickets": 44, "bot_tickets": 5, "attack": 12, "defend": 8, "battle": 15}, "Regeln vom Hoststart")
+	panel._rules._boxes.battle.value = 7
+	_check(await _until(func() -> bool: return game.admin.rules == [44, 5, 12, 8, 7]), "Regeln geändert")
 	panel._next.pressed.emit()
-	_check(await _until(func() -> bool: return game.level.id == "flusstal"), "nächste Map der Reihenfolge")
+	_check(await _until(func() -> bool: return game.level.id == "flusstal" and game.latest.time_left in [419, 420]), "nächste Map der Reihenfolge, mit neuer Zeit")
 	var before: int = game.latest.round
 	panel._restart.pressed.emit()
 	_check(await _until(func() -> bool: return game.latest.round == before + 1), "Runde neu gestartet")
@@ -117,7 +120,7 @@ func _run() -> void:
 	await create_timer(0.5).timeout
 	OS.set_environment("COASTZERO_PASSWORD", "geheim")
 	OS.set_environment("COASTZERO_ADMIN_PASSWORD", "chef")
-	var dedicated := OS.create_process(HostedServer.executable_path("user://admin-probe.tmp"), ["--map", "flusstal", "--mode", "ordered", "--difficulty", "0", "--port", str(PORT)])
+	var dedicated := OS.create_process(HostedServer.executable_path("user://admin-probe.tmp"), ["--map", "flusstal", "--difficulty", "0", "--port", str(PORT)])
 	OS.unset_environment("COASTZERO_PASSWORD")
 	OS.unset_environment("COASTZERO_ADMIN_PASSWORD")
 	_check(dedicated > 0, "eigenständiger Server gestartet")
@@ -165,7 +168,7 @@ func _run() -> void:
 	# Der Host braucht kein Passwort, um Admin zu sein.
 	OS.kill(dedicated)
 	await create_timer(0.5).timeout
-	await _menu._start_host("coast", "ordered")
+	await _menu._start_host("coast")
 	var plain: Game = _menu._game
 	if _check(plain != null and await _until(func() -> bool: return plain.connected), "Host ohne Passwörter"):
 		_check(await _until(func() -> bool: return plain.admin.get("admin", false)), "auch ohne Passwort Admin")

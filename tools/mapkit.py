@@ -73,9 +73,9 @@ def yaw(a, b):
 
 
 class Map:
-    def __init__(self, ident, title, hx, hz, land, seed, bump=0.18, climb=None, modes=None, sky=None):
+    def __init__(self, ident, title, hx, hz, land, seed, bump=0.18, climb=None, sections=None, sky=None):
         assert hx % GRID == 0 and hz % GRID == 0
-        self.ident, self.title, self.hx, self.hz, self.climb, self.modes, self.sky = ident, title, hx, hz, climb, modes, sky
+        self.ident, self.title, self.hx, self.hz, self.climb, self.sections, self.sky = ident, title, hx, hz, climb, sections, sky
         self.rnd = random.Random(seed)
         self.nx, self.nz = int(2 * hx / GRID) + 1, int(2 * hz / GRID) + 1
         self.X, self.Z = np.meshgrid(np.arange(self.nx) * GRID - hx, np.arange(self.nz) * GRID - hz)
@@ -401,8 +401,6 @@ class Map:
         g = self.goals
         self.emplacements()
         out = [f'# Coast Zero – Level "{self.title}". Erzeugt von tools/make_{self.ident}.py, nicht von Hand ändern.']
-        if self.modes:
-            out.append("modes " + self.modes)
         if self.climb:
             out.append(f"climb {num(self.climb)}")
         if self.sky:
@@ -419,6 +417,8 @@ class Map:
         out += ["roof " + " ".join(num(v) for v in r) for r in self.roofs]
         out += ["deco " + " ".join(num(v) for v in d) for d in self.decos]
         out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {team}" for k, x, z, team in self.props]
+        if self.sections:  # Angriffsmap: Abschnitt je Ziel; ohne ist sie ein Gefecht
+            out.append("sections " + self.sections)
         out += [f"obj {i} {num(o['x'])} {num(o['z'])} {num(o['r'])} {o['name']}" for i, o in enumerate(g)]
         for i, o in enumerate(g):
             at = (o["x"], o["z"])
@@ -429,7 +429,9 @@ class Map:
             out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in self.forth[i]]
         out += [f"rev spawn {len(g) - 1} {num(x)} {num(z)} {yaw((x, z), (g[-1]['x'], g[-1]['z']))}" for x, z in self.rev_spawns]
         out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
-        out += [f"{only} {art} {k} {num(x)} {num(z)} {num(a)}".strip() + (f" {needs}" if needs is not None else "") for only, art, k, x, z, a, needs in self.vehicles]
+        out += [f"{only} {art} {k} {num(x)} {num(z)} {num(a)}".strip() + (f" {needs}" if needs is not None else "") for only, art, k, x, z, a, needs in self.vehicles
+                # Im Gefecht gehört jeder Basis ihr eigenes Gerät, angreifende Bots nehmen das der ersten Startseite.
+                if art == "vehicle" or not only or (only == "fwd" and self.sections)]
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", self.ident + ".txt")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(out) + "\n")

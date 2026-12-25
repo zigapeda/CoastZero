@@ -534,11 +534,10 @@ for i in range(len(OBJ)):
     out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in REV_BOTSPAWNS[i])]
 out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), objs[-1])}" for x, z in REV_SPAWNS]
 out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
-# Die Panzer und der Hubschrauber der Südwestbasis fehlen in der Gegenrichtung.
+# Jede Basis hat ihre Panzer und ihren Hubschrauber.
 own = VEHICLES[:3]
-out += [("fwd " if v in own else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]
+out += [("fwd " if v in own else "rev " if v == VEHICLES[5] else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]
 out += [f"rev vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in REV_VEHICLES]
-out += [f"{way} botvehicle 1 {num(x)} {num(z)} {a}" for way, x, z, a in BOT_TANKS]
 out += [f"botvehicle 7 {num(x)} {num(z)} {a}" for x, z, a in NESTS]
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "flugplatz.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:

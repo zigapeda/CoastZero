@@ -2,7 +2,7 @@
 """Erzeugt client/level/hafen.txt nach docs/konzepte/map-hafen/.   Aufruf: python tools/make_hafen.py [Vorschau.png]"""
 from mapkit import *
 
-m = Map("hafen", "Hafen", 168, 144, 3.0, 61, bump=0.12, sky="a9c3d0 0.0026")
+m = Map("hafen", "Hafen", 168, 144, 3.0, 61, bump=0.12, sections="1 2 2 3 4", sky="a9c3d0 0.0026")
 KAI = -60
 m.level((-150, KAI, 168, 110), 3.0, 10)
 # Hafenbecken im Norden, im Westen ein flacher Strand, über den Schwimmer wieder an Land kommen

@@ -1269,10 +1269,6 @@ fwd vehicle 2 46 160 0
 rev vehicle 1 72 -150 180
 rev vehicle 1 94 -148 180
 rev vehicle 2 130 -150 180
-fwd botvehicle 1 24 -92 180
-fwd botvehicle 2 130 -150 180
-rev botvehicle 1 -20 120 0
-rev botvehicle 2 46 160 0
 vehicle 4 100 -14 0
 vehicle 4 -18 -114 0
 vehicle 4 -96 -36 0

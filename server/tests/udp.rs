@@ -164,11 +164,11 @@ fn an_admin_runs_the_server(netsim: NetSim) {
     assert_eq!(command(&mut c, 5, |c| c.admin(5, ADMIN_BOTS, &[7])), ADMIN_OK);
     assert_eq!((c[0].admin.difficulty, c[0].admin.bots_per_player), (2, 7));
     assert_eq!(command(&mut c, 6, |c| c.admin(6, ADMIN_DIFFICULTY, &[9])), ADMIN_INVALID);
-    assert_eq!(command(&mut c, 7, |c| c.admin(7, ADMIN_MAP, &[200, 0, 0])), ADMIN_INVALID);
+    assert_eq!(command(&mut c, 7, |c| c.admin(7, ADMIN_MAP, &[200, 0])), ADMIN_INVALID);
 
     // Mehrfach geschickt, aber nur einmal ausgeführt.
     let silo = Level::load(3, true).hash;
-    assert_eq!(command(&mut c, 8, |c| (0..3).for_each(|_| c.admin(8, ADMIN_MAP, &[3, 1, 0]))), ADMIN_OK);
+    assert_eq!(command(&mut c, 8, |c| (0..3).for_each(|_| c.admin(8, ADMIN_MAP, &[3, 1]))), ADMIN_OK);
     assert!(drive(&mut c, 3.0, |c| c.iter().all(|c| c.last.level_hash == silo && c.last.reversed)), "alle wechseln");
     let round = c[0].last.round;
     assert_eq!(command(&mut c, 9, |c| (0..3).for_each(|_| c.admin(9, ADMIN_RESTART, &[]))), ADMIN_OK);

@@ -1,4 +1,4 @@
-# Protokoll (Version 16)
+# Protokoll (Version 17)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
@@ -14,7 +14,7 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | 2 INPUT | C→S | Sitzung, Anzahl u8, bis zu 4 Kommandos (älteste zuerst) |
 | 3 BYE | C→S | Sitzung |
 | 5 ADMIN | C→S | Sitzung, Nummer u32, Aktion u8, Daten je Aktion, Nachweis (32 Byte) |
-| 15 ADMIN_STATE | S→C | bestätigte Nummer u32, Ergebnis u8, angemeldet u8, Schwierigkeit u8, Bots je Mensch u8 (0 = feste Zahl), Sperren u8 |
+| 15 ADMIN_STATE | S→C | bestätigte Nummer u32, Ergebnis u8, angemeldet u8, Schwierigkeit u8, Bots je Mensch u8 (0 = feste Zahl), Sperren u8, Regeln (5 × u8 wie Aktion 10) |
 | 12 SNAPSHOT | S→C | 30×/s, siehe unten |
 | 13 ROSTER | S→C | 1×/s: ID, Klasse, Abschüsse, Ausfälle, Name |
 
@@ -41,11 +41,13 @@ acht finden immer Platz, weitere füllen den Rest bis 1400 Byte.
 Hash zum WELCOME passt; fehlt sie, meldet er sich wieder ab. Weichen Hash oder Richtung in einem Snapshot
 von der geladenen Map ab, lädt er die neue; ein eigenes Paket für den Wechsel gibt es nicht.
 
-**Snapshot:** Rundenkopf (immer 5 Fortschrittswerte, auch bei weniger Zielen; dann Bitmaske der umkämpften
-Ziele und Bitmaske der eroberten Ziele, deren Bit 6 die Gegenrichtung und Bit 7 die freie Reihenfolge anzeigt; Level-Hash u32; nächste Runde u8 mit Bit 0 Gegenrichtung und darüber dem Index in `MAPS`; umgefallene Bäume als u8 Fenster und Bitmaske u64, Baum = Fenster × 64 + Bit in der Reihenfolge der `box`-Zeilen mit Material 5, frisch gefallene zuerst, sonst reihum; ist ein erobertes Ziel zugleich umkämpft, läuft ein Gegenangriff) → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
+**Snapshot:** Rundenkopf (Tick u32, Runde u16, Ausgang u8 mit 0 läuft, 1 Sieg, 2 Niederlage, 3 Unentschieden; laufender Abschnitt u8,
+Neustart in s u8, Restzeit in s u16, Nachschub der Menschen u16 und der Bots u16, je 0xFFFF = unbegrenzt; immer 5 Fortschrittswerte,
+auch bei weniger Zielen, von 0 = Bots über die Mitte = neutral bis 255 = Menschen; dann Bitmaske der umkämpften
+Ziele, Bitmaske der Ziele der Menschen, deren Bit 6 die Gegenrichtung und Bit 7 die Verlängerung anzeigt, und Bitmaske der Ziele der Bots; Level-Hash u32; nächste Runde u8 mit Bit 0 Gegenrichtung und darüber dem Index in `MAPS`; umgefallene Bäume als u8 Fenster und Bitmaske u64, Baum = Fenster × 64 + Bit in der Reihenfolge der `box`-Zeilen mit Material 5, frisch gefallene zuerst, sonst reihum; ist ein erobertes Ziel zugleich umkämpft, läuft ein Gegenangriff) → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
 Ladezeiten, Fahrzeug/Sitz, vertikale Geschwindigkeit f32, Ducken in Flag-Bit 2, Fallschirm in Flag-Bit 3, Liegen in Flag-Bit 4, Slot, dann je Ausrüstung Vorrat und Sekunden bis zum nächsten Stück, restliche Liegezeit, Bomben im eigenen Flugzeug, Zehntelsekunden des eigenen Fahrzeugs außerhalb des Kampfgebiets, Ersatzmunition der Waffe in der Hand (255 = unbegrenzt), Klasse der Hauptwaffe in der Hand) → Figuren (13 Byte, Position in 2-cm-Schritten; Insassen, Flag-Bit 6, nur 8 Byte mit u8 aus Fahrzeug (Bit 3–7) und Sitz (Bit 0–2, 0 fährt) statt der Position; abschließendes u8: Bit 0 Ducken, Bit 1–2 Slot, Bit 3 vom Sensor erfasst, Bit 4 kann wiederbelebt werden, Bit 5 Fallschirm, Bit 6 liegt) → Fahrzeuge (16 Byte, höchstens 32 je Map samt Ersatz) → belegte Geräteplätze als Bitmaske u64 (fehlt ein Bit, ist das Gerät weg) → Geräte
 (8 Byte: Platz, Typ mit Bit 7 für Geräte der Bots, Position; höchstens 64, Typen in `server/src/sim/gear.rs`) → Ereignisse (18 Byte; bei Schüssen, Typ 1, sagt b die Waffe: 1 Kanone, 2 Flak, 3 Schiffsgeschütz; bei Treffern mit dem Schaden, Bit 7 für Kopftreffer; bei Fahrzeugtreffern, Typ 10, der volle Bytewert, 0 = prallt ab).
-Bei gehaltenen Zielen steht der Fortschrittswert für die verbleibende Kontrolle. Im Zielereignis
+Den Modus schickt der Server nicht mit: Er folgt aus der Map (Zeile `sections`) und der Richtung. Im Zielereignis
 ist `a` der Zielindex und `b` die einnehmende Fraktion (0 Spieler, 1 Bots).
 
 **Vorhersage:** Der Client rechnet die Fußbewegung mit denselben Regeln wie der Server, setzt bei
@@ -94,8 +96,9 @@ und wiederholt jeden, bis ADMIN_STATE seine Nummer bestätigt; der Server führt
 Jeder Befehl trägt einen Nachweis mit der Challenge aus WELCOME und gilt deshalb nur in dieser Sitzung. Abgelehnte Befehle
 verbrauchen ihre Nummer nicht; stimmt der Nachweis eines angemeldeten Admins nicht, verwirft der Server das Paket stumm.
 Aktionen: 1 Anmelden (Kennung des Siegels, 16 Byte), 2 Kick (Spieler), 3 Sperren (Spieler; gilt für die IP-Adresse, bis der Server endet),
-4 alle Sperren aufheben, 5 Map (Index in `MAPS`, Gegenrichtung, freie Reihenfolge), 6 nächste Runde der Reihenfolge,
-7 Runde neu starten, 8 Schwierigkeit, 9 Bots je Mensch. Ergebnisse: 0 ausgeführt, 1 falsches Passwort, 2 nicht angemeldet,
+4 alle Sperren aufheben, 5 Map (Index in `MAPS`, Gegenrichtung), 6 nächste Runde der Reihenfolge,
+7 Runde neu starten, 8 Schwierigkeit, 9 Bots je Mensch,
+10 Regeln ab der nächsten Runde (je u8: Nachschub der Menschen, Nachschub je Bot, Minuten für Angriff, Verteidigung und Gefecht). Ergebnisse: 0 ausgeführt, 1 falsches Passwort, 2 nicht angemeldet,
 3 ungültig (auch Kick und Sperre gegen sich selbst). Angemeldete bekommen ADMIN_STATE zusätzlich mit jedem ROSTER.
 Eine Map außerhalb der Reihenfolge ist ein Abstecher, danach läuft die Reihenfolge an der alten Stelle weiter.
 Wer entfernt wurde, bekommt REJECT mit der Nonce seiner Sitzung, auch als Antwort auf jedes weitere INPUT.
@@ -108,6 +111,6 @@ zusätzlich die Loopback-Adresse ab. `DISCOVER` (Typ 4) trägt nach dem Protokol
 `u32`-Nonce und 24 Auffüllbytes (32 Bytes insgesamt). Ein Server mit passender
 Protokollversion schickt `SERVER_INFO` (Typ 14) als Unicast an den Absender zurück.
 Die Nutzdaten enthalten die Nonce, menschliche Spielerzahl (`u8`), Kapazität (`u8`),
-Modus (`u8`, Bit 0 = freie Reihenfolge, Bit 1 = Passwort nötig) und die längenpräfixierte Map-Kennung. Der Browser
+Modus (`u8`, Bits 0 und 1: 0 Angriff, 1 Verteidigung, 2 Gefecht aus Sicht der Menschen; Bit 2 = Passwort nötig) und die längenpräfixierte Map-Kennung. Der Browser
 verwendet IP und Port des Absenders als Beitrittsadresse. Die Antwort ist höchstens
 32 Bytes groß und die Abfrage belegt keinen Spielerplatz.

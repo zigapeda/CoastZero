@@ -484,9 +484,7 @@ for i in range(len(OBJ)):
     out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in REV_BOTSPAWNS[i])]
 out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), objs[-1])}" for x, z in (W(*p) for p in REV_SPAWNS)]
 out += [f"fwd vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in VEHICLES]
-out += [f"rev {art} {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for art, k, px, py, a in REV_VEHICLES]
-out.append("fwd botvehicle 1 36 99 90")
-out.append("fwd botvehicle 2 42 89 90")
+out += [f"rev {art} {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for art, k, px, py, a in REV_VEHICLES if art == "vehicle"]
 out += [f"vehicle 4 {num(x)} {num(z)} 0" for x, z in FLAKS]
 out += [f"botvehicle 7 {num(x)} {num(z)} {a}" for x, z, a in NESTS]
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "flusstal.txt")

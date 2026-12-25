@@ -6,6 +6,7 @@ signal closed
 
 const KeepBox := preload("res://scripts/keep_box.gd")
 const HostMenu := preload("res://scripts/host_menu.gd")
+const Rules := preload("res://scripts/rules.gd")
 const DONE := {
 	Net.ADMIN_LOGIN: "Angemeldet.",
 	Net.ADMIN_KICK: "Spieler hinausgeworfen.",
@@ -16,6 +17,7 @@ const DONE := {
 	Net.ADMIN_RESTART: "Runde neu gestartet.",
 	Net.ADMIN_DIFFICULTY: "Schwierigkeit geändert.",
 	Net.ADMIN_BOTS: "Zahl der Bots geändert.",
+	Net.ADMIN_RULES: "Gilt ab der nächsten Runde.",
 }
 
 var game: Game
@@ -28,12 +30,14 @@ var _listed := {}
 var _unban := Button.new()
 var _map := OptionButton.new()
 var _start := OptionButton.new()
-var _mode := OptionButton.new()
 var _change := Button.new()
 var _next := Button.new()
 var _restart := Button.new()
 var _difficulty := OptionButton.new()
 var _bots := OptionButton.new()
+var _rules := Rules.new()
+## Verzögert, damit nicht jeder Klick auf den Pfeil einen Befehl schickt.
+var _rules_t := 0.0
 var _status := Label.new()
 
 
@@ -49,7 +53,7 @@ func _init(for_game: Game) -> void:
 	style.set_content_margin_all(12)
 	add_theme_stylebox_override("panel", style)
 	var column := VBoxContainer.new()
-	column.custom_minimum_size.x = 520
+	column.custom_minimum_size.x = 600
 	add_child(column)
 	column.add_child(_heading("Serververwaltung", 22))
 
@@ -90,15 +94,13 @@ func _build_controls() -> void:
 	_controls.add_child(choice)
 	for title: String in LevelData.TITLES.values():
 		_map.add_item(title)
-	for mode: String in HostMenu.MODES:
-		_mode.add_item(LevelData.MODE_TITLES[mode])
 	_start.tooltip_text = "Hier starten die Menschen"
-	for option: OptionButton in [_map, _start, _mode]:
+	for option: OptionButton in [_map, _start]:
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.add_child(option)
 	_map.item_selected.connect(func(_index: int) -> void: _refresh_map(_start.selected))
 	_controls.add_child(_button(_change, "Jetzt auf diese Map wechseln", func() -> void:
-		game.admin_command(Net.ADMIN_MAP, PackedByteArray([_map.selected, _start.selected, _mode.selected]))))
+		game.admin_command(Net.ADMIN_MAP, PackedByteArray([_map.selected, _start.selected]))))
 	var round_row := HBoxContainer.new()
 	_controls.add_child(round_row)
 	round_row.add_child(_button(_restart, "Runde neu starten", func() -> void: game.admin_command(Net.ADMIN_RESTART)))
@@ -117,6 +119,10 @@ func _build_controls() -> void:
 	for option: OptionButton in [_difficulty, _bots]:
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bots.add_child(option)
+
+	_controls.add_child(_heading("Regeln ab der nächsten Runde"))
+	_controls.add_child(_rules)
+	_rules.changed.connect(func() -> void: _rules_t = 0.6)
 
 
 func _heading(text: String, size := 17) -> Label:
@@ -138,7 +144,6 @@ func _open() -> void:
 	_status.text = "Das gemerkte Adminpasswort passt nicht mehr." if outdated else ""
 	if game.level != null:
 		_map.select(LevelData.TITLES.keys().find(game.level.id))
-		_mode.select(int(not game.latest.is_empty() and game.latest.free))
 		_refresh_map(int(game.level.reversed))
 	_process(0.0)
 	if _login.visible:
@@ -165,21 +170,20 @@ func _on_answer(action: int, result: int) -> void:
 					else "Der Server hat das abgelehnt."
 
 
-## Startseiten und Modi der gewählten Map.
+## Startseiten der gewählten Map.
 func _refresh_map(side: int) -> void:
 	var id: String = LevelData.TITLES.keys()[_map.selected]
 	_start.clear()
-	for title: String in LevelData.SIDES[id]:
-		_start.add_item("Start: " + title)
+	for back: bool in [false, true]:
+		_start.add_item(LevelData.side_title(id, back))
 	_start.select(maxi(0, side))
-	var modes := LevelData.supported_modes(id)
-	for i in HostMenu.MODES.size():
-		_mode.set_item_disabled(i, not modes.has(HostMenu.MODES[i]))
-	if _mode.is_item_disabled(_mode.selected):
-		_mode.select(_mode.get_selectable_item())
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _rules_t > 0.0:
+		_rules_t -= delta
+		if _rules_t <= 0.0:
+			game.admin_command(Net.ADMIN_RULES, PackedByteArray(_rules.values().values()))
 	if not visible:
 		return
 	var admin: bool = game.admin.get("admin", false)
@@ -192,6 +196,8 @@ func _process(_delta: float) -> void:
 	_unban.text = "Sperren aufheben (%d)" % game.admin.bans
 	# Solange ein Befehl unterwegs ist, gilt noch die eigene Auswahl.
 	if game._admin_queue.is_empty():
+		if _rules_t <= 0.0 and not _rules.editing():
+			_rules.take(game.admin.rules)
 		if not _difficulty.get_popup().visible and _difficulty.selected != game.admin.difficulty:
 			_difficulty.select(game.admin.difficulty)
 		var wanted: int = game.admin.bots_per_player - 1

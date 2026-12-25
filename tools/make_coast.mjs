@@ -148,8 +148,7 @@ vehicle(6, 43, 191, 0);
 lines.push(
     'fwd botvehicle 1 -35 18 180',
     'fwd botvehicle 2 31 -8 180',
-    'rev botvehicle 1 64 -36 0',
-    'rev botvehicle 2 40 -32 0',
+    'rev botvehicle 2 40 58 0',
 );
 
 lines.push('# Strand. Sperren bleiben zwischen den beiden Auffahrten befahrbar.');
@@ -221,7 +220,8 @@ for (const x of [-17, 17]) {
     lines.push(`prop tower ${x} -137 1`);
 }
 
-lines.push('obj 0 0 21 15 Strandkopf', 'obj 1 -62 -74 15 Westbunker', 'obj 2 60 -74 15 Ostbunker');
+// Erst der Strand, dann beide Bunker in beliebiger Reihenfolge.
+lines.push('sections 1 2 2', 'obj 0 0 21 15 Strandkopf', 'obj 1 -62 -74 15 Westbunker', 'obj 2 60 -74 15 Ostbunker');
 // Die Plätze gehen der Reihe nach an die Spieler: je zwei auf den Träger, einer aufs Kriegsschiff.
 const carrierSpots = [[-43, 153, 90], [-40, 147, 90], [-21, 150, -90], [-24, 145, -90], [-40, 159, 90], [-23, 160, -90]];
 const warshipSpots = [[37, 160, 90], [41, 158, 90], [37, 182, 90]];

@@ -209,7 +209,7 @@ impl Server {
                 reply.u32(nonce);
                 reply.u8(self.sessions.len() as u8);
                 reply.u8(self.world.cfg.max_players as u8);
-                reply.u8(u8::from(self.world.round.free_order) | u8::from(self.access.join.is_some()) << 1);
+                reply.u8(self.world.round.mode as u8 | u8::from(self.access.join.is_some()) << 2);
                 reply.str(self.world.leg().id());
                 if reply.0.len() <= DISCOVER_BYTES {
                     self.send(addr, &reply.0);
@@ -380,10 +380,10 @@ impl Server {
                 self.banned.clear();
                 Some("hebt alle Sperren auf".to_string())
             }
-            ADMIN_MAP => match (r.u8(), r.u8(), r.u8()) {
-                (Some(map), Some(reversed), Some(free)) if (map as usize) < MAPS.len() => {
+            ADMIN_MAP => match (r.u8(), r.u8()) {
+                (Some(map), Some(reversed)) if (map as usize) < MAPS.len() => {
                     let leg = Leg { map: map as usize, reversed: reversed != 0 };
-                    self.world.change_map(leg, free != 0);
+                    self.world.change_map(leg);
                     Some(format!("wechselt zu {} · Start {}", leg.id(), leg.side()))
                 }
                 _ => None,
@@ -404,6 +404,15 @@ impl Server {
                 (self.world.cfg.bots_per_player, self.world.cfg.bots) = (Some(v as usize), MAX_BOTS);
                 format!("stellt {v} Bots je Spieler ein")
             }),
+            ADMIN_RULES => match [(); 5].map(|_| r.u8()) {
+                [Some(tickets), Some(bot_tickets), Some(attack), Some(defend), Some(battle)] if [attack, defend, battle].iter().all(|m| *m > 0) => {
+                    let cfg = &mut self.world.cfg;
+                    (cfg.tickets, cfg.bot_tickets) = (tickets as u32, bot_tickets as u32);
+                    cfg.time_s = [attack, defend, battle].map(|m| m as u32 * 60);
+                    Some(format!("stellt ab der nächsten Runde Nachschub {tickets} und {bot_tickets} je Bot, Zeit {attack}/{defend}/{battle} min ein"))
+                }
+                _ => None,
+            },
             _ => None,
         };
         let Some(done) = done else { return ADMIN_INVALID };
@@ -450,7 +459,13 @@ impl Server {
         w.u8(s.admin.is_some() as u8);
         // Einstellungen gehen nur Admins etwas an.
         let cfg = &self.world.cfg;
-        let settings = if s.admin.is_some() { [cfg.difficulty, cfg.bots_per_player.unwrap_or(0) as u8, self.banned.len().min(255) as u8] } else { [0; 3] };
+        let byte = |n: u32| n.min(255) as u8;
+        let [attack, defend, battle] = cfg.time_s.map(|s| byte(s.div_ceil(60)));
+        let settings = if s.admin.is_some() {
+            [cfg.difficulty, cfg.bots_per_player.unwrap_or(0) as u8, self.banned.len().min(255) as u8, byte(cfg.tickets), byte(cfg.bot_tickets), attack, defend, battle]
+        } else {
+            [0; 8]
+        };
         for v in settings {
             w.u8(v);
         }
@@ -492,17 +507,21 @@ impl Server {
             self.drop_player(p, "Zeitüberschreitung");
         }
         let phase = self.world.round.phase;
-        let done = self.world.round.done;
+        let owner = self.world.round.owner;
         let round = self.world.round.id;
         self.world.step();
         for (k, o) in self.world.level.objectives.iter().enumerate() {
-            if self.world.round.done[k] && !done[k] {
-                self.log(&format!("* Ziel {} eingenommen", o.name));
+            if self.world.round.id == round && self.world.round.owner[k] != owner[k] {
+                self.log(&format!("* Ziel {}: {}", o.name, match self.world.round.owner[k] {
+                    crate::sim::TEAM_PLAYERS => "Menschen",
+                    crate::sim::TEAM_BOTS => "Bots",
+                    _ => "neutral",
+                }));
             }
         }
         if self.world.round.id != round {
             let leg = self.world.leg();
-            self.log(&format!("* Runde {}: {} · Start {}", self.world.round.id, leg.id(), leg.side()));
+            self.log(&format!("* Runde {}: {} · {} · Start {}", self.world.round.id, leg.id(), self.world.round.mode.title(), leg.side()));
         } else if self.world.round.phase != phase {
             self.log(&format!("* Runde {}: {:?}", self.world.round.id, self.world.round.phase));
         }

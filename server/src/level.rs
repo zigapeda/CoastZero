@@ -27,11 +27,23 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "dschungel", title: "Dschungel – Fischerdorf, Holzbrücke, Tempel, Flugzeugwrack, Funklager", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/dschungel.txt") },
 ];
 
-/// Verfügbare Spielmodi. Karten wählen daraus ihre erlaubten Modi.
-pub const MODES: [(&str, &str); 2] = [
-    ("ordered", "Reihenfolge – Ziele nacheinander einnehmen"),
-    ("free", "Frei – alle Ziele offen, Reihenfolge egal"),
-];
+/// Wer in einer Runde angreift. Die Map legt es fest: Mit `sections` greift die erste Startseite an und die
+/// andere verteidigt, ohne ist alles neutral.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    /// Die Menschen greifen an, den Bots gehört alles.
+    Attack = 0,
+    /// Die Bots greifen an, den Menschen gehört alles.
+    Defend = 1,
+    /// Gefecht: Alle Ziele beginnen neutral und bleiben offen.
+    Battle = 2,
+}
+
+impl Mode {
+    pub fn title(self) -> &'static str {
+        ["Angriff", "Verteidigung", "Gefecht"][self as usize]
+    }
+}
 
 /// So viele Ziele passen in Rundenstatus und Snapshot.
 pub const MAX_OBJECTIVES: usize = 5;
@@ -115,7 +127,10 @@ pub struct VehicleSpot {
     pub z: f32,
     pub yaw: f32,
     pub restock_secs: f32,
+    /// Gehört den Bots, unabhängig von den Zielen.
     pub defender: bool,
+    /// Festes Geschütz an diesem Ziel: gehört dem, der es hält.
+    pub holder: Option<usize>,
     /// Erst nutzbar, wenn dieses Ziel erobert ist.
     pub needs: Option<usize>,
 }
@@ -505,9 +520,12 @@ pub struct Level {
     pub bot_spawns: Vec<Spot>,
     pub guards: Vec<Spot>,
     pub vehicles: Vec<VehicleSpot>,
-    pub modes: Vec<&'static str>,
+    /// Hier beginnen im Gefecht die Bots: die Startseite gegenüber.
+    pub bot_base: Vec<Spot>,
+    /// Abschnitt je Ziel, ab 0; leer im Gefecht. Erst wenn ein Abschnitt fällt, öffnet sich der nächste.
+    pub sections: Vec<usize>,
+    pub mode: Mode,
     pub defend_all_stages: bool,
-    pub counterattacks: bool,
     pub hash: u32,
 }
 
@@ -535,8 +553,8 @@ impl Level {
         Level::parse(MAPS[map].text, reversed).expect("eingebautes Level ist ungültig")
     }
 
-    /// Zeilen mit `fwd` oder `rev` davor gelten nur in dieser Richtung. Die Zielnummern der Datei
-    /// zählen immer vorwärts; in Gegenrichtung ist das letzte Ziel der Datei das erste.
+    /// Zeilen mit `fwd` oder `rev` davor gelten nur in dieser Richtung. Bei `spawn` und `vehicle` nennen sie
+    /// die Startseite: Die der Menschen gehört ihnen, die andere den Bots.
     pub fn parse(text: &str, reversed: bool) -> Result<Level, String> {
         let mut l = Level {
             xmin: -100.0,
@@ -560,9 +578,14 @@ impl Level {
             bot_spawns: vec![],
             guards: vec![],
             vehicles: vec![],
-            modes: MODES.iter().map(|(id, _)| *id).collect(),
+            bot_base: vec![],
+            sections: vec![],
+            mode: match (text.lines().any(|t| t.starts_with("sections ")), reversed) {
+                (false, _) => Mode::Battle,
+                (true, false) => Mode::Attack,
+                (true, true) => Mode::Defend,
+            },
             defend_all_stages: false,
-            counterattacks: true,
             hash: text_hash(text),
         };
         let mut boxes = vec![];
@@ -579,7 +602,11 @@ impl Level {
             }
             // Start und Nachschub liegen je Richtung woanders und gelten ohne Zusatz nur vorwärts.
             let one_way = matches!(p[0], "spawn" | "botspawn");
-            if only.or(one_way.then_some(false)).is_some_and(|rev| rev != reversed) {
+            let only = only.or(one_way.then_some(false));
+            let other_side = only.is_some_and(|rev| rev != reversed);
+            // Von der Gegenseite zählt der Start, im Gefecht und für angreifende Bots auch deren Gerät.
+            let shared = p[0] == "spawn" || matches!(p[0], "vehicle" | "reservevehicle") && l.mode != Mode::Attack;
+            if other_side && !shared {
                 continue;
             }
             let num = |i: usize| -> Result<f32, String> {
@@ -588,22 +615,12 @@ impl Level {
                     .ok_or_else(|| format!("Zeile {}: Zahl {} fehlt", n + 1, i))
             };
             match p[0] {
-                "modes" => {
-                    if p.len() < 2 {
-                        return Err(format!("Zeile {}: mindestens ein Modus nötig", n + 1));
-                    }
-                    l.modes.clear();
-                    for mode in &p[1..] {
-                        let (id, _) = MODES.iter().find(|(id, _)| id == mode)
-                            .ok_or_else(|| format!("Zeile {}: unbekannter Modus '{mode}'", n + 1))?;
-                        if l.modes.contains(id) {
-                            return Err(format!("Zeile {}: doppelter Modus '{mode}'", n + 1));
-                        }
-                        l.modes.push(*id);
+                "sections" => {
+                    for i in 1..p.len() {
+                        l.sections.push((num(i)? as usize).checked_sub(1).ok_or_else(|| format!("Zeile {}: Abschnitte zählen ab 1", n + 1))?);
                     }
                 }
                 "defenders" if p.as_slice() == ["defenders", "all"] => l.defend_all_stages = true,
-                "counterattacks" if p.as_slice() == ["counterattacks", "off"] => l.counterattacks = false,
                 "bounds" => {
                     l.xmin = num(1)?;
                     l.xmax = num(2)?;
@@ -640,7 +657,12 @@ impl Level {
                     radius: num(4)?,
                     name: p[5..].join(" "),
                 }),
-                "spawn" => l.spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: num(4)?.to_radians(), second_base: p.len() > 5 }),
+                // Vorwärts zählt nur der Start; weiter vorn steigt man an den Zielen selbst ein.
+                "spawn" if only == Some(false) && num(1)? != 0.0 => {}
+                "spawn" => {
+                    let spot = Spot { stage: 0, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: num(4)?.to_radians(), second_base: p.len() > 5 };
+                    if other_side { l.bot_base.push(spot) } else { l.spawns.push(spot) }
+                }
                 "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: 0.0, second_base: false }),
                 "guard" => {
                     // Blickrichtung ist optional; ohne Angabe nach Süden.
@@ -651,7 +673,8 @@ impl Level {
                 "vehicle" | "botvehicle" | "reservevehicle" => l.vehicles.push(VehicleSpot {
                     kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians(),
                     restock_secs: if p[0] == "reservevehicle" { num(5)? } else { 0.0 },
-                    defender: p[0] == "botvehicle",
+                    defender: p[0] == "botvehicle" || other_side,
+                    holder: None,
                     needs: if p[0] == "vehicle" && p.len() > 5 { Some(num(5)? as usize) } else { None },
                 }),
                 // Nur Optik bzw. Anzeige im Client
@@ -674,19 +697,23 @@ impl Level {
         if l.vehicles.iter().any(|v| v.needs.is_some_and(|k| k >= l.objectives.len())) {
             return Err("Fahrzeug hängt an einem unbekannten Ziel".into());
         }
-        if l.spawns.iter().chain(&l.bot_spawns).chain(&l.guards).any(|s| s.stage >= l.objectives.len()) {
-            return Err("spawn, botspawn oder guard hängt an einem unbekannten Ziel".into());
+        if l.bot_spawns.iter().chain(&l.guards).any(|s| s.stage >= l.objectives.len()) {
+            return Err("botspawn oder guard hängt an einem unbekannten Ziel".into());
         }
-        if reversed {
-            l.reverse();
+        if l.mode != Mode::Battle && (l.sections.len() != l.objectives.len() || (0..l.section_count()).any(|n| !l.sections.contains(&n))) {
+            return Err("sections braucht je Ziel eine Zahl, lückenlos ab 1".into());
         }
+        if l.mode == Mode::Battle && reversed {
+            l.turn_guards();
+        }
+        l.hand_out_vehicles();
         for stage in 0..l.objectives.len() {
             if [&l.bot_spawns, &l.guards].iter().any(|list| !list.iter().any(|s| s.stage == stage)) {
                 return Err(format!("Ziel {stage}: botspawn oder guard fehlt"));
             }
         }
-        if !l.spawns.iter().any(|s| s.stage == 0) {
-            return Err("spawn für den Start fehlt".into());
+        if l.spawns.is_empty() || l.bot_base.is_empty() {
+            return Err("spawn für eine Startseite fehlt".into());
         }
         for (cx, cz, sx, sz, h, clearance, tree) in boxes {
             let base = l.height(cx, cz);
@@ -709,27 +736,43 @@ impl Level {
         }
         l.solids = Solids::new(solids);
         let on_floor = |s: &Spot| Spot { y: if s.y.is_nan() { l.height(s.x, s.z) } else { l.floor_at(s.x, s.z, s.y) }, ..*s };
-        let [spawns, bot_spawns, guards] = [&l.spawns, &l.bot_spawns, &l.guards].map(|list| list.iter().map(on_floor).collect::<Vec<Spot>>());
-        (l.spawns, l.bot_spawns, l.guards) = (spawns, bot_spawns, guards);
+        let [spawns, bot_base, bot_spawns, guards] = [&l.spawns, &l.bot_base, &l.bot_spawns, &l.guards].map(|list| list.iter().map(on_floor).collect::<Vec<Spot>>());
+        (l.spawns, l.bot_base, l.bot_spawns, l.guards) = (spawns, bot_base, bot_spawns, guards);
         Ok(l)
     }
 
-    /// Dreht die Reihenfolge der Ziele um; die Posten blicken dann dorthin, woher der Angriff kommt.
-    fn reverse(&mut self) {
-        let last = self.objectives.len() - 1;
-        self.objectives.reverse();
-        for s in self.spawns.iter_mut().chain(&mut self.bot_spawns).chain(&mut self.guards) {
-            s.stage = last - s.stage;
-        }
-        for goal in self.vehicles.iter_mut().filter_map(|v| v.needs.as_mut()) {
-            *goal = last - *goal;
-        }
-        let base: Vec<Spot> = self.spawns.iter().copied().filter(|s| s.stage == 0).collect();
-        let n = base.len().max(1) as f32;
-        let start = (base.iter().map(|s| s.x).sum::<f32>() / n, base.iter().map(|s| s.z).sum::<f32>() / n);
+    /// Zahl der Abschnitte; im Gefecht einer.
+    pub fn section_count(&self) -> usize {
+        self.sections.iter().max().map_or(1, |n| n + 1)
+    }
+
+    pub fn section_of(&self, goal: usize) -> usize {
+        self.sections.get(goal).copied().unwrap_or(0)
+    }
+
+    /// Im Gefecht von der Gegenseite blicken die Posten dorthin, woher die Menschen kommen.
+    fn turn_guards(&mut self) {
+        let n = self.spawns.len().max(1) as f32;
+        let start = (self.spawns.iter().map(|s| s.x).sum::<f32>() / n, self.spawns.iter().map(|s| s.z).sum::<f32>() / n);
         for g in &mut self.guards {
-            let (x, z) = if g.stage == 0 { start } else { (self.objectives[g.stage - 1].x, self.objectives[g.stage - 1].z) };
+            let (x, z) = self.objectives.get(g.stage + 1).map_or(start, |o| (o.x, o.z));
             g.yaw = (g.x - x).atan2(g.z - z);
+        }
+    }
+
+    /// Feste Geschütze an einem Ziel gehören dem, der es hält. Was auf See liegt, gehört immer der ersten
+    /// Startseite. Gegenstück: `_hand_out_vehicles` in client/scripts/level_data.gd
+    fn hand_out_vehicles(&mut self) {
+        for v in &mut self.vehicles {
+            if self.decks.iter().any(|d| d.hull && d.contains(v.x, v.z, 0.0)) || v.kind == crate::sim::vehicles::KIND_CRUISER {
+                v.defender = self.mode == Mode::Defend;
+            } else if matches!(v.kind, crate::sim::vehicles::KIND_CANNON | crate::sim::vehicles::KIND_AA | crate::sim::vehicles::KIND_MG) {
+                v.defender = false;
+                let far = |k: &usize| (self.objectives[*k].x - v.x).hypot(self.objectives[*k].z - v.z);
+                v.holder = (0..self.objectives.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
+            } else if v.needs.is_some() {
+                v.defender = false;
+            }
         }
     }
 
@@ -1271,23 +1314,25 @@ mod tests {
     }
 
     #[test]
-    fn the_other_direction_swaps_the_start_and_the_order() {
+    fn the_other_direction_swaps_the_start_and_the_attacker() {
         for (k, m) in MAPS.iter().enumerate() {
             let (there, back) = (Level::load(k, false), Level::load(k, true));
             let names = |l: &Level| l.objectives.iter().map(|o| o.name.clone()).collect::<Vec<_>>();
-            let mut order = names(&back);
-            order.reverse();
-            assert_eq!(names(&there), order);
+            assert_eq!(names(&there), names(&back));
             assert_eq!(there.hash, back.hash);
+            assert!(matches!((there.mode, back.mode), (Mode::Attack, Mode::Defend) | (Mode::Battle, Mode::Battle)), "{}", m.id);
             // Silo und Stadt sind kompakte Infanteriemaps ohne Fahrzeuge, höchstens mit festen MGs.
             let compact = there.vehicles.iter().all(|v| v.kind == crate::sim::vehicles::KIND_MG);
             let (start_gap, reserve_gap) = if compact { (28.0, 12.0) } else { (70.0, 40.0) };
             for l in [&there, &back] {
-                let gap = |x: f32, z: f32| l.spawns.iter().filter(|s| s.stage == 0).map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
+                let gap = |base: &[Spot], x: f32, z: f32| base.iter().map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
                 // Wer auf Schiffen beginnt, findet die Panzer erst an Land.
-                let at_sea = l.spawns.iter().filter(|s| s.stage == 0).all(|s| l.decks.iter().any(|d| d.hull && d.contains(s.x, s.z, 0.0)));
-                assert!(l.objectives.iter().all(|o| gap(o.x, o.z) > start_gap), "{}: Start zu nah an einem Ziel", m.id);
-                assert!(compact || at_sea || l.vehicles.iter().any(|v| v.kind == 1 && !v.defender && gap(v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
+                let at_sea = |base: &[Spot]| base.iter().all(|s| l.decks.iter().any(|d| d.hull && d.contains(s.x, s.z, 0.0)));
+                for (base, bots) in [(&l.spawns, false), (&l.bot_base, true)] {
+                    assert!(l.objectives.iter().all(|o| gap(base, o.x, o.z) > start_gap), "{}: Start zu nah an einem Ziel", m.id);
+                    assert!(compact || at_sea(base) || bots && l.mode == Mode::Attack
+                        || l.vehicles.iter().any(|v| v.kind == 1 && v.defender == bots && gap(base, v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
+                }
                 for g in &l.guards {
                     let o = &l.objectives[g.stage];
                     assert!((g.x - o.x).hypot(g.z - o.z) < 95.0, "{}: Posten am falschen Ziel", m.id);
@@ -1319,7 +1364,7 @@ mod tests {
     #[test]
     fn level_parses_and_is_playable() {
         for (m, l) in both_directions() {
-            for s in l.spawns.iter().chain(&l.bot_spawns).chain(&l.guards) {
+            for s in l.spawns.iter().chain(&l.bot_base).chain(&l.bot_spawns).chain(&l.guards) {
                 assert!(!l.overlaps_block(s.x, s.z, BODY_HALF), "{}: Punkt in Quader: {} {}", m.id, s.x, s.z);
                 assert!(!l.too_deep(s.x, s.z), "{}: Punkt im Wasser: {} {}", m.id, s.x, s.z);
             }
@@ -1584,7 +1629,7 @@ mod tests {
     fn low_boxes_can_be_vaulted_but_not_walked_through() {
         let row = format!("r{}\n", " 40".repeat(21));
         let text = format!(
-            "bounds -20 20 -20 20\ngrid -20 -20 2 21 21\n{}box 0 -5 4 0.5 0.875 3\nbox 8 -5 4 0.5 2 1\nobj 0 0 -15 5 Ziel\nspawn 0 0 10 0\nbotspawn 0 0 -18\nguard 0 0 -15\n",
+            "bounds -20 20 -20 20\ngrid -20 -20 2 21 21\n{}box 0 -5 4 0.5 0.875 3\nbox 8 -5 4 0.5 2 1\nobj 0 0 -15 5 Ziel\nspawn 0 0 10 0\nbotspawn 0 0 -18\nguard 0 0 -15\nrev spawn 0 0 -18 0\n",
             row.repeat(21)
         );
         let l = Level::parse(&text, false).unwrap();

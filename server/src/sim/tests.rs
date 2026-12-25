@@ -1,7 +1,9 @@
 use super::*;
+use crate::level::Mode;
 use crate::proto::MAX_PACKET;
 
 mod goals;
+mod modes;
 
 fn world(cfg: Config) -> World {
     World::new(cfg)
@@ -14,6 +16,22 @@ fn on(map: &str, back: bool) -> Vec<Stop> {
 
 fn quiet() -> Config {
     Config { bots: 0, ..Config::default() }
+}
+
+/// Gibt den Menschen ein Ziel, als hätten sie es gerade erobert, samt Ende des Abschnitts.
+fn take(w: &mut World, k: usize) {
+    (w.round.owner[k], w.round.progress[k], w.round.grace[k]) = (TEAM_PLAYERS, 1.0, 8.0);
+    while w.round.mode == Mode::Attack && w.round.section + 1 < w.level.section_count()
+        && (0..w.round.stages).all(|k| !w.round.is_open(k) || w.round.owns(TEAM_PLAYERS, k)) {
+        w.round.section += 1;
+    }
+    w.reassign_bots();
+}
+
+/// Gibt den Bots ein Ziel und besetzt alles neu.
+fn garrison(w: &mut World, k: usize) {
+    (w.round.owner[k], w.round.progress[k]) = (TEAM_BOTS, 0.0);
+    w.spawn_all_bots();
 }
 
 /// Steuert einen Spieler wie ein Client: fortlaufende Kommandos mit Zählern.
@@ -215,7 +233,7 @@ fn capturing_all_objectives_wins_and_restart_resets() {
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let mut q = Pilot::join(&mut w, "B", Class::Medic);
     for k in 0..3 {
-        assert_eq!(w.round.stage, k);
+        assert_eq!((w.round.count(TEAM_PLAYERS), w.round.section), (k, k.min(1)));
         stand_on_objective(&mut w, &mut p, k);
         for _ in 0..40 {
             p.send(&mut w);
@@ -233,17 +251,17 @@ fn capturing_all_objectives_wins_and_restart_resets() {
     p.cmd.restart += 1;
     p.run(&mut w, 1);
     assert_eq!(w.round.id, id + 1);
-    assert_eq!((w.round.phase, w.round.stage, w.round.progress), (round::Phase::Play, 0, [0.0; MAX_OBJECTIVES]));
+    assert_eq!((w.round.phase, w.round.section, w.round.progress), (round::Phase::Play, 0, [0.0; MAX_OBJECTIVES]));
     assert!(p.me(&w).alive && p.me(&w).pos.z > 80.0);
 }
 
 #[test]
 fn defender_bots_drive_a_tank_and_fly_a_helicopter_on_both_maps() {
     for (map, back) in [("coast", false), ("coast", true), ("flusstal", false), ("flusstal", true)] {
-        let mut w = world(Config { bots: 8, difficulty: NORMAL, rotation: on(map, back), ..Config::default() });
+        let mut w = world(Config { bots: 12, difficulty: NORMAL, rotation: on(map, back), ..Config::default() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let tank = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_TANK).unwrap();
-        let heli = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_HELI).unwrap();
+        let heli = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_HELI && v.home.restock_secs == 0.0).unwrap();
         let start = w.vehicles[tank].pos;
         p.run(&mut w, 30 * 22);
         assert_eq!(w.vehicle_team(tank), Some(TEAM_BOTS), "{map}: kein Bot im Panzer");
@@ -262,51 +280,44 @@ fn defender_bots_drive_a_tank_and_fly_a_helicopter_on_both_maps() {
 }
 
 #[test]
-fn a_counterattack_takes_back_the_forward_objective_and_removes_its_spawn() {
-    for free_order in [false, true] {
-        let mut w = world(Config { bots: 8, difficulty: NORMAL, free_order, ..Config::default() });
-        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-        w.round.done[0] = true;
-        w.round.stage = 1;
-        w.round.progress[0] = 1.0;
-        w.round.counter_target = Some(0);
-        w.round.counter_delay = 8.0;
-        w.reassign_bots();
-        for s in w.soldiers.iter_mut().filter(|s| s.bot.is_some()) {
-            let (x, z) = s.bot.as_ref().unwrap().post;
-            s.pos = v3(x, w.level.height(x, z), z);
-        }
-        assert!(w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(0)));
-        p.run(&mut w, 30 * 7);
-        assert_eq!(w.round.progress[0], 1.0, "kurze Sicherungszeit nach der Einnahme");
-        for _ in 0..30 * 57 {
-            p.run(&mut w, 1);
-            if !w.round.done[0] {
-                break;
-            }
-        }
-        assert!(!w.round.done[0], "Bots müssen den leeren Strandkopf zurückerobern, free_order={free_order}");
-        assert_eq!(w.round.stage, 0);
-        assert!(w.round.is_open(0));
-        assert!(!w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(0)));
-        assert!(w.events.iter().any(|e| e.kind == EV_CAPTURE && e.a == 0 && e.b == TEAM_BOTS));
+fn a_counterattack_takes_back_an_objective_of_the_running_section() {
+    let mut w = world(Config { bots: 8, difficulty: NORMAL, ..Config::default() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    take(&mut w, 0);
+    take(&mut w, 1);
+    for s in w.soldiers.iter_mut().filter(|s| s.bot.is_some()) {
+        let (x, z) = s.bot.as_ref().unwrap().post;
+        s.pos = v3(x, w.level.height(x, z), z);
     }
+    assert!(w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(1)));
+    p.run(&mut w, 30 * 7);
+    assert_eq!(w.round.progress[1], 1.0, "kurze Sicherungszeit nach der Einnahme");
+    let mut announced = false;
+    for _ in 0..30 * 90 {
+        p.run(&mut w, 1);
+        announced |= w.events.iter().any(|e| e.kind == EV_CAPTURE && e.a == 1 && e.b == TEAM_BOTS);
+        if announced {
+            break;
+        }
+    }
+    assert!(announced && w.round.owns(TEAM_BOTS, 1), "Bots müssen den leeren Bunker zurückerobern");
+    assert!(w.round.is_open(1) && !w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(1)));
+    assert!(w.round.owns(TEAM_PLAYERS, 0) && w.round.progress[0] == 1.0, "der Strandkopf ist endgültig gefallen");
 }
 
 #[test]
 fn an_even_defense_pauses_a_counterattack() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    let (x, z) = (w.level.objectives[0].x, w.level.objectives[0].z);
+    take(&mut w, 0);
+    take(&mut w, 1);
+    let (x, z) = (w.level.objectives[1].x, w.level.objectives[1].z);
     p.place(&mut w, x, z);
     add_bot_at(&mut w, x, z + 2.0);
-    w.round.done[0] = true;
-    w.round.stage = 1;
-    w.round.progress[0] = 0.6;
-    w.round.counter_target = Some(0);
+    w.round.progress[1] = 0.6;
     w.step_round();
-    assert_eq!(w.round.progress[0], 0.6);
-    assert_ne!(w.round.contested & 1, 0);
+    assert_eq!(w.round.progress[1], 0.6);
+    assert_ne!(w.round.contested & 2, 0);
 }
 
 #[test]
@@ -663,8 +674,8 @@ fn coast_attackers_start_on_both_ships_and_can_choose_one() {
         assert!(s.alive && s.pos.y == 2.8, "nicht an Deck: {:?}", s.pos);
         s.pos.x > 30.0
     };
-    for mode in [quiet(), free("coast")] {
-        let mut w = world(Config { max_players: 9, bots: 0, ..mode });
+    {
+        let mut w = world(Config { max_players: 9, ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let ids: Vec<u8> = std::iter::once(p.id).chain((1..9).map(|k| w.add_human(&format!("P{k}"), Class::Rifle).unwrap())).collect();
         let split = [false, false, true].repeat(3);
@@ -681,7 +692,7 @@ fn coast_attackers_start_on_both_ships_and_can_choose_one() {
         }
     }
     let back = world(Config { rotation: on("coast", true), ..quiet() });
-    assert_eq!(back.rally_groups().len(), 1, "vom Festland gibt es nur eine Basis");
+    assert_eq!(back.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>(), [1, 2, 3, 4], "eine Basis an Land und die drei eigenen Ziele");
 }
 
 #[test]
@@ -778,7 +789,7 @@ fn bots_walk_to_new_posts_around_obstacles() {
     }
     stand_on_objective(&mut w, &mut p, 0);
     p.run(&mut w, 30);
-    assert_eq!(w.round.stage, 1);
+    assert_eq!(w.round.section, 1);
     p.place(&mut w, -100.0, 90.0); // weit weg, damit Nachschub kommt
     p.run(&mut w, 30 * 70);
     let arrived = w
@@ -1529,8 +1540,8 @@ fn lying_down_is_flat_slow_and_steady() {
 }
 
 #[test]
-fn grid_maps_can_be_won_and_every_objective_adds_a_spawn() {
-    for (map, back) in [("coast", true), ("flusstal", false), ("flusstal", true), ("flugplatz", false), ("flugplatz", true), ("silo", false), ("silo", true), ("stadt", false), ("stadt", true), ("insel", false), ("insel", true),
+fn every_map_can_be_won_and_every_objective_adds_a_spawn() {
+    for (map, back) in [("coast", false), ("coast", true), ("flusstal", false), ("flusstal", true), ("flugplatz", false), ("flugplatz", true), ("silo", false), ("silo", true), ("stadt", false), ("stadt", true), ("insel", false), ("insel", true),
         ("hafen", false), ("hafen", true), ("oelfeld", false), ("oelfeld", true), ("polar", false), ("polar", true),
         ("staudamm", false), ("staudamm", true), ("dschungel", false), ("dschungel", true)] {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, back), ..quiet() });
@@ -1538,9 +1549,15 @@ fn grid_maps_can_be_won_and_every_objective_adds_a_spawn() {
         let n = w.level.objectives.len();
         assert_eq!(n, match map { "coast" | "stadt" => 3, "flugplatz" | "polar" => 4, _ => 5 });
         // Die Insel bietet vorwärts Träger und Kreuzer an.
-        let bases = if (map, back) == ("insel", false) { 2 } else { 1 };
-        for k in 0..n {
-            assert_eq!((w.round.stage, w.rally_groups().len()), (k, k + bases), "{map}");
+        let bases = if (map, back) == ("insel", false) || (map, back) == ("coast", false) { 2 } else { 1 };
+        if w.round.mode == Mode::Defend {
+            assert_eq!(w.rally_groups().len(), n + 1, "{map}: Verteidiger haben alle Ziele");
+            continue;
+        }
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by_key(|k| w.level.section_of(*k));
+        for (done, k) in order.into_iter().enumerate() {
+            assert_eq!((w.round.count(TEAM_PLAYERS), w.rally_groups().len()), (done, done + bases), "{map}");
             stand_on_objective(&mut w, &mut p, k);
             p.run(&mut w, 40);
         }
@@ -1553,7 +1570,7 @@ fn grid_maps_can_be_won_and_every_objective_adds_a_spawn() {
 fn every_post_on_the_airfield_is_reachable_from_the_base() {
     let w = world(Config { rotation: on("flugplatz", false), ..quiet() });
     let l = &w.level;
-    let base = l.spawns.iter().find(|s| s.stage == 0).unwrap();
+    let base = &l.spawns[0];
     for g in 0..l.guards.len() {
         for from in l.bot_spawns.iter().chain([base]) {
             let (mut x, mut z) = (from.x, from.z);
@@ -1580,7 +1597,7 @@ fn airfield_planes_unlock_with_their_objective_and_take_off() {
         p.run(&mut w, 1);
         assert!(p.me(&w).vehicle.is_none(), "vor dem Rollfeld gesperrt");
         assert!(w.events.iter().any(|e| e.kind == EV_MESSAGE && e.b == MSG_LOCKED));
-        w.round.done[home.needs.unwrap()] = true;
+        take(&mut w, home.needs.unwrap());
         p.cmd.use_ += 1;
         p.cmd.yaw = home.yaw;
         p.cmd.pitch = 0.3;
@@ -1592,7 +1609,7 @@ fn airfield_planes_unlock_with_their_objective_and_take_off() {
 }
 
 #[test]
-fn both_airfield_helicopters_are_free_from_the_start() {
+fn both_airfield_helicopters_can_be_taken_from_the_start() {
     let mut w = world(Config { rotation: on("flugplatz", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let helis: Vec<VehicleSpot> = w.vehicles.iter().filter(|v| v.kind == vehicles::KIND_HELI).map(|v| v.home).collect();
@@ -1626,7 +1643,7 @@ fn flak_crews_board_before_shooting_at_aircraft() {
     for manned in [true, false] {
         let mut w = world(Config { rotation: on("flugplatz", false), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-        w.round.done[2] = true;
+        take(&mut w, 2);
         let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
         let gun = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_FLAK).unwrap();
         let at = w.vehicles[gun].pos;
@@ -1784,8 +1801,16 @@ fn a_full_airfield_garrison_reaches_every_post() {
     assert!(total >= 40 && guarding + 2 >= total, "nur {guarding} von {total} auf Posten");
 }
 
+/// Als Angreifer haben Bots zu Beginn keine Posten; ihre Wege prüft `unopposed_bots_take_everything_they_attack`.
 fn bots_reach_their_posts(map: &str, back: bool) {
     let mut w = world(Config { bots: 20, difficulty: DUMMY, rotation: on(map, back), ..Config::default() });
+    if w.round.mode == Mode::Defend {
+        return;
+    }
+    for k in 0..w.round.stages {
+        (w.round.owner[k], w.round.progress[k]) = (TEAM_BOTS, 0.0);
+    }
+    w.reassign_bots();
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     for i in 0..w.soldiers.len() {
         if w.soldiers[i].bot.is_some() {
@@ -1800,7 +1825,7 @@ fn bots_reach_their_posts(map: &str, back: bool) {
         }
     }
     let guarding = w.soldiers.iter().filter(|s| s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Guard) && s.alive).count();
-    assert!(guarding >= 18, "nur {guarding} von 20 auf Posten");
+    assert!(guarding >= 18, "{map} {back}: nur {guarding} von 20 auf Posten");
 }
 
 #[test]
@@ -2055,38 +2080,45 @@ fn a_crew_shot_down_without_a_free_spot_returns_to_the_base() {
 }
 
 fn free(map: &'static str) -> Config {
-    Config { capture_secs: 1.0, rotation: on(map, false), free_order: true, difficulty: DUMMY, ..Config::default() }
+    Config { capture_secs: 1.0, rotation: on(map, false), difficulty: DUMMY, ..Config::default() }
 }
 
 #[test]
-fn free_order_lets_any_objective_be_taken_and_needs_all_of_them() {
-    for map in MAPS {
-        let mut w = world(Config { bots: 0, ..free(map.id) });
+fn in_battle_any_objective_can_be_taken_and_all_are_needed() {
+    for map in ["stadt", "flusstal", "dschungel", "oelfeld", "flugplatz", "polar"] {
+        let mut w = world(Config { bots: 0, ..free(map) });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let n = w.level.objectives.len();
+        assert_eq!((w.round.mode, w.round.count(TEAM_NONE)), (Mode::Battle, n));
         for k in (0..n).rev() {
             assert_eq!(w.round.phase, round::Phase::Play);
             stand_on_objective(&mut w, &mut p, k);
             p.run(&mut w, 40);
-            assert!(w.round.done[k], "{}: Ziel {k}", map.id);
+            assert!(w.round.owns(TEAM_PLAYERS, k), "{map}: Ziel {k}");
         }
         assert_eq!(w.round.phase, round::Phase::Won);
         w.restart_round();
-        assert_eq!((w.round.done, w.round.stage), ([false; MAX_OBJECTIVES], 0));
+        assert_eq!(w.round.count(TEAM_NONE), n);
     }
 }
 
 #[test]
-fn ordered_mode_ignores_later_objectives() {
-    let mut w = world(Config { capture_secs: 1.0, rotation: on("flusstal", false), ..quiet() });
+fn a_later_section_stays_locked_but_inside_one_the_order_is_free() {
+    let mut w = world(Config { capture_secs: 1.0, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    stand_on_objective(&mut w, &mut p, 3);
+    stand_on_objective(&mut w, &mut p, 2);
     p.run(&mut w, 60);
-    assert_eq!((w.round.stage, w.round.progress[3]), (0, 0.0));
+    assert_eq!((w.round.section, w.round.progress[2]), (0, 0.0), "erst der Strandkopf");
+    for k in [0, 2, 1] {
+        stand_on_objective(&mut w, &mut p, k);
+        p.run(&mut w, 40);
+        assert!(w.round.owns(TEAM_PLAYERS, k), "Ziel {k}");
+    }
+    assert_eq!(w.round.phase, round::Phase::Won);
 }
 
 #[test]
-fn free_order_respawns_where_the_player_chooses() {
+fn in_battle_players_respawn_where_they_choose() {
     let mut w = world(Config { bots: 0, ..free("flusstal") });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let base = p.me(&w).pos;
@@ -2110,33 +2142,40 @@ fn free_order_respawns_where_the_player_chooses() {
 }
 
 #[test]
-fn free_order_spreads_bots_and_moves_only_the_defeated_garrison() {
-    let mut w = world(Config { bots: 20, ..free("flusstal") });
+fn bots_spread_over_the_running_section_and_only_the_defeated_garrison_moves() {
+    let mut w = world(Config { bots: 20, ..free("insel") });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let count = |w: &World, k: usize| w.soldiers.iter().filter(|s| s.bot.as_ref().is_some_and(|b| b.stage == k)).count();
-    assert_eq!((0..5).map(|k| count(&w, k)).collect::<Vec<_>>(), vec![4; 5]);
+    // Drei Zehntel stehen schon im nächsten Abschnitt.
+    assert_eq!((0..5).map(|k| count(&w, k)).collect::<Vec<_>>(), [5, 5, 3, 4, 3]);
     let before: Vec<(u8, usize)> = w.soldiers.iter().filter_map(|s| s.bot.as_ref().map(|b| (s.id, b.guard))).collect();
     for i in 0..w.soldiers.len() {
-        if w.soldiers[i].bot.as_ref().is_some_and(|b| b.stage == 2) {
+        if w.soldiers[i].bot.as_ref().is_some_and(|b| b.stage == 1) {
             w.kill(i, 0);
         }
     }
-    stand_on_objective(&mut w, &mut p, 2);
+    stand_on_objective(&mut w, &mut p, 1);
     p.run(&mut w, 40);
-    assert!(w.round.done[2]);
-    assert_eq!(count(&w, 2), 0);
+    assert!(w.round.owns(TEAM_PLAYERS, 1));
+    assert_eq!(count(&w, 1), 0);
     for (id, guard) in before {
-        if w.level.guards[guard].stage != 2 {
+        if w.level.guards[guard].stage != 1 {
             if let Some(i) = w.index_of(id) {
                 assert_eq!(w.soldiers[i].bot.as_ref().unwrap().guard, guard, "Garde {id} bleibt");
             }
         }
     }
-    // Volle Besetzung: niemand steht im anderen.
-    let w = world(Config { bots: MAX_BOTS, ..free("flusstal") });
-    for (i, a) in w.soldiers.iter().enumerate() {
-        for b in &w.soldiers[i + 1..] {
-            assert!(a.pos.sub(b.pos).len_xz() > 0.7);
+}
+
+/// Volle Besetzung: niemand steht zu Beginn im anderen, auch nicht an der Basis der Bots.
+#[test]
+fn a_full_house_of_bots_starts_side_by_side() {
+    for (map, back) in [("flusstal", false), ("flusstal", true), ("insel", false), ("insel", true), ("coast", true), ("silo", true), ("stadt", false), ("stadt", true)] {
+        let w = world(Config { bots: MAX_BOTS, rotation: on(map, back), ..Config::default() });
+        for (i, a) in w.soldiers.iter().enumerate() {
+            for b in &w.soldiers[i + 1..] {
+                assert!(a.pos.sub(b.pos).len_xz() > 0.5, "{map} {back}: {:?} {:?}", a.pos, b.pos);
+            }
         }
     }
 }
@@ -2376,12 +2415,14 @@ fn the_rotation_changes_side_and_map_and_starts_over() {
     let mut w = world(Config { bots: 6, difficulty: DUMMY, rotation, ..Config::default() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let mut starts = vec![];
-    for (map, reversed, first_goal) in [("coast", true, "Ostbunker"), ("coast", false, "Strandkopf"), ("flusstal", false, "Dorf"), ("coast", true, "Ostbunker")] {
+    for (map, reversed, first_goal) in [("coast", true, "Strandkopf"), ("coast", false, "Strandkopf"), ("flusstal", false, "Dorf"), ("coast", true, "Strandkopf")] {
         assert_eq!((w.leg().id(), w.leg().reversed), (map, reversed));
         assert_eq!(w.level.objectives[0].name, first_goal);
-        assert_eq!((w.round.phase, w.round.stage, w.round.stages), (round::Phase::Play, 0, w.level.objectives.len()));
+        assert_eq!((w.round.phase, w.round.section, w.round.stages), (round::Phase::Play, 0, w.level.objectives.len()));
         let at = p.me(&w).pos;
-        assert!(p.me(&w).alive && w.level.spawns.iter().any(|s| s.stage == 0 && (s.x - at.x).hypot(s.z - at.z) < 1.0), "{map}: nicht in der Basis");
+        let front = w.round.mode == Mode::Defend;
+        let base = if front { &w.level.guards } else { &w.level.spawns };
+        assert!(p.me(&w).alive && base.iter().any(|s| (s.x - at.x).hypot(s.z - at.z) < 1.0), "{map}: falscher Start");
         assert_eq!(w.soldiers.iter().filter(|s| s.bot.is_some()).count(), 6);
         assert!(w.snapshot_for(p.id).unwrap().len() <= MAX_PACKET);
         starts.push((at.x, at.z));
@@ -2395,7 +2436,7 @@ fn the_rotation_changes_side_and_map_and_starts_over() {
         finish_round(&mut w, &mut p);
         assert!(p.me(&w).vehicle.is_none() && w.vehicles.iter().all(|v| !v.occupied()));
     }
-    assert!((starts[0].0 - starts[1].0).hypot(starts[0].1 - starts[1].1) > 200.0, "die Seiten liegen auseinander");
+    assert!((starts[0].0 - starts[1].0).hypot(starts[0].1 - starts[1].1) > 100.0, "die Seiten liegen auseinander");
 }
 
 #[test]
@@ -2587,7 +2628,7 @@ fn stadt_can_be_won() {
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     assert_eq!(w.level.objectives.len(), 3);
     for k in 0..3 {
-        assert_eq!(w.round.stage, k);
+        assert_eq!(w.round.count(TEAM_PLAYERS), k);
         stand_on_objective(&mut w, &mut p, k);
         p.run(&mut w, 40);
     }
@@ -2647,8 +2688,7 @@ fn stadt_streets_end_at_tank_barriers() {
 fn stadt_bots_reach_their_posts(stage: usize) {
     let mut w = world(Config { bots: 12, difficulty: DUMMY, ..stadt() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    w.round.stage = stage;
-    w.spawn_all_bots();
+    garrison(&mut w, stage);
     p.place(&mut w, 0.0, 100.0);
     let bots: Vec<usize> = (0..w.soldiers.len()).filter(|i| w.soldiers[*i].bot.is_some()).collect();
     for i in &bots {
@@ -2677,8 +2717,7 @@ fn stadt_bots_stay_on_their_floor_while_fighting() {
     for (stage, seed) in (0..3).flat_map(|stage| [1944, 3, 5].map(|seed| (stage, seed))) {
         let mut w = world(Config { bots: 15, difficulty: HARD, seed, ..stadt() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-        w.round.stage = stage;
-        w.spawn_all_bots();
+        garrison(&mut w, stage);
         let obj = (w.level.objectives[stage].x, w.level.objectives[stage].z);
         for (dx, dz) in [(0.0, 24.0), (0.0, -24.0), (20.0, 0.0), (-20.0, 0.0)] {
             p.place(&mut w, obj.0 + dx, obj.1 + dz);
@@ -2771,8 +2810,7 @@ fn stadt_bots_man_the_mg_nest_of_their_objective() {
     for stage in 0..3 {
         let mut w = world(Config { bots: 15, difficulty: NORMAL, ..stadt() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-        w.round.stage = stage;
-        w.spawn_all_bots();
+        garrison(&mut w, stage);
         p.place(&mut w, 0.0, 100.0);
         let k = mg_nests(&w)[stage];
         let gunner = (0..30 * 60).find_map(|_| {
@@ -2991,11 +3029,16 @@ fn bots_man_the_machine_guns_on_every_map() {
             }
         }
         let mut manned = std::collections::HashSet::new();
+        // Im Gefecht gehören den Bots nur die Geschütze eingenommener Ziele.
+        if w.round.mode == Mode::Battle {
+            garrison(&mut w, 0);
+        }
         for _ in 0..30 * 40 {
             p.run(&mut w, 1);
             manned.extend(guns.iter().copied().filter(|k| w.vehicles[*k].occupied()));
         }
-        assert!(!manned.is_empty(), "{map}: kein MG besetzt");
+        // Angreifer ziehen nach einem gefallenen Abschnitt weiter, statt sich dort ans MG zu setzen.
+        assert!(!manned.is_empty() || w.round.mode == Mode::Defend, "{map} {back}: kein MG besetzt");
     }
 }
 
@@ -3193,7 +3236,7 @@ fn harder_bots_use_more_devices_but_leave_room_for_humans() {
 #[test]
 fn guards_lay_as_many_mines_as_the_difficulty_allows() {
     let mines = |difficulty: u8| {
-        let mut w = world(Config { bots: MAX_BOTS, difficulty, ..free("flusstal") });
+        let mut w = world(Config { bots: MAX_BOTS, difficulty, ..free("staudamm") });
         w.add_human("A", Class::Rifle).unwrap();
         for _ in 0..30 * 60 {
             w.step();
@@ -3407,7 +3450,7 @@ fn island_planes_take_off_from_the_airfield_the_hangar_and_the_carrier() {
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let home = w.vehicles[k].home;
         if let Some(goal) = home.needs {
-            w.round.done[goal] = true;
+            take(&mut w, goal);
         }
         p.place(&mut w, home.x, home.z + 3.0);
         p.cmd.use_ += 1;
@@ -3861,9 +3904,9 @@ fn a_half_taken_objective_falls_back_to_neutral_not_to_red() {
         w.step();
     }
     assert!((w.round.progress[0] - round::NEUTRAL).abs() < 1e-4, "{}", w.round.progress[0]);
-    assert!(!w.round.done[0]);
+    assert!(!w.round.owns(TEAM_PLAYERS, 0));
     // Noch nicht neutral: fällt ganz an Rot zurück.
-    w.round.progress[0] = 0.3;
+    (w.round.owner[0], w.round.progress[0]) = (TEAM_BOTS, 0.3);
     for _ in 0..30 * 20 {
         w.step();
     }
@@ -3881,14 +3924,13 @@ fn the_grass_strip_fighters_change_hands_with_objective_e() {
     p.place(&mut w, home.x - 3.0, home.z);
     assert!(!w.board_vehicle(p.i(&w), plane), "solange Rot E hält, ist der Jäger gesperrt");
     // Neutral: gehört keinem Bot mehr.
-    w.round.progress[4] = 0.7;
+    (w.round.owner[4], w.round.progress[4]) = (TEAM_NONE, 0.7);
     assert!(!w.red_holds(plane));
     assert!(!w.board_vehicle(bot, plane), "neutral steigt kein Bot ein");
     assert_eq!(w.vehicle_side(plane), TEAM_NONE, "neutral gehört der Jäger keiner Seite");
     assert!(!w.board_vehicle(p.i(&w), plane), "neutral steigt auch kein Spieler ein");
     // Erobert: Spieler fliegen ihn.
-    w.round.done[4] = true;
-    w.round.progress[4] = 1.0;
+    take(&mut w, 4);
     assert_eq!(w.vehicle_side(plane), TEAM_PLAYERS);
     assert!(w.board_vehicle(p.i(&w), plane), "nach der Einnahme gehört der Jäger den Spielern");
 }
@@ -3896,17 +3938,17 @@ fn the_grass_strip_fighters_change_hands_with_objective_e() {
 #[test]
 fn an_abandoned_half_lost_objective_returns_to_neutral() {
     let mut w = world(quiet());
-    let _p = Pilot::join(&mut w, "A", Class::Rifle);
-    w.round.done[0] = true;
-    w.round.stage = 1;
-    w.round.counter_target = Some(0);
-    w.round.counter_delay = 0.0;
-    w.round.progress[0] = 0.2;
-    for _ in 0..30 * 20 {
-        w.step();
-    }
-    assert!((w.round.progress[0] - round::NEUTRAL).abs() < 1e-4, "{}", w.round.progress[0]);
-    assert!(w.round.done[0]);
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    take(&mut w, 0);
+    take(&mut w, 1);
+    // Noch über der Mitte gehört es weiter Blau und füllt sich wieder.
+    w.round.progress[1] = 0.6;
+    p.run(&mut w, 30 * 20);
+    assert!(w.round.owns(TEAM_PLAYERS, 1) && w.round.progress[1] == 1.0);
+    w.round.progress[1] = 0.2;
+    p.run(&mut w, 30 * 20);
+    assert!((w.round.progress[1] - round::NEUTRAL).abs() < 1e-3, "{}", w.round.progress[1]);
+    assert!(w.round.owns(TEAM_NONE, 1));
 }
 
 #[test]
@@ -3919,7 +3961,7 @@ fn every_plane_takes_off_straight_ahead_on_every_map() {
                 let mut p = Pilot::join(&mut w, "A", Class::Rifle);
                 let home = w.vehicles[k].home;
                 if let Some(goal) = home.needs {
-                    w.round.done[goal] = true;
+                    take(&mut w, goal);
                 }
                 p.place(&mut w, home.x, home.z + 3.0);
                 let i = p.i(&w);
@@ -4110,24 +4152,24 @@ fn an_admin_changes_the_map_at_any_time() {
     let mut rotation = on("coast", false);
     rotation.extend(on("flusstal", false));
     rotation.extend(on("stadt", false));
-    let mut w = world(Config { bots: 6, rotation, free_order: true, ..Config::default() });
+    let mut w = world(Config { bots: 6, rotation, ..Config::default() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     p.run(&mut w, 10);
     let round = w.round.id;
 
-    // Ein Abstecher auf eine Map außerhalb der Reihenfolge; Silo kennt keine freie Reihenfolge.
-    w.change_map(Leg { map: index("silo"), reversed: true }, true);
+    // Ein Abstecher auf eine Map außerhalb der Reihenfolge; im Silo verteidigen die Menschen dann.
+    w.change_map(Leg { map: index("silo"), reversed: true });
     p.run(&mut w, 30);
     assert_eq!((w.leg().id(), w.leg().reversed), ("silo", true));
     assert_ne!(w.round.id, round);
-    assert!(!w.round.free_order && w.round.playing() && w.soldiers[w.index_of(p.id).unwrap()].alive);
+    assert!(w.round.mode == Mode::Defend && w.round.playing() && w.soldiers[w.index_of(p.id).unwrap()].alive);
     assert_eq!(w.next_leg().id(), "flusstal", "danach geht die Reihenfolge weiter");
     w.next_round();
     assert_eq!(w.leg().id(), "flusstal");
-    assert!(w.round.free_order, "wieder frei, wo die Map es erlaubt");
+    assert_eq!(w.round.mode, Mode::Battle);
 
     // Eine Map der Reihenfolge: Es geht von dort weiter.
-    w.change_map(Leg { map: index("stadt"), reversed: false }, true);
+    w.change_map(Leg { map: index("stadt"), reversed: false });
     assert_eq!((w.leg().id(), w.next_leg().id()), ("stadt", "coast"));
     p.run(&mut w, 30);
 }

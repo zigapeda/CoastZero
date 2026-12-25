@@ -95,7 +95,7 @@ function slope(x, z) {
 
 const lines = [
     '# Letztes Signal – erzeugt von tools/make_silo.mjs, nicht von Hand ändern.',
-    'modes ordered', 'defenders all', 'counterattacks off',
+    'defenders all',
     `climb ${climb}`,
     `bounds ${xmin} ${xmax} ${zmin} ${zmax}`,
     `grid ${xmin} ${zmin} ${cell} ${nx} ${nz}`,
@@ -215,6 +215,7 @@ const stages = [
     ['Bunkertor', bunkerX, 9, 9, 180, 0, [[48, 7], [56, 7], [48, 10], [56, 10]], [[38, 36], [34, 36]]],
     ['Leitstand', bunkerX, 54, 9, 180, 0, [[48, 56], [56, 56], [52, 51], [57, 51]], [[72, 61], [68, 61]]],
 ];
+lines.push('sections 1 2 3 4 5');
 stages.forEach(([name, x, z, r, spawnYaw, yaw, guards, reserve], k) => {
     lines.push(`obj ${k} ${x} ${z} ${r} ${name}`);
     if (spawnYaw !== null) lines.push(`spawn ${k} ${x} ${z} ${spawnYaw}`);

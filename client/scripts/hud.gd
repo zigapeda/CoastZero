@@ -173,9 +173,9 @@ func paint(c: Control) -> void:
 		_text(c, Vector2(mid.x, size.y * 0.42 + 36), line, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	if s.phase != 0:
 		c.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45))
-		var won: bool = s.phase == 1
-		_text(c, Vector2(mid.x, size.y * 0.17), "SIEG" if won else "NIEDERLAGE", 72, Color(0.6, 0.9, 1.0) if won else Color(1.0, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
-		_text(c, Vector2(mid.x, size.y * 0.17 + 44), "Alle Ziele sind genommen." if won else "Der Angriff ist gescheitert.", 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		var result: int = clampi(s.phase, 1, 3) - 1
+		_text(c, Vector2(mid.x, size.y * 0.17), ["SIEG", "NIEDERLAGE", "UNENTSCHIEDEN"][result], 72, [Color(0.6, 0.9, 1.0), Color(1.0, 0.45, 0.4), Color(1.0, 0.92, 0.6)][result], HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.17 + 44), _result_text(s), 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		_text(c, Vector2(mid.x, size.y * 0.17 + 84), "Als Nächstes: %s" % game.next_round_text(), 22, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 		_text(c, Vector2(mid.x, size.y * 0.17 + 114), "Enter – weiter (automatisch in %d s)" % s.restart_in, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		_scoreboard(c, Vector2(mid.x - BOARD_WIDTH / 2.0 + 16, size.y * 0.17 + 160))
@@ -183,6 +183,24 @@ func paint(c: Control) -> void:
 		_scoreboard(c, Vector2(mid.x - BOARD_WIDTH / 2.0 + 16, size.y * 0.25))
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.autopilot == null and not menu_open and s.phase == 0:
 		_text(c, Vector2(mid.x, size.y * 0.6), "Klicken, um zu steuern · Esc öffnet das Menü", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Warum die Runde so ausging.
+func _result_text(s: Dictionary) -> String:
+	var all := (1 << game.level.objectives.size()) - 1
+	var late: bool = s.time_left == 0
+	match game.level.mode:
+		LevelData.Mode.ATTACK:
+			return "Alle Ziele sind genommen." if s.phase == 1 else "Die Zeit ist um, der Angriff ist gescheitert." if late else "Der Nachschub ist aufgebraucht, der Angriff ist gescheitert."
+		LevelData.Mode.DEFEND:
+			return "Alle Stellungen sind gefallen." if s.phase == 2 else "Ihr habt bis zum Ende standgehalten." if late else "Der letzte Angreifer ist gefallen."
+	if s.phase == 3:
+		return "Keine Seite lag vorn."
+	if s.done == all or s.theirs == all:
+		return "Alle Ziele gehören %s." % ("euch" if s.phase == 1 else "dem Gegner")
+	var held := range(game.level.objectives.size()).filter(func(i: int) -> bool: return game.goal_owner(i) == 1).size()
+	var lost := range(game.level.objectives.size()).filter(func(i: int) -> bool: return game.goal_owner(i) == -1).size()
+	return "Die Zeit ist um: %d zu %d Ziele%s." % [held, lost, ", entschieden durch die längere Führung" if held == lost else ""]
 
 
 func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
@@ -244,24 +262,47 @@ func _objectives(c: Control, size: Vector2, s: Dictionary) -> void:
 		var attacked := game.goal_attacked(i)
 		# Blau gehört uns, Rot dem Gegner; noch gesperrte Ziele sind blasser.
 		var owner := game.goal_owner(i)
-		var color := Color(0.78, 0.78, 0.74) if owner == 0 else Color(0.55, 0.8, 1.0) if done else (Color(1.0, 0.55, 0.48) if active else Color(0.8, 0.55, 0.52))
+		var color := Color(0.78, 0.78, 0.74) if owner == 0 else Color(0.55, 0.8, 1.0) if done else Color(1.0, 0.55, 0.48)
+		if not active:
+			color = color.darkened(0.25)
 		_text(c, Vector2(x + w / 2.0, 22), "%s  %s" % [game.level.labels[i], game.level.objectives[i].name], 16, color, HORIZONTAL_ALIGNMENT_CENTER)
 		var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.012) if attacked else 1.0
 		# Leiste: Rot leert sich bis zur Mitte auf Grau, danach füllt sich Blau.
 		var p: float = s.progress[i]
 		c.draw_rect(Rect2(x, 30, w, 8), Color(0.5 * pulse, 0.5 * pulse, 0.48 * pulse))
 		if p < 0.5:
-			c.draw_rect(Rect2(x, 30, w * (1.0 - 2.0 * p), 8), Color(0.82 * pulse, 0.2 * pulse, 0.16 * pulse) if active or done else Color(0.5, 0.2, 0.18))
+			c.draw_rect(Rect2(x, 30, w * (1.0 - 2.0 * p), 8), Color(0.82 * pulse, 0.2 * pulse, 0.16 * pulse) if active else Color(0.5, 0.2, 0.18))
 		else:
-			c.draw_rect(Rect2(x, 30, w * (2.0 * p - 1.0), 8), Color(0.25, 0.55, 0.85))
+			c.draw_rect(Rect2(x, 30, w * (2.0 * p - 1.0), 8), Color(0.25, 0.55, 0.85) if active else Color(0.2, 0.36, 0.52))
 		if attacked:
 			_text(c, Vector2(x + w / 2.0, 54), "Gegner greift an", 14, Color(1.0, 0.4, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
-		elif active and s.contested & (1 << i):
+		elif active and game.goal_contested(i):
 			_text(c, Vector2(x + w / 2.0, 54), "umkämpft", 14, Color(1.0, 0.6, 0.3), HORIZONTAL_ALIGNMENT_CENTER)
+		elif s.phase == 0 and game.level.section_of(i) > int(s.section):
+			_text(c, Vector2(x + w / 2.0, 54), "noch gesperrt", 14, Color(0.7, 0.7, 0.7), HORIZONTAL_ALIGNMENT_CENTER)
 		x += w + 10
-	_text(c, Vector2(16, 26), "Nachschub %d" % s.tickets, 20)
-	_text(c, Vector2(size.x - 16, 26), "%d:%02d" % [s.time_left / 60, s.time_left % 60], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	_supply(c, s)
+	if s.overtime:
+		_text(c, Vector2(size.x - 16, 26), "Verlängerung", 20, Color(1.0, 0.6, 0.3), HORIZONTAL_ALIGNMENT_RIGHT)
+	else:
+		_text(c, Vector2(size.x - 16, 26), "%d:%02d" % [s.time_left / 60, s.time_left % 60], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(c, Vector2(size.x - 16, 50), "%d FPS" % Engine.get_frames_per_second(), 12, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## Links oben: der begrenzte Nachschub der Angreifer, im Gefecht der Zielstand.
+func _supply(c: Control, s: Dictionary) -> void:
+	var alarm := Color(1.0, 0.55, 0.45)
+	if game.limited_supply():
+		_text(c, Vector2(16, 26), "Nachschub %d" % s.tickets, 20, Color.WHITE if s.tickets > 0 else alarm)
+	elif game.last_wave():
+		_text(c, Vector2(16, 26), "Letzte Welle der Gegner!", 20, Color(1.0, 0.92, 0.6))
+	elif s.bot_tickets < Net.UNLIMITED:
+		_text(c, Vector2(16, 26), "Gegnerischer Nachschub %d" % s.bot_tickets, 20)
+	else:
+		var held := [0, 0, 0]
+		for i in game.level.objectives.size():
+			held[game.goal_owner(i) + 1] += 1
+		_text(c, Vector2(16, 26), "Ziele %d : %d" % [held[2], held[0]], 20)
 
 
 func _team(c: Control) -> void:
@@ -432,7 +473,8 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 ## Einstiegskarte: Verbündete, offene Ziele und wählbare Punkte.
 func _deploy(c: Control, size: Vector2, s: Dictionary, me: Dictionary) -> void:
 	for i in game.level.objectives.size():
-		if not game.goal_open(i):
+		# Eigene Ziele sind Einstiegspunkte, außer der Gegner steht gerade darin.
+		if not game.goal_open(i) or (game.goal_done(i) and not game.goal_contested(i)):
 			continue
 		var o: Dictionary = game.level.objectives[i]
 		var p := _screen(c, Vector3(o.x, 0, o.z))
@@ -495,7 +537,7 @@ func _redeploy_button(c: Control, size: Vector2, s: Dictionary) -> void:
 	c.draw_rect(rect, Color(0.2, 0.6, 0.28) if hover else Color(0.14, 0.45, 0.2) if on else Color(0.2, 0.2, 0.2, 0.8))
 	c.draw_rect(rect, Color(1, 1, 1, 0.9 if on else 0.25), false, 2.0)
 	_text(c, rect.get_center() + Vector2(0, 7), "Wiedereinstieg", 20, Color.WHITE if on else Color(0.6, 0.6, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
-	var note := "kostet 1 Nachschub" if s.tickets > 0 else "kein Nachschub mehr"
+	var note := "" if not game.limited_supply() else "kostet 1 Nachschub" if s.tickets > 0 else "kein Nachschub mehr"
 	if game.picked_class == game.me.cls:
 		note = "erst eine andere Klasse wählen"
 	_text(c, Vector2(rect.get_center().x, rect.end.y + 20), note, 14, Color(0.85, 0.85, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
@@ -581,7 +623,8 @@ func _markers(c: Control, size: Vector2) -> void:
 		if not e.alive:
 			_text(c, p + Vector2(0, 16), ("wiederbeleben" if game.me.cls == 2 else "am Boden") if e.down else "ausgefallen", 15 if e.down else 12, Color(0.5, 1.0, 0.6) if e.down and game.me.cls == 2 else Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
 	for i in game.level.objectives.size():
-		if game.goal_open(i) or game.goal_attacked(i):
+		# Eigene Ziele zählen nur, wo man sie verteidigen muss.
+		if game.goal_open(i) and (not game.goal_done(i) or game.goal_attacked(i) or game.level.mode == LevelData.Mode.DEFEND):
 			_goal_marker(c, size, i)
 
 
@@ -590,8 +633,8 @@ func _goal_marker(c: Control, size: Vector2, i: int) -> void:
 	var world := Vector3(o.x, game.level.height(o.x, o.z) + 7.0, o.z)
 	var p := _screen(c, world)
 	if p == Vector2.INF:
-		# Bei freier Reihenfolge wären es am Rand zu viele auf einmal.
-		if game.latest.free:
+		# Im Gefecht wären es am Rand zu viele auf einmal.
+		if game.level.mode == LevelData.Mode.BATTLE and not game.goal_attacked(i):
 			return
 		# Hinter der Kamera: am unteren Rand auf der richtigen Seite anzeigen.
 		var local := game.camera.global_transform.affine_inverse() * world
@@ -600,7 +643,7 @@ func _goal_marker(c: Control, size: Vector2, i: int) -> void:
 	if (game.scoped or game.ads_blend > 0.5) and p.distance_to(size * 0.5) < 70.0:
 		return
 	var meters := Vector2(o.x - game.camera.position.x, o.z - game.camera.position.z).length()
-	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 0), p + Vector2(0, 9), p + Vector2(-8, 0)]), Color(1.0, 0.3, 0.25) if game.goal_attacked(i) else Color(1.0, 0.85, 0.3, 0.9))
+	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 0), p + Vector2(0, 9), p + Vector2(-8, 0)]), Color(1.0, 0.3, 0.25) if game.goal_attacked(i) else Color(0.45, 0.75, 1.0, 0.9) if game.goal_done(i) else Color(1.0, 0.85, 0.3, 0.9))
 	_text(c, p + Vector2(0, 26), "%s · %d m" % [game.level.labels[i], meters], 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 
 

@@ -10,8 +10,8 @@ Coast Zero ist ein LAN-Koop-Egoshooter im Prototypstadium. Erkämpft euch als Te
 
 Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Archiv für macOS, Windows x64 oder Linux x64 herunter. Entpacke es vollständig und starte das Spiel. Alle verwenden dieselbe Version.
 
-- **Hosten.** Wähle im Hauptmenü Karten, Modus und Schwierigkeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt. Fragt die Windows-Firewall beim ersten Mal nach `cz-server.exe`, wähle **Zugriff zulassen**. Die Freigabe gilt auch nach Updates.
-- **Passwort und Verwaltung.** Das Serverpasswort beim Hosten ist freiwillig. Damit kommt nur herein, wer es kennt. Wer selbst hostet, ist immer und als Einziger Admin. Als Admin hast du im Spiel unter **Esc → Serververwaltung** Knöpfe zum Hinauswerfen und Sperren von Spielern, für Mapwechsel und Rundenneustart sowie für Zahl und Schwierigkeit der Bots. Bei einem Dedicated Server meldest du dich dort mit dessen Adminpasswort an. Hat er keins, fehlt die Verwaltung. Mit **Auf diesem Gerät merken** musst du ein Passwort je Server-IP nur einmal eingeben. Gespeichert wird nicht das Passwort, sondern ein daraus berechnetes Siegel nur für diesen Server; **Gemerkte Passwörter löschen** im Startmenü entfernt alle.
+- **Hosten.** Wähle im Hauptmenü Karten, Startseite, Schwierigkeit, Nachschub und Zeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt. Fragt die Windows-Firewall beim ersten Mal nach `cz-server.exe`, wähle **Zugriff zulassen**. Die Freigabe gilt auch nach Updates.
+- **Passwort und Verwaltung.** Das Serverpasswort beim Hosten ist freiwillig. Damit kommt nur herein, wer es kennt. Wer selbst hostet, ist immer und als Einziger Admin. Als Admin hast du im Spiel unter **Esc → Serververwaltung** Knöpfe zum Hinauswerfen und Sperren von Spielern, für Mapwechsel und Rundenneustart sowie für Zahl und Schwierigkeit der Bots; Nachschub und Zeit gelten ab der nächsten Runde. Bei einem Dedicated Server meldest du dich dort mit dessen Adminpasswort an. Hat er keins, fehlt die Verwaltung. Mit **Auf diesem Gerät merken** musst du ein Passwort je Server-IP nur einmal eingeben. Gespeichert wird nicht das Passwort, sondern ein daraus berechnetes Siegel nur für diesen Server; **Gemerkte Passwörter löschen** im Startmenü entfernt alle.
 - **Beitreten.** Wähle den Server in der LAN-Liste oder gib unter **Direkt beitreten** seine IP-Adresse oder seinen Hostnamen ein, zum Beispiel `192.168.1.20:47800`.
 
 Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü.
@@ -19,13 +19,23 @@ Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuer
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/menue.jpg" alt="Hauptmenü mit Serverliste und eigenem Spiel"><br><b>Hauptmenü</b><br>Server suchen, beitreten oder selbst hosten.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/verwaltung.jpg" alt="Serververwaltung im Spiel"><br><b>Serververwaltung</b><br>Spieler, Map und Bots mitten im Spiel ändern.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/verwaltung.jpg" alt="Serververwaltung im Spiel"><br><b>Serververwaltung</b><br>Spieler, Map, Bots, Nachschub und Zeit mitten im Spiel ändern.</td>
 </tr>
 </table>
 
 ## Maps
 
-Jede Map lässt sich von beiden Seiten spielen. Auf den Karten ist die erste Startseite blau, die Gegenseite orange und jedes Ziel rot. Die Ziele nehmt ihr nacheinander oder, außer bei „Letztes Signal“ und „Staudamm“, in freier Reihenfolge ein.
+Jede Map lässt sich von beiden Seiten spielen. Auf den Karten ist die erste Startseite blau, die Gegenseite orange und jedes Ziel rot. Welchen Modus ihr spielt, gibt die Map vor.
+
+### Modi
+
+**Angriff und Verteidigung** (Küste, Insel, Letztes Signal, Hafen, Staudamm): Von der ersten Startseite aus greift ihr an, von der zweiten verteidigt ihr. Den Verteidigern gehören anfangs alle Ziele. Sie sind in Abschnitte geteilt: In einem Abschnitt ist die Reihenfolge frei, der nächste öffnet sich, wenn alle seine Ziele gefallen sind. Im laufenden Abschnitt lässt sich ein Ziel zurückerobern, ein gefallener Abschnitt ist endgültig.
+
+- **Angreifer** gewinnen, wenn alle Abschnitte gefallen sind. Sie verlieren, wenn die Zeit um ist oder wenn der Nachschub aufgebraucht ist und keiner mehr steht. Jeder Abschnitt bringt neue Zeit und neuen Nachschub.
+- **Verteidiger** haben unbegrenzt Nachschub, egal ob Menschen oder Bots. Sie gewinnen, wenn die Zeit um ist oder der letzte Angreifer ohne Nachschub fällt.
+- Steht bei Zeitablauf noch ein Angreifer in einem offenen Ziel, gibt es Verlängerung, bis es genommen oder geräumt ist.
+
+**Gefecht** (Flusstal, Flugplatz, Stadt, Ölfeld, Polarstation, Dschungel): Beide Seiten starten gleichzeitig an ihrer Basis, alle Ziele sind neutral und offen. Wer alle hält, gewinnt sofort. Sonst gewinnt nach Ablauf der Zeit, wer mehr Ziele hält, bei Gleichstand wer länger vorn lag. Nachschub ist unbegrenzt.
 
 ### Küste
 
@@ -38,8 +48,8 @@ Vom Flugzeugträger geht es mit Landungsbooten an den Strand, dann den Hang hina
 </tr>
 </table>
 
-**Ziele:** Strandkopf, Westbunker, Ostbunker<br>
-**Startseiten:** Flugzeugträger (dazu das Kriegsschiff als zweiter Einstieg) oder Festland<br>
+**Abschnitte:** Strandkopf → Westbunker, Ostbunker<br>
+**Angriff ab:** Flugzeugträger (dazu das Kriegsschiff als zweiter Einstieg) · **Verteidigung ab:** Festland<br>
 **Gerät:** Landungsboote, Kreuzer, Panzer, Hubschrauber, Jäger, Festgeschütze, Flak, MG
 
 ### Flusstal
@@ -54,7 +64,7 @@ Ein Fluss teilt das Tal. Drei Brücken führen hinüber, die mittlere ist selbst
 </table>
 
 **Ziele:** Dorf, Steinbrücke, Burgruine, Waldlager, Depot<br>
-**Startseiten:** Südwestbasis oder Nordostbasis<br>
+**Gefecht ab:** Südwestbasis oder Nordostbasis<br>
 **Gerät:** Panzer, Hubschrauber, Flak, MG
 
 ### Flugplatz
@@ -69,7 +79,7 @@ Offenes Gelände rund um Startbahn und Hangars. Wer das Rollfeld hält, darf die
 </table>
 
 **Ziele:** Flakstellung, Lager, Rollfeld, Höhenposten<br>
-**Startseiten:** Südwestbasis oder Nordostbasis<br>
+**Gefecht ab:** Südwestbasis oder Nordostbasis<br>
 **Gerät:** Panzer, Hubschrauber, Jäger, Flak, MG
 
 ### Insel
@@ -83,8 +93,8 @@ Die größte Map: ein Vulkan, mehrere Flugfelder und ein Steinbruch, rundherum M
 </tr>
 </table>
 
-**Ziele:** Vulkangipfel, Flugfeld Süd, Motoyama, Steinbruch, Reservefeld<br>
-**Startseiten:** Flugzeugträger (dazu der Kreuzer als zweiter Einstieg) oder Nordplateau<br>
+**Abschnitte:** Vulkangipfel, Flugfeld Süd, Steinbruch → Motoyama, Reservefeld<br>
+**Angriff ab:** Flugzeugträger (dazu der Kreuzer als zweiter Einstieg) · **Verteidigung ab:** Nordplateau<br>
 **Gerät:** Landungsboote, zwei Kreuzer, Panzer, Hubschrauber, Jäger, Flak, MG
 
 ### Stadt
@@ -99,12 +109,12 @@ Häuserkampf zwischen Ruinen. Viele Gebäude sind über mehrere Etagen begehbar.
 </table>
 
 **Ziele:** Markthalle, Platz, Kirche<br>
-**Startseiten:** Stützpunkt Süd oder Stützpunkt Nord<br>
+**Gefecht ab:** Stützpunkt Süd oder Stützpunkt Nord<br>
 **Gerät:** MG, keine Fahrzeuge
 
 ### Letztes Signal
 
-Durch ein enges Tal hinauf zum Antennenfeld und hinein in den Bunker. Nur mit Zielen in fester Reihenfolge und ohne Gegenangriffe.
+Durch ein enges Tal hinauf zum Antennenfeld und hinein in den Bunker.
 
 <table>
 <tr>
@@ -113,8 +123,8 @@ Durch ein enges Tal hinauf zum Antennenfeld und hinein in den Bunker. Nur mit Zi
 </tr>
 </table>
 
-**Ziele:** Talposten, Nordkehre, Antennenfeld, Bunkertor, Leitstand<br>
-**Startseiten:** Tal oder Silokammer<br>
+**Abschnitte:** Talposten → Nordkehre → Antennenfeld → Bunkertor → Leitstand<br>
+**Angriff ab:** Tal · **Verteidigung ab:** Silokammer<br>
 **Gerät:** MG, keine Fahrzeuge
 
 ### Hafen
@@ -128,8 +138,8 @@ Zwischen Containerstapeln und Lagerhallen kämpft ihr euch zum Kai vor und über
 </tr>
 </table>
 
-**Ziele:** Zolltor, Containerlager, Lagerhalle, Krankai, Frachter<br>
-**Startseiten:** Landseite oder Hafenamt<br>
+**Abschnitte:** Zolltor → Containerlager, Lagerhalle → Krankai → Frachter<br>
+**Angriff ab:** Landseite · **Verteidigung ab:** Hafenamt<br>
 **Gerät:** Panzer, Hubschrauber, Flak, MG
 
 ### Ölfeld
@@ -144,7 +154,7 @@ Weite Wüste mit wenig Deckung. In der Mitte liegt die ummauerte Karawanserei.
 </table>
 
 **Ziele:** Wadi, Pumpenfeld, Karawanserei, Raffinerie, Bohrturm<br>
-**Startseiten:** Südlager oder Nordlager<br>
+**Gefecht ab:** Südlager oder Nordlager<br>
 **Gerät:** Panzer, Hubschrauber, Flak, MG
 
 ### Polarstation
@@ -159,12 +169,12 @@ Schnee, ein zugefrorener See mit Flugzeugwrack und eine Gletscherspalte auf dem 
 </table>
 
 **Ziele:** Depot, Flugzeugwrack, Gletscherspalte, Forschungsstation<br>
-**Startseiten:** Südlager oder Nordlager<br>
+**Gefecht ab:** Südlager oder Nordlager<br>
 **Gerät:** Panzer, Hubschrauber, Flak, MG
 
 ### Staudamm
 
-Aus dem Tal am Kraftwerk vorbei, die Serpentine hinauf und über die Dammkrone. Nur mit Zielen in fester Reihenfolge.
+Aus dem Tal am Kraftwerk vorbei, die Serpentine hinauf und über die Dammkrone.
 
 <table>
 <tr>
@@ -173,8 +183,8 @@ Aus dem Tal am Kraftwerk vorbei, die Serpentine hinauf und über die Dammkrone. 
 </tr>
 </table>
 
-**Ziele:** Dorf, Kraftwerk, Kehre, Dammkrone, Leitwarte<br>
-**Startseiten:** Tal oder Westplateau<br>
+**Abschnitte:** Dorf, Kraftwerk → Kehre → Dammkrone → Leitwarte<br>
+**Angriff ab:** Tal · **Verteidigung ab:** Westplateau<br>
 **Gerät:** Panzer, Flak, MG
 
 ### Dschungel
@@ -189,7 +199,7 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 </table>
 
 **Ziele:** Fischerdorf, Holzbrücke, Tempel, Flugzeugwrack, Funklager<br>
-**Startseiten:** Südwestbasis oder Nordostbasis<br>
+**Gefecht ab:** Südwestbasis oder Nordostbasis<br>
 **Gerät:** Panzer, Hubschrauber, Flak, MG
 
 ## Fahrzeuge
@@ -278,12 +288,13 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das passen
 Öffne im entpackten Ordner ein Terminal. Das Beispiel startet eine Rotation mit zwei Karten für bis zu acht Personen.
 
 ```sh
-./coastzero-server --map coast:once,flusstal:once --mode ordered
+./coastzero-server --map coast:once,flusstal:once
 ```
 
-Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.exe` aus. Ohne `--map` und `--mode` fragt der Server im Terminal nach der Kartenrotation und dem Modus. Mit **Strg+C** beendest du ihn.
+Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.exe` aus. Ohne `--map` fragt der Server im Terminal nach der Kartenrotation. Mit **Strg+C** beendest du ihn.
 
-- **Karten und Modus.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. Standard ist `front:both`. Mit `--mode free` können alle Ziele gleichzeitig angegriffen werden, sofern alle gewählten Karten den Modus unterstützen.
+- **Karten.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. Standard ist `front:both`. Auf Karten mit Angriff und Verteidigung heißt `front` angreifen und `back` verteidigen.
+- **Nachschub und Zeit.** Beides gilt für den ganzen Server, nicht je Karte. `--tickets` ist der gemeinsame Nachschub beim Angreifen (Standard 30, dazu 10 je weiterer Person), `--bot-tickets` der Nachschub angreifender Bots je Bot (Standard 5). `--time-attack`, `--time-defend` und `--time-battle` setzen die Minuten für Angriff (10), Verteidigung (8) und Gefecht (15).
 - **Verbindung.** Gib eingehenden UDP-Verkehr für Port 47800 in der Server-Firewall frei. Die Gäste treten über die LAN-Liste oder die im Terminal ausgegebene Verbindungsadresse bei. Bei einem abweichenden `--port` geben sie den Port beim Direktbeitritt mit an oder stellen den LAN-Suchport darauf ein.
 - **Einstellungen.** `--difficulty` geht von `0` bis `5`: `0` Dummys (Bots bleiben auf ihren Posten, kein Schaden), `1` Übung (volle Bot-KI, kein Schaden), `2` Einfach, `3` Normal (Standard), `4` Schwer und `5` Extrem. Mit `--bots-per-player` stellst du die Zahl der Bots pro Person ein (Standard 3). `--max-players` erlaubt bis zu 16 Personen. `--help` listet alle Karten-IDs und Optionen.
 - **Passwörter.** `--password` verlangt ein Passwort zum Beitreten, `--admin-password` schaltet die Serververwaltung im Client frei. Damit sie nicht in der Prozessliste stehen, kannst du sie stattdessen als `COASTZERO_PASSWORD` und `COASTZERO_ADMIN_PASSWORD` in die Umgebung setzen. Übertragen werden sie nie, nur ein einmaliger Nachweis (HMAC-SHA256). Wer im Netz mitliest, kann kurze Passwörter damit trotzdem durchprobieren, nimm also lange und keine, die du anderswo benutzt.

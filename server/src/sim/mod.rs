@@ -68,7 +68,7 @@ pub const RESPAWN_SECS: f32 = 6.0;
 /// So lange nach dem Einstieg gilt eine neue Klasse sofort.
 const FRESH_TICKS: u32 = TICK_RATE / 2;
 /// `Cmd::spawn`: 1 = Basis, 2 = zweite Basis, falls die Map eine hat, danach
-/// die eroberten Ziele (siehe `World::goal_spawn`), 0 = noch nichts gewählt.
+/// die eigenen Ziele (siehe `World::goal_spawn`), 0 = noch nichts gewählt.
 pub const SPAWN_BASE: u8 = 1;
 pub const SPAWN_SECOND_BASE: u8 = 2;
 
@@ -81,15 +81,17 @@ pub struct Config {
     pub max_players: usize,
     /// 0 = Bots richten keinen Schaden an, 1 = normal, 2 = schwer, 3 = extrem (siehe `tactics::skill`).
     pub difficulty: u8,
+    /// Nachschub der Menschen, wenn sie angreifen; +10 je weiterer Person.
     pub tickets: u32,
-    pub time_limit_s: u32,
+    /// Nachschub angreifender Bots, je Bot.
+    pub bot_tickets: u32,
+    /// Rundenzeit in Sekunden für Angriff, Verteidigung und Gefecht (Index: `Mode`).
+    pub time_s: [u32; 3],
     /// Sekunden, die eine einzelne Person zum Einnehmen braucht.
     pub capture_secs: f32,
     pub seed: u64,
     /// Mapreihenfolge; nach dem letzten Eintrag beginnt sie von vorn.
     pub rotation: Vec<Stop>,
-    /// Alle Ziele gleichzeitig offen statt eines nach dem anderen.
-    pub free_order: bool,
 }
 
 impl Default for Config {
@@ -100,11 +102,11 @@ impl Default for Config {
             max_players: 8,
             difficulty: NORMAL,
             tickets: 30,
-            time_limit_s: 20 * 60,
+            bot_tickets: 5,
+            time_s: [10 * 60, 8 * 60, 15 * 60],
             capture_secs: 12.0,
             seed: 1944,
             rotation: vec![Stop { map: 0, back: false, both: true }],
-            free_order: false,
         }
     }
 }
@@ -366,8 +368,6 @@ pub struct World {
     leg: usize,
     /// Die laufende Runde; nach einem Mapwechsel durch den Admin muss sie nicht in der Reihenfolge stehen.
     current: Leg,
-    /// Gewünschter Modus; `cfg.free_order` weicht davon ab, solange die Map ihn nicht kennt.
-    free_wanted: bool,
     pub level: Level,
     pub nav: Nav,
     pub rng: Rng,
@@ -400,9 +400,8 @@ impl World {
         let nav = Nav::build(&level);
         let rng = Rng::new(cfg.seed);
         let vehicles = vehicles::park(&level);
-        let round = round::Round::new(&cfg, 0, level.objectives.len());
+        let round = round::Round::new(&cfg, 0, &level);
         let mut w = World {
-            free_wanted: cfg.free_order,
             cfg,
             current: legs[0],
             legs,
@@ -449,8 +448,7 @@ impl World {
 
     /// Wechselt sofort. Steht die Runde in der Reihenfolge, geht es von dort weiter, sonst ist sie ein
     /// Abstecher, nach dem die Reihenfolge an der alten Stelle weiterläuft.
-    pub fn change_map(&mut self, to: Leg, free_order: bool) {
-        self.free_wanted = free_order;
+    pub fn change_map(&mut self, to: Leg) {
         if let Some(k) = self.legs.iter().position(|l| *l == to) {
             self.leg = k;
         }
@@ -468,8 +466,6 @@ impl World {
                 s.vehicle = None;
             }
         }
-        let allowed = |mode: &str| self.level.modes.iter().any(|m| *m == mode);
-        self.cfg.free_order = if self.free_wanted { allowed("free") } else { !allowed("ordered") };
         self.restart_round();
     }
 
@@ -760,7 +756,7 @@ impl World {
         let mut aboard: Vec<Spot> = spots.iter().filter_map(|s| self.ship_spot(*s)).collect();
         if aboard.is_empty() {
             // Alle gewählten Schiffe sind versenkt: an einen Platz der Basis, der nicht an Deck liegt.
-            aboard = self.level.spawns.iter().copied().filter(|p| p.stage == 0 && !self.on_ship(*p)).collect();
+            aboard = self.level.spawns.iter().copied().filter(|p| !self.on_ship(*p)).collect();
         }
         let spots = if aboard.is_empty() { spots } else { aboard };
         let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];
