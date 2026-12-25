@@ -115,7 +115,19 @@ m.vehicle(TANKV, -100, -4, 180, "rev")
 m.vehicle(TANKV, -30, 22, 180, "fwd", "botvehicle")
 m.flak(-100, -20, 4); m.flak(-2, 14, 1)
 m.settle((8, 158))
-carve(); m.H = np.round(m.H, 1); m.flood()   # `settle` ebnet um die Schiebertürme auch den Seegrund ein
+carve()
+def soften(top=23.4, slope=0.62):
+    """Kuppen oben auf den Plateaus überall befahrbar machen. Steigungen knapp um `climb` ergäben einzelne gesperrte
+    Dreiecke mitten im Hang, an denen Panzer hängen. Felswände hinab ins Tal, zur Straße und zum See bleiben."""
+    high = m.H >= top
+    for _ in range(60):
+        for dz, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            near = np.roll(np.where(high, m.H, 1e9), (dz, dx), (0, 1))
+            if dz: near[0 if dz > 0 else -1, :] = 1e9
+            if dx: near[:, 0 if dx > 0 else -1] = 1e9
+            m.H = np.where(high, np.minimum(m.H, near + slope * 3.0 * math.hypot(dx, dz)), m.H)
+soften()
+m.H = np.round(m.H, 1); m.flood()   # `settle` ebnet um die Schiebertürme auch den Seegrund ein
 m.goal("A", "Dorf", -36, 86, 13, [(-50, 44), (-20, 40)], [(8, 124), (-50, 140)])
 m.goal("B", "Kraftwerk", -20, 4, 13, [(34, -8), (-56, -14)], [(-46, 46), (18, 34)], posts=26)
 m.goal("C", "Kehre", 96, 130, 11, [(108, 70), (107, 50)], [(48, 60), (64, 74)], posts=30)
@@ -130,7 +142,8 @@ m.trees(FIR, 160, (-130, -20, -76, 178), 6.5, ok=lambda x, z: float(m.slope(np.a
 m.trees(FIR, 130, (56, -20, 130, 178), 6.5, ok=lambda x, z: float(m.slope(np.array(x), np.array(z))) < 0.7 and dist(x, z, way) > 16)
 m.trees(FIR, 60, (98, -178, 130, -50), 7, ok=lambda x, z: dist(x, z, way) > 16); m.trees(FIR, 50, (-130, -178, -92, -76), 7)
 
-m.paint_base("g", "h", "r", 0.8)
+m.paint_base("g", "h")
+m.paint[m.slope(m.PX, m.PZ) > m.climb] = "r"                          # Fels heißt: zu steil zum Gehen und Fahren
 m.paint[(m.PZ < -54) & (m.mean < LAKE)] = "r"                         # Seegrund: kein Gras, keine Büsche
 m.paint[(dist(m.PX, m.PZ, RIVER) < 13) & (m.mean < 2.6)] = "l"
 m.paint_line(way, 7, "k", 0.6, where=m.PZ > -44)

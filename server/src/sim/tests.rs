@@ -2270,6 +2270,47 @@ fn a_tank_gets_up_the_staudamm_road_and_along_the_crest_without_sticking_or_tipp
     }
 }
 
+/// Auf den Plateaus am Staudamm lagen im befahrbaren Hang einzelne gesperrte Dreiecke, an denen Panzer hängen blieben.
+#[test]
+fn a_tank_does_not_stick_on_the_hills_beside_the_staudamm() {
+    let mut w = world(Config { rotation: on("staudamm", false), ..quiet() });
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_TANK).unwrap();
+    let mut runs = 0;
+    for (xs, zs) in [(100..=126, -66..=-24), (-126..=-84, -66..=-24)] {
+        for (x, z) in xs.step_by(3).flat_map(|x| zs.clone().step_by(3).map(move |z| (x as f32, z as f32))) {
+            if w.level.height(x, z) < 23.4 || w.level.footprint_deep(x, z, 2.0) || w.level.overlaps_block(x, z, 2.4) {
+                continue;
+            }
+            for d in 0..16 {
+                let yaw = d as f32 * std::f32::consts::TAU / 16.0;
+                let v = &mut w.vehicles[k];
+                (v.pos, v.yaw, v.speed, v.buttons) = (v3(x, w.level.height(x, z), z), yaw, 0.0, BTN_FWD);
+                let mut slow = 0;
+                runs += 1;
+                for _ in 0..60 {
+                    let before = w.vehicles[k].pos;
+                    w.step_tank(k);
+                    let p = w.vehicles[k].pos;
+                    slow = if p.sub(before).len_xz() < 0.03 { slow + 1 } else { 0 };
+                    if slow < 15 {
+                        continue;
+                    }
+                    // Halten darf er nur vor Mauern, am Kartenrand und vor einer wirklichen Felswand.
+                    let l = &w.level;
+                    let ahead = |n: f32| (p.x - yaw.sin() * n, p.z - yaw.cos() * n);
+                    let wall = (0..5).any(|n| l.overlaps_block(ahead(n as f32).0, ahead(n as f32).1, 2.1));
+                    let (ax, az) = ahead(6.0);
+                    let edge = ax < l.xmin + 4.0 || ax > l.xmax - 4.0;
+                    let cliff = (l.height(ax, az) - p.y).abs() > 4.3 || l.footprint_deep(ax, az, 1.0);
+                    assert!(wall || edge || cliff, "von {x} {z} mit {yaw}: hängt bei {p:?}");
+                    break;
+                }
+            }
+        }
+    }
+    assert!(runs > 1000, "nur {runs} Fahrten");
+}
+
 #[test]
 fn crouch_changes_shot_origin_and_hit_box() {
     let mut w = world(quiet());
