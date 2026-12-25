@@ -265,7 +265,7 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 | 1 bis 4 oder Mausrad | Hauptwaffe, Pistole, Ausrüstung |
 | R, F | Nachladen, heilen (Sanitäter) |
 | E | Ein- und aussteigen, Waffe aufheben |
-| M | Karte und Klassenwahl |
+| M | Karte und Klassenwahl; die Minimap oben rechts ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |
 | F1 bis F8 | Sitzplatz im Fahrzeug wechseln |
 | V im Fahrzeug | Zwischen Außen- und Innenansicht wechseln (Mitfahrer in Boot und Hubschrauber sehen immer aus den eigenen Augen) |
 | Mausrad im Fahrzeug | Kamera näher heran oder weiter weg; in der Zieloptik des Panzers Vergrößerung bis 4× |

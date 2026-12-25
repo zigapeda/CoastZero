@@ -69,7 +69,9 @@ void vertex() {
 	world.y = VERTEX.y;
 }
 void fragment() {
-	for (int i = 0; i < hull_count; i++) {
+	// Die Minimap (nur Ebene 10) zeigt keine Boote und braucht deshalb auch keine Lücken für sie.
+	int holes = (CAMERA_VISIBLE_LAYERS & 1u) == 1u ? hull_count : 0;
+	for (int i = 0; i < holes; i++) {
 		vec2 d = world.xz - hulls[i].xy;
 		vec2 at = vec2(d.x * hulls[i].w - d.y * hulls[i].z, d.x * hulls[i].z + d.y * hulls[i].w);
 		if (abs(at.x) < 1.42 && abs(at.y) < 3.3) {
