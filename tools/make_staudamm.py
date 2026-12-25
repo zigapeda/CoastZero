@@ -89,9 +89,9 @@ for x, z, along in [(-14, -4, True), (-28, -2, True), (-6, 8, False), (-22, 14, 
 m.crates((-2, -6), (0, 2), (-34, -6), (-34, 6)); m.box(-10, 22, 6, 2.6, 2.4, TRUCK)
 
 # C: Kehre am Osthang. Deckung nur am Straßenrand, in der Mitte bleibt eine Spur für Panzer
-for x, z, along in [(66, 104, True), (88, 117, False), (95, 120, True), (96, 141, True), (101.5, 98, True), (116, 60, True), (97.5, 24, True), (52, 73, False)]:
+for x, z, along in [(66, 104, True), (76.5, 129, True), (96, 141, True), (116, 60, True), (97.5, 24, True), (48, 69, False)]:
     m.bags(x, z, along, 4)
-m.rocks(90, 138, 2, 2); m.box(118, 126, 5, 4, 2.8, TENT)
+m.rocks(92, 144, 2, 2); m.box(118, 126, 5, 4, 2.8, TENT)
 
 # D: Dammkrone mit zwei Schiebertürmen, daneben bleibt überall eine Durchfahrt für Panzer
 for x in (-36, 40):
