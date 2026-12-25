@@ -93,6 +93,18 @@ var props: Array[Dictionary] = []
 var labels := PackedStringArray(["A", "B", "C", "D", "E"])
 ## Bäume, die ein Panzer umfahren kann: {block, min, max, felled}; Gegenstück zu Level::trees im Server.
 var trees: Array[Dictionary] = []
+## Wandstücke, die Explosionen herausreißen: {solid, index, min, max, felled, bay, bays, width, base}; wie Level::walls im Server.
+## Pfosten, Stürze und Dächer (`frame`) fallen nur mit dem ganzen Haus; `roof` ist die Nummer seines Dachs in `walls` oder -1.
+## `bay` zählt die Felder einer Wand, `width` ist deren ganze Länge.
+var walls: Array[Dictionary] = []
+const MAT_WALLS := [2, 7, 8, 10, 23]
+const SOLID_WALLS := [0, 8, 9]
+const SOLID_SLAB := 1
+const WALL_BAY := 1.0
+const WALL_POST := 0.4
+const WALL_HOLE := 2.6
+const HOUSE_FIELDS := 4
+const STURDY_ROOFS := [27, 30]
 ## {min: Vector3, max: Vector3, material: int, top: float}
 var blocks: Array[Dictionary] = []
 ## Freistehende Quader (Wände, Decken, Stufen): man kann auf, unter und über ihnen sein.
@@ -244,9 +256,7 @@ func parse(text: String) -> void:
 					look.merge({"min": lo, "max": hi})
 					decos.append(look)
 				else:
-					solid_min.append(lo)
-					solid_max.append(hi)
-					solid_look.append(look)
+					_split_solid(lo, hi, look)
 			"sky":
 				sky = p.slice(1)
 			"obj":
@@ -280,7 +290,7 @@ func parse(text: String) -> void:
 				low = minf(low, height(cx + dx, cz + dz))
 		var overhead := p[0] == "roof"
 		var clearance := p[7].to_float() if overhead else 0.0
-		blocks.append({
+		_split_box(base, h, {
 			"min": Vector3(cx - sx / 2.0, base + clearance if overhead else low - 0.5, cz - sz / 2.0),
 			"max": Vector3(cx + sx / 2.0, base + clearance + h, cz + sz / 2.0),
 			"material": p[6].to_int(),
@@ -289,6 +299,7 @@ func parse(text: String) -> void:
 		})
 		if p[0] == "box" and p[6].to_int() in TREES:
 			trees.append({"block": blocks.size() - 1, "min": blocks[-1].min, "max": blocks[-1].max, "felled": false})
+	_found_houses()
 	_fill_buckets()
 	for k in solid_min.size():
 		var lo := solid_min[k]
@@ -447,6 +458,113 @@ func has_grid() -> bool:
 	return grid_nx > 0
 
 
+## Hauswand in Pfosten, Sturz und herausreißbare Felder teilen; Gegenstück zu split_box im Server.
+func _split_box(base: float, h: float, b: Dictionary) -> void:
+	var lo: Vector3 = b.min
+	var hi: Vector3 = b.max
+	var axis := 0 if hi.x - lo.x >= hi.z - lo.z else 2
+	var length := hi[axis] - lo[axis]
+	var thick := hi[2 - axis] - lo[2 - axis]
+	if b.overhead or not b.material in MAT_WALLS or thick > 0.62 or length < 1.93 or h < 2.23:
+		blocks.append(b)
+		return
+	_piece(b, axis, 0.0, WALL_POST)
+	_piece(b, axis, length - WALL_POST, length)
+	var field := b.duplicate()
+	if hi.y - (base + WALL_HOLE) > 0.29:
+		field.max.y = base + WALL_HOLE
+		var lintel := b.duplicate()
+		lintel.min.y = base + WALL_HOLE
+		lintel.overhead = true
+		_piece(lintel, axis, WALL_POST, length - WALL_POST)
+	var n := maxi(1, roundi((length - 2.0 * WALL_POST) / WALL_BAY + 0.01))
+	var w := (length - 2.0 * WALL_POST) / n
+	for k in n:
+		_piece(field, axis, WALL_POST + k * w, WALL_POST + (k + 1) * w)
+		walls.append({"solid": false, "index": blocks.size() - 1, "min": blocks[-1].min, "max": blocks[-1].max, "felled": false,
+			"bay": k, "bays": n, "width": length, "base": base, "frame": false, "roof": -1})
+
+
+## Wandfelder, Pfosten und Stürze dem Dach zuordnen, unter dem sie stehen; Gegenstück zu found_houses im Server.
+func _found_houses() -> void:
+	var taken := {}
+	var fields := {}
+	for w in walls:
+		if not w.solid:
+			fields[w.index] = true
+	for r in blocks.size():
+		var roof := blocks[r]
+		if not roof.overhead or roof.has("wall") or roof.material in STURDY_ROOFS:
+			continue
+		var under := func(b: Dictionary) -> bool:
+			var c: Vector3 = (b.min + b.max) / 2.0
+			return c.x > roof.min.x - 0.6 and c.x < roof.max.x + 0.6 and c.z > roof.min.z - 0.6 and c.z < roof.max.z + 0.6
+		var own: Array[Dictionary] = []
+		for w in walls:
+			if not w.solid and not w.frame and w.roof < 0 and under.call(w):
+				own.append(w)
+		if own.size() < HOUSE_FIELDS:
+			continue
+		var base: float = own[0].base
+		for i in blocks.size():
+			if blocks[i].has("wall") and not fields.has(i) and not taken.has(i) and under.call(blocks[i]):
+				taken[i] = true
+				own.append(_frame(i, base))
+		own.append(_frame(r, base))
+		roof["wall"] = true
+		taken[r] = true
+		for w in own:
+			w.roof = walls.size() - 1
+
+
+func _frame(index: int, base: float) -> Dictionary:
+	var b := blocks[index]
+	walls.append({"solid": false, "index": index, "min": b.min, "max": b.max, "felled": false, "base": base, "frame": true, "roof": -1})
+	return walls[-1]
+
+
+func _piece(b: Dictionary, axis: int, from: float, to: float) -> void:
+	var piece := b.duplicate()
+	piece.min[axis] = b.min[axis] + from
+	piece.max[axis] = b.min[axis] + to
+	piece.wall = true
+	blocks.append(piece)
+
+
+## Wandstücke der Etagen-Maps; Gegenstück zu split_solid im Server.
+func _split_solid(lo: Vector3, hi: Vector3, look: Dictionary) -> void:
+	var axis := 0 if hi.x - lo.x >= hi.z - lo.z else 2
+	var length := hi[axis] - lo[axis]
+	var h := hi.y - lo.y
+	var plinth: bool = look.material == SOLID_SLAB and h >= 0.44 and h < 0.56
+	if not (plinth or look.material in SOLID_WALLS) or look.side == "c" or hi[2 - axis] - lo[2 - axis] > 0.62 or length < 0.89 or h < 0.19 or h >= 2.09:
+		_add_solid(lo, hi, look, false)
+		return
+	if h >= 1.69 and h < 1.81:
+		var floor_y := hi.y - 1.0
+		_add_solid(lo, Vector3(hi.x, floor_y, hi.z), look, false)
+		_split_solid(Vector3(lo.x, floor_y, lo.z), hi, look)
+		return
+	var n := maxi(1, roundi(length / WALL_BAY + 0.01))
+	var rows := 2 if h > 1.09 else 1
+	for r in rows:
+		for k in n:
+			var a := lo
+			var b := hi
+			a[axis] = lo[axis] + k * length / n
+			b[axis] = lo[axis] + (k + 1) * length / n
+			a.y = lo.y + r * h / rows
+			b.y = lo.y + (r + 1) * h / rows
+			walls.append({"solid": true, "index": solid_min.size(), "min": a, "max": b, "felled": false, "frame": false, "roof": -1})
+			_add_solid(a, b, look, true)
+
+
+func _add_solid(lo: Vector3, hi: Vector3, look: Dictionary, wall: bool) -> void:
+	solid_min.append(lo)
+	solid_max.append(hi)
+	solid_look.append(look.merged({"wall": wall}))
+
+
 ## Bewegung prüft nur die Quader der Umgebung; die Reihenfolge bleibt wie beim Server.
 func _fill_buckets() -> void:
 	for b in blocks:
@@ -462,19 +580,32 @@ func _fill_buckets() -> void:
 				_buckets[key].append(b)
 
 
-## Stand der Bäume aus einem Snapshot übernehmen; liefert die Nummern der geänderten.
-func set_trees(window: int, mask: int) -> PackedInt32Array:
+## Stand der Bäume und der dahinter gezählten Wandstücke aus einem Snapshot übernehmen; liefert die Nummern der geänderten.
+func set_fallen(window: int, mask: int) -> PackedInt32Array:
 	var changed := PackedInt32Array()
 	var start := window * TREE_WINDOW
-	for n in range(start, mini(start + TREE_WINDOW, trees.size())):
-		var t := trees[n]
+	for n in range(start, mini(start + TREE_WINDOW, trees.size() + walls.size())):
+		var t := trees[n] if n < trees.size() else walls[n - trees.size()]
 		var down := (mask >> (n - start)) & 1 == 1
 		if t.felled != down:
 			t.felled = down
-			# Dasselbe Dictionary steht auch in _buckets.
-			blocks[t.block].min = NOWHERE if down else t.min
-			blocks[t.block].max = NOWHERE if down else t.max
+			if t.get("solid", false):
+				solid_min[t.index] = NOWHERE if down else t.min
+				solid_max[t.index] = NOWHERE if down else t.max
+			else:
+				# Dasselbe Dictionary steht auch in _buckets.
+				var block := blocks[t.get("index", t.get("block"))]
+				block.min = NOWHERE if down else t.min
+				block.max = NOWHERE if down else t.max
 			changed.append(n)
+	return changed
+
+
+## Neue Runde: Alles steht wieder. Liefert die Nummern wie `set_fallen`.
+func rebuild() -> PackedInt32Array:
+	var changed := PackedInt32Array()
+	for window in ceili((trees.size() + walls.size()) / float(TREE_WINDOW)):
+		changed.append_array(set_fallen(window, 0))
 	return changed
 
 

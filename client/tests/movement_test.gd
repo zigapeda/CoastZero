@@ -16,12 +16,21 @@ func _init() -> void:
 	var steps := 0
 	var worst := 0.0
 	var boats: Array[Dictionary] = []
+	var walls := 0
+	var wrong := 0
 	for line in FileAccess.get_file_as_string(args[0]).split("\n", false):
 		var p := line.split(" ", false)
 		if p[0] == "start":
 			pos = Vector2(p[1].to_float(), p[2].to_float())
 			feet = p[3].to_float()
 			vy = 0.0
+		elif p[0] == "wall":
+			var w: Dictionary = level.walls[walls] if walls < level.walls.size() else {}
+			var lo := Vector3(p[1].to_float(), p[2].to_float(), p[3].to_float())
+			var hi := Vector3(p[4].to_float(), p[5].to_float(), p[6].to_float())
+			if w.is_empty() or lo.distance_to(w.min) > 0.001 or hi.distance_to(w.max) > 0.001 or w.frame != (p[7] == "1") or w.roof != p[8].to_int():
+				wrong += 1
+			walls += 1
 		elif p[0] == "boat":
 			boats.append({"pos": Vector3(p[1].to_float(), p[2].to_float(), p[3].to_float()), "yaw": p[4].to_float()})
 		elif p[0] == "step":
@@ -36,6 +45,6 @@ func _init() -> void:
 			vy = p[6].to_float()
 			swum += int(feet < LevelData.DEEP)
 			steps += 1
-	var ok := steps > 1000 and worst < 0.005
-	print("%s Bewegung Client = Server: %d Schritte (%d schwimmend), größte Abweichung %.5f m, Level-Hash %08x" % ["ok  " if ok else "FAIL", steps, swum, worst, level.hash_value])
+	var ok := steps > 1000 and worst < 0.005 and wrong == 0 and walls == level.walls.size()
+	print("%s Bewegung Client = Server: %d Schritte (%d schwimmend), größte Abweichung %.5f m, %d Wandstücke (%d falsch), Level-Hash %08x" % ["ok  " if ok else "FAIL", steps, swum, worst, walls, wrong, level.hash_value])
 	quit(0 if ok else 1)

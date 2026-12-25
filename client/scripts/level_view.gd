@@ -48,11 +48,15 @@ func build(data: LevelData) -> void:
 	else:
 		_terrain()
 	_blocks(scenery)
+	for n in level.walls.size():
+		var key := _bay_of(n)
+		_bays.get_or_add(key, {"walls": [], "node": null}).walls.append(n)
 	_batch = Models.Batch.new()
 	_masonry = Models.Batch.new()
 	_scars.seed = 1944
 	for k in level.solid_min.size():
-		_solid(scenery, k, level.solid_min[k], level.solid_max[k], level.solid_look[k])
+		if not level.solid_look[k].wall:  # _bake_bay
+			_solid(scenery, k, level.solid_min[k], level.solid_max[k], level.solid_look[k])
 	for k in level.decos.size():
 		_solid(scenery, k, level.decos[k].min, level.decos[k].max, level.decos[k])
 	_batch.commit(self)
@@ -62,6 +66,8 @@ func build(data: LevelData) -> void:
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	Models.bake(scenery, [], true)
 	_plant_trees()
+	for key: Vector2i in _bays:
+		_bake_bay(key)
 	for o in level.objectives:
 		var x: float = o.x
 		var z: float = o.z
@@ -247,6 +253,10 @@ func _wall_windows(scenery: Node3D, lo: Vector3, hi: Vector3) -> void:
 
 
 func _blocks(scenery: Node3D) -> void:
+	var fields := {}
+	for w in level.walls:
+		if not w.solid:
+			fields[w.index] = true
 	for i in level.blocks.size():
 		var b: Dictionary = level.blocks[i]
 		var lo: Vector3 = b.min
@@ -256,6 +266,10 @@ func _blocks(scenery: Node3D) -> void:
 		var mat: int = b.material
 		if mat in LevelData.TREES and not b.overhead:
 			continue  # _plant_trees
+		if b.has("wall"):
+			if not fields.has(i):  # Die herausreißbaren Felder zeichnet _bake_bay.
+				Models.box(scenery, size, center, BOX_COLORS[mat])
+			continue
 		if mat == BOX_HEDGEHOG:
 			# Derselbe Igel wie in der Stadt, passend zum Quader; nur die Spitzen ragen etwas heraus.
 			var fit := size.x / 2.2
@@ -290,6 +304,209 @@ func _blocks(scenery: Node3D) -> void:
 			var mount := Models.pivot(scenery, Vector3(center.x, hi.y + 0.5, center.z))
 			Models.box(mount, Vector3(1.6, 1.0, 1.6), Vector3.ZERO, "steel")
 			Models.box(mount, Vector3(0.45, 0.45, 4.2), Vector3(0, 0.45, 2.2), "dark").rotation.x = -0.12
+
+
+## Kachel, in der herausreißbare Wandstücke zu einem Netz verbunden sind.
+const BAY := 16.0
+var _bays := {}
+
+
+func _bay_of(n: int) -> Vector2i:
+	var lo: Vector3 = level.walls[n].min
+	return Vector2i(floori(lo.x / BAY), floori(lo.z / BAY))
+
+
+func _bake_bay(key: Vector2i) -> void:
+	var bay: Dictionary = _bays[key]
+	if bay.node != null:
+		bay.node.queue_free()
+	var node := Node3D.new()
+	add_child(node)
+	var boxes := Node3D.new()
+	node.add_child(boxes)
+	_batch = Models.Batch.new()
+	_masonry = Models.Batch.new()
+	for n: int in bay.walls:
+		var w := level.walls[n]
+		if w.felled and w.frame:
+			if w.roof == n:
+				_ruin(boxes, n)
+		elif w.felled:
+			_breach_edge(boxes, n)
+		elif w.solid:
+			_scars.seed = 1944 + n
+			_solid(boxes, w.index, w.min, w.max, level.solid_look[w.index])
+		elif w.frame:
+			Models.box(boxes, w.max - w.min, (w.min + w.max) / 2.0, _wall_color(w))
+		else:
+			_wall_field(boxes, w)
+	_batch.commit(node)
+	_masonry.commit(node, Models.brick_material())
+	Models.bake(boxes, [], true)
+	bay.node = node
+
+
+## Ein Wandfeld mit seinem Anteil an den Fenstern, die sich etwa alle 3,5 m über die ganze Wand verteilen.
+func _wall_field(parent: Node3D, w: Dictionary) -> void:
+	var size: Vector3 = w.max - w.min
+	var c: Vector3 = (w.min + w.max) / 2.0
+	var mat: int = level.blocks[w.index].material
+	Models.box(parent, size, c, BOX_COLORS[mat])
+	if not mat in [2, 8, ADOBE] or w.width < 3.5:
+		return
+	var axis := 0 if size.x >= size.z else 2
+	var start: float = LevelData.WALL_POST + w.bay * size[axis]
+	var count := int(w.width / 3.5)
+	for k in count:
+		var middle: float = (k + 0.5) / count * w.width
+		var from := maxf(middle - 0.65, start)
+		var to := minf(middle + 0.65, start + size[axis])
+		if to - from < 0.02:
+			continue
+		var pane := Vector3(size.x + 0.1, 0.9, size.z + 0.1)
+		pane[axis] = to - from
+		var at := Vector3(c.x, w.base + 1.9, c.z)
+		at[axis] = w.min[axis] + (from + to) / 2.0 - start
+		Models.box(parent, pane, at, "dark")
+
+
+func _wall_color(w: Dictionary) -> String:
+	if w.solid:
+		return {SLAB: "slab", FACADE: "facade", BRICK: "brick", STONE: "church"}[int(level.solid_look[w.index].material)]
+	return BOX_COLORS[level.blocks[w.index].material]
+
+
+## Rand eines Lochs: gezackte Reste am Sturz und an stehenden Nachbarn, Schutt am Boden. Nur Optik, nichts davon hält auf.
+func _breach_edge(parent: Node3D, n: int) -> void:
+	var w := level.walls[n]
+	var color := _wall_color(w)
+	var axis := 0 if w.max.x - w.min.x >= w.max.z - w.min.z else 2
+	var length: float = w.max[axis] - w.min[axis]
+	var c: Vector3 = (w.min + w.max) / 2.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77 + n
+	var foot: float = w.min.y if w.solid else w.base
+	# Schutt liegt nur, wo darunter etwas trägt.
+	if not w.solid or level.floor_at(c.x, c.z, foot) > foot - 0.1:
+		for k in 3:
+			var size := Vector3(rng.randf_range(0.25, 0.6), rng.randf_range(0.12, 0.3), rng.randf_range(0.25, 0.6))
+			var at := Vector3(c.x, foot + size.y / 2.0, c.z)
+			at[axis] += rng.randf_range(-0.45, 0.45) * length
+			at[2 - axis] += rng.randf_range(-0.8, 0.8)
+			Models.box(parent, size, at, color if k % 2 == 0 else "rubble").rotation.y = rng.randf() * TAU
+	if w.roof >= 0 and level.walls[w.roof].felled:
+		return  # Eingestürzt: Es steht nichts mehr, woran Zacken hängen könnten.
+	var tooth := func(along: float, y: float, wide: float, tall: float) -> void:
+		var size := Vector3(0.44, tall, 0.44)
+		size[axis] = wide
+		var at := Vector3(c.x, y, c.z)
+		at[axis] = along
+		Models.box(parent, size, at, color)
+	# Zacken entlang der Oberkante, bei Etagen auch der Unterkante, soweit dort noch Wand steht
+	for up: int in ([1, -1] if w.solid else [1]):
+		var edge: float = w.max.y if up > 0 else w.min.y
+		if w.solid and not _wall_stands(Vector3(c.x, edge + up * 0.1, c.z)):
+			continue
+		var x: float = w.min[axis]
+		while x < w.max[axis] - 0.1:
+			var wide := minf(rng.randf_range(0.2, 0.5), w.max[axis] - x)
+			var tall := rng.randf_range(0.0, 0.32)
+			if tall > 0.08:
+				tooth.call(x + wide / 2.0, edge - up * tall / 2.0, wide, tall)
+			x += wide
+	for side: int in [-1, 1]:
+		if w.solid:
+			var beside := c
+			beside[axis] += side * (length / 2.0 + 0.1)
+			if not _wall_stands(beside):
+				continue
+		else:
+			var next: int = w.bay + side
+			if next >= 0 and next < w.bays and level.walls[n + side].felled:
+				continue
+		var y := foot
+		while y < w.max.y - 0.1:
+			var tall := minf(rng.randf_range(0.2, 0.5), w.max.y - y)
+			var wide := rng.randf_range(0.0, 0.34)
+			if wide > 0.08:
+				tooth.call(w.min[axis] + wide / 2.0 if side < 0 else w.max[axis] - wide / 2.0, y + tall / 2.0, wide, tall)
+			y += tall
+
+
+## Trümmer eines eingestürzten Hauses: gekippte Dachplatten und Brocken, flach genug zum Darüberlaufen. Nur Optik.
+func _ruin(parent: Node3D, n: int) -> void:
+	var w := level.walls[n]
+	var size: Vector3 = w.max - w.min
+	var c: Vector3 = (w.min + w.max) / 2.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 991 + n
+	var color := _wall_color(w)
+	var area := size.x * size.z
+	for k in clampi(int(area / 14.0), 3, 24):
+		var plate := Vector3(rng.randf_range(1.4, 3.2), 0.18, rng.randf_range(1.2, 2.6))
+		var at := Vector3(c.x + rng.randf_range(-0.42, 0.42) * size.x, 0, c.z + rng.randf_range(-0.42, 0.42) * size.z)
+		at.y = level.height(at.x, at.z) + rng.randf_range(0.1, 0.3)
+		Models.box(parent, plate, at, color).rotation = Vector3(rng.randf_range(-0.16, 0.16), rng.randf() * TAU, rng.randf_range(-0.16, 0.16))
+	for k in clampi(int(area / 5.0), 8, 60):
+		var lump := Vector3(rng.randf_range(0.3, 0.8), rng.randf_range(0.2, 0.45), rng.randf_range(0.3, 0.8))
+		var at := Vector3(c.x + rng.randf_range(-0.52, 0.52) * size.x, 0, c.z + rng.randf_range(-0.52, 0.52) * size.z)
+		at.y = level.height(at.x, at.z) + lump.y * 0.4
+		Models.box(parent, lump, at, "rubble" if k % 3 == 0 else "stone").rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, 0)
+
+
+## Das Dach sackt kippend ab und verschwindet im Staub.
+func drop_roof(n: int) -> void:
+	var w := level.walls[n]
+	var c: Vector3 = (w.min + w.max) / 2.0
+	var roof := Models.box(self, w.max - w.min, c, _wall_color(w))
+	var ground := level.height(c.x, c.z) + 0.2
+	var lean := Vector3(randf_range(-0.12, 0.12), 0, randf_range(-0.12, 0.12))
+	var tw := roof.create_tween()
+	tw.set_parallel().tween_property(roof, "position:y", ground, 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(roof, "rotation", lean, 0.75)
+	tw.chain().tween_property(roof, "scale:y", 0.05, 0.35)
+	tw.chain().tween_callback(roof.queue_free)
+
+
+func _wall_stands(at: Vector3) -> bool:
+	for k in level._solids_near(at.x, at.z):
+		if AABB(level.solid_min[k], level.solid_max[k] - level.solid_min[k]).has_point(at):
+			return true
+	return false
+
+
+## Zeichnet die Kacheln der geänderten Wandstücke neu.
+func refresh_walls(changed: PackedInt32Array) -> void:
+	var keys := {}
+	for n in changed:
+		# Der Rand eines Lochs hängt vom Nachbarn ab, und der kann in der nächsten Kachel liegen.
+		for near: Vector3 in [level.walls[n].min - Vector3(0.6, 0, 0.6), level.walls[n].max + Vector3(0.6, 0, 0.6), level.walls[n].min]:
+			var key := Vector2i(floori(near.x / BAY), floori(near.z / BAY))
+			if _bays.has(key):
+				keys[key] = true
+	for key: Vector2i in keys:
+		_bake_bay(key)
+
+
+## Brocken fliegen aus der Wand und verschwinden nach kurzer Zeit.
+func scatter_wall(n: int) -> void:
+	var w := level.walls[n]
+	var size: Vector3 = w.max - w.min
+	for k in 3:
+		var from := Vector3(randf_range(w.min.x, w.max.x), randf_range(maxf(w.min.y, w.max.y - 2.6), w.max.y), randf_range(w.min.z, w.max.z))
+		var chunk := Models.box(self, Vector3.ONE * randf_range(0.18, 0.42), from, _wall_color(w))
+		var out := Vector3(randf_range(-1.5, 1.5), 0, randf_range(-1.5, 1.5))
+		out[2 if size.x >= size.z else 0] *= 2.5
+		var ground: float = (level.floor_at(from.x + out.x * 0.5, from.z + out.z * 0.5, w.min.y) if w.solid else w.base) + 0.12
+		var spin := Vector3(randf_range(-9, 9), randf_range(-9, 9), randf_range(-9, 9))
+		var fly := func(t: float) -> void:
+			chunk.position = Vector3(from.x + out.x * t, maxf(from.y + 2.5 * t - 7.0 * t * t, ground), from.z + out.z * t)
+			chunk.rotation = spin * minf(t, 0.8)
+		var tw := chunk.create_tween()
+		tw.tween_method(fly, 0.0, 1.0, 1.0)
+		tw.tween_interval(1.5)
+		tw.tween_property(chunk, "scale", Vector3.ONE * 0.01, 0.4)
+		tw.tween_callback(chunk.queue_free)
 
 
 ## Bauteil einer Map mit Etagen. Wände und Decken sind zur Raumseite dunkel verkleidet.

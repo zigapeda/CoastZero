@@ -24,3 +24,4 @@
 [x] wracks auch fuer boote, hubschrauber und flugzeuge (bisher nur panzer)
 [x] insel in der gegenrichtung: traeger/kreuzer-start und rote jaeger gelten bisher nur vorwaerts, gegenrichtung pruefen
 [x] eventuell kleines, schnelles beiboot als eigener fahrzeugtyp (verworfen: landungsboote reichen)
+[ ] wegfindung der bots durch gesprengte loecher und eingestuerzte haeuser (wegenetz bleibt bisher wie beim laden der map)

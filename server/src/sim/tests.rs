@@ -4254,3 +4254,134 @@ fn a_tank_only_runs_people_over_while_it_really_moves() {
         assert_eq!(w.soldiers[foe].hp < hp, !blocked, "blockiert: {blocked}");
     }
 }
+
+/// Felder jeder Wandart: vor einer Explosion versperrt, danach frei für Schüsse und Leute, zur neuen Runde wieder da.
+#[test]
+fn explosions_open_house_walls_until_the_next_round() {
+    for map in crate::level::MAPS.iter().map(|m| m.id) {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        assert!(w.level.walls.len() > 8, "{map}: {} Wandstücke", w.level.walls.len());
+        let half = w.level.walls.len() / 2;
+        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame).min_by_key(|n| n.abs_diff(half)).unwrap();
+        let b = w.level.walls[n].standing;
+        let c = b.min.add(b.max).scale(0.5);
+        let out = if b.max.x - b.min.x >= b.max.z - b.min.z { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
+        let through = |w: &World| w.level.raycast(c.add(out.scale(0.4)), out.scale(-1.0), 0.8);
+        assert!(through(&w) < 0.2, "{map}: Wand steht");
+        w.explode(c.add(out.scale(0.6)), 6.0, 0.0, TEAM_PLAYERS, p.id, None);
+        assert!(!w.level.walls[n].felled, "{map}: ohne Schaden kein Loch");
+        w.fire(combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin: c.add(out.scale(1.0)), dir: out.scale(-1.0), range: 5.0, damage: 500.0, rewind: 0.0, vehicle_damage: 500.0, kind: combat::Damage::Bullet });
+        assert!(!w.level.walls[n].felled, "{map}: Kugeln reißen nichts auf");
+        w.explode(c.add(out.scale(0.6)), 6.0, 140.0, TEAM_PLAYERS, p.id, None);
+        assert!(w.level.walls[n].felled && through(&w) > 0.7, "{map}: Loch {b:?} {}", through(&w));
+        let gone = w.level.walls.iter().filter(|x| x.felled).count();
+        assert!(gone <= 24, "{map}: nur in der Nähe, nicht {gone}");
+        let k = w.level.trees.len() + n;
+        let mut seen_down = false;
+        for _ in 0..8 {
+            p.run(&mut w, 1);
+            let (window, mask) = seen(&mut w, p.id).trees;
+            seen_down |= window as usize == k / 64 && mask >> (k % 64) & 1 == 1;
+        }
+        assert!(seen_down, "{map}: der Client erfährt davon");
+        let round = w.round.id;
+        w.restart_round();
+        assert_ne!(w.round.id, round, "{map}: daran erkennt der Client den Wiederaufbau");
+        assert!(!w.level.walls[n].felled && through(&w) < 0.2, "{map}: neue Runde, alles steht");
+    }
+}
+
+/// Durch das Loch einer Panzergranate passt ein Mensch aufrecht hindurch.
+#[test]
+fn a_shell_hole_is_wide_enough_to_walk_through() {
+    for map in ["flusstal", "hafen", "oelfeld", "insel", "stadt"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let spots: Vec<_> = w.level.walls.iter().map(|x| x.standing).collect();
+        let (mut open, mut tried) = (0, 0);
+        for b in spots {
+            let c = b.min.add(b.max).scale(0.5);
+            let along_x = b.max.x - b.min.x >= b.max.z - b.min.z;
+            let out = if along_x { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
+            let from = c.add(out.scale(1.1));
+            let feet = w.level.floor_at(from.x, from.z, c.y);
+            let from = v3(from.x, feet, from.z);
+            // Nur Wände in Brusthöhe mit freiem Platz auf beiden Seiten
+            let far = c.add(out.scale(-1.1));
+            if c.y - feet > 1.8 || (w.level.floor_at(far.x, far.z, c.y) - feet).abs() > 0.3 || w.level.overlaps_at(from.x, from.z, feet, 0.4) || w.level.overlaps_at(far.x, far.z, feet, 0.4) || !w.level.overlaps_at(c.x, c.z, feet, 0.4) {
+                continue;
+            }
+            tried += 1;
+            w.explode(v3(c.x, feet + 1.3, c.z).add(out.scale(0.55)), 6.0, 140.0, TEAM_PLAYERS, 1, None);
+            let yaw = if along_x { 0.0 } else { std::f32::consts::FRAC_PI_2 };
+            let (mut at, mut vy) = (from, 0.0);
+            for _ in 0..30 {
+                (at, vy) = w.level.step_foot(at, vy, yaw, BTN_FWD, DT, 1.0, false);
+            }
+            open += ((at.x - from.x) * out.x + (at.z - from.z) * out.z < -2.0) as i32;
+            w.level.rebuild();
+        }
+        println!("{map}: {open} von {tried} ({} Wandstücke)", w.level.walls.len());
+        assert!(tried > 5 && open * 10 >= tried * 9, "{map}: nur {open} von {tried} Löchern begehbar");
+    }
+}
+
+#[test]
+fn a_house_collapses_once_half_its_walls_are_gone() {
+    let mut maps = 0;
+    for map in crate::level::MAPS.iter().map(|m| m.id) {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        println!("{map}: {} Häuser", w.level.houses.len());
+        let Some(h) = w.level.houses.iter().position(|h| h.parts.len() > 12) else { continue };
+        maps += 1;
+        let house = w.level.houses[h].clone();
+        let me = Pilot::join(&mut w, "A", Class::Rifle);
+        let c = house.roof.min.add(house.roof.max).scale(0.5);
+        let ground = w.level.height(c.x, c.z);
+        let foe = add_bot_at(&mut w, c.x, c.z);
+        w.soldiers[foe].pos = v3(c.x, ground, c.z);
+        let i = w.index_of(me.id).unwrap();
+        w.soldiers[i].pos = v3(c.x + 0.8, ground, c.z);
+        let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame).collect();
+        for (k, p) in fields.iter().enumerate() {
+            let down = |w: &World| fields.iter().filter(|p| w.level.walls[**p].felled).count();
+            if w.level.houses[h].fallen {
+                break;
+            }
+            assert!(down(&w) * 2 < fields.len(), "{map}: steht noch bei {} von {}", down(&w), fields.len());
+            assert!(w.level.raycast(v3(c.x, ground + 0.5, c.z), v3(0.0, 1.0, 0.0), 30.0) < 30.0, "{map}: Dach hält");
+            assert!(k < fields.len() - 1, "{map}: stürzt nie ein");
+            let b = w.level.walls[*p].standing;
+            // Knapper Radius, damit niemand in der Mitte Splitter abbekommt
+            w.explode(b.min.add(b.max).scale(0.5), 0.5, 1.0, TEAM_PLAYERS, me.id, None);
+        }
+        assert!(w.level.houses[h].fallen && house.parts.iter().all(|p| w.level.walls[*p].felled), "{map}: alles liegt");
+        assert_eq!(w.level.raycast(v3(c.x, ground + 0.5, c.z), v3(0.0, 1.0, 0.0), 30.0), 30.0, "{map}: freier Himmel");
+        assert!(!w.soldiers[foe].alive, "{map}: Gegner verschüttet");
+        assert!(w.soldiers[i].alive && w.soldiers[i].hp < 60.0, "{map}: eigener Spieler angeschlagen, {} LP", w.soldiers[i].hp);
+        w.restart_round();
+        assert!(w.level.walls.iter().all(|x| !x.felled) && !w.level.houses[h].fallen, "{map}: neue Runde");
+        assert!(w.level.raycast(v3(c.x, ground + 0.5, c.z), v3(0.0, 1.0, 0.0), 30.0) < 30.0, "{map}: Dach wieder da");
+    }
+    assert!(maps >= 8, "nur {maps} Maps mit Häusern");
+}
+
+#[test]
+fn every_wall_reaches_the_clients_even_under_constant_fire() {
+    let mut w = world(Config { rotation: on("stadt", false), ..quiet() });
+    let last = w.level.trees.len() + w.level.walls.len() - 1;
+    w.mark_fallen(last);
+    // Dauerfeuer: Jeden Schritt ändert sich etwas in den ersten fünf Fenstern.
+    let mut seen = std::collections::HashSet::new();
+    for k in 0..40usize {
+        w.tick += 1;
+        w.mark_fallen(k % 5 * 64);
+        if k > 12 {
+            seen.insert(w.fallen_window());
+        }
+    }
+    assert!(seen.contains(&(last / 64)), "altes Fenster verdrängt: {seen:?}");
+    assert!((0..5).all(|f| seen.contains(&f)), "frische Fenster fehlen: {seen:?}");
+    w.restart_round();
+    assert!(w.fallen_at.is_empty());
+}

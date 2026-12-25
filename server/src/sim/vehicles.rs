@@ -1404,7 +1404,7 @@ impl World {
             for (end, half) in [(0.0, 2.34), (-TANK_END, TANK_END_HALF + 0.2), (TANK_END, TANK_END_HALF + 0.2)] {
                 for n in self.level.trees_at(x + yaw.sin() * end, z + yaw.cos() * end, half) {
                     self.level.fell_tree(n);
-                    self.felled.push((self.tick, n));
+                    self.mark_fallen(n);
                     speed *= 0.7;
                 }
             }

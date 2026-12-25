@@ -6,7 +6,7 @@ const RATE := 22050
 const SOUNDS := [
 	"step1", "step2", "step3", "step4", "splash1", "splash2", "land", "reload",
 	"rifle", "sniper", "smg", "carbine", "pistol", "mg", "cannon", "naval", "flak", "flakburst",
-	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap", "tree",
+	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap", "tree", "wall", "collapse",
 ]
 const LOOPS := ["weld", "tank", "boat", "heli", "plane"]
 const GUNS := ["rifle", "sniper", "smg", "carbine"]
@@ -150,6 +150,14 @@ func engine(id: int, type: int, at: Vector3, speed: float, mine: bool) -> void:
 
 func tree_falls(at: Vector3) -> void:
 	_world("tree", at, -5.0, _rng.randf_range(0.92, 1.08))
+
+
+func house_falls(at: Vector3) -> void:
+	_world("collapse", at, 2.0, _rng.randf_range(0.94, 1.05))
+
+
+func wall_breaks(at: Vector3) -> void:
+	_world("wall", at, -4.0, _rng.randf_range(0.92, 1.08))
 
 
 ## Ein Gerät ist neu in der Welt: geworfen, abgefeuert, aufgestellt oder als Rauchwolke.
