@@ -152,6 +152,7 @@ run() {
 	verwaltung)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		# Startet seine Server selbst, wie der Host im Startmenü (UDP 47800).
+		"$GODOT" --headless --path client --script res://tests/minimap_test.gd >"$OUT/minimap.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/admin_probe.gd >"$OUT/verwaltung.log" 2>&1 || status=1
 		grep -E "^CHECK|SCRIPT ERROR" "$OUT/verwaltung.log" ;;
 	defeat)

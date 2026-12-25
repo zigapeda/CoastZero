@@ -127,8 +127,10 @@ func paint(c: Control) -> void:
 	_repair_bars(c)
 	_objectives(c, size, s)
 	_team(c)
+	if me.alive and not game.scoped and not game.tank_optic():
+		game.minimap.draw(c, self, Vector2(size.x - 20.0 - game.minimap.RADIUS, 68.0 + game.minimap.RADIUS), get_process_delta_time())
 	for i in game.feed.size():
-		_text(c, Vector2(size.x - 16, 90 + i * 22), game.feed[i].text, 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, Vector2(size.x - 16, 98.0 + 2.0 * game.minimap.RADIUS + i * 22), game.feed[i].text, 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	_status(c, size, me)
 	if me.alive and me.in_vehicle and not game.scoped:
 		_seat_plan(c, Vector2(mid.x, size.y - 88.0), me)

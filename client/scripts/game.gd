@@ -119,6 +119,7 @@ var sound := preload("res://scripts/sound.gd").new()
 var net := Net.new()
 var level: LevelData
 var view: LevelView
+var minimap := preload("res://scripts/minimap.gd").new()
 var camera: Camera3D
 ## Entfernung, in der das Fadenkreuz eines Fahrzeugs auf der Schusslinie liegt.
 const AIM_RANGE := 60.0
@@ -263,6 +264,7 @@ func _ready() -> void:
 	camera.current = true
 	gun = Models.pivot(camera, Vector3(0.2, -0.17, -0.42))
 	gun.visible = false
+	add_child(minimap)
 	hud = Hud.new()
 	hud.game = self
 	add_child(hud)
@@ -284,6 +286,7 @@ func _load_level(wanted: int, from_back: bool) -> bool:
 	add_child(view)
 	view.build(level)
 	view.set_goals(0, 0)
+	minimap.show_level(level, view)
 	return true
 
 
@@ -637,6 +640,7 @@ func _rebuild() -> void:
 		else:
 			walls.append(n - level.trees.size())
 	view.refresh_walls(walls)
+	minimap.changed()
 
 
 func _update_trees(s: Dictionary, first: bool) -> void:
@@ -659,12 +663,14 @@ func _update_trees(s: Dictionary, first: bool) -> void:
 				nearest = away.length()
 				dir = away.normalized()
 		view.fell_tree(n, dir, known)
+		minimap.changed()
 		if known:
 			sound.tree_falls(foot + Vector3.UP)
 			_burst(foot + Vector3(0, 1.0, 0), 1.4, "haze", 1.2)
 	if walls.is_empty():
 		return
 	view.refresh_walls(walls)
+	minimap.changed()
 	var heard := false
 	for n in walls:
 		var w := level.walls[n]
