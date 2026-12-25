@@ -47,13 +47,17 @@ static func executable_path(temp: String) -> String:
 	return _unpack(path, temp) if path.begins_with("res://") else path
 
 
+static func _binary_name() -> String:
+	return "coastzero-server.exe" if OS.get_name() == "Windows" else "coastzero-server"
+
+
 static func _unpack(packed: String, temp: String) -> String:
 	# Immer derselbe Pfad: Die Windows-Firewall merkt sich Freigaben pro Pfad, auch über Updates hinweg.
 	var digest := FileAccess.get_sha256(packed)
 	if digest.is_empty():
 		return ""
 	var windows := OS.get_name() == "Windows"
-	var path := "user://cz-server" + (".exe" if windows else "")
+	var path := "user://" + _binary_name()
 	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != digest:
 		var file := FileAccess.open(temp, FileAccess.WRITE)
 		if file == null:
@@ -85,7 +89,7 @@ static func _executable() -> String:
 	if FileAccess.file_exists(packed):
 		return packed
 	if OS.has_feature("editor"):
-		var name := "coastzero-server.exe" if platform == "windows" else "coastzero-server"
+		var name := _binary_name()
 		for dir in ["../server/target/release", "../server/target/debug", "../build/server"]:
 			var candidate := ProjectSettings.globalize_path("res://%s/%s" % [dir, name]).simplify_path()
 			if FileAccess.file_exists(candidate):

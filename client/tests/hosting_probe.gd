@@ -15,7 +15,7 @@ func _run() -> void:
 		return
 
 	# Ein Update muss die alte Serverdatei am selben Pfad ersetzen.
-	var server := "user://cz-server" + (".exe" if OS.get_name() == "Windows" else "")
+	var server := "user://coastzero-server" + (".exe" if OS.get_name() == "Windows" else "")
 	var versioned := "user://coastzero-server-alt"
 	if not args.is_empty():
 		for path: String in [server, versioned]:
