@@ -257,7 +257,10 @@ func _blocks(scenery: Node3D) -> void:
 		if mat in LevelData.TREES and not b.overhead:
 			continue  # _plant_trees
 		if mat == BOX_HEDGEHOG:
-			_box_hedgehog(scenery, Vector3(center.x, level.height(center.x, center.z), center.z), Vector3(size.x, hi.y - level.height(center.x, center.z), size.z))
+			# Derselbe Igel wie in der Stadt, passend zum Quader; nur die Spitzen ragen etwas heraus.
+			var fit := size.x / 2.2
+			var turn := Basis(Vector3.UP, deg_to_rad(fposmod(center.x * 37.0 + center.z * 53.0, 120.0)))
+			_hedgehogs.append(Transform3D(turn.scaled(Vector3.ONE * fit), Vector3(center.x, level.height(center.x, center.z) + 0.95 * fit, center.z)))
 			continue
 		if mat == FENCE:  # Gezeichnet wird er dünner als sein Kollisionsquader.
 			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
@@ -547,21 +550,6 @@ func _house(index: int, lo: Vector3, hi: Vector3) -> void:
 						_batch.box(Vector3(1.4, 1.5, 0.06), Vector3(c.x + u, y, c.z + side * (size.z / 2.0 + 0.01)), "interior")
 					else:
 						_batch.box(Vector3(0.06, 1.5, 1.4), Vector3(c.x + side * (size.x / 2.0 + 0.01), y, c.z + u), "interior")
-
-
-## Tschechenigel: drei gekreuzte Träger, jeder reicht von Bodenecke zu Oberkante und
-## bleibt damit im Kollisionsquader.
-func _box_hedgehog(scenery: Node3D, foot: Vector3, size: Vector3) -> void:
-	const THICK := 0.2
-	var root := Models.pivot(scenery, foot + Vector3(0, size.y / 2.0, 0))
-	var reach := minf(size.x, size.z) / 2.0 - THICK
-	var rise := size.y / 2.0 - THICK / 2.0
-	for arm in 3:
-		var angle := arm * TAU / 3.0 + 0.3
-		var along := Vector3(cos(angle) * reach, rise, sin(angle) * reach)
-		var beam := Models.box(root, Vector3(THICK, THICK, along.length() * 2.0), Vector3.ZERO, "steel")
-		beam.basis = Basis.looking_at(along)
-	Models.box(root, Vector3(0.34, 0.34, 0.34), Vector3.ZERO, "dark")
 
 
 ## Gelände aus dem Höhenraster als ein Mesh; Bodenfarben als grob gerasterte Textur.

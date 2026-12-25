@@ -43,9 +43,10 @@ vec3 grain(int layer) {
 }
 "
 const BAKED := COMMON + "
+uniform float density = 1.0;
 varying flat float layer;
 void vertex() {
-	spot = VERTEX;
+	spot = VERTEX * density;
 	side = NORMAL;
 	layer = UV.x;
 	if (!OUTPUT_IS_SRGB) {
@@ -98,6 +99,7 @@ void fragment() {
 "
 
 static var _baked: ShaderMaterial
+static var _fine: ShaderMaterial
 
 
 static func _material(code: String) -> ShaderMaterial:
@@ -129,6 +131,14 @@ static func baked() -> ShaderMaterial:
 	if _baked == null:
 		_baked = _material(BAKED)
 	return _baked
+
+
+## Wie `baked`, aber mit kleineren Feldern für große Fahrzeuge aus der Nähe.
+static func fine() -> ShaderMaterial:
+	if _fine == null:
+		_fine = _material(BAKED)
+		_fine.set_shader_parameter("density", 2.6)
+	return _fine
 
 
 static func layer(color: String) -> Vector2:

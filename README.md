@@ -267,6 +267,8 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 | E | Ein- und aussteigen, Waffe aufheben |
 | M | Karte und Klassenwahl |
 | F1 bis F8 | Sitzplatz im Fahrzeug wechseln |
+| V im Fahrzeug | Zwischen Außen- und Innenansicht wechseln (Mitfahrer in Boot und Hubschrauber sehen immer aus den eigenen Augen) |
+| Mausrad im Fahrzeug | Kamera näher heran oder weiter weg; in der Zieloptik des Panzers Vergrößerung bis 4× |
 | Tab, Esc, F11 | Rangliste, Menü, Vollbild |
 
 Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.

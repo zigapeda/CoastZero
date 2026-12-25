@@ -31,6 +31,9 @@ uniform vec4 swell[3];
 uniform vec3 deep : source_color;
 uniform vec3 shallow : source_color;
 uniform vec3 sky : source_color;
+// Schwimmende Boote (x, z, Sinus, Cosinus der Drehung): Im Rumpf steht kein Wasser.
+uniform vec4 hulls[8];
+uniform int hull_count = 0;
 varying vec3 world;
 
 float depth_at(vec2 p) {
@@ -66,6 +69,13 @@ void vertex() {
 	world.y = VERTEX.y;
 }
 void fragment() {
+	for (int i = 0; i < hull_count; i++) {
+		vec2 d = world.xz - hulls[i].xy;
+		vec2 at = vec2(d.x * hulls[i].w - d.y * hulls[i].z, d.x * hulls[i].z + d.y * hulls[i].w);
+		if (abs(at.x) < 1.42 && abs(at.y) < 3.3) {
+			discard;
+		}
+	}
 	// Halbmeter-Raster wie bei den Pixeltexturen; in der Ferne gröber, damit nichts flimmert.
 	float far = length(VERTEX);
 	float px = far < 45.0 ? 0.25 : (far < 110.0 ? 0.5 : 1.0);
@@ -157,6 +167,18 @@ func _horizon(inner: Vector2, m: ShaderMaterial) -> void:
 func _process(delta: float) -> void:
 	_clock += delta
 	((mesh as PlaneMesh).material as ShaderMaterial).set_shader_parameter("clock", _clock)
+
+
+## Boote, in deren Rumpf kein Wasser zu sehen sein darf.
+func keep_dry(boats: Array[Node3D]) -> void:
+	var hulls: Array[Vector4] = []
+	for boat in boats.slice(0, 8):
+		hulls.append(Vector4(boat.position.x, boat.position.z, sin(boat.rotation.y), cos(boat.rotation.y)))
+	var count := hulls.size()
+	hulls.resize(8)
+	var m := (mesh as PlaneMesh).material as ShaderMaterial
+	m.set_shader_parameter("hulls", hulls)
+	m.set_shader_parameter("hull_count", count)
 
 
 ## Höhe der Dünung über dem ruhigen Wasserspiegel; an Land und am Ufer 0.
