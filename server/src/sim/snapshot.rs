@@ -12,6 +12,8 @@ const RESERVED_EVENTS: usize = 8;
 const URGENT_TICKS: u32 = 3;
 /// So viele Bäume beschreibt ein Snapshot; größere Wälder gehen reihum durch.
 const TREE_WINDOW: usize = 64;
+/// So lange nach einer Änderung kommen nur geänderte Fenster an die Reihe.
+const FALLEN_FRESH: u32 = 12;
 /// Unverändertes wird höchstens so oft aufgefrischt.
 const REFRESH_TICKS: u32 = 8;
 
@@ -82,6 +84,31 @@ fn device_record(d: &gear::Device) -> Vec<u8> {
 }
 
 impl World {
+    /// Merkt sich, dass Stück `n` aus `Level::fallen` gefallen ist.
+    pub(super) fn mark_fallen(&mut self, n: usize) {
+        let window = n / TREE_WINDOW;
+        if self.fallen_at.len() <= window {
+            self.fallen_at.resize(window + 1, 0);
+        }
+        self.fallen_at[window] = self.tick.max(1);
+    }
+
+    /// Frisch Geändertes bekommt zwei von drei Snapshots. Der Rest gehört abwechselnd allem in dieser Runde
+    /// Geänderten (für später Beigetretene und nach Paketverlust) und der Reihe nach allen.
+    pub(super) fn fallen_window(&self) -> usize {
+        let tick = self.tick as usize;
+        let pick = |list: Vec<usize>, turn: usize| (!list.is_empty()).then(|| list[turn % list.len()]);
+        let since = |fits: &dyn Fn(u32) -> bool| self.fallen_at.iter().enumerate().filter(|(_, t)| **t > 0 && fits(**t)).map(|(w, _)| w).collect::<Vec<_>>();
+        let windows = (self.level.trees.len() + self.level.walls.len()).div_ceil(TREE_WINDOW).max(1);
+        let fresh = since(&|t| self.tick.wrapping_sub(t) < FALLEN_FRESH);
+        let turn = match pick(fresh, tick - tick / 3) {
+            Some(window) if tick % 3 != 2 => return window,
+            Some(_) => tick / 3,
+            None => tick,
+        };
+        (turn % 2 == 0).then(|| pick(since(&|_| true), turn / 2)).flatten().unwrap_or(turn / 2 % windows)
+    }
+
     /// Merkt sich am Ende jedes Schritts, was sich an Fahrzeugen und Geräten geändert hat.
     pub fn note_changes(&mut self) {
         for (k, v) in self.vehicles.iter_mut().enumerate() {
@@ -133,11 +160,9 @@ impl World {
         let next = self.next_leg();
         w.u8((next.map as u8) << 1 | next.reversed as u8);
 
-        // Umgefallene Bäume: Nummer des Fensters und ein Bit je Baum darin. Frisch gefallene haben Vorrang.
-        let windows = self.level.trees.len().div_ceil(TREE_WINDOW).max(1);
-        let fresh = self.felled.iter().rev().find(|f| self.tick.wrapping_sub(f.0) < URGENT_TICKS).map(|f| f.1 / TREE_WINDOW);
-        let window = fresh.unwrap_or(self.tick as usize % windows);
-        let down = self.level.trees.iter().skip(window * TREE_WINDOW).take(TREE_WINDOW).enumerate().fold(0u64, |m, (n, t)| m | (t.felled as u64) << n);
+        // Umgefallene Bäume und herausgerissene Wände: Nummer des Fensters und ein Bit je Stück darin.
+        let window = self.fallen_window();
+        let down = self.level.fallen().skip(window * TREE_WINDOW).take(TREE_WINDOW).enumerate().fold(0u64, |m, (n, felled)| m | (felled as u64) << n);
         w.u8(window as u8);
         w.u32(down as u32);
         w.u32((down >> 32) as u32);

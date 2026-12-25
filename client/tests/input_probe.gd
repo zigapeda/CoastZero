@@ -276,6 +276,8 @@ func _land_at_beach() -> bool:
 	_key(KEY_W, true)
 	var waited := 0.0
 	while game.my_vehicle().get("pos", game.me.pos).z > 74.0 and waited < 12.0:
+		if not Input.is_physical_key_pressed(KEY_W):  # Verliert das Fenster den Fokus, lässt Godot die Taste los.
+			_key(KEY_W, true)
 		await _wait(0.1)
 		waited += 0.1
 	_key(KEY_W, false)

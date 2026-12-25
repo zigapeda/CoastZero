@@ -67,6 +67,8 @@ pub struct Bot {
     pub way: (V3, f32),
     /// Um ein Fahrzeug herum: Seite und Restzeit, in der sie beibehalten wird.
     pub detour: (f32, f32),
+    /// Hat er am selben Fahrzeug schon die Seite gewechselt?
+    pub turned: bool,
     /// Zugewiesenes Ziel; `guard` und `post` sind der Posten dort.
     pub stage: usize,
     /// Index in `level.guards` und damit auch des Distanzfelds.
@@ -255,6 +257,7 @@ impl World {
             raid_t: 0.0,
             rally: false,
             detour: (1.0, 0.0),
+            turned: false,
             way: (s.pos, 0.0),
             stage,
             guard,
@@ -1099,11 +1102,17 @@ impl World {
         let s = &mut self.soldiers[i];
         let b = s.bot.as_mut().unwrap();
         b.stuck_t += DT;
-        if b.stuck_t > 2.0 {
+        let around = b.detour.1 > 0.0;
+        if b.stuck_t > if around { 1.5 } else { 2.0 } {
             let stuck = s.pos.sub(b.stuck_pos).len_xz() < 0.5;
-            if stuck && b.detour.1 > 0.0 {
+            if !stuck {
+                b.turned = false;
+            } else if around && !b.turned {
                 b.detour = (-b.detour.0, 4.0); // andere Seite des Fahrzeugs versuchen
-            } else if stuck {
+                b.turned = true;
+            } else {
+                // Auch wo ein Fahrzeug den Weg auf beiden Seiten versperrt, etwa ein Panzer neben einer Mauer.
+                b.turned = false;
                 s.pos = v3(next.x, if floors { next.y } else { self.level.height(next.x, next.z) }, next.z);
             }
             b.stuck_t = 0.0;

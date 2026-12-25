@@ -12,7 +12,7 @@ const LIFT := 0.14
 const PALM := 0.1
 ## Beim Schwimmen kippt der Rumpf um diesen Punkt: Kopf und Trefferzone bleiben beisammen.
 const NECK := Vector3(0, 1.5, 0)
-enum Mode { FOOT, SWIM, CHUTE, PRONE, SIT }
+enum Mode { FOOT, SWIM, CHUTE, PRONE, SIT, LEDGE }
 ## Im Liegen: Nacken knapp über dem Boden, die Waffe vor dem Gesicht.
 const PRONE_NECK := Vector3(0, 0.44, -0.1)
 const PRONE_TILT := 1.28
@@ -47,6 +47,9 @@ var _heading := 0.0
 var _legs: Array = []
 var _arms: Array = []
 var _mode := Mode.FOOT
+## Auf der Türkante: wohin die Beine zeigen, vom Blick des Oberkörpers aus.
+var legs_turn := 0.0
+var _legs_turned := 0.0
 ## 0 = tritt aufrecht Wasser, 1 = schwimmt flach
 var _lie := 0.0
 var _posed := false
@@ -133,7 +136,7 @@ func animate(delta: float, velocity: Vector3, crouching: bool, mode := Mode.FOOT
 		_crawl(delta, velocity, speed, mode == Mode.PRONE)
 		return
 	if mode != _mode:
-		if _mode == Mode.PRONE and mode == Mode.SIT:
+		if _mode == Mode.PRONE and mode in [Mode.SIT, Mode.LEDGE]:
 			# Aus dem Liegen eingestiegen: Waffe, Hände und Kopf wieder aufrichten.
 			_lie = 0.0
 			_crawl(0.0, Vector3.ZERO, 0.0, false)
@@ -147,6 +150,9 @@ func animate(delta: float, velocity: Vector3, crouching: bool, mode := Mode.FOOT
 		return
 	if mode == Mode.SIT:
 		_sit()
+		return
+	if mode == Mode.LEDGE:
+		_dangle()
 		return
 	var gait := clampf(speed / 3.0, 0.0, 1.0) if speed > 0.4 else 0.0
 	var crouch := 1.0 if crouching else 0.0
@@ -251,6 +257,20 @@ func _sit() -> void:
 	upper.transform = Transform3D(Basis.IDENTITY, Vector3(0, -CROUCH_DROP, 0))
 	for i in 2:
 		_reach(_legs[i], (_legs[i].end as Transform3D).origin + _to_model(Vector3(0, CROUCH_DROP, -0.4)), Vector3(0, 0.3, 1), true)
+
+
+## Auf der Türkante des Hubschraubers: Oberschenkel nach vorn, Unterschenkel hängen hinaus.
+func _dangle() -> void:
+	if _posed and absf(angle_difference(legs_turn, _legs_turned)) < 0.01:
+		return
+	_posed = true
+	_legs_turned = legs_turn
+	upper.transform = Transform3D(Basis.IDENTITY, Vector3(0, -CROUCH_DROP, 0))
+	var turn := Basis(Vector3.UP, legs_turn)
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var foot := turn * Vector3(0.13 * side, 0.06 + 0.05 * i, -0.52 - 0.06 * i) - Vector3(0, -CROUCH_DROP, 0)
+		_reach(_legs[i], _to_model(foot), _to_model(turn * Vector3(0.12 * side, 0.9, -1.0)), false)
 
 
 ## Am Fallschirm baumeln die Beine leicht angewinkelt.

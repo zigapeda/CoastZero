@@ -150,8 +150,9 @@ impl World {
         self.round.peak_bots = self.target_bots() as u32;
         self.events.clear();
         self.devices.clear();
-        self.level.raise_trees();
-        self.felled.clear();
+        self.level.rebuild();
+        // Die Clients stellen bei einer neuen Rundennummer selbst alles wieder hin.
+        self.fallen_at.clear();
         for k in 0..self.vehicles.len() {
             self.reset_vehicle(k);
             if k >= self.level.vehicles.len() {

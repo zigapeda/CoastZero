@@ -247,7 +247,7 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/spiel-strand.jpg" alt="Angriff auf den Strandkopf aus der Egoansicht"><br><b>Ziele einnehmen</b><br>Bringt mehr Leute in den Kreis als der Gegner. Ein erobertes Ziel ist euer nächster Einstiegspunkt.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/spiel-haus.jpg" alt="Blick aus einem oberen Stockwerk auf den Platz"><br><b>Häuser</b><br>Treppen, Etagen und Fenster, durch die ihr springen könnt.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/spiel-haus.jpg" alt="Blick aus einem oberen Stockwerk auf den Platz"><br><b>Häuser</b><br>Treppen, Etagen und Fenster, durch die ihr springen könnt. Granaten, Raketen und Geschütze sprengen Löcher in die Wände; fehlt einem einstöckigen Haus die halbe Wand, stürzt es ein. Zur nächsten Runde steht alles wieder.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/rauch.jpg" alt="Trupp rückt hinter einer Rauchwolke vor"><br><b>Rauch</b><br>Nimmt den Bots die Sicht, wenn ihr über offenes Gelände müsst.</td>
@@ -275,8 +275,10 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 | 1 bis 4 oder Mausrad | Hauptwaffe, Pistole, Ausrüstung |
 | R, F | Nachladen, heilen (Sanitäter) |
 | E | Ein- und aussteigen, Waffe aufheben |
-| M | Karte und Klassenwahl |
+| M | Karte und Klassenwahl; die Minimap oben rechts ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |
 | F1 bis F8 | Sitzplatz im Fahrzeug wechseln |
+| V im Fahrzeug | Zwischen Außen- und Innenansicht wechseln (Mitfahrer in Boot und Hubschrauber sehen immer aus den eigenen Augen) |
+| Mausrad im Fahrzeug | Kamera näher heran oder weiter weg; in der Zieloptik des Panzers Vergrößerung bis 4× |
 | Tab, Esc, F11 | Rangliste, Menü, Vollbild |
 
 Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.

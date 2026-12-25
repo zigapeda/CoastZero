@@ -121,13 +121,19 @@ func paint(c: Control) -> void:
 		return
 	if game.scoped:
 		_scope(c, size)
+	if game.tank_optic():
+		_tank_optic(c, size, me)
 	_markers(c, size)
 	_repair_bars(c)
 	_objectives(c, size, s)
 	_team(c)
+	if me.alive and not game.scoped and not game.tank_optic():
+		game.minimap.draw(c, self, Vector2(size.x - 20.0 - game.minimap.RADIUS, 68.0 + game.minimap.RADIUS), get_process_delta_time())
 	for i in game.feed.size():
-		_text(c, Vector2(size.x - 16, 90 + i * 22), game.feed[i].text, 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, Vector2(size.x - 16, 98.0 + 2.0 * game.minimap.RADIUS + i * 22), game.feed[i].text, 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	_status(c, size, me)
+	if me.alive and me.in_vehicle and not game.scoped:
+		_seat_plan(c, Vector2(mid.x, size.y - 88.0), me)
 	_crosshair(c, mid, me)
 	_reload_ring(c, mid, me)
 
@@ -225,6 +231,12 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 			var goal := _screen(c, origin + Game.dir_from(game.yaw, game.pitch) * 60.0)
 			if goal != Vector2.INF:
 				c.draw_arc(goal, 22.0, 0, TAU, 32, Color(1.0, 0.92, 0.6, 0.7), 2.0)
+		if game.tank_optic():
+			c.draw_circle(at, 1.5, Color.WHITE)
+			for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+				c.draw_line(at + d * 16.0, at + d * 54.0, OPTIC_COLOR, 1.5)
+				c.draw_line(at + d * 16.0 - d.orthogonal() * 6.0, at + d * 16.0 + d.orthogonal() * 6.0, OPTIC_COLOR, 1.5)
+			return
 		c.draw_arc(at, 10.0, 0, TAU, 24, Color(1, 1, 1, 0.8), 1.5)
 	for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 		c.draw_line(at + d * 4, at + d * 10, Color(1, 1, 1, 0.9 * opacity), 2.0)
@@ -241,6 +253,99 @@ func _reload_ring(c: Control, mid: Vector2, me: Dictionary) -> void:
 	if not me.alive or full == 0.0 or me.cooldown <= 0.05:
 		return
 	_bar(c, Rect2(mid.x - 40, mid.y + 36, 80, 5), 1.0 - me.cooldown / full, Color(1.0, 0.85, 0.3))
+
+
+const OPTIC_COLOR := Color(1.0, 0.72, 0.42)
+
+
+## Zieloptik des Panzers: runder Rand, Kompassband, Vergrößerung, Höhenwinkel, Waffen und Sitzplätze.
+func _tank_optic(c: Control, size: Vector2, me: Dictionary) -> void:
+	_optic_rim(c, size)
+	var mid := size / 2.0
+	var half := Vector2(size.y * 0.34, size.y * 0.2)
+	for sx: float in [-1.0, 1.0]:
+		for sy: float in [-1.0, 1.0]:
+			var corner := mid + Vector2(half.x * sx, half.y * sy)
+			c.draw_line(corner, corner - Vector2(26.0 * sx, 0), OPTIC_COLOR, 2.0)
+			c.draw_line(corner, corner - Vector2(0, 26.0 * sy), OPTIC_COLOR, 2.0)
+	_compass(c, Vector2(mid.x, mid.y - half.y - 18.0), half.x * 0.95)
+	_text(c, mid + Vector2(-half.x - 14.0, -half.y + 14.0), "%d×" % int(Game.OPTIC_POWERS[game.optic]), 20, OPTIC_COLOR, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(c, mid + Vector2(half.x + 14.0, -half.y + 14.0), "%d°" % roundi(rad_to_deg(game.pitch)), 20, OPTIC_COLOR)
+	if me.seat == 0:
+		var loading: bool = me.cooldown > 0.05
+		_text(c, mid + Vector2(half.x + 14.0, half.y - 22.0), "KANONE LÄDT %.1f" % me.cooldown if loading else "KANONE BEREIT", 18, Color(1.0, 0.45, 0.35) if loading else OPTIC_COLOR)
+		_text(c, mid + Vector2(half.x + 14.0, half.y), "MG BEREIT", 18, OPTIC_COLOR)
+
+
+## Dunkler Rand um die runde Linse, nach innen weich.
+func _optic_rim(c: Control, size: Vector2) -> void:
+	const PARTS := 96
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var dark := Color(0.015, 0.02, 0.02)
+	for i in PARTS + 1:
+		var a := TAU * i / PARTS
+		var way := Vector2(signf(cos(a)) * pow(absf(cos(a)), 0.8), signf(sin(a)) * pow(absf(sin(a)), 0.8))
+		for ring: Array in [[0.94, 0.0], [0.975, 0.55], [1.0, 1.0], [2.6, 1.0]]:
+			points.append(size / 2.0 + way * Vector2(size.x * 0.475, size.y * 0.62) * float(ring[0]))
+			colors.append(Color(dark, ring[1]))
+		if i < PARTS:
+			for r in 3:
+				var k := i * 4 + r
+				indices.append_array([k, k + 1, k + 4, k + 1, k + 5, k + 4])
+	RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(), indices, points, colors)
+
+
+## Kompassband um die Blickrichtung; Norden ist -z.
+func _compass(c: Control, at: Vector2, half: float) -> void:
+	const SPAN := 75.0
+	var bearing := fposmod(-rad_to_deg(game.yaw), 360.0)
+	for step in range(ceili((bearing - SPAN) / 3.0), floori((bearing + SPAN) / 3.0) + 1):
+		var degrees := step * 3
+		var x := at.x + (degrees - bearing) / SPAN * half
+		var big := posmod(degrees, 30) == 0
+		c.draw_line(Vector2(x, at.y), Vector2(x, at.y - (12.0 if big else 7.0)), OPTIC_COLOR, 2.0 if big else 1.0)
+		if big:
+			var name: String = {0: "N", 90: "O", 180: "S", 270: "W"}.get(posmod(degrees, 360), str(posmod(degrees, 360)))
+			_text(c, Vector2(x, at.y - 18.0), name, 15, OPTIC_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
+	c.draw_line(Vector2(at.x, at.y + 3.0), Vector2(at.x, at.y + 9.0), Color.WHITE, 2.0)
+
+
+## Umriss und Plätze der Fahrzeuge mit mehreren Sitzen von oben, vorn ist -y; Reihenfolge wie F1, F2 …
+const SEAT_PLANS := {
+	0: [[Vector2(-23, -46), Vector2(23, -46), Vector2(25, 0), Vector2(23, 42), Vector2(18, 47), Vector2(-18, 47), Vector2(-23, 42), Vector2(-25, 0)],
+		[Vector2(0, 34), Vector2(0, -31), Vector2(-14, -13), Vector2(14, -13), Vector2(-14, 5), Vector2(14, 5), Vector2(-14, 23), Vector2(14, 23)]],
+	1: [[Vector2(-19, 24), Vector2(-19, -20), Vector2(-12, -28), Vector2(12, -28), Vector2(19, -20), Vector2(19, 24), Vector2(14, 29), Vector2(-14, 29)],
+		[Vector2(0, -14), Vector2(-9, 11), Vector2(9, 11)]],
+	2: [[Vector2(-9, -32), Vector2(9, -32), Vector2(17, -20), Vector2(17, 10), Vector2(8, 20), Vector2(3, 24), Vector2(3, 47), Vector2(-3, 47), Vector2(-3, 24), Vector2(-8, 20), Vector2(-17, 10), Vector2(-17, -20)],
+		[Vector2(0, -18), Vector2(-14, 2), Vector2(14, 2)]],
+}
+
+
+## Eigenes Fahrzeug von oben, wie es zur Blickrichtung steht: Plätze grün besetzt, hell der eigene, grau frei.
+func _seat_plan(c: Control, at: Vector2, me: Dictionary) -> void:
+	var v := game.my_vehicle()
+	if not SEAT_PLANS.has(v.get("type", -1)):
+		return
+	var hull := Transform2D(game.yaw - float(v.yaw), at)
+	var line := Color(1, 1, 1, 0.8)
+	var outline: PackedVector2Array = hull * PackedVector2Array(SEAT_PLANS[v.type][0])
+	c.draw_colored_polygon(outline, Color(0, 0, 0, 0.4))
+	outline.append(outline[0])
+	c.draw_polyline(outline, line, 1.5, true)
+	if v.type == 1:
+		var turret := Transform2D(game.yaw - float(v.turret), at)
+		c.draw_line(turret * Vector2(0, -14), turret * Vector2(0, -42), line, 3.0, true)
+		c.draw_arc(at, 15.0, 0, TAU, 32, Color(line, 0.45), 1.5, true)
+	var places: Array = SEAT_PLANS[v.type][1]
+	for k in places.size():
+		var spot: Vector2 = hull * (places[k] as Vector2)
+		var own: bool = me.seat == k
+		c.draw_circle(spot, 8.0, Color(0.7, 1.0, 0.65) if own else Color(0.3, 0.72, 0.3) if game.seat_owner(k) != 0 else Color(0.3, 0.33, 0.33, 0.9), true, -1.0, true)
+		var font := ThemeDB.fallback_font
+		var width := font.get_string_size(str(k + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		c.draw_string(font, spot + Vector2(-width / 2.0, 4.5), str(k + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.BLACK if own else Color.WHITE)
 
 
 func _scope(c: Control, size: Vector2) -> void:
@@ -333,7 +438,7 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 		return
 	if v.type >= Game.CANNON and v.type != Game.CRUISER and not Game.mobile(v.type):
 		_text(c, Vector2(size.x - 16, y - 26), "%s · Zustand %d %%" % [Game.VEHICLE_NAMES[v.type], v.hp], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(c, Vector2(size.x - 16, y), "Maus zielen · Links feuern · E verlassen", 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, Vector2(size.x - 16, y), "Maus zielen · Links feuern · V Ansicht · Rad Zoom · E verlassen", 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 		return
 	var seat := "Mitfahrer"
 	if me.seat == 0:
@@ -356,6 +461,8 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 		"W/S Fahrt · A/D Ruder · Maus zielen · Links Salve (beide Türme) · E verlassen"
 	if me.seat != 0:
 		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Klick schießen · Rechts zielen · R nachladen · 1/2 Waffe · E aussteigen" if game.rides_ego() else "Maus zielen · Klick schießen · E aussteigen"
+	if not game.rides_ego():
+		help += " · V Ansicht · Rad Zoom"
 	_text(c, Vector2(size.x - 16, y), help, 15, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
 	var seats: int = Game.SEAT_COUNT.get(v.type, 0)
 	for k in seats:

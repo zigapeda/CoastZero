@@ -38,7 +38,10 @@ var _done := false
 var _sampling := false
 var _frames: PackedFloat32Array = []
 var _draws := 0
-var _hurt_hp := 100
+## LP nach der Verwundung, danach der jeweils letzte Stand; 0 = nicht verwundet
+var _hurt_hp := 0
+## Erster Anstieg der LP seit der Verwundung
+var _healed_to := 0
 var _fps: Array[float] = []
 
 
@@ -740,13 +743,12 @@ func _run_step(step: Array) -> bool:
 				_cool = 0.6
 			return false
 		"be_healed":
-			# Die Heilung kann schon auf dem Rückweg angekommen sein.
-			_hurt_hp = mini(_hurt_hp, me.hp)
+			# Die Heilung kann schon auf dem Rückweg angekommen und durch neue Treffer wieder aufgezehrt sein.
+			if _healed_to > 0:
+				_check(true, "Teamheilung empfangen: %d → %d LP" % [_hurt_hp, _healed_to])
+				return true
 			if _game.stats.deaths > 0:
 				_fail("vor der Heilung ausgefallen")
-				return true
-			if me.hp > _hurt_hp:
-				_check(true, "Teamheilung empfangen: %d → %d LP" % [_hurt_hp, me.hp])
 				return true
 			return false
 	_fail("unbekannter Schritt " + kind)
@@ -848,6 +850,11 @@ func control(game: Game) -> int:
 			game.press("confirm")
 			_cool = 0.5
 		game.choose_spawn(_data.get("spawn", game.spawn_points()[-1].id))
+	if _hurt_hp > 0 and _healed_to == 0:
+		if game.me.alive and game.me.hp > _hurt_hp:
+			_healed_to = game.me.hp
+		else:
+			_hurt_hp = game.me.hp
 	var step: Array = _steps[_index]
 	var kind: String = step[0]
 	if not game.me.alive and kind in ["walk", "board", "drive", "leave", "land", "cannon"] and scenario.begins_with("coop"):

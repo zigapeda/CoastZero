@@ -129,11 +129,12 @@ run() {
 		client wechsel-a wechsel rifle Anna || status=1
 		stop_server; show "$OUT/wechsel-a.log" ;;
 	heal)
-		start_server heal --bots 1 --difficulty 3
+		# Der einzelne Bot holt sich den Panzer; auf „Einfach“ überlebt der Sanitäter dessen Beschuss.
+		start_server heal --bots 1 --difficulty 2
 		pair heal heal_medic medic heal_rifle rifle || status=1
 		stop_server; show "$OUT/heal-a.log" "$OUT/heal-b.log" ;;
 	revive)
-		start_server revive --bots 1 --difficulty 3
+		start_server revive --bots 1 --difficulty 2
 		pair revive revive_medic medic revive_down rifle || status=1
 		stop_server; show "$OUT/revive-a.log" "$OUT/revive-b.log" ;;
 	death)
@@ -156,6 +157,7 @@ run() {
 	verwaltung)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		# Startet seine Server selbst, wie der Host im Startmenü (UDP 47800).
+		"$GODOT" --headless --path client --script res://tests/minimap_test.gd >"$OUT/minimap.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/admin_probe.gd >"$OUT/verwaltung.log" 2>&1 || status=1
 		grep -E "^CHECK|SCRIPT ERROR" "$OUT/verwaltung.log" ;;
 	defeat)

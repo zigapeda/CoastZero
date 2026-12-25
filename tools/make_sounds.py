@@ -48,6 +48,8 @@ SOUNDS = {
     "blast1": ("Single grenade explosion outdoors, deep punch with falling debris, no music", 2.2, 2.0, "shot"),
     "blast2": ("Single high explosive blast nearby, sharp crack and low rumble, dirt raining down, no music", 2.2, 2.0, "shot"),
     "wreck": ("Armored vehicle blowing up, one huge fuel explosion with deep boom, tearing metal and heavy debris clattering down, outdoors, no music", 3.5, 3.3, "shot"),
+    "wall": ("Brick wall collapsing after an explosion, heavy chunks of masonry and rubble crashing down, debris settling, outdoors, no music", 2.6, 2.2, "shot"),
+    "collapse": ("Small concrete building collapsing, roof crashing down with a deep rumble, heavy debris and dust settling, outdoors, no music, no voices", 4.5, 3.8, "shot"),
     "tree": ("Tree trunk snapping with a loud wooden crack, then falling and crashing onto the ground with rustling branches, outdoors, no music", 2.6, 2.4, "shot"),
     "launch": ("Single shoulder-fired rocket launcher firing, whoosh and ignition blast, close", 1.4, 1.2, "shot"),
     "throw": ("Grenade pin pulled, then a quick arm throw whoosh with cloth, close, no explosion", 0.8, 0.7, "shot"),
