@@ -156,7 +156,7 @@ impl Nav {
         if l.vehicles.iter().any(|v| v.defender && v.kind == 1) {
             let blocked: Vec<bool> = (0..w * h).map(|c| {
                 let (x, z) = nav.center(c);
-                l.footprint_deep(x, z, 2.0) || l.overlaps_block(x, z, 2.25)
+                l.footprint_deep(x, z, 2.0) || l.footprint_ledge(x, z, 2.0) || l.overlaps_block(x, z, 2.25)
             }).collect();
             for o in &l.objectives {
                 let nearest = (0..w * h).filter(|c| !blocked[*c]).min_by(|a, b| {

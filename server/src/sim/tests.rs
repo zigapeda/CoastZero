@@ -2050,6 +2050,65 @@ fn a_tank_crosses_every_flusstal_bridge_but_never_hangs_over_the_edge() {
 }
 
 #[test]
+fn a_tank_neither_tips_nor_drops_over_the_side_of_a_bridge() {
+    // Auch über dem flachen Ufer, wo kein tiefes Wasser den Rand sperrt.
+    for map in ["flusstal", "dschungel", "staudamm"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+        for d in w.level.decks.clone().into_iter().filter(|d| !d.hull && d.half_width >= 3.5) {
+            for step in -9..=9 {
+                let along = d.half_len * step as f32 / 10.0;
+                let (x, z) = (d.x + d.cos * along, d.z + d.sin * along);
+                if w.level.height(x, z) > d.y + 0.01 || w.level.overlaps_block(x, z, 2.25) {
+                    continue;
+                }
+                for turn in [-2.4f32, -1.57, -0.8, 0.8, 1.57, 2.4] {
+                    let v = &mut w.vehicles[k];
+                    v.pos = v3(x, d.y, z);
+                    v.speed = 0.0;
+                    v.yaw = (-d.cos).atan2(-d.sin) + turn;
+                    p.cmd.buttons = BTN_FWD;
+                    for _ in 0..60 {
+                        let before = w.vehicles[k].pos.y;
+                        p.run(&mut w, 1);
+                        let v = &w.vehicles[k];
+                        assert!((v.pos.y - before).abs() < 1.5, "{map} {along} {turn}: Sprung von {before} auf {:?}", v.pos);
+                        if d.contains(v.pos.x, v.pos.z, 0.0) {
+                            assert!(v.pitch.abs() < 0.5 && v.roll.abs() < 0.5, "{map} {along} {turn}: Neigung {} {} bei {:?}", v.pitch, v.roll, v.pos);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tank_drives_onto_and_off_the_bridges_of_dschungel_and_staudamm() {
+    for (map, bridges) in [("dschungel", 0..3), ("staudamm", 0..2)] {
+        for bridge in bridges {
+            for way in [-1.0f32, 1.0] {
+                let mut w = world(Config { rotation: on(map, false), ..quiet() });
+                let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+                let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+                let d = w.level.decks[bridge];
+                // Vom Ufer vor der Brücke bis aufs Ufer dahinter.
+                let run = d.half_len + 2.0;
+                let (x, z) = (d.x - d.cos * run * way, d.z - d.sin * run * way);
+                w.vehicles[k].pos = v3(x, w.level.height(x, z), z);
+                w.vehicles[k].yaw = (-d.cos * way).atan2(-d.sin * way);
+                p.cmd.buttons = BTN_FWD;
+                p.run(&mut w, 30 * 9);
+                let v = &w.vehicles[k];
+                let along = ((v.pos.x - d.x) * d.cos + (v.pos.z - d.z) * d.sin) * way;
+                assert!(along > d.half_len, "{map} {bridge} {way}: nur bis {along} von {run}");
+            }
+        }
+    }
+}
+
+#[test]
 fn crouch_changes_shot_origin_and_hit_box() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Medic);

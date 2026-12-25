@@ -71,6 +71,8 @@ pub const TUCK_HEIGHT: f32 = 1.3;
 pub const STEP_UP: f32 = 0.45;
 /// Gehtempo im Zielfernrohr, zusätzlich zum Faktor fürs Zielen.
 pub const SCOPE_PACE: f32 = 0.45;
+/// Höhere Stufen an einem Brückenrand sind für Fahrzeuge eine Kante, kein Hang.
+const DECK_LEDGE: f32 = 1.5;
 /// Von höheren Kanten, etwa Brücken, fällt man, statt hinabzugleiten.
 const MAX_STEP_DOWN: f32 = 0.7;
 const JUMP_SPEED: f32 = 5.5;
@@ -1192,16 +1194,35 @@ impl Level {
         [(-r, -r), (r, -r), (-r, r), (r, r)].iter().any(|(dx, dz)| self.too_deep(x + dx, z + dz))
     }
 
+    /// Zwischen beiden Punkten liegt der Rand einer Brücke, nicht bloß ein Hang.
+    pub fn deck_ledge(&self, from: (f32, f32), to: (f32, f32)) -> bool {
+        if self.decks.is_empty() {
+            return false;
+        }
+        let (a, b) = (self.height(from.0, from.1), self.height(to.0, to.1));
+        (a - b).abs() > DECK_LEDGE && (a > self.ground(from.0, from.1) || b > self.ground(to.0, to.1))
+    }
+
+    /// Ein Fahrzeug ragt mit einer Ecke über einen Brückenrand oder von unten in die Brücke; Personen dürfen das.
+    pub fn footprint_ledge(&self, x: f32, z: f32, half: f32) -> bool {
+        if half <= BODY_HALF {
+            return false;
+        }
+        let r = half * 0.8;
+        [(-r, -r), (r, -r), (-r, r), (r, r)].iter().any(|(dx, dz)| self.deck_ledge((x, z), (x + dx, z + dz)))
+    }
+
     fn wading(&self, x: f32, z: f32) -> bool {
         if self.grid.is_some() { self.height(x, z) < 0.0 } else { z > self.waterline }
     }
 
     /// Verschiebt einen quadratischen Grundriss (halbe Kante `half`) achsweise und blockiert an Quadern.
     /// `feet` entscheidet, welche `solid`-Quader im Weg sind; wer schon in einem steckt, kommt heraus.
-    /// Tiefes Wasser sperrt; wer schon drin ist, kommt heraus.
+    /// Tiefes Wasser und für Fahrzeuge der Brückenrand sperren; wer schon drin ist, kommt heraus.
     pub fn slide(&self, x: f32, z: f32, feet: f32, dx: f32, dz: f32, half: f32) -> (f32, f32) {
         let guard = self.grid.is_some() && !self.footprint_deep(x, z, half);
-        self.slide_with(x, z, feet, BODY_HEIGHT, dx, dz, half, |x, z| guard && self.footprint_deep(x, z, half))
+        let rail = !self.footprint_ledge(x, z, half);
+        self.slide_with(x, z, feet, BODY_HEIGHT, dx, dz, half, |x, z| (guard && self.footprint_deep(x, z, half)) || (rail && self.footprint_ledge(x, z, half)))
     }
 
     #[allow(clippy::too_many_arguments)]

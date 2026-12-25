@@ -1431,11 +1431,17 @@ impl World {
         z = v.pos.z + (z - v.pos.z).clamp(-0.4, 0.4);
         x = x.clamp(l.xmin + 3.2, l.xmax - 3.2);
         z = z.clamp(l.zmin + 3.2, l.tankmax);
-        // Neigung aus der Geländehöhe vorn/hinten und rechts/links.
-        let (s, c) = (yaw.sin() * 2.0, yaw.cos() * 2.0);
-        let pitch = ((l.height(x - s, z - c) - l.height(x + s, z + c)) / 4.0).atan();
-        let roll = ((l.height(x + c, z - s) - l.height(x - c, z + s)) / 4.0).atan();
+        // Auch wer schon über den Brückenrand ragt, fährt nicht ganz hinüber.
+        if l.deck_ledge((v.pos.x, v.pos.z), (x, z)) {
+            (x, z) = (v.pos.x, v.pos.z);
+            speed = 0.0;
+        }
+        // Neigung aus der Geländehöhe vorn/hinten und rechts/links; jenseits eines Brückenrands zählt die Mitte.
         let y = l.height(x, z);
+        let probe = |px: f32, pz: f32| if l.deck_ledge((x, z), (px, pz)) { y } else { l.height(px, pz) };
+        let (s, c) = (yaw.sin() * 2.0, yaw.cos() * 2.0);
+        let pitch = ((probe(x - s, z - c) - probe(x + s, z + c)) / 4.0).atan();
+        let roll = ((probe(x + c, z - s) - probe(x - c, z + s)) / 4.0).atan();
         let has_driver = v.seats[0].is_some();
         let (aim_yaw, aim_pitch) = (v.aim_yaw, v.aim_pitch);
         // Panzer treffen beim Überrollen nur die Gegenseite.
