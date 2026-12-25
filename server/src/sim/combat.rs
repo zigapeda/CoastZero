@@ -47,6 +47,11 @@ pub fn pierce(damage: Damage, kind: u8) -> f32 {
 
 /// Dieser Anteil einer Explosion erreicht Insassen von Boot, Hubschrauber und Flugzeug.
 const CREW_COVER: f32 = 0.5;
+/// So weit reißt eine Explosion Hauswände auf, als Anteil ihres Radius.
+const BREACH_SHARE: f32 = 0.27;
+/// Ein einstürzendes Haus trifft Gegner tödlich; das eigene Team kommt angeschlagen davon.
+const COLLAPSE_DAMAGE: f32 = 150.0;
+const COLLAPSE_OWN: f32 = 50.0;
 
 pub struct Shot {
     pub shooter: u8,
@@ -308,6 +313,26 @@ impl World {
     }
 
     /// Explosion mit Flächenschaden; Wände schirmen ab. `direct` ist ein schon voll getroffenes Fahrzeug.
+    /// Das Dach fällt auf alle, die darunter stehen.
+    fn bury(&mut self, roof: crate::level::Block, team: u8, attacker: u8) {
+        let under = |p: V3| p.x > roof.min.x && p.x < roof.max.x && p.z > roof.min.z && p.z < roof.max.z && p.y < roof.min.y;
+        let middle = roof.min.add(roof.max).scale(0.5);
+        for i in 0..self.soldiers.len() {
+            let s = &self.soldiers[i];
+            if s.alive && s.vehicle.is_none() && under(s.pos) {
+                let (own, chest) = (s.team == team, s.chest());
+                self.damage_soldier(i, if own { COLLAPSE_OWN } else { COLLAPSE_DAMAGE }, if own { 0 } else { attacker }, middle, chest);
+            }
+        }
+        for k in 0..self.vehicles.len() {
+            let at = self.vehicles[k].pos;
+            if self.vehicles[k].alive && under(at) {
+                self.hit_vehicle(k, COLLAPSE_DAMAGE, Damage::Blast, attacker, at);
+            }
+        }
+    }
+
+    /// Jede Explosion mit Schaden reißt nahe Hauswände auf, Kugeln nie.
     pub fn explode(&mut self, center: V3, radius: f32, damage: f32, team: u8, attacker: u8, direct: Option<usize>) {
         self.event(EV_EXPLOSION, attacker, 0, center, center);
         // Radius in Metern, damit der Client den Feuerball passend groß zeigt.
@@ -336,6 +361,17 @@ impl World {
             let d = hull.sub(center).len();
             if d <= radius && self.level.line_of_sight(probe, self.vehicles[k].aim_point()) {
                 self.hit_vehicle(k, damage * (1.0 - 0.6 * d / radius), Damage::Blast, attacker, hull);
+            }
+        }
+        // Erst nach dem Schaden: Diese Explosion fängt die Wand noch ab, die nächste nicht mehr.
+        if damage > 0.0 {
+            let trees = self.level.trees.len();
+            for n in self.level.breach(center, (radius * BREACH_SHARE).clamp(1.2, 4.0)) {
+                self.mark_fallen(trees + n);
+                if let Some((roof, parts)) = self.level.collapse(n) {
+                    parts.iter().for_each(|p| self.mark_fallen(trees + p));
+                    self.bury(roof, team, attacker);
+                }
             }
         }
     }

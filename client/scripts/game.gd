@@ -579,6 +579,8 @@ func _on_snapshot(s: Dictionary) -> void:
 		_leave("Die nächste Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
 		return
 	_complete_snapshot(s)
+	if new_round:
+		_rebuild()
 	_update_trees(s, first)
 	latest = s
 	me = s.me
@@ -625,11 +627,26 @@ func _on_snapshot(s: Dictionary) -> void:
 
 
 ## Unverändertes schickt der Server nur ab und zu: aus dem vorigen Stand ergänzen, Insassen auf ihre Plätze setzen.
-## Umgefahrene Bäume fallen vom Panzer weg; wer später beitritt, sieht sie schon liegen.
+## Umgefahrene Bäume fallen vom Panzer weg, gesprengte Wände zerspringen; wer später beitritt, sieht beides schon liegen.
+## Der Server stellt zur neuen Runde alles wieder hin, ohne es einzeln zu melden.
+func _rebuild() -> void:
+	var walls := PackedInt32Array()
+	for n in level.rebuild():
+		if n < level.trees.size():
+			view.raise_tree(n)
+		else:
+			walls.append(n - level.trees.size())
+	view.refresh_walls(walls)
+
+
 func _update_trees(s: Dictionary, first: bool) -> void:
 	var known: bool = not first and _tree_windows.has(s.tree_window)
 	_tree_windows[s.tree_window] = true
-	for n in level.set_trees(s.tree_window, s.tree_mask):
+	var walls := PackedInt32Array()
+	for n in level.set_fallen(s.tree_window, s.tree_mask):
+		if n >= level.trees.size():
+			walls.append(n - level.trees.size())
+			continue
 		if not level.trees[n].felled:
 			view.raise_tree(n)
 			continue
@@ -645,6 +662,34 @@ func _update_trees(s: Dictionary, first: bool) -> void:
 		if known:
 			sound.tree_falls(foot + Vector3.UP)
 			_burst(foot + Vector3(0, 1.0, 0), 1.4, "haze", 1.2)
+	if walls.is_empty():
+		return
+	view.refresh_walls(walls)
+	var heard := false
+	for n in walls:
+		var w := level.walls[n]
+		if not known or not w.felled:
+			continue
+		var at: Vector3 = (w.min + w.max) / 2.0
+		if w.frame:
+			if w.roof == n:
+				_house_falls(n, at)
+			continue
+		view.scatter_wall(n)
+		_burst(at, 1.5, "haze", 1.4)
+		if not heard:
+			sound.wall_breaks(at)
+			heard = true
+
+
+func _house_falls(roof: int, at: Vector3) -> void:
+	view.drop_roof(roof)
+	sound.house_falls(at)
+	var size: Vector3 = level.walls[roof].max - level.walls[roof].min
+	for k in 7:
+		var spot := at + Vector3(randf_range(-0.45, 0.45) * size.x, 0, randf_range(-0.45, 0.45) * size.z)
+		spot.y = level.height(spot.x, spot.z) + 1.0
+		_burst(spot, minf(size.x, size.z) * 0.32, "haze", 2.6, 0.5)
 
 
 func _complete_snapshot(s: Dictionary) -> void:

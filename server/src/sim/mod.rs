@@ -375,8 +375,8 @@ pub struct World {
     pub reinforce_cd: [f32; MAX_OBJECTIVES],
     pub devices: Vec<gear::Device>,
     next_device: u8,
-    /// Umgefahrene Bäume dieser Runde: Tick und Nummer in `Level::trees`
-    felled: Vec<(u32, usize)>,
+    /// Je Fenster von `Level::fallen` der Tick der letzten Änderung; 0, solange dort alles steht wie am Anfang.
+    fallen_at: Vec<u32>,
 }
 
 impl World {
@@ -408,7 +408,7 @@ impl World {
             reinforce_cd: [0.0; MAX_OBJECTIVES],
             devices: vec![],
             next_device: 0,
-            felled: vec![],
+            fallen_at: vec![],
         };
         w.spawn_all_bots();
         w

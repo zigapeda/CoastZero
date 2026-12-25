@@ -447,6 +447,113 @@ pub struct Tree {
 /// Materialien der Bäume: `TREE`, `PALM`, `FIR`, `SNOWFIR` und `JUNGLE` der Map-Werkzeuge (tools/mapkit.py)
 const MAT_TREES: [u8; 5] = [5, 17, 18, 19, 29];
 const NOWHERE: V3 = v3(1e6, -1e6, 1e6);
+const GONE: Block = Block { min: NOWHERE, max: NOWHERE, overhead: false, vault: false };
+
+/// Stück einer Hauswand, das eine Explosion herausreißt. Teilung und Reihenfolge sind im Client gleich
+/// (`_split_box` und `_split_solid` in client/scripts/level_data.gd).
+#[derive(Clone, Copy, Debug)]
+pub struct Wall {
+    /// Platz in `Level::solids` statt in `Level::blocks`
+    solid: bool,
+    index: usize,
+    pub standing: Block,
+    pub felled: bool,
+    /// Pfosten, Sturz oder Dach: hält Explosionen stand und fällt nur mit dem ganzen Haus.
+    pub frame: bool,
+    /// Platz in `Level::houses`
+    pub house: Option<usize>,
+}
+
+/// Haus unter einem Dach (`roof`), das einstürzt, sobald die Hälfte seiner Wandfelder fehlt.
+#[derive(Clone, Debug)]
+pub struct House {
+    pub roof: Block,
+    /// Seine Stücke in `Level::walls`, das Dach zuletzt
+    pub parts: Vec<usize>,
+    pub fallen: bool,
+}
+
+/// Weniger Wandfelder tragen kein Dach, das einstürzen könnte.
+const HOUSE_FIELDS: usize = 4;
+/// Dächer aus Containern (`MODULE`, `ORANGE`) stürzen nicht ein.
+const STURDY_ROOFS: [u8; 2] = [27, 30];
+
+/// Materialien dünner Hauswände (`box`): Haus, Bruchstein, Baracke, Lehm
+const MAT_WALLS: [u8; 5] = [2, 7, 8, 10, 23];
+/// Dasselbe für Maps mit Etagen (`solid`): Putz, Ziegel, Naturstein
+const SOLID_WALLS: [u8; 3] = [0, 8, 9];
+const SOLID_SLAB: u8 = 1;
+/// Breite eines Wandfelds, Pfosten an beiden Enden und Höhe eines Lochs; darüber bleibt ein Sturz stehen.
+const WALL_BAY: f32 = 1.0;
+const WALL_POST: f32 = 0.4;
+const WALL_HOLE: f32 = 2.6;
+
+fn bays(length: f32) -> usize {
+    // Die 0,01 halten runde Maße von der Rundungsgrenze fern: Der Client rechnet in f64.
+    (length / WALL_BAY + 0.01).round().max(1.0) as usize
+}
+
+/// Schneidet einen Quader längs auf den Abschnitt `from..to` zu.
+fn cut(b: &Block, along_x: bool, from: f32, to: f32) -> Block {
+    let mut c = *b;
+    if along_x {
+        (c.min.x, c.max.x) = (b.min.x + from, b.min.x + to);
+    } else {
+        (c.min.z, c.max.z) = (b.min.z + from, b.min.z + to);
+    }
+    c
+}
+
+/// Teilt eine Hauswand in zwei Pfosten, den Sturz und die Felder dazwischen: (Quader, herausreißbar).
+fn split_box(b: Block, mat: u8, base: f32, h: f32) -> Vec<(Block, bool)> {
+    let (sx, sz) = (b.max.x - b.min.x, b.max.z - b.min.z);
+    let (along_x, length) = (sx >= sz, sx.max(sz));
+    if b.overhead || !MAT_WALLS.contains(&mat) || sx.min(sz) > 0.62 || length < 1.93 || h < 2.23 {
+        return vec![(b, false)];
+    }
+    let mut out = vec![(cut(&b, along_x, 0.0, WALL_POST), false), (cut(&b, along_x, length - WALL_POST, length), false)];
+    let mut field = b;
+    if b.max.y - (base + WALL_HOLE) > 0.29 {
+        field.max.y = base + WALL_HOLE;
+        let mut lintel = cut(&b, along_x, WALL_POST, length - WALL_POST);
+        (lintel.min.y, lintel.overhead) = (field.max.y, true);
+        out.push((lintel, false));
+    }
+    let n = bays(length - 2.0 * WALL_POST);
+    let w = (length - 2.0 * WALL_POST) / n as f32;
+    out.extend((0..n).map(|k| (cut(&field, along_x, WALL_POST + k as f32 * w, WALL_POST + (k + 1) as f32 * w), true)));
+    out
+}
+
+/// Wandstücke der Etagen-Maps in ein Raster von etwa 1 m Breite und 0,5 bis 1 m Höhe zerlegen. Stürze bleiben:
+/// Zwischen zwei Etagen (1,75 m) ist nur der obere Meter, die Brüstung der nächsten, herausreißbar.
+fn split_solid(b: Block, mat: u8, side: &str) -> Vec<(Block, bool)> {
+    let (sx, sz, h) = (b.max.x - b.min.x, b.max.z - b.min.z, b.max.y - b.min.y);
+    let (along_x, length) = (sx >= sz, sx.max(sz));
+    // Der Sockel unter den Wänden ist eine schmale Bodenplatte von 0,5 m Höhe.
+    let plinth = mat == SOLID_SLAB && (0.44..0.56).contains(&h);
+    if !(plinth || SOLID_WALLS.contains(&mat)) || side == "c" || sx.min(sz) > 0.62 || length < 0.89 || !(0.19..2.09).contains(&h) {
+        return vec![(b, false)];
+    }
+    if (1.69..1.81).contains(&h) {
+        let (mut lintel, mut sill) = (b, b);
+        (lintel.max.y, sill.min.y) = (b.max.y - 1.0, b.max.y - 1.0);
+        let mut out = vec![(lintel, false)];
+        out.extend(split_solid(sill, mat, side));
+        return out;
+    }
+    let (n, rows) = (bays(length), if h > 1.09 { 2 } else { 1 });
+    let (w, tall) = (length / n as f32, h / rows as f32);
+    let mut out = vec![];
+    for r in 0..rows {
+        for k in 0..n {
+            let mut c = cut(&b, along_x, k as f32 * w, (k + 1) as f32 * w);
+            (c.min.y, c.max.y) = (b.min.y + r as f32 * tall, b.min.y + (r + 1) as f32 * tall);
+            out.push((c, true));
+        }
+    }
+    out
+}
 
 /// Granattrichter im Gelände: runde Mulde mit aufgeworfenem Rand.
 #[derive(Clone, Debug)]
@@ -499,6 +606,9 @@ pub struct Level {
     pub decks: Vec<Deck>,
     pub blocks: Vec<Block>,
     pub trees: Vec<Tree>,
+    /// Wandstücke, die Explosionen herausreißen
+    pub walls: Vec<Wall>,
+    pub houses: Vec<House>,
     pub solids: Solids,
     pub objectives: Vec<Objective>,
     pub spawns: Vec<Spot>,
@@ -554,6 +664,8 @@ impl Level {
             decks: vec![],
             blocks: vec![],
             trees: vec![],
+            walls: vec![],
+            houses: vec![],
             solids: Solids::default(),
             objectives: vec![],
             spawns: vec![],
@@ -632,8 +744,16 @@ impl Level {
                     let a = num(5)?.to_radians();
                     l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")), bow: if p.get(7) == Some(&"warship") { num(3)? * BOW_SHARE } else { 0.0 }, active: true });
                 }
-                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, p[0] == "box" && MAT_TREES.contains(&(num(6)? as u8)))),
-                "solid" => solids.push(Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false }),
+                "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, num(6)? as u8)),
+                "solid" => {
+                    let b = Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false };
+                    for (standing, wall) in split_solid(b, num(7)? as u8, p.get(8).unwrap_or(&"")) {
+                        if wall {
+                            l.walls.push(Wall { solid: true, index: solids.len(), standing, felled: false, frame: false, house: None });
+                        }
+                        solids.push(standing);
+                    }
+                }
                 "obj" => l.objectives.push(Objective {
                     x: num(2)?,
                     z: num(3)?,
@@ -688,26 +808,46 @@ impl Level {
         if !l.spawns.iter().any(|s| s.stage == 0) {
             return Err("spawn für den Start fehlt".into());
         }
-        for (cx, cz, sx, sz, h, clearance, tree) in boxes {
+        let (mut frames, mut roofs) = (vec![], vec![]);
+        for (cx, cz, sx, sz, h, clearance, mat) in boxes {
             let base = l.height(cx, cz);
             let mut low = f32::MAX;
             for (x, z) in [(cx - sx / 2.0, cz - sz / 2.0), (cx + sx / 2.0, cz - sz / 2.0), (cx - sx / 2.0, cz + sz / 2.0), (cx + sx / 2.0, cz + sz / 2.0)] {
                 low = low.min(l.height(x, z));
             }
-            l.blocks.push(Block {
+            let whole = Block {
                 min: v3(cx - sx / 2.0, clearance.map_or(low - 0.5, |y| base + y), cz - sz / 2.0),
                 max: v3(cx + sx / 2.0, base + clearance.unwrap_or(0.0) + h, cz + sz / 2.0),
                 overhead: clearance.is_some(),
                 vault: clearance.is_none() && h <= VAULT_HEIGHT,
-            });
-            if tree {
+            };
+            if whole.overhead && !STURDY_ROOFS.contains(&mat) {
+                roofs.push(l.blocks.len());
+            }
+            let pieces = split_box(whole, mat, base, h);
+            let split = pieces.len() > 1;
+            for (standing, wall) in pieces {
+                if split && !wall {
+                    frames.push(l.blocks.len());
+                }
+                if wall {
+                    l.walls.push(Wall { solid: false, index: l.blocks.len(), standing, felled: false, frame: false, house: None });
+                }
+                l.blocks.push(standing);
+            }
+            if clearance.is_none() && MAT_TREES.contains(&mat) {
                 l.trees.push(Tree { block: l.blocks.len() - 1, standing: l.blocks[l.blocks.len() - 1], felled: false });
             }
         }
         if !solids.is_empty() && l.vehicles.iter().any(|v| v.kind != crate::sim::vehicles::KIND_MG) {
             return Err("Fahrzeuge kennen keine Etagen: neben solid geht nur die MG-Stellung".into());
         }
+        l.found_houses(&frames, &roofs);
         l.solids = Solids::new(solids);
+        // Der Snapshot zählt die Fenster zu je 64 Stück in einem Byte.
+        if l.trees.len() + l.walls.len() > 256 * 64 {
+            return Err("zu viele Bäume und Wandstücke".into());
+        }
         let on_floor = |s: &Spot| Spot { y: if s.y.is_nan() { l.height(s.x, s.z) } else { l.floor_at(s.x, s.z, s.y) }, ..*s };
         let [spawns, bot_spawns, guards] = [&l.spawns, &l.bot_spawns, &l.guards].map(|list| list.iter().map(on_floor).collect::<Vec<Spot>>());
         (l.spawns, l.bot_spawns, l.guards) = (spawns, bot_spawns, guards);
@@ -741,14 +881,85 @@ impl Level {
 
     pub fn fell_tree(&mut self, n: usize) {
         self.trees[n].felled = true;
-        self.blocks[self.trees[n].block] = Block { min: NOWHERE, max: NOWHERE, overhead: false, vault: false };
+        self.blocks[self.trees[n].block] = GONE;
+    }
+
+    /// Ordnet Wandfelder, Pfosten und Stürze dem Dach zu, unter dem sie stehen; Gegenstück im Client: `_found_houses`.
+    fn found_houses(&mut self, frames: &[usize], roofs: &[usize]) {
+        for &r in roofs {
+            let roof = self.blocks[r];
+            let under = |b: &Block| {
+                let (x, z) = ((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0);
+                x > roof.min.x - 0.6 && x < roof.max.x + 0.6 && z > roof.min.z - 0.6 && z < roof.max.z + 0.6
+            };
+            let id = self.houses.len();
+            let mut parts: Vec<usize> = (0..self.walls.len()).filter(|n| self.walls[*n].house.is_none() && !self.walls[*n].solid && !self.walls[*n].frame && under(&self.walls[*n].standing)).collect();
+            if parts.len() < HOUSE_FIELDS {
+                continue;
+            }
+            for &index in frames.iter().filter(|f| under(&self.blocks[**f])).chain(std::iter::once(&r)) {
+                if self.walls.iter().any(|w| w.frame && w.index == index) {
+                    continue; // gehört schon zum Nachbarhaus
+                }
+                parts.push(self.walls.len());
+                self.walls.push(Wall { solid: false, index, standing: self.blocks[index], felled: false, frame: true, house: Some(id) });
+            }
+            for &n in &parts {
+                self.walls[n].house = Some(id);
+            }
+            self.houses.push(House { roof, parts, fallen: false });
+        }
+    }
+
+    fn fell_wall(&mut self, n: usize) {
+        let w = &mut self.walls[n];
+        w.felled = true;
+        *(if w.solid { &mut self.solids.boxes[w.index] } else { &mut self.blocks[w.index] }) = GONE;
+    }
+
+    /// Lässt das Haus einstürzen, zu dem Wandstück `n` gehört, wenn genug fehlt: (Dach, neu gefallene Stücke).
+    pub fn collapse(&mut self, n: usize) -> Option<(Block, Vec<usize>)> {
+        let h = self.walls[n].house?;
+        let fields = self.houses[h].parts.iter().filter(|p| !self.walls[**p].frame);
+        let (all, down) = fields.fold((0, 0), |(a, d), p| (a + 1, d + self.walls[*p].felled as usize));
+        if self.houses[h].fallen || down * 2 < all {
+            return None;
+        }
+        self.houses[h].fallen = true;
+        let rest: Vec<usize> = self.houses[h].parts.iter().copied().filter(|p| !self.walls[*p].felled).collect();
+        rest.iter().for_each(|p| self.fell_wall(*p));
+        Some((self.houses[h].roof, rest))
+    }
+
+    /// Reißt alle Wandstücke heraus, die näher als `reach` an der Explosion liegen; liefert ihre Nummern.
+    pub fn breach(&mut self, center: V3, reach: f32) -> Vec<usize> {
+        let hit = |w: &Wall| {
+            let (a, b) = (w.standing.min, w.standing.max);
+            let near = v3(center.x.clamp(a.x, b.x), center.y.clamp(a.y, b.y), center.z.clamp(a.z, b.z));
+            near.sub(center).len() <= reach
+        };
+        let gone: Vec<usize> = self.walls.iter().enumerate().filter(|(_, w)| !w.felled && !w.frame && hit(w)).map(|(n, _)| n).collect();
+        gone.iter().for_each(|n| self.fell_wall(*n));
+        gone
+    }
+
+    /// Umgefallene Bäume und dahinter herausgerissene Wandstücke, durchgezählt wie im Snapshot.
+    pub fn fallen(&self) -> impl Iterator<Item = bool> + '_ {
+        self.trees.iter().map(|t| t.felled).chain(self.walls.iter().map(|w| w.felled))
     }
 
     /// Zur neuen Runde stehen alle wieder.
-    pub fn raise_trees(&mut self) {
+    pub fn rebuild(&mut self) {
         for t in &mut self.trees {
             t.felled = false;
             self.blocks[t.block] = t.standing;
+        }
+        for h in &mut self.houses {
+            h.fallen = false;
+        }
+        for w in self.walls.iter_mut().filter(|w| w.felled) {
+            w.felled = false;
+            *(if w.solid { &mut self.solids.boxes[w.index] } else { &mut self.blocks[w.index] }) = w.standing;
         }
     }
 
@@ -1186,6 +1397,11 @@ impl Level {
             }
         }
         let boats: Vec<Boat> = l.vehicles.iter().filter(|v| v.kind == 0).map(|v| Boat { pos: v3(v.x, l.boat_height(v.x, v.z), v.z), yaw: v.yaw }).collect();
+        // Die Wandstücke: Ihre Nummern stehen in jedem Snapshot und müssen im Client dieselben sein.
+        for w in &l.walls {
+            let (a, b, roof) = (w.standing.min, w.standing.max, w.house.map_or(-1, |h| *l.houses[h].parts.last().unwrap() as i32));
+            let _ = writeln!(out, "wall {} {} {} {} {} {} {} {roof}", a.x, a.y, a.z, b.x, b.y, b.z, w.frame as u8);
+        }
         for b in &boats {
             let _ = writeln!(out, "boat {} {} {} {}", b.pos.x, b.pos.y, b.pos.z, b.yaw);
         }
