@@ -2109,6 +2109,45 @@ fn a_tank_drives_onto_and_off_the_bridges_of_dschungel_and_staudamm() {
 }
 
 #[test]
+fn nobody_gets_into_the_deep_reservoir_of_staudamm() {
+    // Der See liegt 22 m über dem Meeresspiegel; schwimmen kann man dort nicht, man liefe über den Grund.
+    let mut w = world(Config { rotation: on("staudamm", false), ..quiet() });
+    let lake = |p: V3| p.x > -84.0 && p.x < 93.0 && p.z < -54.0;
+    let walk = |l: &crate::level::Level, x: f32, z: f32, yaw: f32| {
+        if l.too_steep(x, z) {
+            return 0; // auf die Steilwand selbst kommt man nicht
+        }
+        let (mut pos, mut vy) = (v3(x, l.height(x, z), z), 0.0);
+        for t in 0..150 {
+            (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD | BTN_SPRINT, DT, 1.0, t % 8 == 0);
+            assert!(!lake(pos) && pos.y > 22.4, "von {x} {z} mit {yaw} in den See: {pos:?}");
+        }
+        1
+    };
+    let mut tried = 0;
+    for turn in [-0.8f32, -0.3, 0.0, 0.3, 0.8] {
+        for x in (-83..93).step_by(3) {
+            tried += walk(&w.level, x as f32, -49.0, turn);
+        }
+        for z in (-177..-54).step_by(3) {
+            tried += walk(&w.level, -88.5, z as f32, turn - std::f32::consts::FRAC_PI_2);
+            tried += walk(&w.level, 98.0, z as f32, turn + std::f32::consts::FRAC_PI_2);
+        }
+    }
+    assert!(tried > 400, "nur {tried} Versuche");
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+    for (x, z, yaw) in [(0.0, -45.0, 0.0), (60.0, -45.0, 0.5), (-91.0, -66.0, -1.57), (-91.0, -60.0, -1.2)] {
+        w.vehicles[k].pos = v3(x, w.level.height(x, z), z);
+        w.vehicles[k].yaw = yaw;
+        p.cmd.buttons = BTN_FWD;
+        p.run(&mut w, 120);
+        let v = &w.vehicles[k];
+        assert!(!lake(v.pos) && v.pos.y > 22.4, "Panzer von {x} {z} im See: {:?}", v.pos);
+    }
+}
+
+#[test]
 fn crouch_changes_shot_origin_and_hit_box() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Medic);

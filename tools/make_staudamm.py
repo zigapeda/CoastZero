@@ -3,7 +3,7 @@
 from mapkit import *
 
 m = Map("staudamm", "Staudamm", 132, 180, 4.0, 23, bump=0.2, climb=0.9, sections="1 1 2 3 4", sky="a9cbe4 0.0024")
-CREST, LAKE = 24.0, 22.4
+CREST, LAKE, BED = 24.0, 22.4, 6.0
 # Talwände: westlich steiler Fels, östlich der Hang mit der Kehre
 west = -72 - 7 * np.sin(m.Z * 0.06) - 4 * np.sin(m.Z * 0.17)
 rock = CREST + 5 + 3 * np.sin(m.X * 0.15 + m.Z * 0.1)
@@ -29,20 +29,27 @@ for a, b in [((-14, 52), (18, 57)), ((6, 4), (38, 10))]:
     m.deck(a, b, 11, 4.4)
 # Westplateau hinter der Dammkrone, Staumauer und See
 m.level((-126, -72, -86, 64), CREST, 5)
-m.H = np.where((m.X > -87) & (m.X < 96) & (m.Z < -51), 21.0, m.H)
-shore = np.maximum(-84 - m.X, m.X - 93)
-m.H = np.where((m.Z < -51) & (shore <= 0), 21.0, m.H)
+def carve():
+    """Seebecken: am Damm senkrecht, an den Ufern steiler als `climb`, damit niemand hineinläuft. Das Ufer liegt überall über dem Wasser."""
+    inside = np.minimum(m.X + 84, 93 - m.X)
+    bed = np.maximum(20 - 1.3 * inside, BED + 0.5 * m.noise)
+    m.H = np.where(m.Z < -51, np.where(inside >= 0, bed, np.maximum(m.H, CREST)), m.H)
+carve()
 m.H = np.where((m.Z >= -51) & (m.Z <= -39) & (m.X > -90) & (m.X < 99), CREST, m.H)
 m.H = np.where((m.Z > -39) & (m.Z < -27) & (m.X > -60) & (m.X < 45), np.minimum(m.H, 4.0), m.H)
-m.decos.append((-86, LAKE - 0.1, -260, 95, LAKE, -51, 15))
+m.decos.append((-87, LAKE - 0.1, -1180, 96, LAKE, -51, 15))
 m.prop("dam", 0, -39)
 for x in range(-54, 48, 9):
     m.box(x, -36.5, 2.2, 5, 15, CONCRETE)
-for z, xs in ((-51.4, range(-78, 92, 12)),):
+for z, xs in ((-50.5, range(-78, 92, 12)),):
     for x in xs:
         m.box(x, z, 12, 0.9, 1.1, WALL)
 for x in list(range(-78, 92, 12)):
     m.box(x, -38.8, 12, 0.9, 1.1, WALL)
+
+# Einlauftürme im See, 1,6 m über Wasser; die Rechen liegen darunter
+for x in (-36, 2, 40):
+    m.box(x, -64, 5, 5, CREST - BED, CONCRETE); m.prop("intake", x, -64)
 
 # A: Dorf auf der Westseite, Häuser um einen Platz
 for x, z, w, d in [(-56, 82, 12, 9), (-54, 104, 9, 12), (-30, 76, 10, 9), (-22, 112, 9, 9), (-46, 124, 13, 9), (-58, 64, 9, 9), (-36, 58, 9, 8), (34, 92, 10, 9), (32, 112, 9, 10)]:
@@ -97,6 +104,7 @@ m.vehicle(TANKV, -100, -4, 180, "rev")
 m.vehicle(TANKV, -30, 22, 180, "fwd", "botvehicle")
 m.flak(-100, -20, 4); m.flak(-2, 14, 1)
 m.settle((8, 158))
+carve(); m.H = np.round(m.H, 1); m.flood()   # `settle` ebnet um die Schiebertürme auch den Seegrund ein
 m.goal("A", "Dorf", -36, 86, 13, [(-50, 44), (-20, 40)], [(8, 124), (-50, 140)])
 m.goal("B", "Kraftwerk", -20, 4, 13, [(34, -8), (-56, -14)], [(-46, 46), (18, 34)], posts=26)
 m.goal("C", "Kehre", 96, 130, 11, [(108, 70), (107, 50)], [(48, 60), (64, 74)], posts=30)
@@ -107,7 +115,7 @@ way = [p[:2] for p in ROAD]
 def clear(x, z):
     return float(m.slope(np.array(x), np.array(z))) < 0.45 and dist(x, z, RIVER) > 14 and dist(x, z, way) > 11 and z > -24 and not (x < -84 and z < 70)
 m.trees(FIR, 90, (-66, 26, 50, 178), 7, ok=clear)
-m.trees(FIR, 160, (-130, -20, -76, 178), 6.5, ok=lambda x, z: float(m.slope(np.array(x), np.array(z))) < 0.7 and not (x < -80 and z < 70))
+m.trees(FIR, 160, (-130, -20, -76, 178), 6.5, ok=lambda x, z: float(m.slope(np.array(x), np.array(z))) < 0.7 and not (x < -80 and z < 70) and not (x > -87 and z < -51))
 m.trees(FIR, 130, (56, -20, 130, 178), 6.5, ok=lambda x, z: float(m.slope(np.array(x), np.array(z))) < 0.7 and dist(x, z, way) > 12)
 m.trees(FIR, 60, (98, -178, 130, -50), 7, ok=lambda x, z: dist(x, z, way) > 12); m.trees(FIR, 50, (-130, -178, -92, -76), 7)
 
@@ -119,7 +127,7 @@ for w in [curve([(16, 172), (22, 130), (22, 90), (20, 58), (22, 30), (40, 9), (6
     m.paint_line(w, 4, "k", 0.6, where=m.mean > 2.6)
 m.paint_disc(-38, 92, 12, "l", 5)
 m.paint_rect((-60, -36, 8, 0), "c", 2, where=m.mean < 8); m.paint_rect((-62, -4, -40, 22), "l")
-m.paint_rect((-90, -60, 99, -26), "c", where=(m.PZ < -36) & (m.PX < 97) | (m.steep > 0.8) & (m.PX > -66) & (m.PX < 54))
+m.paint_rect((-90, -54, 99, -26), "c", where=(m.PZ < -36) & (m.PX < 97) | (m.steep > 0.8) & (m.PX > -66) & (m.PX < 54))
 m.paint_rect((-90, -47.5, 99, -42.5), "k")
 m.paint_rect((-126, -70, -88, 62), "l", 6, where=m.steep < 0.6)
 # MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
