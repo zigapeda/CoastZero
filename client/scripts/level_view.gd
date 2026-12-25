@@ -654,7 +654,7 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 		POOL:  # Wasserfläche über dem Meeresspiegel, etwa ein Stausee
 			var sheet := PlaneMesh.new()
 			sheet.size = Vector2(size.x, size.z)
-			sheet.material = Models.material("water")
+			sheet.material = preload("res://scripts/lake.gd").material()
 			var pool := MeshInstance3D.new()
 			pool.mesh = sheet
 			pool.position = Vector3(c.x, hi.y, c.z)
@@ -930,6 +930,9 @@ func _grid_terrain() -> void:
 		var z := lerpf(level.zmin, level.zmax, t)
 		for at: Vector2 in [Vector2(x, level.zmin), Vector2(x, level.zmax), Vector2(level.xmin, z), Vector2(level.xmax, z)]:
 			var y := level.ground(at.x, at.y)
+			for look in level.decos:  # im Stausee ragen sie aus dem Wasser
+				if look.material == POOL and at.x > look.min.x and at.x < look.max.x and at.y > look.min.z and at.y < look.max.z:
+					y = maxf(y, look.max.y - 1.4)
 			if y > 0.0:
 				Models.box(self, Vector3(0.3, 2.0, 0.3), Vector3(at.x, y + 1.0, at.y), "roof")
 
@@ -1232,6 +1235,23 @@ func _props(scenery: Node3D) -> void:
 					Models.box(at, Vector3(6.0, 1.5, 0.1), Vector3(0, 4.2, side * 2.53), "glass")
 			"dam":  # Fugen in der Mauer sind Pfeiler aus Quadern, hier nur die Pegellatte
 				Models.box(at, Vector3(0.6, 12.0, 0.2), Vector3(4.5, -7.0, 2.2), "white")
+			"intake":  # Einlaufturm im Stausee, 5 x 5 x 18 m: Rechen unter Wasser, Windwerk obenauf
+				for turn in 4:
+					var side := Models.pivot(at, Vector3.ZERO)
+					side.rotation.y = turn * PI / 2.0
+					Models.box(side, Vector3(3.6, 7.0, 0.1), Vector3(0, 11.0, 2.52), "dark")
+					for k in 7:
+						Models.box(side, Vector3(0.14, 7.0, 0.14), Vector3(-1.5 + k * 0.5, 11.0, 2.75), "rust")
+					for up: float in [8.8, 11.0, 13.2]:
+						Models.box(side, Vector3(3.6, 0.18, 0.12), Vector3(0, up, 2.72), "rust")
+					for up: float in [7.2, 14.8]:
+						Models.box(side, Vector3(4.6, 0.6, 0.7), Vector3(0, up, 2.75), "concrete")
+					for across: float in [-2.05, 2.05]:
+						Models.box(side, Vector3(0.5, 7.0, 0.7), Vector3(across, 11.0, 2.75), "concrete")
+				for across: float in [-1.6, 1.6]:
+					Models.box(at, Vector3(0.25, 2.2, 0.25), Vector3(across, 19.1, 0), "steel")
+				Models.box(at, Vector3(3.8, 0.3, 0.4), Vector3(0, 20.3, 0), "steel")
+				Models.box(at, Vector3(1.0, 0.7, 0.9), Vector3(0, 19.9, 0), "yellow")
 			"radome":  # Kuppel auf dem mittleren Modul
 				Models.cylinder(at, 3.4, 1.6, Vector3(0, 9.4, 0), "steel", 12)
 				var ball := SphereMesh.new()

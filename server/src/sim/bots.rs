@@ -433,6 +433,17 @@ impl World {
         }
     }
 
+    /// Was ein Bot mit dem Auge bei `eye` vom Gegner sieht: die Brust, hinter niedriger Deckung nur den Kopf.
+    /// Sonst wäre unsichtbar, wer geduckt über Sandsäcke hinweg schießt.
+    fn foe_in_sight(&self, eye: V3, foe: Foe) -> Option<V3> {
+        let body = self.foe_point(foe)?;
+        let head = match foe {
+            Foe::Soldier(id) => self.index_of(id).map(|k| self.soldiers[k].head()),
+            Foe::Vehicle(_) => None,
+        };
+        [Some(body), head].into_iter().flatten().find(|p| self.level.line_of_sight(eye, *p) && !self.smoke_between(eye, *p))
+    }
+
     /// Jeder dritte Bot zielt bei offenen Fahrzeugen auf die Insassen statt auf den Rumpf,
     /// knapp über die Bordwand und reihum auf einen anderen.
     fn crew_point(&self, bot: u8, foe: Foe) -> Option<V3> {
@@ -472,7 +483,7 @@ impl World {
         let alert = b.mode != Mode::Guard;
         let rocket = s.class == Class::Engineer && s.charges[1] > 0;
         let view = if s.class == Class::Sniper { SNIPER_VIEW_RANGE } else { VIEW_RANGE };
-        let mut found: Vec<(f32, Foe, V3)> = vec![];
+        let mut found: Vec<(f32, Foe)> = vec![];
         for o in &self.soldiers {
             if o.team != TEAM_PLAYERS || !o.alive || self.aboard(o) || self.sheltered(o) {
                 continue;
@@ -486,7 +497,7 @@ impl World {
             if !alert && !o.exposed && d > 12.0 && off > 1.75 {
                 continue;
             }
-            found.push((d, Foe::Soldier(o.id), p));
+            found.push((d, Foe::Soldier(o.id)));
         }
         for (k, v) in self.vehicles.iter().enumerate() {
             if !v.alive || !v.occupied() || self.vehicle_team(k) != Some(TEAM_PLAYERS) {
@@ -504,11 +515,11 @@ impl World {
                 } else {
                     1.2
                 };
-                found.push((d * weight, Foe::Vehicle(k), p));
+                found.push((d * weight, Foe::Vehicle(k)));
             }
         }
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        found.into_iter().find(|(_, _, p)| self.level.line_of_sight(eye, *p) && !self.smoke_between(eye, *p)).map(|f| f.1)
+        found.into_iter().map(|f| f.1).find(|f| self.foe_in_sight(eye, *f).is_some())
     }
 
     pub fn run_bot(&mut self, i: usize) {
@@ -621,8 +632,7 @@ impl World {
         };
         let distance = (pos.x - goal_x).hypot(pos.z - goal_z);
         let origin = pos.add(v3(0.0, muzzle_height(kind), 0.0));
-        let target = b.foe.filter(|_| b.unseen_t == 0.0).and_then(|f| self.foe_point(f))
-            .filter(|p| self.level.line_of_sight(origin, *p) && !self.smoke_between(origin, *p));
+        let target = b.foe.filter(|_| b.unseen_t == 0.0).and_then(|f| self.foe_in_sight(origin, f));
         let flight_heading = yaw_pitch_to(pos, v3(goal_x, pos.y, goal_z)).0;
         let heading = if kind == KIND_HELI { flight_heading } else { v.turret_yaw };
         let (aim, pitch) = target.map_or((heading, 0.0), |p| yaw_pitch_to(origin, p));
@@ -795,7 +805,8 @@ impl World {
         let s = &self.soldiers[i];
         let (pos, id, yaw) = (s.pos, s.id, s.yaw);
         let b = s.bot.as_ref().unwrap();
-        let point = b.foe.and_then(|f| self.crew_point(id, f).or_else(|| self.foe_point(f)));
+        let eye = pos.add(v3(0.0, EYE, 0.0));
+        let point = b.foe.and_then(|f| self.crew_point(id, f).or_else(|| self.foe_in_sight(eye, f)).or_else(|| self.foe_point(f)));
         let (foe, unseen) = (b.foe, b.unseen_t);
         let (Some(point), Some(foe)) = (point, foe) else {
             let b = self.soldiers[i].bot.as_mut().unwrap();
@@ -809,7 +820,6 @@ impl World {
             b.mode_t = 0.0;
             return;
         }
-        let eye = pos.add(v3(0.0, EYE, 0.0));
         let (ty, tp) = yaw_pitch_to(eye, point);
         let yaw = turn_towards(yaw, ty, 5.0 * DT);
         let cycle = self.tick + id as u32 * 7;

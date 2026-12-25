@@ -71,8 +71,14 @@ pub const TUCK_HEIGHT: f32 = 1.3;
 pub const STEP_UP: f32 = 0.45;
 /// Gehtempo im Zielfernrohr, zusätzlich zum Faktor fürs Zielen.
 pub const SCOPE_PACE: f32 = 0.45;
+/// Höhere Stufen an einem Brückenrand sind für Fahrzeuge eine Kante, kein Hang.
+const DECK_LEDGE: f32 = 1.5;
 /// Von höheren Kanten, etwa Brücken, fällt man, statt hinabzugleiten.
 const MAX_STEP_DOWN: f32 = 0.7;
+/// So hoch über dem Wasser eines Sees reicht seine Uferböschung.
+const BANK: f32 = 2.0;
+/// Spielraum für Schritte quer zur Böschung, damit Server und Client trotz Rundung gleich entscheiden.
+const BANK_CREEP: f32 = 0.02;
 const JUMP_SPEED: f32 = 5.5;
 pub const GRAVITY: f32 = 15.0;
 /// Suchfelder für `solid`-Quader; der Rand deckt Körper und einen Schritt ab.
@@ -603,6 +609,16 @@ impl Crater {
     }
 }
 
+/// See über dem Meeresspiegel, etwa ein Stausee: Rechteck in x/z mit eigenem Wasserspiegel `y`.
+#[derive(Clone, Copy, Debug)]
+pub struct Lake {
+    pub x0: f32,
+    pub z0: f32,
+    pub x1: f32,
+    pub z1: f32,
+    pub y: f32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Level {
     pub xmin: f32,
@@ -616,6 +632,7 @@ pub struct Level {
     pub heights: Vec<(f32, f32)>,
     pub grid: Option<Grid>,
     pub craters: Vec<Crater>,
+    pub lakes: Vec<Lake>,
     /// Steilere Hänge sind zu Fuß und für Fahrzeuge gesperrt (Höhenmeter je Meter).
     pub climb: f32,
     pub decks: Vec<Deck>,
@@ -678,6 +695,7 @@ impl Level {
             heights: vec![],
             grid: None,
             craters: vec![],
+            lakes: vec![],
             climb: f32::INFINITY,
             decks: vec![],
             blocks: vec![],
@@ -756,6 +774,7 @@ impl Level {
                         g.values.push(num(i)? / 10.0);
                     }
                 }
+                "lake" => l.lakes.push(Lake { x0: num(1)?, z0: num(2)?, x1: num(3)?, z1: num(4)?, y: num(5)? }),
                 "crater" => l.craters.push(Crater { x: num(1)?, z: num(2)?, radius: num(3)?, depth: num(4)? }),
                 "deck" => {
                     let a = num(5)?.to_radians();
@@ -1017,10 +1036,24 @@ impl Level {
         y
     }
 
+    fn lake(&self, x: f32, z: f32) -> Option<&Lake> {
+        self.lakes.iter().find(|w| x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1)
+    }
+
+    /// Wasserspiegel an dieser Stelle: 0, in einem See dessen Höhe. Ob dort Wasser steht, entscheidet das Gelände.
+    pub fn water(&self, x: f32, z: f32) -> f32 {
+        self.lake(x, z).map_or(0.0, |w| w.y)
+    }
+
+    /// Schwimmt jemand mit Füßen auf dieser Höhe?
+    pub fn swims(&self, pos: V3) -> bool {
+        pos.y < self.water(pos.x, pos.z) + DEEP
+    }
+
     /// Worauf Menschen stehen oder schwimmen, abhängig von ihrer jetzigen Fußhöhe.
     pub fn footing(&self, x: f32, z: f32, feet: f32) -> f32 {
         let y = if feet < UNDER_DECK { self.ground(x, z) } else { self.height(x, z) };
-        y.max(SWIM_FEET)
+        y.max(self.water(x, z) + SWIM_FEET)
     }
 
     /// Boden unter jemandem, dessen Füße auf Höhe `feet` sind: Gelände oder die höchste
@@ -1157,13 +1190,17 @@ impl Level {
 
     /// Gesperrtes Gelände: tiefes Wasser oder zu steiler Fels.
     pub fn too_deep(&self, x: f32, z: f32) -> bool {
-        z > self.wade || (self.grid.is_some() && (self.height(x, z) < DEEP || self.too_steep(x, z)))
+        z > self.wade || (self.grid.is_some() && (self.height(x, z) < self.water(x, z) + DEEP || self.too_steep(x, z)))
     }
 
     /// Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map. Brücken führen darüber hinweg.
     pub fn too_steep(&self, x: f32, z: f32) -> bool {
         let Some(g) = self.grid.as_ref().filter(|_| self.climb.is_finite()) else { return false };
         if !self.decks.is_empty() && self.height(x, z) > self.ground(x, z) {
+            return false;
+        }
+        // Über tiefem Seegrund schwimmt man, er hält niemanden auf.
+        if self.lake(x, z).is_some_and(|w| self.ground(x, z) < w.y + SWIM_FEET) {
             return false;
         }
         let fx = ((x - g.x0) / g.cell).clamp(0.0, (g.nx - 1) as f32);
@@ -1192,16 +1229,35 @@ impl Level {
         [(-r, -r), (r, -r), (-r, r), (r, r)].iter().any(|(dx, dz)| self.too_deep(x + dx, z + dz))
     }
 
+    /// Zwischen beiden Punkten liegt der Rand einer Brücke, nicht bloß ein Hang.
+    pub fn deck_ledge(&self, from: (f32, f32), to: (f32, f32)) -> bool {
+        if self.decks.is_empty() {
+            return false;
+        }
+        let (a, b) = (self.height(from.0, from.1), self.height(to.0, to.1));
+        (a - b).abs() > DECK_LEDGE && (a > self.ground(from.0, from.1) || b > self.ground(to.0, to.1))
+    }
+
+    /// Ein Fahrzeug ragt mit einer Ecke über einen Brückenrand oder von unten in die Brücke; Personen dürfen das.
+    pub fn footprint_ledge(&self, x: f32, z: f32, half: f32) -> bool {
+        if half <= BODY_HALF {
+            return false;
+        }
+        let r = half * 0.8;
+        [(-r, -r), (r, -r), (-r, r), (r, r)].iter().any(|(dx, dz)| self.deck_ledge((x, z), (x + dx, z + dz)))
+    }
+
     fn wading(&self, x: f32, z: f32) -> bool {
-        if self.grid.is_some() { self.height(x, z) < 0.0 } else { z > self.waterline }
+        if self.grid.is_some() { self.height(x, z) < self.water(x, z) } else { z > self.waterline }
     }
 
     /// Verschiebt einen quadratischen Grundriss (halbe Kante `half`) achsweise und blockiert an Quadern.
     /// `feet` entscheidet, welche `solid`-Quader im Weg sind; wer schon in einem steckt, kommt heraus.
-    /// Tiefes Wasser sperrt; wer schon drin ist, kommt heraus.
+    /// Tiefes Wasser und für Fahrzeuge der Brückenrand sperren; wer schon drin ist, kommt heraus.
     pub fn slide(&self, x: f32, z: f32, feet: f32, dx: f32, dz: f32, half: f32) -> (f32, f32) {
         let guard = self.grid.is_some() && !self.footprint_deep(x, z, half);
-        self.slide_with(x, z, feet, BODY_HEIGHT, dx, dz, half, |x, z| guard && self.footprint_deep(x, z, half))
+        let rail = !self.footprint_ledge(x, z, half);
+        self.slide_with(x, z, feet, BODY_HEIGHT, dx, dz, half, |x, z| (guard && self.footprint_deep(x, z, half)) || (rail && self.footprint_ledge(x, z, half)))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1281,7 +1337,7 @@ impl Level {
             floor = self.floor_at(x, z, pos.y);
         }
         if grounded {
-            if jump && pos.y >= DEEP {
+            if jump && !self.swims(pos) {
                 vy = JUMP_SPEED;
             } else if pos.y - floor <= if self.solids.boxes.is_empty() { MAX_STEP_DOWN } else { STEP_UP } {
                 return (v3(x, floor, z), 0.0);
@@ -1318,7 +1374,7 @@ impl Level {
             return (x, z);
         }
         let mut speed = if buttons & BTN_UP != 0 { WALK_SPEED * 0.55 } else if buttons & BTN_SPRINT != 0 && mz > 0.0 { SPRINT_SPEED } else { WALK_SPEED };
-        if feet < DEEP {
+        if self.swims(v3(x, feet, z)) {
             speed = if buttons & BTN_SPRINT != 0 && mz > 0.0 { SWIM_SPRINT } else { SWIM_SPEED };
         } else if self.wading(x, z) {
             speed *= WADE_FACTOR;
@@ -1330,10 +1386,19 @@ impl Level {
         self.shift_infantry(x, z, feet, height, dx, dz)
     }
 
+    /// Uferböschung eines Sees: Hier geht es auch steil hinab ins Wasser, aber nur flach wieder hinauf.
+    fn on_bank(&self, x: f32, z: f32) -> bool {
+        self.lake(x, z).is_some_and(|w| self.ground(x, z) <= w.y + BANK)
+    }
+
     fn shift_infantry(&self, x: f32, z: f32, feet: f32, height: f32, dx: f32, dz: f32) -> (f32, f32) {
         // Menschen schwimmen, aber steiler Fels hält auch sie auf.
         let on_rock = self.too_steep(x, z);
-        let (x, z) = self.slide_with(x, z, feet, height, dx, dz, BODY_HALF, |x, z| !on_rock && self.too_steep(x, z));
+        let bank = self.on_bank(x, z);
+        let from = if self.lakes.is_empty() { 0.0 } else { self.ground(x, z) };
+        let (x, z) = self.slide_with(x, z, feet, height, dx, dz, BODY_HALF, |x, z| {
+            if self.on_bank(x, z) { self.too_steep(x, z) && self.ground(x, z) > from + BANK_CREEP } else { (!on_rock || bank) && self.too_steep(x, z) }
+        });
         (
             x.clamp(self.xmin + BODY_HALF, self.xmax - BODY_HALF),
             z.clamp(self.zmin + BODY_HALF, self.zmax - BODY_HALF),
@@ -1461,6 +1526,15 @@ impl Level {
         }
         for b in &boats {
             starts.extend([(-2.3, 0.0), (2.3, 1.0), (0.0, -4.4), (0.5, 4.4)].map(|(x, z)| (b.pos.x + x, b.pos.z + z)));
+        }
+        // Seen: am Ufer entlang und quer über das Wasser.
+        for w in &l.lakes {
+            let (x0, x1, z0, z1) = (w.x0.max(l.xmin + 1.0), w.x1.min(l.xmax - 1.0), w.z0.max(l.zmin + 1.0), w.z1.min(l.zmax - 1.0));
+            for k in 0..24 {
+                let t = (k as f32 + 0.5) / 24.0;
+                let (x, z) = (x0 + (x1 - x0) * t, z0 + (z1 - z0) * t);
+                starts.extend([(x, z1 - 0.8), (x, z1 - 3.0), (x, z1 + 1.5), (x0 + 1.0, z), (x0 - 1.0, z), (x1 - 1.5, z), (x, z)]);
+            }
         }
         for c in &l.craters {
             starts.extend([(c.x, c.z), (c.x + c.radius, c.z), (c.x, c.z - c.reach())]);

@@ -20,6 +20,9 @@ const FIXED_GUNS := [4, 5, 7]
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
 const SWIM_FEET := -1.3
+## Uferböschung von Seen (wie im Server).
+const BANK := 2.0
+const BANK_CREEP := 0.02
 const UNDER_DECK := -0.6
 const SWIM_SPEED := 2.8
 const SWIM_SPRINT := 4.0
@@ -75,6 +78,8 @@ var xmax := 100.0
 var zmin := -100.0
 var zmax := 100.0
 var waterline := 80.0
+## Seen über dem Meeresspiegel: Rechteck x0, z0, x1, z1 und Wasserspiegel `y`, wie Lake im Server.
+var lakes: Array[Dictionary] = []
 var wade := 96.0
 var heights: Array[Vector2] = []
 ## Steilere Hänge sind zu Fuß gesperrt (Höhenmeter je Meter).
@@ -229,6 +234,8 @@ func parse(text: String) -> void:
 				xmax = p[2].to_float()
 				zmin = p[3].to_float()
 				zmax = p[4].to_float()
+			"lake":
+				lakes.append({"x0": p[1].to_float(), "z0": p[2].to_float(), "x1": p[3].to_float(), "z1": p[4].to_float(), "y": p[5].to_float()})
 			"waterline":
 				waterline = p[1].to_float()
 			"climb":
@@ -378,7 +385,7 @@ func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, d
 	# In der Luft und in engen Öffnungen zieht man die Beine an, so geht es durch Fenster.
 	var body := TUCK_HEIGHT if vy != 0.0 or blocked(pos.x, pos.y, feet, HALF) else BODY_HEIGHT
 	var grounded := vy == 0.0 and feet <= floor_at(pos.x, pos.y, feet) + 0.001
-	if feet < DEEP:
+	if swims(pos.x, pos.y, feet):
 		jump = false
 	var to := move_infantry(pos, feet, yaw, buttons, dt * pace, body)
 	var ground_y := floor_at(to.x, to.y, feet)
@@ -735,18 +742,54 @@ static func half_width_at(d: Dictionary, u: float) -> float:
 	return d.half_width
 
 
+func _lake(x: float, z: float) -> Dictionary:
+	for w in lakes:
+		if x > w.x0 and x < w.x1 and z > w.z0 and z < w.z1:
+			return w
+	return {}
+
+
+## Wasserspiegel an dieser Stelle: 0, in einem See dessen Höhe. Ob dort Wasser steht, entscheidet das Gelände.
+func water(x: float, z: float) -> float:
+	return _lake(x, z).get("y", 0.0)
+
+
+## Schwimmt jemand mit Füßen auf dieser Höhe?
+func swims(x: float, z: float, feet: float) -> bool:
+	return feet < water(x, z) + DEEP
+
+
+## Uferböschung eines Sees: Hier geht es auch steil hinab ins Wasser, aber nur flach wieder hinauf.
+func _on_bank(x: float, z: float) -> bool:
+	var lake := _lake(x, z)
+	return not lake.is_empty() and ground(x, z) <= lake.y + BANK
+
+
+## Hält steiler Fels einen Schritt von `from` nach (x, z) auf? Gegenstück: shift_infantry im Server.
+func _rock_bars(from: Vector2, on_rock: bool, x: float, z: float) -> bool:
+	if not too_steep(x, z):
+		return false
+	if _on_bank(x, z):
+		return ground(x, z) > ground(from.x, from.y) + BANK_CREEP
+	return not on_rock or _on_bank(from.x, from.y)
+
+
 ## Worauf Menschen stehen oder schwimmen, abhängig von ihrer jetzigen Fußhöhe.
 func footing(x: float, z: float, feet: float) -> float:
-	return maxf(ground(x, z) if feet < UNDER_DECK else height(x, z), SWIM_FEET)
+	return maxf(ground(x, z) if feet < UNDER_DECK else height(x, z), water(x, z) + SWIM_FEET)
 
 
 func too_deep(x: float, z: float) -> bool:
-	return z > wade or (has_grid() and (height(x, z) < DEEP or too_steep(x, z)))
+	return z > wade or (has_grid() and (height(x, z) < water(x, z) + DEEP or too_steep(x, z)))
 
 
 ## Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map. Brücken führen darüber hinweg.
 func too_steep(x: float, z: float) -> bool:
 	if climb == INF or (not decks.is_empty() and height(x, z) > ground(x, z)):
+		return false
+	# Über tiefem Seegrund schwimmt man, er hält niemanden auf.
+	var lake := _lake(x, z)
+	if not lake.is_empty() and ground(x, z) < lake.y + SWIM_FEET:
 		return false
 	var fx := clampf((x - grid_origin.x) / grid_cell, 0.0, grid_nx - 1)
 	var fz := clampf((z - grid_origin.y) / grid_cell, 0.0, grid_nz - 1)
@@ -890,7 +933,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, b
 			if _obstructs(k, feet, body) and _overlaps(k, nx, z, half) and not _overlaps(k, x, z, half):
 				nx = solid_min[k].x - half if dx > 0.0 else solid_max[k].x + half
 	nx = _hull_stop(Vector2(x, z), Vector2(nx, z), feet, half).x
-	if not on_rock and too_steep(nx, z):
+	if _rock_bars(Vector2(x, z), on_rock, nx, z):
 		nx = x
 	var nz := z + dz
 	if dz != 0.0:
@@ -903,7 +946,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, b
 			if _obstructs(k, feet, body) and _overlaps(k, nx, nz, half) and not _overlaps(k, nx, z, half):
 				nz = solid_min[k].z - half if dz > 0.0 else solid_max[k].z + half
 	nz = _hull_stop(Vector2(nx, z), Vector2(nx, nz), feet, half).y
-	if not on_rock and too_steep(nx, nz):
+	if _rock_bars(Vector2(x, z), on_rock, nx, nz):
 		nz = z
 	return Vector2(nx, nz)
 
@@ -915,14 +958,14 @@ func move_infantry(pos: Vector2, feet: float, yaw: float, buttons: int, dt: floa
 	var length := sqrt(mx * mx + mz * mz)
 	if length == 0.0:
 		return pos
-	var swimming := feet < DEEP
+	var swimming := swims(pos.x, pos.y, feet)
 	if (buttons & BTN_UP) != 0 and not swimming:
 		buttons &= ~BTN_SPRINT
 		dt *= 0.55
 	var speed := SPRINT if (buttons & BTN_SPRINT) != 0 and mz > 0.0 else WALK
 	if swimming:
 		speed = SWIM_SPRINT if (buttons & BTN_SPRINT) != 0 and mz > 0.0 else SWIM_SPEED
-	elif (height(pos.x, pos.y) < 0.0) if has_grid() else (pos.y > waterline):
+	elif (height(pos.x, pos.y) < water(pos.x, pos.y)) if has_grid() else (pos.y > waterline):
 		speed *= WADE_FACTOR
 	var s := sin(yaw)
 	var c := cos(yaw)
