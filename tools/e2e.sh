@@ -87,7 +87,7 @@ run() {
 		client "$1-a" "$1" rifle Anna || status=1
 		stop_server; show "$OUT/$1-a.log" ;;
 	schwimmen)
-		for pair in "fluss flusstal" "meer coast"; do
+		for pair in "fluss flusstal" "meer coast" "see staudamm:back"; do
 			set -- $pair
 			start_server "schwimmen-$1" --map "$2" --bots 0
 			client "schwimmen-$1" "schwimmen_$1" rifle Anna || status=1

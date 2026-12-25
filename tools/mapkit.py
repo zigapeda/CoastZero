@@ -87,7 +87,7 @@ class Map:
         self.mx, self.mz = int(2 * hx / PAINT), int(2 * hz / PAINT)
         self.PX, self.PZ = np.meshgrid((np.arange(self.mx) + 0.5) * PAINT - hx, (np.arange(self.mz) + 0.5) * PAINT - hz)
         self.jag = np.random.default_rng(seed + 1).random((self.mz, self.mx))
-        self.boxes, self.roofs, self.props, self.decks, self.decos, self.flaks = [], [], [], [], [], []
+        self.boxes, self.roofs, self.props, self.decks, self.decos, self.flaks, self.lakes = [], [], [], [], [], [], []
         self.goals, self.vehicles, self.reserved, self.nests, self.bag_lines = [], [], [], [], []
         self.reach = None
 
@@ -248,6 +248,8 @@ class Map:
                 for dz in (-0.9, 0, 0.9):
                     x, z = cx + dx, cz + dz
                     shut |= (self.slope(x, z) > self.climb) & (self.height(x, z) <= self.ground(x, z))
+        for x0, z0, x1, z1, y in self.lakes:   # auch im flachen Seewasser stehen keine Figuren
+            shut |= (cx > x0) & (cx < x1) & (cz > z0) & (cz < z1) & (self.height(cx, cz) < y + 0.3)
         for x, z, bw, bd, _, _, _ in self.boxes:
             shut |= (np.abs(cx - x) < bw / 2 + 0.6) & (np.abs(cz - z) < bd / 2 + 0.6)
         start = (int((self.base[1] + self.hz) / NAV), int((self.base[0] + self.hx) / NAV))
@@ -411,6 +413,8 @@ class Map:
         out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in self.H]
         out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {self.mx} {self.mz}"]
         out += ["p " + "".join(row) for row in self.paint]
+        if self.lakes:
+            out += ["# lake x0 z0 x1 z1 wasserspiegel"] + ["lake " + " ".join(num(v) for v in w) for w in self.lakes]
         if self.decks:
             out += ["# deck x z länge breite winkel oberkante [art]"] + [("deck " + " ".join(num(v) for v in d[:6]) + " " + d[6]).strip() for d in self.decks]
         out += ["# box cx cz breite tiefe höhe material"] + [(b[6] + " box ").lstrip() + " ".join(num(v) for v in b[:6]) for b in self.boxes]

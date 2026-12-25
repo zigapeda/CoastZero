@@ -901,7 +901,7 @@ fn leaving_a_boat_far_out_at_sea_means_swimming() {
     w.vehicles[k].pos = v3(0.0, 0.0, 130.0);
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
-    assert!(p.me(&w).vehicle.is_none() && p.me(&w).swimming(), "{:?}", p.me(&w).pos);
+    assert!(p.me(&w).vehicle.is_none() && p.me(&w).swimming(&w.level), "{:?}", p.me(&w).pos);
     // Keine Waffen im Wasser, langsame Fahrt, und an Land geht es normal weiter.
     let ammo = p.me(&w).ammo;
     let z = p.me(&w).pos.z;
@@ -915,7 +915,7 @@ fn leaving_a_boat_far_out_at_sea_means_swimming() {
     assert_eq!(me.ammo, ammo);
     p.cmd.stance = 0;
     p.run(&mut w, 30 * 14);
-    assert!(!p.me(&w).swimming() && p.me(&w).ammo[0] < ammo[0]);
+    assert!(!p.me(&w).swimming(&w.level) && p.me(&w).ammo[0] < ammo[0]);
 }
 
 #[test]
@@ -933,16 +933,16 @@ fn stepping_off_a_bridge_falls_into_the_river() {
         p.run(&mut w, 1);
         let y = p.me(&w).pos.y;
         airborne += (y < top - 0.2 && y > SWIM_FEET + 0.2) as u32;
-        if p.me(&w).swimming() {
+        if p.me(&w).swimming(&w.level) {
             break;
         }
     }
-    assert!(p.me(&w).swimming() && airborne >= 5, "{:?} {airborne}", p.me(&w).pos);
+    assert!(p.me(&w).swimming(&w.level) && airborne >= 5, "{:?} {airborne}", p.me(&w).pos);
     // Unter der Brücke hindurch zurück, ohne auf die Fahrbahn zu springen.
     p.cmd.yaw = across + std::f32::consts::PI;
     for _ in 0..60 {
         p.run(&mut w, 1);
-        assert!(p.me(&w).swimming(), "{:?}", p.me(&w).pos);
+        assert!(p.me(&w).swimming(&w.level), "{:?}", p.me(&w).pos);
     }
 }
 
@@ -1842,7 +1842,7 @@ fn a_parachute_over_the_river_ends_in_the_water() {
     assert!(p.me(&w).chute && p.me(&w).vehicle.is_none());
     p.run(&mut w, 200);
     let me = p.me(&w);
-    assert!(!me.chute && me.swimming() && me.hp == 100.0, "{:?}", me.pos);
+    assert!(!me.chute && me.swimming(&w.level) && me.hp == 100.0, "{:?}", me.pos);
 }
 
 #[test]
@@ -2109,41 +2109,71 @@ fn a_tank_drives_onto_and_off_the_bridges_of_dschungel_and_staudamm() {
 }
 
 #[test]
-fn nobody_gets_into_the_deep_reservoir_of_staudamm() {
-    // Der See liegt 22 m über dem Meeresspiegel; schwimmen kann man dort nicht, man liefe über den Grund.
-    let mut w = world(Config { rotation: on("staudamm", false), ..quiet() });
-    let lake = |p: V3| p.x > -84.0 && p.x < 93.0 && p.z < -54.0;
-    let walk = |l: &crate::level::Level, x: f32, z: f32, yaw: f32| {
-        if l.too_steep(x, z) {
-            return 0; // auf die Steilwand selbst kommt man nicht
-        }
-        let (mut pos, mut vy) = (v3(x, l.height(x, z), z), 0.0);
-        for t in 0..150 {
+fn the_reservoir_of_staudamm_can_be_swum_and_left_only_where_it_is_shallow() {
+    let w = world(Config { rotation: on("staudamm", false), ..quiet() });
+    let l = &w.level;
+    let level = l.lakes[0].y;
+    // Geradeaus mit Sprüngen; liefert die Endlage und die geschwommenen Takte.
+    let run = |from: V3, yaw: f32, ticks: usize| {
+        let (mut pos, mut vy, mut swum) = (from, 0.0, 0);
+        for t in 0..ticks {
             (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD | BTN_SPRINT, DT, 1.0, t % 8 == 0);
-            assert!(!lake(pos) && pos.y > 22.4, "von {x} {z} mit {yaw} in den See: {pos:?}");
+            assert!(pos.y >= level + SWIM_FEET || pos.z > -51.0, "unter Wasser: {pos:?}");
+            swum += l.swims(pos) as u32;
         }
-        1
+        (pos, swum)
     };
-    let mut tried = 0;
-    for turn in [-0.8f32, -0.3, 0.0, 0.3, 0.8] {
-        for x in (-83..93).step_by(3) {
-            tried += walk(&w.level, x as f32, -49.0, turn);
+    let stand = |x: f32, z: f32| v3(x, l.height(x, z), z);
+    let float = |x: f32, z: f32| v3(x, level + SWIM_FEET, z);
+    let (south, west, north, east) = (std::f32::consts::PI, 1.5708, 0.0, -1.5708);
+    // Hinein: über die Brüstung, die Rampen, den Strand und die Böschung am Westufer.
+    for (from, yaw) in [(stand(-20.0, -49.0), north), (stand(25.0, -49.0), north), (stand(-66.0, -49.0), north), (stand(66.0, -49.0), north), (stand(-89.0, -66.0), east), (stand(-88.0, -57.0), east)] {
+        let (pos, swum) = run(from, yaw, 120);
+        assert!(swum > 40 && l.swims(pos), "von {from:?}: {swum} bei {pos:?}");
+    }
+    // Heraus: über beide Rampen und den Strand.
+    for (from, yaw) in [(float(-66.0, -80.0), south), (float(66.0, -80.0), south), (float(-60.0, -66.0), west)] {
+        let (pos, _) = run(from, yaw, 300);
+        assert!(pos.y > 23.9, "aus dem See: {pos:?}");
+    }
+    // Nicht heraus: an der Staumauer und an den steilen Ufern, auch nicht schräg.
+    for turn in [-1.0f32, -0.5, 0.0, 0.5, 1.0] {
+        for x in (-45..50).step_by(5) {
+            let (pos, _) = run(float(x as f32, -58.0), south + turn, 60);
+            assert!(pos.z < -51.0, "Staumauer bei {x}, {turn}: {pos:?}");
         }
-        for z in (-177..-54).step_by(3) {
-            tried += walk(&w.level, -88.5, z as f32, turn - std::f32::consts::FRAC_PI_2);
-            tried += walk(&w.level, 98.0, z as f32, turn + std::f32::consts::FRAC_PI_2);
+        for z in (-170..-90).step_by(5) {
+            for (x, yaw) in [(-78.0, west), (87.0, east)] {
+                let (pos, _) = run(float(x, z as f32), yaw + turn, 90);
+                assert!(pos.y < level + 2.1, "Ufer bei {x} {z}, {turn}: {pos:?}");
+            }
         }
     }
-    assert!(tried > 400, "nur {tried} Versuche");
+}
+
+#[test]
+fn swimming_in_the_reservoir_disarms_and_tanks_stay_out() {
+    let mut w = world(Config { rotation: on("staudamm", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let at = v3(0.0, w.level.water(0.0, -80.0) + SWIM_FEET, -80.0);
+    let i = w.soldiers.iter().position(|s| s.human.is_some()).unwrap();
+    w.soldiers[i].pos = at;
+    p.cmd.buttons = BTN_FIRE;
+    p.cmd.stance = STANCE_PRONE;
+    let ammo = p.me(&w).ammo;
+    p.run(&mut w, 20);
+    let me = p.me(&w);
+    assert!(me.swimming(&w.level) && me.ammo == ammo && !me.prone && me.pos.y == at.y, "{:?}", me.pos);
+    p.cmd.stance = 0;
+    p.cmd.buttons = 0;
     let k = board(&mut w, &mut p, vehicles::KIND_TANK);
-    for (x, z, yaw) in [(0.0, -45.0, 0.0), (60.0, -45.0, 0.5), (-91.0, -66.0, -1.57), (-91.0, -60.0, -1.2)] {
+    for (x, z, yaw) in [(0.0, -45.0, 0.0), (60.0, -45.0, 0.5), (-66.0, -45.0, 0.0), (-91.0, -66.0, -1.57), (-91.0, -60.0, -1.2)] {
         w.vehicles[k].pos = v3(x, w.level.height(x, z), z);
         w.vehicles[k].yaw = yaw;
         p.cmd.buttons = BTN_FWD;
         p.run(&mut w, 120);
         let v = &w.vehicles[k];
-        assert!(!lake(v.pos) && v.pos.y > 22.4, "Panzer von {x} {z} im See: {:?}", v.pos);
+        assert!(v.pos.y > w.level.water(v.pos.x, v.pos.z) + DEEP, "Panzer von {x} {z} im See: {:?}", v.pos);
     }
 }
 

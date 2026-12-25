@@ -29,21 +29,28 @@ for a, b in [((-14, 52), (18, 57)), ((6, 4), (38, 10))]:
     m.deck(a, b, 11, 4.4)
 # Westplateau hinter der Dammkrone, Staumauer und See
 m.level((-126, -72, -86, 64), CREST, 5)
+# Flache Ausstiege: zwei Rampen am Damm (x von bis) und ein Strand am Westufer (z von bis)
+RAMPS, BEACH = ((-72, -60), (60, 72)), (-72, -60)
 def carve():
-    """Seebecken: am Damm senkrecht, an den Ufern steiler als `climb`, damit niemand hineinläuft. Das Ufer liegt überall über dem Wasser."""
+    """Seebecken: am Damm senkrecht, an den Ufern steiler als `climb`: Hinein kommt man überall, heraus nur über die Rampen. Das Ufer liegt überall über dem Wasser."""
     inside = np.minimum(m.X + 84, 93 - m.X)
     bed = np.maximum(20 - 1.3 * inside, BED + 0.5 * m.noise)
+    for x0, x1 in RAMPS:
+        bed = np.where((m.X >= x0) & (m.X <= x1), np.maximum(bed, CREST - 0.6 * (-51 - m.Z)), bed)
+    bed = np.where((m.Z >= BEACH[0]) & (m.Z <= BEACH[1]), np.maximum(bed, CREST - 0.6 * (m.X + 87)), bed)
     m.H = np.where(m.Z < -51, np.where(inside >= 0, bed, np.maximum(m.H, CREST)), m.H)
 carve()
 m.H = np.where((m.Z >= -51) & (m.Z <= -39) & (m.X > -90) & (m.X < 99), CREST, m.H)
 m.H = np.where((m.Z > -39) & (m.Z < -27) & (m.X > -60) & (m.X < 45), np.minimum(m.H, 4.0), m.H)
 m.decos.append((-87, LAKE - 0.1, -1180, 96, LAKE, -51, 15))
+m.lakes.append((-88, -1180, 97, -50.8, LAKE))   # reicht etwas aufs Ufer, damit die Kante selbst dazugehört
 m.prop("dam", 0, -39)
 for x in range(-54, 48, 9):
     m.box(x, -36.5, 2.2, 5, 15, CONCRETE)
 for z, xs in ((-50.5, range(-78, 92, 12)),):
     for x in xs:
-        m.box(x, z, 12, 0.9, 1.1, WALL)
+        if abs(x) != 66:   # hier führen die Rampen aus dem See
+            m.box(x, z, 12, 0.9, 1.1, WALL)
 for x in list(range(-78, 92, 12)):
     m.box(x, -38.8, 12, 0.9, 1.1, WALL)
 
@@ -127,6 +134,9 @@ for w in [curve([(16, 172), (22, 130), (22, 90), (20, 58), (22, 30), (40, 9), (6
     m.paint_line(w, 4, "k", 0.6, where=m.mean > 2.6)
 m.paint_disc(-38, 92, 12, "l", 5)
 m.paint_rect((-60, -36, 8, 0), "c", 2, where=m.mean < 8); m.paint_rect((-62, -4, -40, 22), "l")
+for x0, x1 in RAMPS:
+    m.paint_rect((x0, -60, x1, -51), "c")
+m.paint_rect((-87, BEACH[0], -78, BEACH[1]), "l", 2)
 m.paint_rect((-90, -54, 99, -26), "c", where=(m.PZ < -36) & (m.PX < 97) | (m.steep > 0.8) & (m.PX > -66) & (m.PX < 54))
 m.paint_rect((-90, -47.5, 99, -42.5), "k")
 m.paint_rect((-126, -70, -88, 62), "l", 6, where=m.steep < 0.6)

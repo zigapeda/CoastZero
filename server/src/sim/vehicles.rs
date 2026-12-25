@@ -725,7 +725,7 @@ impl World {
 
     fn swimmable(&self, x: f32, z: f32) -> bool {
         let l = &self.level;
-        x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && z < l.zmax - 1.0 && l.height(x, z) < DEEP && !l.overlaps_block(x, z, BODY_HALF)
+        x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && z < l.zmax - 1.0 && l.height(x, z) < l.water(x, z) + DEEP && !l.overlaps_block(x, z, BODY_HALF)
     }
 
     fn airborne(&self, k: usize) -> bool {
@@ -758,7 +758,7 @@ impl World {
     /// Ein im Fahrzeug Gefallener sinkt aus der Höhe am Schirm, sonst liegt er sofort am Boden.
     pub fn drop_body(&mut self, i: usize) {
         let at = self.soldiers[i].pos;
-        let floor = self.level.height(at.x, at.z).max(SWIM_FEET);
+        let floor = self.level.height(at.x, at.z).max(self.level.water(at.x, at.z) + SWIM_FEET);
         let high = at.y - floor > CHUTE_MIN;
         self.put_down(i, v3(at.x, if high { at.y } else { floor }, at.z), high);
     }
@@ -837,7 +837,7 @@ impl World {
             return false;
         };
         self.vacate_seat(i);
-        let y = self.level.height(x, z).max(SWIM_FEET);
+        let y = self.level.height(x, z).max(self.level.water(x, z) + SWIM_FEET);
         self.put_down(i, v3(x, y, z), false);
         true
     }
@@ -868,7 +868,7 @@ impl World {
             let v = &self.vehicles[k];
             // Ohne freien Platz: an der Küste ins flache Wasser, sonst neben den Startplatz.
             let (x, z) = spot.unwrap_or(if self.level.grid.is_some() { (v.home.x, v.home.z) } else { (v.pos.x, self.level.wade - 1.0) });
-            let y = self.level.height(x, z).max(SWIM_FEET);
+            let y = self.level.height(x, z).max(self.level.water(x, z) + SWIM_FEET);
             self.put_down(i, v3(x, y, z), false);
             self.damage_soldier(i, 40.0, 0, center, center);
         }
