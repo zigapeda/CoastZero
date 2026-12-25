@@ -263,7 +263,7 @@ fn defender_bots_drive_a_tank_and_fly_a_helicopter_on_both_maps() {
         let tank = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_TANK).unwrap();
         let heli = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_HELI && v.home.restock_secs == 0.0).unwrap();
         let start = w.vehicles[tank].pos;
-        p.run(&mut w, 30 * 22);
+        p.run(&mut w, 30 * 30); // wer unterwegs einen Gegner sieht, kämpft erst
         assert_eq!(w.vehicle_team(tank), Some(TEAM_BOTS), "{map}: kein Bot im Panzer");
         assert!(w.vehicles[tank].pos.sub(start).len_xz() > 8.0, "{map}: Panzer fährt nicht, {:?} / {:?}", start, w.vehicles[tank].pos);
         assert_eq!(w.vehicle_team(heli), Some(TEAM_BOTS), "{map}: kein Bot im Hubschrauber");
@@ -770,11 +770,44 @@ fn bots_engage_a_visible_player_but_practice_levels_are_harmless() {
 fn bots_do_not_see_through_walls() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    // Geduckt, denn stehend ragt der Kopf am Hang über die Mauer.
+    p.cmd.stance = STANCE_CROUCH;
+    p.run(&mut w, 1);
     p.place(&mut w, -21.0, 31.0);
     let bot = add_bot_at(&mut w, -21.0, 19.0);
     p.run(&mut w, 90);
     assert_eq!(w.soldiers[bot].bot.as_ref().unwrap().foe, None);
     assert_eq!(p.me(&w).hp, 100.0);
+}
+
+#[test]
+fn a_bot_sees_the_head_of_someone_crouching_behind_sandbags() {
+    // Auf der Staumauer hinter der Sandsackreihe bei x = 18: Geduckt schaut man über 0,9 m hinweg,
+    // also sieht einen dort auch der Bot. Hinter höherer Deckung nicht.
+    for (height, seen) in [(0.9, true), (1.4, false)] {
+        let mut w = world(Config { difficulty: NORMAL, rotation: on("staudamm", false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let bot = add_bot_at(&mut w, 30.0, -42.0);
+        let mut row = 0;
+        for b in w.level.blocks.iter_mut().filter(|b| b.vault && (b.min.x + b.max.x - 36.0).abs() < 0.2 && b.min.z > -45.0 && b.max.z < -39.0) {
+            b.max.y = 24.0 + height;
+            row += 1;
+        }
+        assert!(row > 5, "Sandsäcke fehlen");
+        p.cmd.stance = STANCE_CROUCH;
+        let (mut fought, mut hit) = (false, false);
+        for _ in 0..30 * 10 {
+            p.place(&mut w, 17.0, -42.0);
+            w.soldiers[bot].pos = v3(30.0, 24.0, -42.0);
+            if !fought {
+                w.soldiers[bot].yaw = std::f32::consts::FRAC_PI_2;
+            }
+            p.run(&mut w, 1);
+            fought |= w.soldiers[bot].bot.as_ref().unwrap().mode == bots::Mode::Combat;
+            hit |= p.me(&w).hp < 100.0;
+        }
+        assert_eq!((fought, hit), (seen, seen), "Deckung {height} m");
+    }
 }
 
 #[test]
