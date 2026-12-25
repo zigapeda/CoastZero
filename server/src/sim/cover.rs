@@ -47,13 +47,14 @@ impl World {
         self.level.line_of_sight(at.add(v3(0.0, pose.eye(), 0.0)), point)
     }
 
-    /// Verdeckt diese Haltung den Bot vor jemandem, der bei `point` steht?
+    /// Verdeckt diese Haltung den Bot vor jemandem, dessen Körpermitte bei `point` liegt?
     fn hidden(&self, at: V3, pose: Pose, point: V3) -> bool {
         !self.level.line_of_sight(point.add(v3(0.0, 0.4, 0.0)), at.add(v3(0.0, pose.chest(), 0.0)))
     }
 
-    /// Haltung im Gefecht, im Takt der Wahrnehmung. `moving`: Er rückt gerade vor.
-    pub fn combat_pose(&mut self, i: usize, point: V3, moving: bool) {
+    /// Haltung im Gefecht, im Takt der Wahrnehmung: Geschossen wird auf `point`, in Deckung geht er vor `threat`.
+    /// `moving`: Er rückt gerade vor.
+    pub fn combat_pose(&mut self, i: usize, point: V3, threat: V3, moving: bool) {
         if self.cfg.difficulty == DUMMY {
             return;
         }
@@ -65,7 +66,7 @@ impl World {
             Pose::Stand
         } else if resting {
             // Was am wenigsten Umstände macht: ducken, notfalls hinlegen, sonst die Haltung zum Schießen.
-            [Pose::Crouch, Pose::Prone].into_iter().find(|p| self.hidden(s.pos, *p, point)).unwrap_or_else(|| self.firing_pose(i, point, far))
+            [Pose::Crouch, Pose::Prone].into_iter().find(|p| self.hidden(s.pos, *p, threat)).unwrap_or_else(|| self.firing_pose(i, point, far))
         } else {
             self.firing_pose(i, point, far)
         };
@@ -178,11 +179,11 @@ mod tests {
     fn bots_duck_to_reload_and_come_up_to_shoot() {
         let (mut w, foe) = behind_sandbags();
         w.soldiers[0].reload_t = 1.5;
-        w.combat_pose(0, foe, false);
+        w.combat_pose(0, foe, foe, false);
         assert!(w.soldiers[0].crouching || w.soldiers[0].prone, "beim Nachladen in Deckung");
         w.soldiers[0].reload_t = 0.0;
         w.soldiers[0].bot.as_mut().unwrap().pause = 0.0;
-        w.combat_pose(0, foe, false);
+        w.combat_pose(0, foe, foe, false);
         let s = &w.soldiers[0];
         let pose = if s.prone { Pose::Prone } else if s.crouching { Pose::Crouch } else { Pose::Stand };
         assert!(w.sees_from(s.pos, pose, foe), "aus {pose:?} sieht er den Gegner nicht");
@@ -190,7 +191,7 @@ mod tests {
         w.cfg.difficulty = DUMMY;
         w.set_pose(0, Pose::Stand);
         w.soldiers[0].reload_t = 1.5;
-        w.combat_pose(0, foe, false);
+        w.combat_pose(0, foe, foe, false);
         assert!(!w.soldiers[0].crouching && !w.soldiers[0].prone);
     }
 

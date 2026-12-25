@@ -1397,7 +1397,7 @@ impl World {
         v.pos = v3(x, y, z);
     }
 
-    fn step_tank(&mut self, k: usize) {
+    pub(super) fn step_tank(&mut self, k: usize) {
         let v = &self.vehicles[k];
         let (gas, steer) = Self::throttle(v.buttons);
         let target = if gas > 0.0 { 8.0 } else if gas < 0.0 { -4.0 } else { 0.0 };
@@ -1417,28 +1417,44 @@ impl World {
         }
         let v = &self.vehicles[k];
         let l = &self.level;
-        // Schmaler als das Modell: Einige Durchfahrten der Maps sind nur gut 4 m breit.
-        let (mut x, mut z) = l.slide(v.pos.x, v.pos.z, v.pos.y, dx, dz, 2.0);
-        // Vorwärts stößt auch der Bug an, rückwärts das Heck. Drehen und Wegfahren gehen immer, damit er nie festklemmt.
+        let from = v.pos;
         let end = if speed > 0.0 { -TANK_END } else { TANK_END };
-        let (ex, ez) = (v.pos.x + yaw.sin() * end, v.pos.z + yaw.cos() * end);
-        let (mx, mz) = (x - v.pos.x, z - v.pos.z);
-        let got = l.slide(ex, ez, v.pos.y, mx, mz, TANK_END_HALF);
-        x = v.pos.x + (got.0 - ex).clamp(mx.min(0.0), mx.max(0.0));
-        z = v.pos.z + (got.1 - ez).clamp(mz.min(0.0), mz.max(0.0));
-        // Steckt er am Hang in einer Sandsackreihe, gleitet er heraus, statt auf die andere Seite zu springen.
-        x = v.pos.x + (x - v.pos.x).clamp(-0.4, 0.4);
-        z = v.pos.z + (z - v.pos.z).clamp(-0.4, 0.4);
-        x = x.clamp(l.xmin + 3.2, l.xmax - 3.2);
-        z = z.clamp(l.zmin + 3.2, l.tankmax);
-        // Auch wer schon über den Brückenrand ragt, fährt nicht ganz hinüber.
-        if l.deck_ledge((v.pos.x, v.pos.z), (x, z)) {
-            (x, z) = (v.pos.x, v.pos.z);
+        let (ex, ez) = (from.x + yaw.sin() * end, from.z + yaw.cos() * end);
+        let go = |dx: f32, dz: f32| {
+            // Schmaler als das Modell: Einige Durchfahrten der Maps sind nur gut 4 m breit.
+            let (x, z) = l.slide(from.x, from.z, from.y, dx, dz, 2.0);
+            // Vorwärts stößt auch der Bug an, rückwärts das Heck. Drehen und Wegfahren gehen immer, damit er nie festklemmt.
+            let (mx, mz) = (x - from.x, z - from.z);
+            let got = l.slide(ex, ez, from.y, mx, mz, TANK_END_HALF);
+            // Steckt er am Hang in einer Sandsackreihe, gleitet er heraus, statt auf die andere Seite zu springen.
+            let x = from.x + (got.0 - ex).clamp(mx.min(0.0), mx.max(0.0)).clamp(-0.4, 0.4);
+            let z = from.z + (got.1 - ez).clamp(mz.min(0.0), mz.max(0.0)).clamp(-0.4, 0.4);
+            let (x, z) = (x.clamp(l.xmin + 3.2, l.xmax - 3.2), z.clamp(l.zmin + 3.2, l.tankmax));
+            // Auch wer schon über den Brückenrand ragt, fährt nicht ganz hinüber.
+            if l.deck_ledge((from.x, from.z), (x, z)) { (from.x, from.z) } else { (x, z) }
+        };
+        let want = dx.hypot(dz);
+        let gain = |(x, z): (f32, f32)| if want > 0.0 { ((x - from.x) * dx + (z - from.z) * dz) / want } else { 0.0 };
+        let (mut x, mut z) = go(dx, dz);
+        // `slide` gleitet nur längs der Achsen. An schrägen Steilhängen und Ufern weicht der Panzer zu der Seite aus,
+        // auf der es weitergeht; trifft er frontal auf, sind beide Seiten gleich gut und er bleibt stehen.
+        if gain((x, z)) < want * 0.3 && (l.footprint_deep(from.x + dx, from.z + dz, 2.0) || l.footprint_deep(ex + dx, ez + dz, TANK_END_HALF)) {
+            for turn in [0.35f32, 0.7, 1.05] {
+                let (s, c) = (turn.sin() * turn.cos(), turn.cos() * turn.cos());
+                let (left, right) = (go(dx * c + dz * s, dz * c - dx * s), go(dx * c - dz * s, dz * c + dx * s));
+                let best = if gain(left) > gain(right) { left } else { right };
+                if (gain(left) - gain(right)).abs() > want * 0.1 && gain(best) > gain((x, z)) + want * 0.05 {
+                    (x, z) = best;
+                    break;
+                }
+            }
+        }
+        if (x, z) == (from.x, from.z) && l.deck_ledge((from.x, from.z), (from.x + dx, from.z + dz)) {
             speed = 0.0;
         }
-        // Neigung aus der Geländehöhe vorn/hinten und rechts/links; jenseits eines Brückenrands zählt die Mitte.
+        // Neigung aus der Geländehöhe vorn/hinten und rechts/links; an Brückenrändern und Steilkanten zählt die Mitte.
         let y = l.height(x, z);
-        let probe = |px: f32, pz: f32| if l.deck_ledge((x, z), (px, pz)) { y } else { l.height(px, pz) };
+        let probe = |px: f32, pz: f32| if l.deck_ledge((x, z), (px, pz)) || l.too_steep(px, pz) { y } else { l.height(px, pz) };
         let (s, c) = (yaw.sin() * 2.0, yaw.cos() * 2.0);
         let pitch = ((probe(x - s, z - c) - probe(x + s, z + c)) / 4.0).atan();
         let roll = ((probe(x + c, z - s) - probe(x - c, z + s)) / 4.0).atan();

@@ -267,6 +267,11 @@ impl Soldier {
         if self.prone { PRONE_DROP } else if self.crouching { CROUCH_DROP } else { 0.0 }
     }
 
+    /// Augenhöhe: Darüber sieht jemand hinweg, dort ragt er selbst über niedrige Deckung.
+    fn head(&self) -> V3 {
+        self.pos.add(v3(0.0, EYE - self.stance_drop(), 0.0))
+    }
+
     fn chest(&self) -> V3 {
         self.pos.add(v3(0.0, if self.prone { 0.3 } else if self.crouching { 0.75 } else { 1.1 }, 0.0))
     }
