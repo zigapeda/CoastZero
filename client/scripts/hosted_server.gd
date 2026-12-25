@@ -1,10 +1,14 @@
 extends RefCounted
 
+const OPTIONS := {"bots_per_player": "--bots-per-player", "difficulty": "--difficulty", "tickets": "--tickets", "bot_tickets": "--bot-tickets",
+	"attack": "--time-attack", "defend": "--time-defend", "battle": "--time-battle"}
+
 var _process := {}
 var _ready_file := ""
 
 
-func start(rotation: String, mode: String, bots_per_player: int, difficulty: int, port: int, password: String, admin_password: String) -> String:
+## settings wie `HostMenu.settings()`; was fehlt, bleibt beim Standard des Servers.
+func start(rotation: String, settings: Dictionary, port: int, password: String, admin_password: String) -> String:
 	var instance := "user://host-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	var executable := executable_path(instance + ".tmp")
 	if executable.is_empty():
@@ -14,9 +18,11 @@ func start(rotation: String, mode: String, bots_per_player: int, difficulty: int
 	# Über die Umgebung, damit die Passwörter nicht in der Prozessliste stehen.
 	OS.set_environment("COASTZERO_PASSWORD", password)
 	OS.set_environment("COASTZERO_ADMIN_PASSWORD", admin_password)
-	_process = OS.execute_with_pipe(executable, ["--map", rotation, "--mode", mode,
-		"--bots-per-player", str(bots_per_player), "--difficulty", str(difficulty), "--port", str(port),
-		"--hosted-ready", ProjectSettings.globalize_path(_ready_file)], false)
+	var args := ["--map", rotation, "--port", str(port), "--hosted-ready", ProjectSettings.globalize_path(_ready_file)]
+	for key: String in OPTIONS:
+		if settings.has(key):
+			args.append_array([OPTIONS[key], str(settings[key])])
+	_process = OS.execute_with_pipe(executable, args, false)
 	OS.unset_environment("COASTZERO_PASSWORD")
 	OS.unset_environment("COASTZERO_ADMIN_PASSWORD")
 	if _process.is_empty():

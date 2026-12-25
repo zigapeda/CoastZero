@@ -257,10 +257,16 @@ impl World {
     }
 
     fn hit_soldier(&mut self, i: usize, dmg: f32, attacker: u8, from: V3, at: V3, head: bool) {
-        let s = &mut self.soldiers[i];
+        let s = &self.soldiers[i];
         if !s.alive || dmg <= 0.0 {
             return;
         }
+        // In Attrappen- und Übungsstufe schadet kein Bot einem Menschen, auch nicht durch Überfahren.
+        let by_bot = self.index_of(attacker).is_some_and(|a| self.soldiers[a].bot.is_some());
+        if self.cfg.difficulty <= PRACTICE && by_bot && self.soldiers[i].human.is_some() {
+            return;
+        }
+        let s = &mut self.soldiers[i];
         let dealt = dmg.min(s.hp).ceil().clamp(1.0, 127.0) as u8 | if head { HIT_HEAD } else { 0 };
         s.hp -= dmg;
         let id = s.id;

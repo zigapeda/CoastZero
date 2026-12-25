@@ -9,6 +9,8 @@ use crate::math::{v3, V3};
 
 const CELL: f32 = 2.0;
 const UNREACHED: u32 = u32::MAX;
+/// Höher ist kein begehbarer Hang zwischen zwei Zellen, sondern die Kante einer Brücke.
+const LEDGE: f32 = 2.5;
 
 pub struct Nav {
     w: usize,
@@ -19,6 +21,8 @@ pub struct Nav {
     floors: Option<Floors>,
     berths: Vec<Option<Vec<u32>>>,
     driving: Vec<Vec<u32>>,
+    /// Bodenhöhe je Zelle, leer auf Maps mit Etagen
+    heights: Vec<f32>,
 }
 
 /// Wegenetz über Etagen: Knoten sind Standplätze, Kanten sind mit der Fußbewegung geprüft.
@@ -118,18 +122,25 @@ impl Floors {
     }
 }
 
+/// Kommt das Fahrzeug je für Bots in Frage?
+fn for_bots(v: &crate::level::VehicleSpot) -> bool {
+    use crate::sim::vehicles::{KIND_BOAT, KIND_CRUISER};
+    !matches!(v.kind, KIND_BOAT | KIND_CRUISER) && (v.defender || v.holder.is_some() || v.needs.is_some())
+}
+
 impl Nav {
     pub fn build(l: &Level) -> Nav {
         let w = ((l.xmax - l.xmin) / CELL) as usize;
         let h = ((l.zmax - l.zmin) / CELL) as usize;
-        let mut nav = Nav { w, h, xmin: l.xmin, zmin: l.zmin, fields: vec![], berths: vec![], driving: vec![], floors: None };
+        let mut nav = Nav { w, h, xmin: l.xmin, zmin: l.zmin, fields: vec![], berths: vec![], driving: vec![], heights: vec![], floors: None };
         if !l.solids.boxes.is_empty() {
             let floors = Floors::build(l);
             nav.fields = l.guards.iter().map(|g| floors.field(v3(g.x, g.y, g.z))).collect();
-            nav.berths = l.vehicles.iter().map(|v| v.defender.then(|| floors.field(v3(v.x, l.height(v.x, v.z), v.z)))).collect();
+            nav.berths = l.vehicles.iter().map(|v| for_bots(v).then(|| floors.field(v3(v.x, l.height(v.x, v.z), v.z)))).collect();
             nav.floors = Some(floors);
             return nav;
         }
+        nav.heights = (0..w * h).map(|c| nav.center(c)).map(|(x, z)| l.height(x, z)).collect();
         let blocked: Vec<bool> = (0..w * h)
             .map(|c| {
                 let (x, z) = nav.center(c);
@@ -140,7 +151,7 @@ impl Nav {
             nav.fields.push(nav.field(&blocked, nav.cell(g.x, g.z)));
         }
         nav.berths = l.vehicles.iter().map(|v| {
-            v.defender.then(|| nav.field(&blocked, nav.cell(v.x, v.z)))
+            for_bots(v).then(|| nav.field(&blocked, nav.cell(v.x, v.z)))
         }).collect();
         if l.vehicles.iter().any(|v| v.defender && v.kind == 1) {
             let blocked: Vec<bool> = (0..w * h).map(|c| {
@@ -171,7 +182,7 @@ impl Nav {
         (self.xmin + ((c % self.w) as f32 + 0.5) * CELL, self.zmin + ((c / self.w) as f32 + 0.5) * CELL)
     }
 
-    /// Nachbarzellen; diagonal nur, wenn beide Kanten frei sind.
+    /// Nachbarzellen; diagonal nur, wenn beide Kanten frei sind. Über einen Brückenrand führt kein Weg.
     fn neighbours(&self, c: usize, mut f: impl FnMut(usize, u32, usize, usize)) {
         let (x, z) = ((c % self.w) as isize, (c / self.w) as isize);
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
@@ -180,6 +191,9 @@ impl Nav {
                 continue;
             }
             let n = nz as usize * self.w + nx as usize;
+            if (self.heights[n] - self.heights[c]).abs() > LEDGE {
+                continue;
+            }
             if dx != 0 && dz != 0 {
                 f(n, 14, z as usize * self.w + nx as usize, nz as usize * self.w + x as usize);
             } else {
@@ -230,14 +244,16 @@ impl Nav {
         })
     }
 
-    pub fn to_berth(&self, vehicle: usize, p: V3) -> Option<(f32, f32)> {
+    /// Nächster Schritt zum Fahrzeug; die Höhe gilt wie bei `next_step`.
+    pub fn to_berth(&self, vehicle: usize, p: V3) -> Option<V3> {
         let field = self.berths.get(vehicle)?.as_ref()?;
         if let Some(floors) = &self.floors {
-            let step = floors.next_step(field, p);
-            return (field[floors.nearest(p)?] != UNREACHED).then_some((step.x, step.z));
+            return (field[floors.nearest(p)?] != UNREACHED).then(|| floors.next_step(field, p));
         }
-        let (x, z) = (p.x, p.z);
-        self.reachable_or_adjacent(field, x, z).then(|| self.follow(field, x, z))
+        self.reachable_or_adjacent(field, p.x, p.z).then(|| {
+            let (x, z) = self.follow(field, p.x, p.z);
+            v3(x, p.y, z)
+        })
     }
 
     pub fn drive_to(&self, objective: usize, x: f32, z: f32) -> Option<(f32, f32)> {
@@ -272,6 +288,21 @@ impl Nav {
         self.floors.as_ref().is_none_or(|f| f.nearest(p).is_some_and(|n| (f.nodes[n].y - p.y).abs() < 1.0))
     }
 
+    /// Länge des Fußwegs in Metern zum Wachposten `field`; None ohne Weg.
+    pub fn distance(&self, field: usize, p: V3) -> Option<f32> {
+        let f = &self.fields[field];
+        if let Some(floors) = &self.floors {
+            return floors.nearest(p).map(|n| f[n]).filter(|d| *d != UNREACHED).map(|d| d as f32 / 10.0);
+        }
+        // Direkt neben Deckung zählt die Nachbarzelle.
+        let here = self.cell(p.x, p.z);
+        let mut best = f[here];
+        if best == UNREACHED {
+            self.neighbours(here, |n, _, _, _| best = best.min(f[n]));
+        }
+        (best != UNREACHED).then(|| best as f32 / 10.0 * CELL)
+    }
+
     pub fn reachable(&self, field: usize, p: V3) -> bool {
         if let Some(floors) = &self.floors {
             return floors.nearest(p).is_some_and(|n| self.fields[field][n] != UNREACHED);
@@ -293,7 +324,7 @@ mod tests {
             let nav = Nav::build(&l);
             for (g, guard) in l.guards.iter().enumerate() {
                 // Bei freier Reihenfolge ist jeder Weg zwischen allen Orten möglich.
-                for s in l.bot_spawns.iter().chain(&l.guards) {
+                for s in l.bot_spawns.iter().chain(&l.guards).chain(l.bot_base.iter().filter(|_| l.mode == crate::level::Mode::Battle)) {
                     // Direkt neben Deckung zählt die Nachbarzelle, über die Bots losgehen.
                     let next = nav.next_step(g, v3(s.x, s.y, s.z));
                     assert!(nav.reachable(g, next), "{}: Posten {} {} unerreichbar von {} {}", MAPS[map].id, guard.x, guard.z, s.x, s.z);

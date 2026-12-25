@@ -4,7 +4,7 @@ extends RefCounted
 
 const Seal := preload("res://scripts/seal.gd")
 const MAGIC := 0x5A43
-const VERSION := 18
+const VERSION := 19
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -40,6 +40,10 @@ const ADMIN_NEXT := 6
 const ADMIN_RESTART := 7
 const ADMIN_DIFFICULTY := 8
 const ADMIN_BOTS := 9
+## Nachschub der Menschen und je Bot, Minuten für Angriff, Verteidigung und Gefecht; gilt ab der nächsten Runde.
+const ADMIN_RULES := 10
+## Nachschub ohne Grenze im Snapshot
+const UNLIMITED := 0xFFFF
 const ADMIN_OK := 0
 const ADMIN_WRONG_PASSWORD := 1
 const ADMIN_DENIED := 2
@@ -216,9 +220,10 @@ static func parse(data: PackedByteArray) -> Dictionary:
 				return {}
 			return {"kind": kind, "nonce": b.get_u32(), "reason": b.get_u8()}
 		ADMIN_STATE:
-			if _left(b) < 9:
+			if _left(b) < 14:
 				return {}
-			return {"kind": kind, "ack": b.get_u32(), "result": b.get_u8(), "admin": b.get_u8() != 0, "difficulty": b.get_u8(), "bots_per_player": b.get_u8(), "bans": b.get_u8()}
+			return {"kind": kind, "ack": b.get_u32(), "result": b.get_u8(), "admin": b.get_u8() != 0, "difficulty": b.get_u8(), "bots_per_player": b.get_u8(), "bans": b.get_u8(),
+				"rules": [b.get_u8(), b.get_u8(), b.get_u8(), b.get_u8(), b.get_u8()]}
 		SERVER_INFO:
 			if data.size() < 13 or data.size() > DISCOVER_BYTES:
 				return {}
@@ -227,12 +232,12 @@ static func parse(data: PackedByteArray) -> Dictionary:
 			var capacity := b.get_u8()
 			var mode := b.get_u8()
 			var length := b.get_u8()
-			if length != _left(b) or capacity < players or capacity < 1 or capacity > 16 or mode > 3:
+			if length != _left(b) or capacity < players or capacity < 1 or capacity > 16 or mode > 7 or (mode & 3) >= LevelData.MODE_TITLES.size():
 				return {}
 			var map: String = b.get_data(length)[1].get_string_from_ascii()
 			if not map.is_valid_identifier():
 				return {}
-			return {"kind": kind, "nonce": nonce, "players": players, "capacity": capacity, "free": (mode & 1) != 0, "password": (mode & 2) != 0, "map": map}
+			return {"kind": kind, "nonce": nonce, "players": players, "capacity": capacity, "mode": mode & 3, "password": (mode & 4) != 0, "map": map}
 		ROSTER:
 			return _parse_roster(b)
 		SNAPSHOT:
@@ -256,26 +261,28 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (29 + Fortschritt) + Eigenzustand (36) + vier Zähler; Fahrzeuge und Geräte sind
+	# Kopf (32 + Fortschritt) + Eigenzustand (36) + vier Zähler; Fahrzeuge und Geräte sind
 	# unvollständig, _complete_snapshot in game.gd ergänzt sie.
-	if _left(b) < 69 + MAX_OBJECTIVES:
+	if _left(b) < 72 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
 	s.round = b.get_u16()
 	s.phase = b.get_u8()
-	s.stage = b.get_u8()
+	s.section = b.get_u8()
 	s.restart_in = b.get_u8()
 	s.time_left = b.get_u16()
-	s.tickets = b.get_u16()
+	s.tickets = b.get_u16()  # UNLIMITED = ohne Grenze
+	s.bot_tickets = b.get_u16()
 	s.progress = []
 	for i in MAX_OBJECTIVES:
 		s.progress.append(b.get_u8() / 255.0)
 	s.contested = b.get_u8()  # Bitmaske
 	var goals := b.get_u8()
-	s.done = goals & 0x1F
+	s.done = goals & 0x1F  # Ziele der Menschen
 	s.reversed = (goals & 0x40) != 0
-	s.free = (goals & 0x80) != 0
+	s.overtime = (goals & 0x80) != 0
+	s.theirs = b.get_u8()  # Ziele der Bots
 	s.level_hash = b.get_u32()
 	var next := b.get_u8()
 	s.next_map = next >> 1

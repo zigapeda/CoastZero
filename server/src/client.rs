@@ -46,6 +46,7 @@ pub struct Snapshot {
     pub phase: u8,
     pub stage: u8,
     pub tickets: u16,
+    pub bot_tickets: u16,
     pub progress: [u8; MAX_OBJECTIVES],
     pub reversed: bool,
     pub level_hash: u32,
@@ -83,11 +84,13 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     r.u8()?; // Neustart in s
     r.u16()?; // Restzeit
     s.tickets = r.u16()?;
+    s.bot_tickets = r.u16()?;
     for p in &mut s.progress {
         *p = r.u8()?;
     }
     r.u8()?; // umkämpft
-    s.reversed = r.u8()? & 0x40 != 0; // außerdem: erobert, Modus
+    s.reversed = r.u8()? & 0x40 != 0; // außerdem: Ziele der Menschen, Verlängerung
+    r.u8()?; // Ziele der Bots
     s.level_hash = r.u32()?;
     r.u8()?; // nächste Runde
     s.trees = (r.u8()?, r.u32()? as u64 | (r.u32()? as u64) << 32);

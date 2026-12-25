@@ -346,24 +346,20 @@ func playing() -> bool:
 ## Map und Startseite der nächsten Runde; auf derselben Map als Seitenwechsel.
 func next_round_text() -> String:
 	var id: String = LevelData.TITLES.keys()[clampi(latest.next_map, 0, LevelData.TITLES.size() - 1)]
-	var text := "%s · Start: %s" % [LevelData.TITLES[id], LevelData.SIDES[id][int(latest.next_reversed)]]
+	var text := "%s · %s" % [LevelData.TITLES[id], LevelData.side_title(id, latest.next_reversed)]
 	if id == level.id and latest.next_reversed != level.reversed:
 		return "Seitenwechsel – " + text
 	return text
 
 
+## Gehört das Ziel uns?
 func goal_done(i: int) -> bool:
 	return (latest.done & (1 << i)) != 0
 
 
-## Wem ein Ziel gerade gehört: 1 uns (blau), -1 dem Gegner (rot), 0 keinem. Neutral ist es, solange die
-## Einnahmeleiste zwischen Mitte und voll steht (wie `NEUTRAL` im Server): erobert noch nicht ganz,
-## oder verloren noch nicht ganz.
+## Wem ein Ziel gerade gehört: 1 uns (blau), -1 dem Gegner (rot), 0 keinem.
 func goal_owner(i: int) -> int:
-	var p: float = latest.progress[i] if i < latest.progress.size() else 0.0
-	if goal_done(i):
-		return 1 if p >= 0.5 else 0
-	return 0 if p >= 0.5 else -1
+	return 1 if goal_done(i) else -1 if latest.theirs & (1 << i) else 0
 
 
 ## Anstrich eines Fahrzeugs: Flugzeuge mit Zielbindung zeigen den Besitzer ihres Stützpunkts.
@@ -371,16 +367,31 @@ func vehicle_livery(id: int) -> String:
 	if id >= level.vehicle_homes.size():
 		return "ally"
 	var home: Dictionary = level.vehicle_homes[id]
+	var bound: int = home.holder if home.holder >= 0 else home.needs
+	if bound >= 0:
+		return ["enemy", "neutral", "ally"][goal_owner(bound) + 1]
 	if home.bot:
 		return "enemy"
-	if home.needs >= 0:
-		return ["enemy", "neutral", "ally"][goal_owner(home.needs) + 1]
 	return "ally"
 
 
-## Kann das Ziel gerade eingenommen werden?
+## Wird um das Ziel gerade gekämpft? Beide Seiten können es einnehmen; frühere Abschnitte sind entschieden,
+## spätere noch gesperrt.
 func goal_open(i: int) -> bool:
-	return latest.phase == 0 and not goal_done(i) and (latest.free or i == latest.stage)
+	return latest.phase == 0 and level.section_of(i) == int(latest.section)
+
+
+func goal_contested(i: int) -> bool:
+	return (latest.contested & (1 << i)) != 0
+
+
+func limited_supply() -> bool:
+	return latest.tickets < Net.UNLIMITED
+
+
+## Den angreifenden Bots ist der Nachschub ausgegangen: Wer noch steht, stürmt.
+func last_wave() -> bool:
+	return playing() and latest.bot_tickets == 0
 
 
 ## Im tiefen Wasser: keine Waffen, kein Ducken und Springen.
@@ -393,9 +404,9 @@ func gliding() -> bool:
 	return alive() and not me.in_vehicle and _chute
 
 
-## Nimmt der Gegner dieses eroberte Ziel gerade ein?
+## Nimmt der Gegner dieses Ziel von uns gerade ein?
 func goal_attacked(i: int) -> bool:
-	return latest.phase == 0 and goal_done(i) and (latest.contested & (1 << i)) != 0
+	return goal_open(i) and goal_done(i) and goal_contested(i)
 
 
 func alive() -> bool:
@@ -423,7 +434,7 @@ func spawn_points() -> Array[Dictionary]:
 		out.append({"id": SECOND_BASE, "name": level.second_base_name, "pos": Vector3(other.x, level.height(other.x, other.y), other.y)})
 	out.append({"id": 1, "name": level.start_side() if two else "Basis", "pos": Vector3(base.x, level.height(base.x, base.y), base.y)})
 	for i in level.objectives.size():
-		if not goal_done(i):
+		if not goal_done(i) or goal_contested(i):
 			continue
 		var o: Dictionary = level.objectives[i]
 		out.append({"id": i + first_goal(), "name": "%s %s" % [level.labels[i], o.name], "pos": Vector3(o.x, level.height(o.x, o.z), o.z)})
@@ -586,6 +597,7 @@ func _on_snapshot(s: Dictionary) -> void:
 	if new_round:
 		_rebuild()
 	_update_trees(s, first)
+	var last_stand: bool = not first and not new_round and latest.bot_tickets > 0 and s.bot_tickets == 0
 	latest = s
 	me = s.me
 	snapshots.append(s)
@@ -607,11 +619,9 @@ func _on_snapshot(s: Dictionary) -> void:
 			pitch = 0.0
 		if new_round:
 			feed.clear()
-			show_banner("%s · Start: %s" % [level.title(), level.start_side()] + ("" if s.free else " – zum Ziel %s vorrücken" % level.objectives[0].name))
-		elif s.free:
-			show_banner("Alle Ziele einnehmen – Reihenfolge frei")
-		else:
-			show_banner("Zum Ziel %s vorrücken" % level.objectives[0].name)
+		show_banner("%s · %s – %s" % [level.title(), LevelData.MODE_TITLES[level.mode], order_text()])
+	elif last_stand and s.phase == 0:
+		show_banner("Gegnerischer Nachschub erschöpft – letzte Welle!")
 	# Wiedereinstieg und Einsteigen beginnen mit der Hauptwaffe.
 	if (me.alive and not _was_alive) or (me.in_vehicle and slot > 1):
 		slot = 0
@@ -628,6 +638,36 @@ func _on_snapshot(s: Dictionary) -> void:
 		for id: int in _seen_events.keys():
 			if s.tick - int(_seen_events[id]) > 90:
 				_seen_events.erase(id)
+
+
+## Worum es im laufenden Abschnitt geht.
+func order_text() -> String:
+	match level.mode:
+		LevelData.Mode.ATTACK:
+			return "%s einnehmen" % level.section_names(latest.section)
+		LevelData.Mode.DEFEND:
+			return "%s halten" % level.section_names(latest.section)
+	return "mehr Ziele halten als der Gegner"
+
+
+## Meldung, wenn ein Ziel ganz an eine Seite gefallen ist; der Abschnitt steht schon auf dem neuen Stand.
+func _capture_banner(i: int, ours: bool) -> void:
+	var goal: String = level.objectives[i].name
+	var closed := level.section_of(i) < int(latest.section)
+	var text := ""
+	match level.mode:
+		LevelData.Mode.ATTACK when ours:
+			text = "%s eingenommen" % goal
+			if closed and latest.phase == 0:
+				text = "%s eingenommen – jetzt %s" % [goal, order_text()]
+		LevelData.Mode.DEFEND when not ours:
+			text = "%s verloren – %s" % [goal, order_text() if closed and latest.phase == 0 else "holt es zurück!"]
+		LevelData.Mode.BATTLE:
+			var held := range(level.objectives.size()).filter(goal_done).size()
+			text = "%s %s – ihr haltet %d von %d" % [goal, "eingenommen" if ours else "verloren", held, level.objectives.size()]
+		_:
+			text = ("%s zurückerobert" if ours else "Gegner hat %s zurückerobert") % goal
+	show_banner(text, Color(1.0, 0.92, 0.6) if ours else Color(1.0, 0.45, 0.4))
 
 
 ## Unverändertes schickt der Server nur ab und zu: aus dem vorigen Stand ergänzen, Insassen auf ihre Plätze setzen.
@@ -1788,7 +1828,8 @@ static func dir_from(y: float, p: float) -> Vector3:
 
 ## Ausfall bestätigen, Karte öffnen und schließen, Maus freigeben.
 func _update_deploy(delta: float) -> void:
-	if me.alive or (spawn_choice >= first_goal() and not goal_done(spawn_choice - first_goal())):
+	var goal := spawn_choice - first_goal()
+	if me.alive or (goal >= 0 and (not goal_done(goal) or goal_contested(goal))):
 		spawn_choice = 0
 	var holding: bool = autopilot == null and down() and latest.tickets > 0 and not hud.menu_open and Input.is_physical_key_pressed(KEY_SPACE)
 	if not holding:
@@ -2013,18 +2054,9 @@ func _on_event(e: Dictionary) -> void:
 				tip = muzzle()
 			for i in 3:
 				_burst(tip + Vector3(randf_range(-0.12, 0.12), randf_range(-0.1, 0.12), randf_range(-0.12, 0.12)), 0.06, "tracer", 0.18)
-		EV_CAPTURE when e.b == 1:
-			show_banner("Gegner hat %s zurückerobert" % level.objectives[e.a].name, Color(1.0, 0.45, 0.4))
 		EV_CAPTURE:
-			var idx: int = e.a
-			stats.captures += 1
-			var left_over := level.objectives.size() - int(latest.stage)
-			if latest.free:
-				show_banner("%s eingenommen – %s" % [level.objectives[idx].name, "alle Ziele erobert" if left_over == 0 else "noch %d offen" % left_over])
-			elif idx + 1 < level.objectives.size():
-				show_banner("%s eingenommen – weiter zu %s" % [level.objectives[idx].name, level.objectives[idx + 1].name])
-			else:
-				show_banner("%s eingenommen" % level.objectives[idx].name)
+			stats.captures += int(e.b == 0)
+			_capture_banner(e.a, e.b == 0)
 		EV_MESSAGE:
 			if e.a == my_id:
 				show_banner(["", "Zu tief zum Aussteigen – näher ans Ufer", "Kein Nachschub mehr", "Alle Plätze belegt", "Noch gesperrt – erst das zugehörige Ziel erobern"][clampi(e.b, 0, 4)])

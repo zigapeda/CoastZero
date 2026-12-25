@@ -937,6 +937,7 @@ prop bridge -50 -78 0
 prop tower -138 98 0
 prop mast 160 30 1
 prop mast -154 60 0
+sections 1 2 2 3 4
 obj 0 -98 51 12 Zolltor
 obj 1 -16 10 13 Containerlager
 obj 2 102 50 12 Lagerhalle
@@ -1079,7 +1080,6 @@ fwd vehicle 2 -72 122 0
 rev vehicle 1 140 -30 90
 vehicle 2 128 124 0
 fwd botvehicle 1 60 90 90
-rev botvehicle 1 -90 -38 -90
 vehicle 4 74 -44 0
 vehicle 4 -86 88 0
 botvehicle 7 -97 45 90

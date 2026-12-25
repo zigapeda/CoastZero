@@ -38,7 +38,10 @@ var _done := false
 var _sampling := false
 var _frames: PackedFloat32Array = []
 var _draws := 0
-var _hurt_hp := 100
+## LP nach der Verwundung, danach der jeweils letzte Stand; 0 = nicht verwundet
+var _hurt_hp := 0
+## Erster Anstieg der LP seit der Verwundung
+var _healed_to := 0
 var _fps: Array[float] = []
 
 
@@ -127,17 +130,25 @@ func _ready() -> void:
 			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_talposten"], ["assault", 1], ["shot", "42_nordkehre"],
 				["assault", 2], ["shot", "43_antennenfeld"], ["assault", 3], ["shot", "44_bunkertor"], ["assault", 4], ["shot", "45_leitstand"], ["phase", 1], ["restart"]]
 		"siloback":
-			_steps = [["join", 1], ["level", "silo", true], ["shot", "80_silokammer"], ["assault", 0], ["shot", "81_leitstand"], ["assault", 1], ["assault", 2],
-				["assault", 3], ["assault", 4], ["shot", "82_talposten"], ["phase", 1], ["restart"]]
-		"hafen", "oelfeld", "polar", "staudamm", "dschungel", "hafenback", "oelfeldback", "polarback", "staudammback", "dschungelback":
+			_steps = [["join", 1], ["level", "silo", true], ["shot", "80_verteidigung"], ["phase", 1], ["shot", "81_gehalten"], ["restart"]]
+		"hafenback", "staudammback":
+			# Verteidigen gegen Dummys: Bis zum Ende der Zeit kommt niemand.
+			_steps = [["join", 1], ["level", scenario.trim_suffix("back"), true], ["shot", "90_%s_start" % scenario], ["phase", 1], ["restart"]]
+		"verlust":
+			# Verteidigen, ohne sich zu wehren: Die Bots nehmen Abschnitt für Abschnitt.
+			_steps = [["join", 1], ["level", "coast", true], ["shot", "95_verteidigung"], ["lost", 0], ["shot", "96_verloren"], ["phase", 2], ["shot", "97_niederlage"], ["restart"]]
+		"hafen", "oelfeld", "polar", "staudamm", "dschungel", "oelfeldback", "polarback", "dschungelback":
 			# Alle Ziele der Reihe nach zu Fuß erobern, je nach Szenario von der Gegenseite aus.
 			var map := scenario.trim_suffix("back")
 			_steps = [["join", 1], ["level", map, scenario != map], ["shot", "90_%s_start" % scenario]]
-			for k in 4 if map == "polar" else 5:
+			var order := range(4 if map == "polar" else 5)
+			if scenario != map:
+				order.reverse()
+			for k: int in order:
 				_steps.append_array([["assault", k], ["shot", "9%d_%s" % [k + 1, scenario]]])
 			_steps.append_array([["phase", 1], ["restart"]])
 		"frei":
-			# Freie Reihenfolge: kreuz und quer statt A bis E
+			# Im Gefecht sind alle Ziele offen: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
 		"stadt":
 			# Markthalle und Platz, dann die Blickpunkte aus docs/konzepte/map-stadt, zuletzt die Kirche
@@ -151,19 +162,18 @@ func _ready() -> void:
 				["go", -8.0, 28.4, 0],
 				["assault", 2], ["shot", "44_kirche"], ["phase", 1], ["restart"]]
 		"stadtback":
-			_steps = [["join", 1], ["level", "stadt", true], ["shot", "83_stuetzpunkt_nord"], ["assault", 0], ["shot", "84_kirche"], ["assault", 1], ["assault", 2],
+			_steps = [["join", 1], ["level", "stadt", true], ["shot", "83_stuetzpunkt_nord"], ["assault", 2], ["shot", "84_kirche"], ["assault", 1], ["assault", 0],
 				["shot", "85_markthalle"], ["phase", 1], ["restart"]]
 		"wechsel":
-			# Küste vom Festland aus gewinnen, danach geht es auf der nächsten Map weiter.
-			_steps = [["join", 1], ["level", "coast", true], ["shot", "70_festland"], ["board", 1],
-				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"],
-				["assault", 0], ["shot", "71_ostbunker"], ["assault", 1], ["assault", 2], ["phase", 1], ["shot", "72_sieg"], ["restart"],
+			# Küste bis zum Ende halten, danach geht es auf der nächsten Map weiter.
+			_steps = [["join", 1], ["level", "coast", true], ["shot", "70_strandkopf"], ["base"], ["shot", "71_festland"], ["board", 1],
+				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"], ["phase", 1], ["shot", "72_sieg"], ["restart"],
 				["level", "flusstal", true], ["shot", "73_nordostbasis"], ["board", 2],
 				["drive", {"buttons": UP, "secs": 3.0, "yaw": 1.57, "min_alt": 8.0, "name": "Hubschrauber steigt"}], ["leave"], ["glide"],
-				["assault", 0], ["shot", "74_depot"]]
+				["assault", 4], ["shot", "74_depot"]]
 		"baeume":
 			# Insel rückwärts: mit dem Panzer einen Baum umfahren
-			_steps = [["join", 1], ["level", "insel", true], ["shot", "90_plateau"], ["board", 1],
+			_steps = [["join", 1], ["level", "insel", true], ["base"], ["shot", "90_plateau"], ["board", 1],
 				["drive", {"buttons": LevelData.BTN_RIGHT, "secs": 1.57, "name": "Panzer dreht"}], ["drive", {"buttons": FWD, "secs": 4.7, "min_move": 25.0, "name": "Panzer fährt"}],
 				["felled"], ["shot", "91_baum"], ["drive", {"buttons": 0, "secs": 1.5, "name": "Panzer hält"}], ["shot", "92_stamm"], ["leave"]]
 		"idle":
@@ -617,6 +627,26 @@ func _run_step(step: Array) -> bool:
 			return true
 		"assault":
 			return _assault(int(step[1]))
+		"lost":
+			if _game.goal_owner(int(step[1])) != -1:
+				return false
+			_check(true, "%s verloren, Abschnitt %d" % [_game.level.objectives[int(step[1])].name, _game.latest.section + 1])
+			return true
+		"base":
+			# Über die Karte mit einer anderen Klasse an der Basis neu einsteigen.
+			_data.spawn = 1
+			var at_base := Vector2(me.pos.x, me.pos.z).distance_to(_game.level.base_center()) < 20.0
+			if me.alive and at_base:
+				_check(true, "an der Basis eingestiegen")
+				_game.overview = false
+				_path = PackedVector2Array()
+				return true
+			if me.alive and not _data.has("asked"):
+				_data.asked = true
+				_game.overview = true
+				_game.picked_class = (me.cls + 1) % 4
+				_game.redeploy()
+			return false
 		"phase":
 			if _game.latest.phase == int(step[1]):
 				_check(true, "Runde beendet: %s" % ("gemeinsamer Sieg" if int(step[1]) == 1 else "gemeinsame Niederlage"))
@@ -629,7 +659,8 @@ func _run_step(step: Array) -> bool:
 			if not _data.has("round"):
 				_data.round = _game.latest.round
 			if _game.latest.round != _data.round and _game.latest.phase == 0:
-				_check(me.alive and _game.latest.stage == 0 and _game.latest.progress[0] == 0.0, "Neustart: Runde %d, Ziele zurückgesetzt" % _game.latest.round)
+				var fresh: float = [0.0, 1.0, 0.5][_game.level.mode]
+				_check(me.alive and _game.latest.section == 0 and absf(_game.latest.progress[0] - fresh) < 0.01, "Neustart: Runde %d, Ziele zurückgesetzt" % _game.latest.round)
 				return true
 			# Der Server sperrt den Neustart kurz; der erste Client, der drückt, startet für alle.
 			if _t > 4.0 and _cool <= 0.0 and _game.latest.phase != 0:
@@ -639,9 +670,15 @@ func _run_step(step: Array) -> bool:
 		"level":
 			if _t < 1.0:
 				return false
-			var base := _game.level.base_center()
+			# Verteidiger beginnen vorn an einem Ziel, alle anderen an der Basis.
+			var places: Array[Vector2] = [_game.level.base_center()]
+			if _game.level.mode == LevelData.Mode.DEFEND:
+				places.clear()
+				for k in _game.level.objectives.size():
+					if _game.goal_open(k):
+						places.append(Vector2(_game.level.objectives[k].x, _game.level.objectives[k].z))
 			var at := Vector2(me.pos.x, me.pos.z)
-			_check(_game.level.id == step[1] and _game.level.reversed == step[2] and at.distance_to(base) < 20.0, "Start auf %s, %s" % [_game.level.title(), _game.level.start_side()])
+			_check(_game.level.id == step[1] and _game.level.reversed == step[2] and places.any(func(p: Vector2) -> bool: return at.distance_to(p) < 20.0), "Start auf %s, %s" % [_game.level.title(), _game.level.start_side()])
 			_path = PackedVector2Array()
 			_build_grid()
 			return true
@@ -706,13 +743,12 @@ func _run_step(step: Array) -> bool:
 				_cool = 0.6
 			return false
 		"be_healed":
-			# Die Heilung kann schon auf dem Rückweg angekommen sein.
-			_hurt_hp = mini(_hurt_hp, me.hp)
+			# Die Heilung kann schon auf dem Rückweg angekommen und durch neue Treffer wieder aufgezehrt sein.
+			if _healed_to > 0:
+				_check(true, "Teamheilung empfangen: %d → %d LP" % [_hurt_hp, _healed_to])
+				return true
 			if _game.stats.deaths > 0:
 				_fail("vor der Heilung ausgefallen")
-				return true
-			if me.hp > _hurt_hp:
-				_check(true, "Teamheilung empfangen: %d → %d LP" % [_hurt_hp, me.hp])
 				return true
 			return false
 	_fail("unbekannter Schritt " + kind)
@@ -722,7 +758,7 @@ func _run_step(step: Array) -> bool:
 ## Zum Ziel vorrücken, sichtbare Bots bekämpfen, bis das Ziel eingenommen ist.
 func _assault(objective: int) -> bool:
 	if _game.goal_done(objective) or _game.latest.phase == 1:
-		_check(true, "Ziel %s eingenommen (gemeinsamer Stand: Stufe %d)" % [_game.level.objectives[objective].name, _game.latest.stage])
+		_check(true, "Ziel %s eingenommen (Abschnitt %d)" % [_game.level.objectives[objective].name, _game.latest.section + 1])
 		return true
 	var me := _game.me
 	if not me.alive:
@@ -813,7 +849,12 @@ func control(game: Game) -> int:
 		if game.me.down > 0.0 and _cool <= 0.0:
 			game.press("confirm")
 			_cool = 0.5
-		game.choose_spawn(game.spawn_points()[-1].id)
+		game.choose_spawn(_data.get("spawn", game.spawn_points()[-1].id))
+	if _hurt_hp > 0 and _healed_to == 0:
+		if game.me.alive and game.me.hp > _hurt_hp:
+			_healed_to = game.me.hp
+		else:
+			_hurt_hp = game.me.hp
 	var step: Array = _steps[_index]
 	var kind: String = step[0]
 	if not game.me.alive and kind in ["walk", "board", "drive", "leave", "land", "cannon"] and scenario.begins_with("coop"):

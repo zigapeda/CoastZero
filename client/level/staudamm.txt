@@ -1,5 +1,4 @@
 # Coast Zero – Level "Staudamm". Erzeugt von tools/make_staudamm.py, nicht von Hand ändern.
-modes ordered
 climb 0.9
 sky a9cbe4 0.0024
 bounds -132 132 -180 180
@@ -1232,6 +1231,7 @@ prop gatehouse 40 -48.2 0
 prop mast_roof -116 -56 1
 prop tower -92 20 1
 prop tower 4 144 0
+sections 1 1 2 3 4
 obj 0 -36 86 13 Dorf
 obj 1 -20 4 13 Kraftwerk
 obj 2 96 130 11 Kehre

@@ -235,24 +235,32 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 	_ip.text_submitted.connect(_connect_to)
 	direct.add_child(join)
 
-	var host := HostMenu.new(config.get_value("host", "rotation", ""), config.get_value("host", "mode", "ordered"),
-			config.get_value("host", "bots_per_player", HostMenu.DEFAULT_BOTS), config.get_value("host", "difficulty", 1))
-	host.host_requested.connect(func(rotation: String, mode: String, bots_per_player: int, difficulty: int, password: String) -> void:
+	var kept := {"difficulty": _saved_difficulty(config)}
+	for key: String in HostedServer.OPTIONS:
+		if key != "difficulty" and config.has_section_key("host", key):
+			kept[key] = config.get_value("host", key)
+	var host := HostMenu.new(config.get_value("host", "rotation", ""), kept)
+	host.host_requested.connect(func(rotation: String, settings: Dictionary, password: String) -> void:
 		var saved := ConfigFile.new()
 		saved.load(SETTINGS)
 		saved.set_value("host", "rotation", rotation)
-		saved.set_value("host", "mode", mode)
-		saved.set_value("host", "bots_per_player", bots_per_player)
-		saved.set_value("host", "difficulty", difficulty)
+		for key: String in settings:
+			saved.set_value("host", "level" if key == "difficulty" else key, settings[key])
 		saved.save(SETTINGS)
 		host.set_busy(true)
-		await _start_host(rotation, mode, bots_per_player, difficulty, password)
+		await _start_host(rotation, settings, password)
 		host.set_busy(false))
 	column.add_child(host)
 
 
+## Früher gab es nur vier Stufen unter `difficulty`: stehende Bots, Normal, Schwer und Extrem.
+static func _saved_difficulty(config: ConfigFile) -> int:
+	var old: int = config.get_value("host", "difficulty", 1)
+	return config.get_value("host", "level", old + 2 if old > 0 else 0)
+
+
 ## rotation: eine Map oder die ganze Mapreihenfolge, wie sie `--map` des Servers erwartet.
-func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEFAULT_BOTS, difficulty := 1, password := "") -> void:
+func _start_host(rotation: String, settings := {}, password := "") -> void:
 	if _game != null or _starting_host:
 		return
 	if password.to_utf8_buffer().size() > Net.MAX_PASSWORD:
@@ -261,7 +269,7 @@ func _start_host(rotation: String, mode: String, bots_per_player := HostMenu.DEF
 	# Der Host ist immer Admin, und nur er: Das Passwort dafür kennt niemand sonst.
 	var admin_password := Crypto.new().generate_random_bytes(16).hex_encode()
 	var port := LanBrowser.DEFAULT_PORT
-	var error := _hosted.start(rotation, mode, bots_per_player, difficulty, port, password, admin_password)
+	var error := _hosted.start(rotation, settings, port, password, admin_password)
 	if not error.is_empty():
 		_message.text = error
 		return

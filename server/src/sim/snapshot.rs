@@ -140,16 +140,21 @@ impl World {
         w.u32(self.tick);
         w.u16(r.id);
         w.u8(r.phase as u8);
-        w.u8(r.stage as u8);
+        w.u8(r.section as u8);
         w.u8(if r.playing() { 0 } else { (30.0 - r.ended_t).max(0.0) as u8 });
         w.u16(r.time_left as u16);
-        w.u16(r.tickets_left().min(u16::MAX as u32) as u16);
+        // Nachschub der Menschen und der Bots; 0xFFFF = unbegrenzt
+        for supply in [r.supply(), r.bot_supply()] {
+            w.u16(supply.map_or(u16::MAX, |n| n.min(u16::MAX as u32 - 1) as u16));
+        }
         for p in r.progress {
             w.u8((p * 255.0) as u8);
         }
         w.u8(r.contested);
-        // Bit 0..4: erobert, Bit 6: Gegenrichtung, Bit 7: freie Reihenfolge
-        w.u8((0..MAX_OBJECTIVES).map(|k| (r.done[k] as u8) << k).sum::<u8>() | (self.leg().reversed as u8) << 6 | (r.free_order as u8) << 7);
+        // Bit 0..4: Ziele der Menschen, Bit 6: Gegenrichtung, Bit 7: Verlängerung; danach die Ziele der Bots
+        let held = |team: u8| (0..r.stages).map(|k| (r.owns(team, k) as u8) << k).sum::<u8>();
+        w.u8(held(TEAM_PLAYERS) | (self.leg().reversed as u8) << 6 | (r.overtime as u8) << 7);
+        w.u8(held(TEAM_BOTS));
         w.u32(self.level.hash);
         // Nächste Runde: Bit 0 Gegenrichtung, darüber der Index in `MAPS`.
         let next = self.next_leg();

@@ -117,7 +117,7 @@ func _switch_class(cls: int) -> void:
 	while not game.alive() and waited < 9.0:
 		await _wait(0.1)
 		waited += 0.1
-	_check(game.alive() and game.me.cls == (cls + 2) % 4 and game.latest.tickets == tickets - 1, "steigt mit der neuen Klasse ein (1 Nachschub)")
+	_check(game.alive() and game.me.cls == (cls + 2) % 4 and game.latest.tickets == tickets - int(game.limited_supply()), "steigt mit der neuen Klasse ein")
 
 
 func _use(k: int) -> void:

@@ -574,22 +574,28 @@ impl World {
 
     /// Zu welcher Seite ein Fahrzeug gehört: der Besatzung, sonst der Seite seines Startplatzes.
     pub fn vehicle_side(&self, k: usize) -> u8 {
-        let neutral = self.vehicles[k].kind == KIND_PLANE && self.vehicles[k].home.needs.is_some_and(|g| !self.blue_holds(g));
-        self.vehicle_team(k).unwrap_or(if self.red_holds(k) { TEAM_BOTS } else if neutral { TEAM_NONE } else { TEAM_PLAYERS })
+        self.vehicle_team(k).unwrap_or_else(|| self.home_side(k))
     }
 
-    /// Hält Blau dieses Ziel ganz? Erobert und nicht gerade unter die Mitte zurückerobert.
-    pub fn blue_holds(&self, goal: usize) -> bool {
-        self.round.done[goal] && (self.round.counter_target != Some(goal) || self.round.progress[goal] >= super::round::NEUTRAL)
-    }
-
-    /// Gehört das Fahrzeug gerade Rot? Fahrzeuge der Bots immer; ein Flugzeug mit Zielbindung, solange Rot
-    /// seinen Stützpunkt ganz hält (Leiste unter der Mitte). Neutral gehört es keinem, erobert den Spielern.
-    pub fn red_holds(&self, k: usize) -> bool {
+    /// Fester Besitzer, oder wer das Ziel gerade hält, an dem es hängt.
+    fn home_side(&self, k: usize) -> u8 {
         let home = &self.vehicles[k].home;
-        home.defender
-            || (self.vehicles[k].kind == KIND_PLANE
-                && home.needs.is_some_and(|goal| !self.round.done[goal] && self.round.progress[goal] < super::round::NEUTRAL))
+        let bound = home.holder.or(home.needs.filter(|_| self.vehicles[k].kind == KIND_PLANE));
+        match bound {
+            Some(goal) => self.round.owner[goal],
+            None if home.defender => TEAM_BOTS,
+            None => TEAM_PLAYERS,
+        }
+    }
+
+    /// Hält Blau dieses Ziel?
+    pub fn blue_holds(&self, goal: usize) -> bool {
+        self.round.owner[goal] == TEAM_PLAYERS
+    }
+
+    /// Dürfen es die Bots von sich aus nehmen?
+    pub fn red_holds(&self, k: usize) -> bool {
+        self.home_side(k) == TEAM_BOTS
     }
 
     pub fn vehicle_team(&self, k: usize) -> Option<u8> {
@@ -1633,7 +1639,7 @@ impl World {
                 bot.mode_t += DT;
                 if bot.mode_t > 4.0 && self.exit_vehicle(i) {
                     let bot = self.soldiers[i].bot.as_mut().unwrap();
-                    bot.mode = bots::Mode::Return;
+                    bot.mode = bots::Mode::Move;
                     bot.mode_t = 0.0;
                 }
             }

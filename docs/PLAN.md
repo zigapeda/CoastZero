@@ -27,18 +27,36 @@ Kein Account, keine Cloud, Beitritt per LAN-IP.
   und vom Client aus `res://` gelesen.
 
 ## Bots
-- Server-seitig, Verteidiger an Zielen. Zustände: Wache/Patrouille → Alarm (Reaktionszeit) →
+- Server-seitig. Zustände: Wache/Patrouille → Alarm (Reaktionszeit) →
   Gefecht (Sichtlinie gegen Boxen, Streuung, Feuerstöße, Seitwärtsschritte) → Suchen → Rückkehr.
+- Aufträge (`server/src/sim/goals.rs`), zweimal pro Sekunde zentral verteilt: Ziel verteidigen >
+  Ziel zurückerobern > Fahrzeug holen > Position beziehen. Wichtigeres unterbricht, Erledigtes
+  führt zum nächsten Auftrag. Rückeroberung in Trupps zu dritt: sammeln, dann gemeinsam stürmen.
+  Trupps entstehen aus Bots, die nach Fußweg nahe beieinander sind (Treppen zählen mit), treffen sich
+  vor dem Abmarsch und warten aufeinander. Je sechs Bots greift ein Trupp an, höchstens sechs zugleich.
+  Unter vier Bots macht jeder alles: Niemand bleibt an der Flak oder dauerhaft im Panzer, und ein
+  einzelner Bot stürmt allein.
+  Verteidiger kommen nach Zahl der Angreifer, nicht alle. Dummys (0) bleiben auf Posten.
+- Als Angreifer und im Gefecht stürmen dieselben Trupps, dann fast alle Bots statt eines Teils und auf mehrere
+  Ziele verteilt. Wer noch keinen Trupp hat, sammelt sich am Einstieg (`Goal::Muster`); wer nach 20 s keine
+  Kameraden findet, geht zu zweit oder allein. Ein Rest hält, was schon erobert ist.
 - Navigation: A* auf 2-m-Gitter, Pfade gecacht, höchstens wenige A*-Läufe pro Tick.
   Wahrnehmung gestaffelt mit ca. 5 Hz.
 - Verständlichkeit: sichtbares „!“ bei Alarm, Tracer, Richtungsanzeige bei Treffern.
-- `--bots 0..48`, `--difficulty 0..3` (0 = schießen ohne Schaden, für Tests).
+- `--bots 0..48`, `--difficulty 0..5`: 0 Dummys (stehen, kein Schaden, für Tests), 1 Übung
+  (volle KI samt Gegenangriffen, kein Schaden), 2 einfach, 3 normal, 4 schwer, 5 extrem.
 
 ## Runde
-- Landungszone (Meer/Strand) → Ziel A (Strandstellung) → B (Dorf) → C (Höhenbatterie), nacheinander.
-- Einnehmen: Menschen im Radius, keine Bots darin; gemeinsamer Fortschritt. Spawnpunkt rückt vor.
-- Niederlage: gemeinsamer Nachschub (Tickets) aufgebraucht oder Zeit abgelaufen. Neustart per Taste
-  nach Rundenende.
+- Die Map bestimmt den Modus (`level::Mode`, Regeln in `server/src/sim/round.rs`). Hat sie eine Zeile `sections`,
+  greift die erste Startseite an und die zweite verteidigt; ohne diese Zeile ist es ein Gefecht.
+- Angriff/Verteidigung: Ziele in Abschnitten, anfangs alle beim Verteidiger. Nur der laufende Abschnitt ist
+  umkämpft, darin gilt jede Reihenfolge und Rückeroberung; gefallene Abschnitte sind endgültig.
+  Der Angreifer verliert bei Zeitablauf oder ohne Nachschub und ohne Lebende. Verlängerung, solange ein
+  Angreifer in einem offenen Ziel steht. Ein Abschnitt bringt 40 % der Startzeit und etwas Nachschub.
+- Gefecht: alle Ziele neutral und offen. Alle Ziele = Sieg, sonst zählt bei Zeitablauf die Mehrheit, dann die
+  längere Führung, sonst Unentschieden.
+- Begrenzten Nachschub hat nur der Angreifer. Nachschub und Zeiten gelten für den ganzen Server, nicht je Map.
+- Einstieg an der Basis oder an jedem eigenen, nicht umkämpften Ziel. Neustart per Taste nach Rundenende.
 
 ## Klassen
 - Rifleman (Automatikgewehr), Sniper (Einzelschuss, Zielfernrohr), Medic (MPi + Flächenheilung

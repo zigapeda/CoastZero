@@ -2,7 +2,7 @@
 """Erzeugt client/level/staudamm.txt nach docs/konzepte/map-staudamm/.   Aufruf: python tools/make_staudamm.py [Vorschau.png]"""
 from mapkit import *
 
-m = Map("staudamm", "Staudamm", 132, 180, 4.0, 23, bump=0.2, climb=0.9, modes="ordered", sky="a9cbe4 0.0024")
+m = Map("staudamm", "Staudamm", 132, 180, 4.0, 23, bump=0.2, climb=0.9, sections="1 1 2 3 4", sky="a9cbe4 0.0024")
 CREST, LAKE = 24.0, 22.4
 # Talwände: westlich steiler Fels, östlich der Hang mit der Kehre
 west = -72 - 7 * np.sin(m.Z * 0.06) - 4 * np.sin(m.Z * 0.17)

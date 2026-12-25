@@ -12,7 +12,11 @@ const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugpl
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
 	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Flugzeugträger", "Nordplateau"],
 	"hafen": ["Landseite", "Hafenamt"], "oelfeld": ["Südlager", "Nordlager"], "polar": ["Südlager", "Nordlager"], "staudamm": ["Tal", "Westplateau"], "dschungel": ["Südwestbasis", "Nordostbasis"]}
-const MODE_TITLES := {"ordered": "Reihenfolge der Ziele", "free": "Ziele frei"}
+## Spielmodi aus Sicht der Menschen, Reihenfolge wie `level::Mode` im Server.
+enum Mode { ATTACK, DEFEND, BATTLE }
+const MODE_TITLES := ["Angriff", "Verteidigung", "Gefecht"]
+## Fahrzeugarten, die fest an einem Ziel stehen: Kanone, Flak, MG.
+const FIXED_GUNS := [4, 5, 7]
 ## Tiefer kommt niemand zu Fuß (Maps mit Höhenraster).
 const DEEP := -1.2
 const SWIM_FEET := -1.3
@@ -124,6 +128,9 @@ var hash_value := 0
 var id := ""
 ## Die Menschen beginnen auf der Gegenseite.
 var reversed := false
+var mode := Mode.BATTLE
+## Abschnitt je Ziel, ab 0; leer im Gefecht.
+var sections := PackedInt32Array()
 ## Plätze in der Basis, nur für die Einstiegskarte.
 var base_spots: Array[Vector2] = []
 ## Zweite Basis, etwa das Kriegsschiff der Küste; ohne sie leer.
@@ -152,15 +159,20 @@ static func code_changed() -> bool:
 	return _code_stamp() != _started_with
 
 
-static func supported_modes(map: String) -> PackedStringArray:
-	var file := FileAccess.open(DIR.path_join(map + ".txt"), FileAccess.READ)
-	if file == null:
-		return PackedStringArray()
-	while not file.eof_reached():
-		var line := file.get_line().strip_edges()
-		if line.begins_with("modes "):
-			return line.split(" ", false).slice(1)
-	return PackedStringArray(MODE_TITLES.keys())
+static var _with_sections := {}
+
+
+## Maps mit Abschnitten kennen Angreifer und Verteidiger, auf den anderen beginnen beide Seiten zugleich.
+static func mode_of(map: String, from_back: bool) -> Mode:
+	if not _with_sections.has(map):
+		_with_sections[map] = FileAccess.get_file_as_string(DIR.path_join(map + ".txt")).contains("\nsections ")
+	return Mode.BATTLE if not _with_sections[map] else Mode.DEFEND if from_back else Mode.ATTACK
+
+
+## Was die Menschen auf dieser Startseite tun, für Menüs und Ankündigungen.
+static func side_title(map: String, from_back: bool) -> String:
+	var side: String = SIDES[map][int(from_back)] if SIDES.has(map) else "Basis"
+	return "%s: %s" % [["Angreifen", "Verteidigen", "Gefecht"][mode_of(map, from_back)], side]
 
 
 static func load_map(map: String, from_back := false) -> LevelData:
@@ -194,17 +206,21 @@ static func text_hash(text: String) -> int:
 
 func parse(text: String) -> void:
 	hash_value = text_hash(text)
+	mode = Mode.BATTLE if not text.contains("\nsections ") else Mode.DEFEND if reversed else Mode.ATTACK
 	var boxes: Array[PackedStringArray] = []
 	for raw in text.split("\n"):
 		var line := raw.strip_edges()
 		if line.is_empty() or line.begins_with("#"):
 			continue
 		var p := line.split(" ", false)
-		# "fwd" und "rev" gelten nur in einer Richtung, Startplätze ohne Zusatz nur vorwärts.
+		# "fwd" und "rev" gelten nur in einer Richtung, Startplätze ohne Zusatz nur vorwärts. Fahrzeuge der
+		# Gegenseite gehören den Bots; im Angriff haben sie dort keine.
+		var theirs := false
 		if p[0] in ["fwd", "rev"]:
-			if (p[0] == "rev") != reversed:
-				continue
+			theirs = (p[0] == "rev") != reversed
 			p = p.slice(1)
+			if theirs and (mode == Mode.ATTACK or not p[0] in ["vehicle", "reservevehicle"]):
+				continue
 		elif reversed and p[0] == "spawn":
 			continue
 		match p[0]:
@@ -244,6 +260,9 @@ func parse(text: String) -> void:
 					"active": true, "cruiser": -1})
 			"prop":
 				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int()})
+			"sections":
+				for i in range(1, p.size()):
+					sections.append(p[i].to_int() - 1)
 			"labels":
 				labels = p.slice(1)
 			"box", "roof":
@@ -268,12 +287,11 @@ func parse(text: String) -> void:
 				elif reversed or p[1].to_int() == 0:
 					base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
 			"vehicle", "botvehicle", "reservevehicle":
-				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(), "bot": p[0] == "botvehicle",
+				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(), "bot": p[0] == "botvehicle" or theirs, "holder": -1,
 					"needs": p[5].to_int() if p[0] == "vehicle" and p.size() > 5 else -1})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
-	if reversed:
-		_reverse_goals()
+	_hand_out_vehicles()
 	_bind_cruisers()
 	if has_grid():
 		wade = zmax - HALF
@@ -435,14 +453,35 @@ func push_from_vehicles(vehicles: Array, pos: Vector2, feet: float) -> Array:
 	return [pos, feet]
 
 
-## In Gegenrichtung ist das letzte Ziel der Datei das erste.
-func _reverse_goals() -> void:
-	labels = labels.slice(0, objectives.size())
-	labels.reverse()
-	objectives.reverse()
+## Feste Geschütze an einem Ziel gehören dem, der es hält. Was auf See liegt, gehört immer der ersten
+## Startseite. Gegenstück: `hand_out_vehicles` in server/src/level.rs
+func _hand_out_vehicles() -> void:
 	for home in vehicle_homes:
-		if home.needs >= 0:
-			home.needs = objectives.size() - 1 - home.needs
+		if home.type == CRUISER or decks.any(func(d: Dictionary) -> bool: return d.hull and _on_deck(d, home.x, home.z)):
+			home.bot = mode == Mode.DEFEND
+		elif home.type in FIXED_GUNS:
+			home.bot = false
+			var nearest := INF
+			for k in objectives.size():
+				var far := Vector2(objectives[k].x - home.x, objectives[k].z - home.z).length()
+				if far < nearest:
+					nearest = far
+					home.holder = k
+		elif home.needs >= 0:
+			home.bot = false
+
+
+func section_of(goal: int) -> int:
+	return sections[goal] if goal < sections.size() else 0
+
+
+## Namen der Ziele eines Abschnitts, etwa "Westbunker und Ostbunker".
+func section_names(section: int) -> String:
+	var names := PackedStringArray()
+	for k in objectives.size():
+		if section_of(k) == section:
+			names.append(objectives[k].name)
+	return names[0] if names.size() == 1 else "%s und %s" % [", ".join(names.slice(0, -1)), names[-1]]
 
 
 ## Name der Seite, auf der die Menschen starten.
@@ -628,12 +667,16 @@ func _center(spots: Array[Vector2]) -> Vector2:
 func height(x: float, z: float) -> float:
 	var y := ground(x, z)
 	for d in decks:
-		var dx: float = x - d.x
-		var dz: float = z - d.z
-		var u: float = dx * d.cos + dz * d.sin
-		if d.active and absf(u) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= half_width_at(d, u):
+		if d.active and _on_deck(d, x, z):
 			y = maxf(y, d.y)
 	return y
+
+
+func _on_deck(d: Dictionary, x: float, z: float) -> bool:
+	var dx: float = x - d.x
+	var dz: float = z - d.z
+	var u: float = dx * d.cos + dz * d.sin
+	return absf(u) <= d.half_len and absf(dz * d.cos - dx * d.sin) <= half_width_at(d, u)
 
 
 ## Jeder Kreuzer (Fahrzeug 8) gehört zum nächsten Kriegsschiffdeck, wie im Server (`Vehicle::new`).

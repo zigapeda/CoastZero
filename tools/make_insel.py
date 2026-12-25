@@ -707,6 +707,7 @@ out += ["roof " + " ".join(num(v) for v in r) for r in ROOFS]
 out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {team}" for k, x, z, team in props]
 out += ["# prop bush x z größe (nur Optik, kein Hindernis)"] + [f"prop bush {num(x)} {num(z)} {k}" for x, z, k in BUSHES]
 objs = [W(o[1], o[2]) for o in OBJ]
+out.append("sections 1 1 2 1 2")  # erst Süden und Steinbruch, dann der Norden
 out += [f"obj {i} {num(objs[i][0])} {num(objs[i][1])} {o[3]} {o[4]}" for i, o in enumerate(OBJ)]
 base = tuple(np.mean(SPAWNS[0], axis=0))
 # HQ auf See: der Reihe nach je zwei Plätze auf dem Träger, einer auf einem Kreuzer.
@@ -729,7 +730,7 @@ out += [f"fwd vehicle 0 {num(x)} {num(z)} 90" for x, z in CARRIER_BOATS + CRUISE
 out += [f"fwd vehicle 3 {num(x)} {num(z)} 90" for x, z in CARRIER_PLANES]
 out += [("fwd " if v in own else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]
 out += [f"rev vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in REV_VEHICLES]
-out += [f"{side} botvehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for side, k, px, py, a in BOT_VEHICLES]
+out += [f"{side} botvehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for side, k, px, py, a in BOT_VEHICLES if side == "fwd"]
 out += [f"botvehicle 7 {num(x)} {num(z)} {a}" for x, z, a in NESTS]
 # Zwei Jäger am Westende der Graspiste (Reservefeld E), nebeneinander, Nase die Piste entlang nach Osten.
 # Sie hängen an Ziel E: Solange Rot es hält, fliegen Bots sie; erobert gehören sie den Spielern.

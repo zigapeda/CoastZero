@@ -1791,6 +1791,7 @@ prop bush 266.53 11.22 1
 prop bush -78.55 81.18 2
 prop bush -62.73 -105.32 0
 prop bush 278.61 -68.9 0
+sections 1 1 2 1 2
 obj 0 -242.39 245.21 13 Vulkangipfel
 obj 1 -64.85 80.67 15 Flugfeld Süd
 obj 2 174.35 -105.24 14 Motoyama
@@ -1958,7 +1959,6 @@ vehicle 4 29.77 -145.84 0
 rev vehicle 1 142.46 -158.66 135
 rev vehicle 1 126.51 -145.84 135
 fwd botvehicle 1 62.72 -177.9 135
-rev botvehicle 1 -104.19 87.08 -45
 botvehicle 7 -230.7 233.46 -40
 botvehicle 7 155.22 -96.69 135
 botvehicle 7 142.46 1.6 135
