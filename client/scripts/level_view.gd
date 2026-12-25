@@ -39,6 +39,7 @@ func build(data: LevelData) -> void:
 	level = data
 	_environment()
 	add_child(clouds)
+	add_child(_debris)
 	var scenery := Node3D.new()
 	add_child(scenery)
 	if level.has_grid():
@@ -51,8 +52,8 @@ func build(data: LevelData) -> void:
 	for n in level.walls.size():
 		var key := _bay_of(n)
 		_bays.get_or_add(key, {"walls": [], "node": null}).walls.append(n)
-	_batch = Models.Batch.new()
-	_masonry = Models.Batch.new()
+	_batch = Models.BatchGrid.new()
+	_masonry = Models.BatchGrid.new()
 	_scars.seed = 1944
 	for k in level.solid_min.size():
 		if not level.solid_look[k].wall:  # _bake_bay
@@ -76,6 +77,10 @@ func build(data: LevelData) -> void:
 
 
 var env := Environment.new()
+## Dächer und Wandstücke, die gerade einstürzen: Ihre Trümmer erscheinen erst beim Aufschlag.
+var _falling := {}
+## Hält alles, was zu laufenden Einstürzen gehört; stehen die Häuser wieder, verschwindet es mit einem Schlag.
+var _debris := Node3D.new()
 ## Wasserfläche (water.gd) oder null auf trockenen Maps.
 var water: MeshInstance3D
 var clouds: Node3D = preload("res://scripts/clouds.gd").new()
@@ -329,7 +334,7 @@ func _bake_bay(key: Vector2i) -> void:
 	for n: int in bay.walls:
 		var w := level.walls[n]
 		if w.felled and w.frame:
-			if w.roof == n:
+			if w.roof == n and not _falling.has(n):
 				_ruin(boxes, n)
 		elif w.felled:
 			_breach_edge(boxes, n)
@@ -387,7 +392,7 @@ func _breach_edge(parent: Node3D, n: int) -> void:
 	rng.seed = 77 + n
 	var foot: float = w.min.y if w.solid else w.base
 	# Schutt liegt nur, wo darunter etwas trägt.
-	if not w.solid or level.floor_at(c.x, c.z, foot) > foot - 0.1:
+	if not _falling.has(n) and (not w.solid or level.floor_at(c.x, c.z, foot) > foot - 0.1):
 		for k in 3:
 			var size := Vector3(rng.randf_range(0.25, 0.6), rng.randf_range(0.12, 0.3), rng.randf_range(0.25, 0.6))
 			var at := Vector3(c.x, foot + size.y / 2.0, c.z)
@@ -452,20 +457,101 @@ func _ruin(parent: Node3D, n: int) -> void:
 		var at := Vector3(c.x + rng.randf_range(-0.52, 0.52) * size.x, 0, c.z + rng.randf_range(-0.52, 0.52) * size.z)
 		at.y = level.height(at.x, at.z) + lump.y * 0.4
 		Models.box(parent, lump, at, "rubble" if k % 3 == 0 else "stone").rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, 0)
+	# Umgekippte Wandstücke rund um den Grundriss
+	for k in clampi(int((size.x + size.z) / 3.0), 4, 16):
+		var side := rng.randi_range(0, 3)
+		var along := rng.randf_range(-0.45, 0.45)
+		var at := Vector3(c.x + (along * size.x if side < 2 else (side * 2 - 5) * (size.x * 0.5 + 0.5)), 0, c.z + (along * size.z if side >= 2 else (side * 2 - 1) * (size.z * 0.5 + 0.5)))
+		at.y = level.height(at.x, at.z) + rng.randf_range(0.1, 0.22)
+		var slab := Vector3(rng.randf_range(0.9, 1.8), 0.24, rng.randf_range(0.8, 1.5))
+		Models.box(parent, slab, at, _ruin_wall(n)).rotation = Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2))
 
 
-## Das Dach sackt kippend ab und verschwindet im Staub.
-func drop_roof(n: int) -> void:
-	var w := level.walls[n]
-	var c: Vector3 = (w.min + w.max) / 2.0
-	var roof := Models.box(self, w.max - w.min, c, _wall_color(w))
-	var ground := level.height(c.x, c.z) + 0.2
-	var lean := Vector3(randf_range(-0.12, 0.12), 0, randf_range(-0.12, 0.12))
-	var tw := roof.create_tween()
-	tw.set_parallel().tween_property(roof, "position:y", ground, 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(roof, "rotation", lean, 0.75)
-	tw.chain().tween_property(roof, "scale:y", 0.05, 0.35)
-	tw.chain().tween_callback(roof.queue_free)
+## Farbe der Wände unter Dach `roof`
+func _ruin_wall(roof: int) -> String:
+	for w in level.walls:
+		if w.roof == roof:
+			return _wall_color(w)
+	return "stone"
+
+
+## Merkt gerade gefallene Teile eingestürzter Häuser: Ihre Trümmer erscheinen erst beim Aufschlag.
+func hold_ruins(walls: PackedInt32Array) -> void:
+	var held := PackedInt32Array()
+	for n in walls:
+		var w := level.walls[n]
+		if w.felled and w.roof >= 0 and level.walls[w.roof].felled:
+			_falling[n] = true
+			held.append(n)
+	if held.is_empty():
+		return
+	after(0.75, func() -> void:
+		for n in held:
+			_falling.erase(n)
+		refresh_walls(held))
+
+
+## Ruft `what` in `secs` Sekunden auf, solange der Einsturz bis dahin nicht verworfen ist.
+func after(secs: float, what: Callable) -> void:
+	_debris.create_tween().tween_callback(what).set_delay(secs)
+
+
+## Die Häuser stehen wieder: laufende Einstürze samt fallender Teile verwerfen.
+func drop_collapses() -> void:
+	_falling.clear()
+	_debris.free()
+	_debris = Node3D.new()
+	add_child(_debris)
+
+
+## Einsturz: Das Dach bricht in Platten und schlägt auf, darunter erscheinen die Trümmer, dann versinken die Platten darin.
+func drop_roof(roof: int) -> void:
+	var w := level.walls[roof]
+	var middle: Vector3 = (w.min + w.max) / 2.0
+	var size: Vector3 = w.max - w.min
+	var nx := clampi(roundi(size.x / 3.0), 1, 6)
+	var nz := clampi(roundi(size.z / 3.0), 1, 6)
+	var slab := Vector3(size.x / nx, size.y, size.z / nz)
+	for x in nx:
+		for z in nz:
+			var at := Vector3(w.min.x + (x + 0.5) * slab.x, middle.y, w.min.z + (z + 0.5) * slab.z)
+			var lean := Vector3(randf_range(-0.3, 0.3), randf_range(-0.12, 0.12), randf_range(-0.3, 0.3))
+			var delay := randf_range(0.0, 0.22)
+			_drop(slab, _wall_color(w), at, Vector3.ZERO, lean, delay, randf_range(0.62, 0.8))
+
+
+## Ein Wandstück eines einstürzenden Hauses kippt nach außen.
+func drop_wall(n: int) -> void:
+	var part := level.walls[n]
+	var house := level.walls[part.roof]
+	var middle: Vector3 = (house.min + house.max) / 2.0
+	var span: Vector3 = part.max - part.min
+	var foot := Vector3((part.min.x + part.max.x) / 2.0, part.min.y, (part.min.z + part.max.z) / 2.0)
+	var out := Vector3(signf(foot.x - middle.x), 0, 0) if span.x < span.z else Vector3(0, 0, signf(foot.z - middle.z))
+	if out == Vector3.ZERO:
+		out = Vector3.RIGHT
+	var lean := Vector3.UP.cross(out) * randf_range(1.35, 1.6)
+	_drop(span, _wall_color(part), foot, Vector3(0, span.y / 2.0, 0), lean, randf_range(0.1, 0.3), randf_range(0.6, 0.85))
+
+
+## Ein fallendes Bauteil: dreht sich um `at`, sein Mittelpunkt liegt um `middle` daneben.
+func _drop(size: Vector3, color: String, at: Vector3, middle: Vector3, lean: Vector3, delay: float, secs: float) -> void:
+	var piece := Node3D.new()
+	piece.position = at
+	Models.box(piece, size, middle, color)
+	Models.bake(piece, [], true)
+	_debris.add_child(piece)
+	var ground := level.height(at.x, at.z) + (size.y / 2.0 if middle == Vector3.ZERO else minf(size.x, size.z) / 2.0)
+	var fall := func(t: float) -> void:
+		piece.position.y = lerpf(at.y, minf(at.y, ground), t * t)
+		var turn := lean * t * t
+		piece.basis = Basis.IDENTITY if turn.length() < 0.001 else Basis(turn.normalized(), turn.length())
+	var tw := piece.create_tween()
+	tw.tween_interval(delay)
+	tw.tween_method(fall, 0.0, 1.0, secs)
+	tw.tween_interval(randf_range(0.9, 1.6))
+	tw.tween_property(piece, "position:y", ground - 0.7, 0.9)
+	tw.tween_callback(piece.queue_free)
 
 
 func _wall_stands(at: Vector3) -> bool:
