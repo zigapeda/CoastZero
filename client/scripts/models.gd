@@ -15,7 +15,7 @@ const COLORS := {
 	"palm_leaf": Color("4f8f2c"), "palm_trunk": Color("8a6238"), "fir": Color("24502f"), "fir_light": Color("2f6339"), "snow": Color("c3ccd6"),
 	"cont_red": Color("a83a30"), "cont_blue": Color("2f5c9c"), "cont_green": Color("3f7d3a"), "cont_orange": Color("cf6a26"), "crane": Color("e0741c"),
 	"adobe": Color("c79a66"), "adobe_dark": Color("9c5f42"), "temple": Color("7f8279"), "moss": Color("5b7a34"), "ice": Color("6f9fc2"), "ship_red": Color("8c3226"), "yellow": Color("d9a321"),
-	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "flag_neutral": Color("8c8c86"), "heal": Color(0.3, 1.0, 0.5, 0.35),
+	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "dust": Color(0.76, 0.71, 0.62, 0.65), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "flag_neutral": Color("8c8c86"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 
 static var _materials := {}
@@ -225,6 +225,28 @@ class Batch:
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		parent.add_child(mi)
+
+
+## Wie Batch, aber ein Mesh je Kartenfeld: Was hinter der Kamera oder außerhalb des Schattens liegt, wird nicht gezeichnet.
+class BatchGrid extends Batch:
+	const CELL := 64.0
+	var _cells := {}
+
+	func _cell(at: Vector3) -> Batch:
+		var key := Vector2i(floori(at.x / CELL), floori(at.z / CELL))
+		if not _cells.has(key):
+			_cells[key] = Batch.new()
+		return _cells[key]
+
+	func box(size: Vector3, at: Vector3, color: String) -> void:
+		_cell(at).box(size, at, color)
+
+	func splat(at: Vector3, n: Vector3, u: Vector3, v: Vector3, radius: float, color: String, rng: RandomNumberGenerator, sides := 7) -> void:
+		_cell(at).splat(at, n, u, v, radius, color, rng, sides)
+
+	func commit(parent: Node3D, material: Material = null) -> void:
+		for part: Batch in _cells.values():
+			part.commit(parent, material)
 
 
 ## Fasst alle undurchsichtigen, beleuchteten Teile unter `root` zu einem Mesh mit

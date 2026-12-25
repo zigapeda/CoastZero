@@ -119,6 +119,7 @@ var sound := preload("res://scripts/sound.gd").new()
 var net := Net.new()
 var level: LevelData
 var view: LevelView
+const Barrels := preload("res://scripts/barrels.gd")
 var minimap := preload("res://scripts/minimap.gd").new()
 var camera: Camera3D
 ## Entfernung, in der das Fadenkreuz eines Fahrzeugs auf der Schusslinie liegt.
@@ -639,6 +640,7 @@ func _rebuild() -> void:
 			view.raise_tree(n)
 		else:
 			walls.append(n - level.trees.size())
+	view.drop_collapses()
 	view.refresh_walls(walls)
 	minimap.changed()
 
@@ -669,6 +671,8 @@ func _update_trees(s: Dictionary, first: bool) -> void:
 			_burst(foot + Vector3(0, 1.0, 0), 1.4, "haze", 1.2)
 	if walls.is_empty():
 		return
+	if known:
+		view.hold_ruins(walls)
 	view.refresh_walls(walls)
 	minimap.changed()
 	var heard := false
@@ -677,9 +681,13 @@ func _update_trees(s: Dictionary, first: bool) -> void:
 		if not known or not w.felled:
 			continue
 		var at: Vector3 = (w.min + w.max) / 2.0
+		if w.frame and w.roof == n:
+			_house_falls(n, at)
+			continue
+		if w.roof >= 0 and level.walls[w.roof].felled:
+			view.drop_wall(n)
+			continue
 		if w.frame:
-			if w.roof == n:
-				_house_falls(n, at)
 			continue
 		view.scatter_wall(n)
 		_burst(at, 1.5, "haze", 1.4)
@@ -692,10 +700,16 @@ func _house_falls(roof: int, at: Vector3) -> void:
 	view.drop_roof(roof)
 	sound.house_falls(at)
 	var size: Vector3 = level.walls[roof].max - level.walls[roof].min
-	for k in 7:
-		var spot := at + Vector3(randf_range(-0.45, 0.45) * size.x, 0, randf_range(-0.45, 0.45) * size.z)
-		spot.y = level.height(spot.x, spot.z) + 1.0
-		_burst(spot, minf(size.x, size.z) * 0.32, "haze", 2.6, 0.5)
+	var wide := minf(size.x, size.z)
+	# Erst quillt Staub aus den Wänden, dann steigt beim Aufschlag die Wolke auf und wälzt sich nach außen.
+	for k in 26:
+		var angle := k * TAU / 14.0 + randf_range(-0.2, 0.2)
+		var edge := Vector3(cos(angle) * size.x, 0, sin(angle) * size.z) * (0.52 if k < 14 else randf_range(0.0, 0.4))
+		var spot := at + edge
+		spot.y = level.height(spot.x, spot.z) + (0.7 if k < 14 else 1.4)
+		var out := edge.normalized() * randf_range(1.0, 2.2) if k < 14 else Vector3.ZERO
+		var puff := func() -> void: _burst(spot, wide * randf_range(0.22, 0.34) + 0.7, "dust", randf_range(2.2, 3.6), randf_range(0.3, 0.9), out)
+		view.after(0.05 + (k % 7) * 0.05 if k < 14 else randf_range(0.5, 0.95), puff)
 
 
 func _complete_snapshot(s: Dictionary) -> void:
@@ -1939,16 +1953,15 @@ func _on_event(e: Dictionary) -> void:
 				if autopilot == null:
 					var push: Vector2 = KICK[me.gun if slot == 0 else 4]
 					kick += Vector2(randf_range(-push.x, push.x), push.y) * (0.5 if me.prone else 0.75 if me.crouching else 1.0)
-			elif _driven_by(e.a, 2) != null:
-				from = (_driven_by(e.a, 2).get_node("Body") as Node3D).global_transform * Heli.MUZZLE
-			elif _driven_by(e.a, 1) != null:
-				from = Tank.muzzle(_driven_by(e.a, 1), heavy)
-				if heavy:
+			var barrel: Array = [] if own else _barrel_of(e.a, heavy, from)
+			if not barrel.is_empty():
+				from = _tip(barrel)
+				if _driven_by(e.a, 1) != null and heavy:
 					_burst(from, 0.9, "fire", 0.12)
 					_burst(from, 1.5, "haze", 0.7, 0.6)
-			elif from.y < 2.6:  # Schüsse vom Boot beginnen auf der Welle.
+			elif not own and from.y < 2.6:  # Schüsse vom Boot beginnen auf der Welle.
 				from.y += view.swell(from)
-			_tracer(from, e.to, heavy, own)
+			_tracer(from, e.to, heavy, own, barrel)
 			if e.b == 2:  # Sprengwolke der Flak
 				_burst(e.to, 1.1, "soot", 0.9, 0.4)
 		EV_HIT:
@@ -2045,8 +2058,29 @@ func muzzle() -> Vector3:
 	return camera.global_transform * (gun.position + Models.muzzle_offset(me.gun if slot == 0 else me.cls, slot))
 
 
-## Leuchtspur; die eigene (`own`) bleibt an der Mündung, sonst überholt man sie im Laufen.
-func _tracer(from: Vector3, to: Vector3, heavy: bool, own := false) -> void:
+## Rohr, aus dem `id` gerade schießt, als [Knoten, Mündung darin]; leer, wenn es nicht zu sehen ist.
+func _barrel_of(id: int, heavy: bool, from: Vector3) -> Array:
+	var e: Dictionary = latest.entities.get(id, {})
+	if e.is_empty():
+		return []
+	if e.seated and latest.vehicles.has(e.vehicle) and _vehicles.has(e.vehicle):
+		var kind: int = latest.vehicles[e.vehicle].type
+		if e.seat == gunner_seat(kind):
+			return Barrels.of_vehicle(_vehicles[e.vehicle], kind, heavy, stats.shots_seen, from)
+	var rec: Dictionary = _soldiers.get(id, {})
+	if rec.is_empty() or not rec.node.visible:
+		return []
+	var held: Node3D = (rec.node.get_node("Body") as Models.SoldierRig).weapon
+	return [] if held == null else Barrels.of_soldier(held, rec.cls, rec.slot, heavy)
+
+
+static func _tip(barrel: Array) -> Vector3:
+	return (barrel[0] as Node3D).global_transform * (barrel[1] as Vector3)
+
+
+## Leuchtspur; die eigene (`own`) und die aus einem sichtbaren Rohr (`barrel`) bleiben an der Mündung,
+## sonst überholt man sie im Laufen und Fahren.
+func _tracer(from: Vector3, to: Vector3, heavy: bool, own := false, barrel: Array = []) -> void:
 	if from.distance_to(to) < 0.3:
 		return
 	# Alle Leuchtspuren teilen sich einen Einheitsquader, der gestreckt wird.
@@ -2060,7 +2094,7 @@ func _tracer(from: Vector3, to: Vector3, heavy: bool, own := false) -> void:
 	mi.transform = _stretch(from, to, width)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-	_effects.append({"node": mi, "t": 0.0, "life": 0.18 if heavy else 0.07, "size": 0.0, "own": own, "from": from, "to": to, "width": width})
+	_effects.append({"node": mi, "t": 0.0, "life": 0.18 if heavy else 0.07, "size": 0.0, "own": own, "from": from, "to": to, "width": width, "barrel": barrel})
 
 
 ## Einheitsquader als Strich zwischen zwei Punkten.
@@ -2072,7 +2106,7 @@ static func _stretch(from: Vector3, to: Vector3, width: float) -> Transform3D:
 	return Transform3D(Basis.looking_at(dir, up) * Basis.from_scale(Vector3(width, width, length)), from + span / 2.0)
 
 
-func _burst(at: Vector3, radius: float, color: String, life: float, rise := 0.0) -> void:
+func _burst(at: Vector3, radius: float, color: String, life: float, rise := 0.0, drift := Vector3.ZERO) -> void:
 	_effects_seen += 1
 	var mesh := SphereMesh.new()
 	mesh.radius = 1.0
@@ -2090,7 +2124,7 @@ func _burst(at: Vector3, radius: float, color: String, life: float, rise := 0.0)
 	mi.scale = Vector3.ONE * minf(0.1, radius)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-	_effects.append({"node": mi, "t": 0.0, "life": life, "size": radius, "alpha": mat.albedo_color.a, "rise": rise})
+	_effects.append({"node": mi, "t": 0.0, "life": life, "size": radius, "alpha": mat.albedo_color.a, "rise": rise, "drift": drift})
 
 
 func _update_effects(delta: float) -> void:
@@ -2105,10 +2139,13 @@ func _update_effects(delta: float) -> void:
 			# Läuft man in den Treffpunkt hinein, bleibt der letzte Strich stehen.
 			if alive() and (not me.in_vehicle or rides_ego()) and muzzle().distance_to(fx.to) > 0.3:
 				node.transform = _stretch(muzzle(), fx.to, fx.width)
+		elif not fx.get("barrel", []).is_empty():
+			if is_instance_valid(fx.barrel[0]) and _tip(fx.barrel).distance_to(fx.to) > 0.3:
+				node.transform = _stretch(_tip(fx.barrel), fx.to, fx.width)
 		elif fx.size > 0.0:
 			var k: float = fx.t / fx.life
 			node.scale = Vector3.ONE * maxf(minf(0.1, fx.size), fx.size * sqrt(k))
-			node.position.y += fx.rise * delta
+			node.position += (fx.drift as Vector3 + Vector3(0, fx.rise, 0)) * delta
 			var mat: StandardMaterial3D = (node.mesh as PrimitiveMesh).material
 			mat.albedo_color.a = fx.alpha * (1.0 - k)
 
