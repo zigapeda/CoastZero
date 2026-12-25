@@ -598,12 +598,15 @@ func _run_step(step: Array) -> bool:
 			_data.full = _data.get("full", _t)
 			if _t < _data.full + 0.5:
 				return false
-			var aboard := 0
+			var mates := 0
 			for id: int in _game._soldiers:
 				var body: Node3D = _game._soldiers[id].node
-				if _game.latest.entities[id].seated and body.visible and body.position.distance_to(_game.vehicle_position(me.vehicle)) < 4.0:
-					aboard += 1
-			_check(aboard == int(step[1]), "%d Insassen sichtbar an Bord" % aboard)
+				if id != _game.my_id and _game.latest.entities[id].seated and body.visible and body.position.distance_to(_game.vehicle_position(me.vehicle)) < 4.0:
+					mates += 1
+			_check(mates == int(step[1]) - 1, "%d Mitfahrende sichtbar an Bord" % mates)
+			# Wer aus den eigenen Augen schaut, steckt sonst in der eigenen Figur.
+			var own: bool = _game._soldiers[_game.my_id].node.visible
+			_check(own != _game.rides_ego(), "eigene Figur %s" % ("sichtbar" if own else "ausgeblendet"))
 			return true
 		"felled":
 			var down := _game.level.trees.filter(func(t: Dictionary) -> bool: return t.felled).size()
