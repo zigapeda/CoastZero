@@ -66,6 +66,8 @@ func build(data: LevelData) -> void:
 	_place_sacks()
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	Models.bake(scenery, [], true)
+	for top: Node3D in _tops.values():
+		Models.bake(top, [], true)
 	_plant_trees()
 	for key: Vector2i in _bays:
 		_bake_bay(key)
@@ -272,7 +274,7 @@ func _blocks(scenery: Node3D) -> void:
 		if mat in LevelData.TREES and not b.overhead:
 			continue  # _plant_trees
 		if b.has("wall"):
-			if not fields.has(i):  # Die herausreißbaren Felder zeichnet _bake_bay.
+			if not fields.has(i) and not b.has("hollow"):  # Die herausreißbaren Felder zeichnet _bake_bay.
 				Models.box(scenery, size, center, BOX_COLORS[mat])
 			continue
 		if mat == BOX_HEDGEHOG:
@@ -311,6 +313,20 @@ func _blocks(scenery: Node3D) -> void:
 			Models.box(mount, Vector3(0.45, 0.45, 4.2), Vector3(0, 0.45, 2.2), "dark").rotation.x = -0.12
 
 
+## Aufbau zerstörbarer Türme und Hangars, nach der Nummer ihres Dachs in `level.walls`; verschwindet mit dem Einsturz.
+var _tops := {}
+
+
+## Nummer des Dachs, das zu einem Turm oder Hangar gehört, sonst -1.
+func _roof_of(p: Dictionary) -> int:
+	if LevelData.BUILDINGS.has(p.kind):
+		for n in level.walls.size():
+			var w := level.walls[n]
+			if w.frame and level.blocks[w.index].has("hollow") and absf((w.min.x + w.max.x) / 2.0 - p.x) < 0.1 and absf((w.min.z + w.max.z) / 2.0 - p.z) < 0.1:
+				return n
+	return -1
+
+
 ## Kachel, in der herausreißbare Wandstücke zu einem Netz verbunden sind.
 const BAY := 16.0
 var _bays := {}
@@ -341,6 +357,8 @@ func _bake_bay(key: Vector2i) -> void:
 		elif w.solid:
 			_scars.seed = 1944 + n
 			_solid(boxes, w.index, w.min, w.max, level.solid_look[w.index])
+		elif w.frame and _tops.has(n):
+			pass  # Das Dach eines Turms oder Hangars steht für sich.
 		elif w.frame:
 			Models.box(boxes, w.max - w.min, (w.min + w.max) / 2.0, _wall_color(w))
 		else:
@@ -399,8 +417,8 @@ func _breach_edge(parent: Node3D, n: int) -> void:
 			at[axis] += rng.randf_range(-0.45, 0.45) * length
 			at[2 - axis] += rng.randf_range(-0.8, 0.8)
 			Models.box(parent, size, at, color if k % 2 == 0 else "rubble").rotation.y = rng.randf() * TAU
-	if w.roof >= 0 and level.walls[w.roof].felled:
-		return  # Eingestürzt: Es steht nichts mehr, woran Zacken hängen könnten.
+	if w.get("width", 9.0) < 1.0 or w.roof >= 0 and level.walls[w.roof].felled:
+		return  # Pfosten und Schaftblöcke haben keinen Rand. Eingestürzt: Es steht nichts mehr, woran Zacken hängen könnten.
 	var tooth := func(along: float, y: float, wide: float, tall: float) -> void:
 		var size := Vector3(0.44, tall, 0.44)
 		size[axis] = wide
@@ -447,12 +465,12 @@ func _ruin(parent: Node3D, n: int) -> void:
 	rng.seed = 991 + n
 	var color := _wall_color(w)
 	var area := size.x * size.z
-	for k in clampi(int(area / 14.0), 3, 24):
+	for k in clampi(int(area / 14.0), 3, 24 if area < 900.0 else 70):
 		var plate := Vector3(rng.randf_range(1.4, 3.2), 0.18, rng.randf_range(1.2, 2.6))
 		var at := Vector3(c.x + rng.randf_range(-0.42, 0.42) * size.x, 0, c.z + rng.randf_range(-0.42, 0.42) * size.z)
 		at.y = level.height(at.x, at.z) + rng.randf_range(0.1, 0.3)
 		Models.box(parent, plate, at, color).rotation = Vector3(rng.randf_range(-0.16, 0.16), rng.randf() * TAU, rng.randf_range(-0.16, 0.16))
-	for k in clampi(int(area / 5.0), 8, 60):
+	for k in clampi(int(area / 5.0), 8, 60 if area < 900.0 else 140):
 		var lump := Vector3(rng.randf_range(0.3, 0.8), rng.randf_range(0.2, 0.45), rng.randf_range(0.3, 0.8))
 		var at := Vector3(c.x + rng.randf_range(-0.52, 0.52) * size.x, 0, c.z + rng.randf_range(-0.52, 0.52) * size.z)
 		at.y = level.height(at.x, at.z) + lump.y * 0.4
@@ -505,24 +523,66 @@ func drop_collapses() -> void:
 
 
 ## Einsturz: Das Dach bricht in Platten und schlägt auf, darunter erscheinen die Trümmer, dann versinken die Platten darin.
-func drop_roof(roof: int) -> void:
+## Kippt dabei ein Turm um, kommt zurück, wohin seine Spitze fällt, sonst der Nullvektor.
+func drop_roof(roof: int) -> Vector3:
 	var w := level.walls[roof]
 	var middle: Vector3 = (w.min + w.max) / 2.0
 	var size: Vector3 = w.max - w.min
+	if _tops.has(roof) and size.x < 20.0:
+		return _topple(roof)
 	var nx := clampi(roundi(size.x / 3.0), 1, 6)
 	var nz := clampi(roundi(size.z / 3.0), 1, 6)
 	var slab := Vector3(size.x / nx, size.y, size.z / nz)
 	for x in nx:
 		for z in nz:
 			var at := Vector3(w.min.x + (x + 0.5) * slab.x, middle.y, w.min.z + (z + 0.5) * slab.z)
+			if _tops.has(roof):  # Bogendach
+				at.y = _tops[roof].position.y + _hangar_arch((z + 0.5) / nz * 2.0 - 1.0)
 			var lean := Vector3(randf_range(-0.3, 0.3), randf_range(-0.12, 0.12), randf_range(-0.3, 0.3))
 			var delay := randf_range(0.0, 0.22)
 			_drop(slab, _wall_color(w), at, Vector3.ZERO, lean, delay, randf_range(0.62, 0.8))
+	return Vector3.ZERO
+
+
+## So lange braucht ein Turm dieser Höhe bis zum Aufschlag.
+static func topple_time(height: float) -> float:
+	return 0.35 * sqrt(height)
+
+
+## Ein Turm kippt als Ganzes um, samt dem Schaft eines Kontrollturms, und versinkt dann im Schutt.
+func _topple(roof: int) -> Vector3:
+	var w := level.walls[roof]
+	var top: Node3D = _tops[roof]
+	var tall: float = w.max.y - top.position.y
+	var lift: float = (w.max.x - w.min.x) * 0.41
+	var piece: Node3D = top.duplicate()
+	for part in level.walls:
+		if part.roof == roof and part.frame and part != w:
+			var shaft := Node3D.new()
+			piece.add_child(shaft)
+			Models.box(shaft, part.max - part.min, (part.min + part.max) / 2.0 - top.position, _wall_color(part))
+			Models.bake(shaft, [], true)
+	piece.visible = true
+	_debris.add_child(piece)
+	piece.position = top.position
+	var side := randf() * TAU
+	var axis := Vector3(cos(side), 0, sin(side))
+	var fall := func(t: float) -> void:
+		piece.basis = Basis(axis, 1.45 * t * t)
+		piece.position.y = top.position.y + lift * t * t  # Liegend ragt die Kanzel um ihre halbe Breite auf.
+	var tw := piece.create_tween()
+	tw.tween_method(fall, 0.0, 1.0, topple_time(tall))
+	tw.tween_interval(1.6)
+	tw.tween_property(piece, "position:y", top.position.y - lift - 1.0, 1.4)
+	tw.tween_callback(piece.queue_free)
+	return axis.cross(Vector3.UP) * tall
 
 
 ## Ein Wandstück eines einstürzenden Hauses kippt nach außen.
 func drop_wall(n: int) -> void:
 	var part := level.walls[n]
+	if part.frame and _tops.has(part.roof) and part.max.y - part.min.y > 10.0:
+		return  # Der Schaft fällt mit der Kanzel, siehe _topple.
 	var house := level.walls[part.roof]
 	var middle: Vector3 = (house.min + house.max) / 2.0
 	var span: Vector3 = part.max - part.min
@@ -565,6 +625,8 @@ func _wall_stands(at: Vector3) -> bool:
 func refresh_walls(changed: PackedInt32Array) -> void:
 	var keys := {}
 	for n in changed:
+		if _tops.has(n):
+			_tops[n].visible = not level.walls[n].felled
 		# Der Rand eines Lochs hängt vom Nachbarn ab, und der kann in der nächsten Kachel liegen.
 		for near: Vector3 in [level.walls[n].min - Vector3(0.6, 0, 0.6), level.walls[n].max + Vector3(0.6, 0, 0.6), level.walls[n].min]:
 			var key := Vector2i(floori(near.x / BAY), floori(near.z / BAY))
@@ -1137,6 +1199,11 @@ func _props(scenery: Node3D) -> void:
 	for p in level.props:
 		var y := level.height(p.x, p.z)
 		var at := Models.pivot(scenery, Vector3(p.x, y, p.z))
+		var roof := _roof_of(p)
+		if roof >= 0:
+			scenery.remove_child(at)
+			add_child(at)
+			_tops[roof] = at
 		# Die Basen wechseln mit der Richtung den Besitzer.
 		var flag := "flag_ours" if (p.team == 0) != level.reversed else "flag_theirs"
 		match p.kind:
@@ -1152,11 +1219,15 @@ func _props(scenery: Node3D) -> void:
 				Models.box(at, Vector3(r * 0.7, r * 0.5, r * 0.7), Vector3(-r * 0.35, r * 0.95, r * 0.25), "bush_dark" if int(turn * 10) % 2 == 0 else "bush")
 			"tower":
 				Models.box(at, Vector3(4.4, 0.3, 4.4), Vector3(0, 5.0, 0), "wood")
+				Models.box(at, Vector3(4.4, 1.0, 0.15), Vector3(0, 5.6, 2.1), "wood")
 				for side: float in [-1.0, 1.0]:
-					Models.box(at, Vector3(4.4, 1.0, 0.15), Vector3(0, 5.6, side * 2.1), "wood")
+					Models.box(at, Vector3(1.5, 1.0, 0.15), Vector3(side * 1.45, 5.6, -2.1), "wood")
+					Models.box(at, Vector3(0.1, 7.0, 0.12), Vector3(side * 0.4, 2.7, -2.28), "wood")  # Leiter
 					Models.box(at, Vector3(0.15, 1.0, 4.4), Vector3(side * 2.1, 5.6, 0), "wood")
 					for other: float in [-1.0, 1.0]:
 						Models.box(at, Vector3(0.25, 2.4, 0.25), Vector3(side * 1.9, 6.3, other * 1.9), "wood")
+				for i in 15:
+					Models.box(at, Vector3(0.8, 0.07, 0.09), Vector3(0, -0.4 + i * 0.4, -2.28), "steel")
 				Models.box(at, Vector3(5.2, 0.35, 5.2), Vector3(0, 7.6, 0), "stone")
 				Models.box(at, Vector3(3.2, 0.35, 3.2), Vector3(0, 7.95, 0), "stone")
 				Models.box(at, Vector3(1.4, 2.6, 0.08), Vector3(0, 3.6, 2.25), flag)
@@ -1450,11 +1521,16 @@ func _station_module(scenery: Node3D, c: Vector3, size: Vector3) -> void:
 
 
 ## Bogendach und Giebel der Halle, 42 x 44 m, Wände 9,5 m hoch, bis unter den äußersten Dachstreifen; Kollision haben nur die Wände.
+## Höhe des Bogendachs; `u` läuft quer von -1 bis 1.
+static func _hangar_arch(u: float) -> float:
+	return 7.0 + 5.5 * sqrt(1.0 - u * u * 0.92)
+
+
 func _hangar_roof(at: Node3D) -> void:
 	const STRIPS := 11
 	for i in STRIPS:
 		var u := (i + 0.5) / STRIPS * 2.0 - 1.0
-		var y := 7.0 + 5.5 * sqrt(1.0 - u * u * 0.92)
+		var y := _hangar_arch(u)
 		var z := u * 22.0
 		Models.box(at, Vector3(43.0, 0.5, 4.3), Vector3(0, y, z), "steel" if i % 2 == 0 else "stone")
 		for side: float in [-1.0, 1.0]:
@@ -1462,7 +1538,7 @@ func _hangar_roof(at: Node3D) -> void:
 		# Lücke zwischen den gestuften Dachstreifen schließen
 		if i > 0:
 			var v := (i - 0.5) / STRIPS * 2.0 - 1.0
-			var other := 7.0 + 5.5 * sqrt(1.0 - v * v * 0.92)
+			var other := _hangar_arch(v)
 			Models.box(at, Vector3(43.0, absf(y - other) + 0.4, 0.4), Vector3(0, (y + other) / 2.0, z - 2.0), "steel")
 	for side: float in [-1.0, 1.0]:
 		for i in 5:
