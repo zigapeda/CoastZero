@@ -163,7 +163,7 @@ impl World {
         // Umgefallene Bäume und herausgerissene Wände: Nummer des Fensters und ein Bit je Stück darin.
         let window = self.fallen_window();
         let down = self.level.fallen().skip(window * TREE_WINDOW).take(TREE_WINDOW).enumerate().fold(0u64, |m, (n, felled)| m | (felled as u64) << n);
-        w.u8(window as u8);
+        w.u16(window as u16);
         w.u32(down as u32);
         w.u32((down >> 32) as u32);
 

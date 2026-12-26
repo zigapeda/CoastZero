@@ -1042,8 +1042,8 @@ impl Level {
             }
         }
         l.solids = Solids::new(solids);
-        // Der Snapshot zählt die Fenster zu je 64 Stück in einem Byte.
-        if l.trees.len() + l.walls.len() > 256 * 64 {
+        // Der Snapshot zählt die Fenster zu je 64 Stück in zwei Bytes.
+        if l.trees.len() + l.walls.len() > 65536 * 64 {
             return Err("zu viele Bäume und Wandstücke".into());
         }
         let on_floor = |s: &Spot| Spot { y: if s.y.is_nan() { l.height(s.x, s.z) } else { l.floor_at(s.x, s.z, s.y) }, ..*s };

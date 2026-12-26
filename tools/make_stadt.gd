@@ -6,6 +6,7 @@ extends SceneTree
 ## Maße in Metern: x nach Osten, z nach Süden, Boden auf G. Der Block am Platz ist die
 ## Vorlage aus konzept.png. Stützpunkte liegen im Süden (Spieler) und Norden (Verteidiger), dazwischen
 ## von West nach Ost: Markthalle (A), zwei Häuserreihen, Platz (B), zwei Häuserreihen, Kirche (C).
+## Zwischen dieser Mitte und jedem Stützpunkt stehen ebenfalls zwei Häuserreihen.
 ## Alle Höhen sind Vielfache von 1/8 m, damit Server (f32) und Client (f64) gleich rechnen.
 
 const G := 2.0
@@ -22,8 +23,8 @@ const FLIGHT := STEPS * TREAD
 
 const XMIN := -130
 const XMAX := 130
-const ZMIN := -50
-const ZMAX := 110
+const ZMIN := -80
+const ZMAX := 140
 
 ## Reihenfolge wie in level_view.gd
 enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST, POST}
@@ -516,7 +517,7 @@ func base(team: int) -> void:
 			for pz: float in [99.375, 102.625]:
 				solid(side * x - 0.25, G + 1.0, pz - 0.25, side * x + 0.25, G + 4.875, pz + 0.25, POST)
 		var z := 101.0 if is_nan(mirror) else mirror - 101.0
-		out.append("prop tower %s %s %d" % [num(side * 16.0), num(z), team])
+		out.append("prop tower %s %s %d" % [num(side * 16.0 + shift.x), num(z + shift.y), team])
 	ground(-23, 85, 23, 107, "e")
 
 
@@ -607,7 +608,7 @@ func _init() -> void:
 	wing(36, 20, 50, 3, "w", 1, true, true)
 	wall = FACADE
 
-	# Je eine Häuserzeile zwischen den Einnahmepunkten und den Stützpunkten
+	# Erste Häuserzeile zwischen den Einnahmepunkten und den Stützpunkten
 	south_house()
 	mirror = 52.0
 	south_house()
@@ -624,7 +625,7 @@ func _init() -> void:
 		wall = FACADE
 		shell(minf(side * 88, side * 103), -20, maxf(side * 88, side * 103), -6)
 		# Häuser neben den Stützpunkten
-		for z: Array in [[88, 107], [-47, -32]]:
+		for z: Array in [[118, 137], [-77, -62]]:
 			row.call(36, 50, z[0], z[1], 3)
 			row.call(62, 80, z[0], z[1], 3 if side * z[0] > 0 else 4)
 			row.call(92, 120, z[0], z[1], 4)
@@ -645,15 +646,43 @@ func _init() -> void:
 	wing(62, 56, 80, 3, "o", -1, true, true)
 	shell(-80, 58, -62, 74)
 
+	# Zweite Häuserzeile vor den Stützpunkten: in der Mitte eine zerschossene Gasse zwischen zwei begehbaren
+	# Häusern, daneben je ein begehbares Haus gegenüber einer Ruine, im Norden seitenverkehrt zum Süden.
+	for north: bool in [false, true]:
+		mirror = 58.0 if north else NAN
+		wing(-22, 86, -8, 3, "o", -1, true, true)
+		wall = BRICK
+		wing(8, 86, 22, 3, "w", 1, true, true)
+		wall = FACADE
+		for x: float in [-6.5, 6.25]:
+			for z: float in [93.0, 95.5, 98.5, 101.0]:
+				rubble(x + rng.randf_range(-0.4, 0.4), z, rng.randf_range(0.8, 1.6))
+		mirror = NAN
+		var z0 := -54.0 if north else 86.0
+		var side := -1.0 if north else 1.0
+		shell(minf(side * 36, side * 50), z0 + 2, maxf(side * 36, side * 50), z0 + 18)
+		shell(minf(side * 62, side * 80), z0 + 2, maxf(side * 62, side * 80), z0 + 18)
+		wall = BRICK if north else FACADE
+		wing(minf(side * -36, side * -50), z0, maxf(side * -36, side * -50), 3, "w" if north else "o", -1, true, true)
+		wall = FACADE if north else BRICK
+		wing(minf(side * -62, side * -80), z0, maxf(side * -62, side * -80), 4, "o" if north else "w", 1, true, true)
+		wall = FACADE
+		for s: float in [-1.0, 1.0]:
+			house(minf(s * 88, s * 102), z0 + 2, maxf(s * 88, s * 102), z0 + 18, 3 if s == side else 4)
+			shell(minf(s * 105, s * 120), z0 + 2, maxf(s * 105, s * 120), z0 + 17)
+
 	# Stützpunkte: Süden Spieler, Norden Verteidiger
+	shift = Vector2(0, 30)
 	base(0)
+	shift = Vector2(0, -30)
 	mirror = 60.0
 	base(1)
 	mirror = NAN
+	shift = Vector2.ZERO
 
 	# Rand: Häuserfronten und dazwischen auf jeder Straße Panzersperren
 	var fronts_x := [[-120, -88], [-80, -62], [-50, -36], [-24, 24], [36, 50], [62, 80], [88, 120]]
-	var fronts_z := [[-62, -31], [-23, -4], [9, 43], [56, 75], [87, 122]]
+	var fronts_z := [[-92, -61], [-53, -34], [-23, -4], [9, 43], [56, 75], [87, 105], [117, 152]]
 	for k in 3:
 		# Dahinter läuft die Stadt als Kulisse im Dunst weiter.
 		var kind := "solid" if k == 0 else "deco"
@@ -669,7 +698,7 @@ func _init() -> void:
 	for u: Array in [[-128, -120], [-88, -80], [-62, -50], [-36, -24], [24, 36], [50, 62], [80, 88], [120, 128]]:
 		border("x", u[0], u[1], ZMIN, -1.0)
 		border("x", u[0], u[1], ZMAX, 1.0)
-	for u: Array in [[-31, -23], [-4, 9], [43, 56], [75, 87]]:
+	for u: Array in [[-61, -53], [-34, -23], [-4, 9], [43, 56], [75, 87], [105, 117]]:
 		border("z", u[0], u[1], XMIN, -1.0)
 		border("z", u[0], u[1], XMAX, 1.0)
 
@@ -682,22 +711,30 @@ func _init() -> void:
 		tooth(side * 11.5, 48.5)
 		double_x(side * 16.5, 44.0, side)
 		tooth(side * 20.0, 47.0)
-		for z: float in [48.0, 3.0, 80.0, -27.0]:
+		for z: float in [48.0, 3.0, 80.0, -27.0, 110.0, -56.0]:
 			barricade(minf(side * 25.5, side * 35.0), maxf(side * 25.5, side * 35.0), z, side * (26.0 if int(z) % 4 == 0 else 32.0))
 		# Straße zwischen den beiden Häuserreihen, Durchlass abwechselnd links und rechts
 		barricade(minf(side * 51.5, side * 60.5), maxf(side * 51.5, side * 60.5), 45.0, side * 52.0)
+		barricade(minf(side * 51.5, side * 60.5), maxf(side * 51.5, side * 60.5), 97.0, side * 60.0)
+		barricade(minf(side * 51.5, side * 60.5), maxf(side * 51.5, side * 60.5), -45.0, side * 52.0)
 		barricade(minf(side * 51.5, side * 60.5), maxf(side * 51.5, side * 60.5), 14.0, side * 60.0)
 	barricade(-19.0, 19.0, 3.0, 0.0)
 	barricade(-20.0, 20.0, 79.0, 0.0)
+	barricade(-20.0, 20.0, 110.5, 0.0)
+	# Der Trichter bei x = 8 bleibt frei
+	barricade(-20.0, 2.0, -23.0, 0.0)
+	barricade(12.5, 20.0, -23.0, 0.0)
 
 	# Zerstörte Panzer auf den Straßen: x, z, Blickrichtung, Zerstörungsbild
 	for w: Array in [[-31, 67, 180, 0], [29.75, -11.5, 0, 2], [-95, 52, 90, 2], [45.5, 48, 270, 0], [-85, 17, 0, 0], [85, 25.5, 180, 2],
-			[-94.5, 2, 270, 1], [99.5, 0, 90, 0], [-57.5, 63.5, 0, 2], [58, -8.5, 180, 0], [-71.5, 9, 270, 1], [71.5, 49, 90, 1]]:
+			[-94.5, 2, 270, 1], [99.5, 0, 90, 0], [-57.5, 63.5, 0, 2], [58, -8.5, 180, 0], [-71.5, 9, 270, 1], [71.5, 49, 90, 1],
+			[1.5, 97, 180, 2], [-1.5, -38, 0, 0], [-30.5, 96, 0, 1], [84, 96, 180, 0], [30.5, -43, 180, 0], [-84, -46, 0, 2], [70, 111, 90, 2], [-70, -58, 270, 0]]:
 		tank_wreck(w[0], w[1], w[2], w[3])
 	# Sandsäcke
 	for p: Array in [[-114, -109, 46], [-99, -94, 46], [-46, -41, 44], [40, 45, 43.5], [-114, -109, 11], [-98, -93, 11], [94, 99, 5], [109, 114, 5],
 			[-46, -41, 14], [40, 45, 14], [-96, -91, 80], [91, 96, 80],
-			[-77, -72, 44], [72, 77, 14], [-70, -65, -2], [65, 70, 80]]:
+			[-77, -72, 44], [72, 77, 14], [-70, -65, -2], [65, 70, 80],
+			[-46, -41, 110], [41, 46, 110], [-75, -70, 82], [-100, -95, 110], [95, 100, 110], [41, 46, -29], [-46, -41, -30], [70, 75, -29], [-112, -107, -29], [95, 100, -58]]:
 		solid(p[0], G, p[2], p[1], G + 1.0, p[2] + 1.0, SANDBAG)
 
 	# Je Einnahmepunkt eine MG-Stellung im Kreis, mit Schussfeld nach Süden
@@ -710,16 +747,18 @@ func _init() -> void:
 			[-9, 74.5, 1.5, 0.5], [110, 82, 2.0, 0.7], [-114, 82, 1.6, 0.55], [30, 93, 1.9, 0.65], [-84, 34, 1.9, 0.65],
 			[-28, 29, 1.6, 0.55], [32, 13, 2.0, 0.7], [-85, 5, 2.1, 0.75], [87, 1, 1.7, 0.6], [90, 50, 1.9, 0.65],
 			[-30, -12, 2.0, 0.7], [30, -36, 1.8, 0.6], [-100, -26, 1.9, 0.65], [106, -26, 2.0, 0.7], [8, -22, 1.7, 0.6],
-			[-56, 30, 2.0, 0.7], [56, 33, 1.8, 0.6], [-70, 49, 2.1, 0.75], [70, 9, 2.0, 0.7], [56, 66, 1.9, 0.65], [-55, -12, 1.7, 0.6]]:
+			[-56, 30, 2.0, 0.7], [56, 33, 1.8, 0.6], [-70, 49, 2.1, 0.75], [70, 9, 2.0, 0.7], [56, 66, 1.9, 0.65], [-55, -12, 1.7, 0.6],
+			[-4, 89, 1.8, 0.6], [4, -31, 1.8, 0.6], [55, 88, 2.0, 0.7], [-55, 106, 1.9, 0.65], [-84, 104, 1.8, 0.6], [104, 111, 2.0, 0.7],
+			[-55, -34, 2.0, 0.7], [56, -52, 1.9, 0.65], [84, -38, 1.8, 0.6], [-108, -58, 1.9, 0.65]]:
 		out.append("crater %s %s %s %s" % [num(c[0]), num(c[1]), str(c[2]), str(c[3])])
 
 	# Posten: [x, z] am Boden oder [x, z, Etage]
-	var south := Vector2(0, 92)
-	spots("spawn", 0, [[-8, 91], [-5, 93], [-2, 91], [1, 93], [4, 91], [7, 93], [10, 91], [-10, 94]], Vector2(0, 30))
+	var south := Vector2(0, 122)
+	spots("spawn", 0, [[-8, 121], [-5, 123], [-2, 121], [1, 123], [4, 121], [7, 123], [10, 121], [-10, 124]], Vector2(0, 30))
 	spots("spawn", 1, [[-104, 33.5], [-111, 33], [-97, 33], [-110, 25], [-98, 25], [-104, 23]], Vector2(0, 30))
 	spots("spawn", 2, [[-3, 28], [0, 32], [3, 28], [-5, 31], [-2, 34], [2, 34], [5, 31], [-4, 37]], Vector2(104, 30))
 	for stage in 3:
-		spots("botspawn", stage, [[-10, -33], [0, -31], [10, -33]], Vector2.ZERO)
+		spots("botspawn", stage, [[-10, -63], [0, -61], [10, -63]], Vector2.ZERO)
 	spots("guard", 0, [[-104, 33.5], [-109, 39.5, 1], [-98, 39.5, 1], [-111, 33], [-97, 33], [-78.5, 34.5, 1], [-104, 45], [-110, 25],
 		[-98, 25], [-104, 23], [-109, 39.5], [-78.5, 34.5, 2]], south)
 	spots("guard", 1, [[0, 26], [-1.5, 18.5, 2], [-6, 31], [6, 31], [-17.5, 38.5, 1], [17.5, 38.5, 1], [0.5, 53], [0, 22.5],
@@ -727,9 +766,9 @@ func _init() -> void:
 	spots("guard", 2, [[104, 33], [106, 50.5, 2], [99, 28], [109, 28], [98, 40, 1], [112, 40, 1], [106, 50.5, 3], [78.5, 28.5, 1],
 		[89, 48], [119, 48], [104, 22], [78.5, 28.5, 2]], south)
 	# Gegenrichtung (spots an z = 30 gespiegelt): Start im Norden, Nachschub der Verteidiger aus dem Süden
-	spots("rev spawn", 2, [[-8, -31], [-5, -33], [-2, -31], [1, -33], [4, -31], [7, -33], [10, -31], [-10, -34]], Vector2(0, 30))
+	spots("rev spawn", 2, [[-8, -61], [-5, -63], [-2, -61], [1, -63], [4, -61], [7, -63], [10, -61], [-10, -64]], Vector2(0, 30))
 	for stage in 3:
-		spots("rev botspawn", stage, [[-10, 93], [0, 91], [10, 93]], Vector2.ZERO)
+		spots("rev botspawn", stage, [[-10, 123], [0, 121], [10, 123]], Vector2.ZERO)
 
 	var head := PackedStringArray([
 		"# Coast Zero – Level \"Stadt\". Erzeugt von tools/make_stadt.gd, nicht von Hand ändern.",

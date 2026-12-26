@@ -4632,10 +4632,17 @@ fn explosions_open_house_walls_until_the_next_round() {
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         assert!(w.level.walls.len() > 8, "{map}: {} Wandstücke", w.level.walls.len());
         let half = w.level.walls.len() / 2;
-        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame).min_by_key(|n| n.abs_diff(half)).unwrap();
+        let facing = |b: &crate::level::Block| {
+            (b.min.add(b.max).scale(0.5), if b.max.x - b.min.x >= b.max.z - b.min.z { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) })
+        };
+        // Keine Hausecke: Dort steht hinter dem Loch noch die Querwand.
+        let free = |n: &usize| {
+            let (c, out) = facing(&w.level.walls[*n].standing);
+            w.level.raycast(c.add(out.scale(0.4)), out, 0.5) > 0.4
+        };
+        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame && free(n)).min_by_key(|n| n.abs_diff(half)).unwrap();
         let b = w.level.walls[n].standing;
-        let c = b.min.add(b.max).scale(0.5);
-        let out = if b.max.x - b.min.x >= b.max.z - b.min.z { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
+        let (c, out) = facing(&b);
         let through = |w: &World| w.level.raycast(c.add(out.scale(0.4)), out.scale(-1.0), 0.8);
         assert!(through(&w) < 0.2, "{map}: Wand steht");
         w.explode(c.add(out.scale(0.6)), 6.0, 0.0, TEAM_PLAYERS, p.id, None);
