@@ -197,7 +197,9 @@ impl World {
         w.u8((me.down_t * 10.0).ceil().min(255.0) as u8);
         // Bomben im eigenen Flugzeug, sonst 0; Zehntelsekunden außerhalb des Kampfgebiets.
         w.u8(me.vehicle.map_or(0, |(v, _)| self.vehicles[v].bombs));
-        w.u8(me.vehicle.map_or(0, |(v, _)| (self.vehicles[v].outside_t * 10.0).ceil().min(255.0) as u8));
+        // Auch zu Fuß: die Zeit im gegnerischen Hauptquartier läuft über dasselbe Feld.
+        let outside = me.vehicle.map_or(0.0, |(v, _)| self.vehicles[v].outside_t).max(me.hq_t);
+        w.u8((outside * 10.0).ceil().min(255.0) as u8);
         // Ersatzmunition der Waffe in der Hand (255 = unbegrenzt) und Klasse der Hauptwaffe.
         let reserve = if me.slot >= 2 { 0 } else if me.bot.is_some() { 255 } else { me.reserve[(me.slot == 1) as usize].min(254) };
         w.u8(reserve as u8);
