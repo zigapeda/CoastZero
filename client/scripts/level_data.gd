@@ -106,6 +106,8 @@ var trees: Array[Dictionary] = []
 ## Pfosten, Stürze und Dächer (`frame`) fallen nur mit dem ganzen Haus; `roof` ist die Nummer seines Dachs in `walls` oder -1.
 ## `bay` zählt die Felder einer Wand, `width` ist deren ganze Länge.
 var walls: Array[Dictionary] = []
+## Wachtürme: x, z, deck (Oberkante des Bodens), roof (Dach in `walls`)
+var lookouts: Array[Dictionary] = []
 const MAT_WALLS := [2, 7, 8, 10, 23]
 const SOLID_WALLS := [0, 8, 9]
 const SOLID_SLAB := 1
@@ -113,6 +115,25 @@ const WALL_BAY := 1.0
 const WALL_POST := 0.4
 const WALL_HOLE := 2.6
 const HOUSE_FIELDS := 4
+## Türme und Hangars: wie BUILDINGS im Server. half: halbe Grundfläche, tall und mat: Quader, die dazugehören,
+## roof: Größe des Dachs, lift: seine Unterkante. Das Dach zeichnet level_view.gd, es hält nichts auf (`hollow`).
+const HANGAR_HOLE := 6.0
+const BUILDINGS := {
+	"tower": {"half": Vector2(2.0, 2.0), "tall": 5.0, "mat": 1, "roof": Vector3(4.4, 1.25, 4.4), "lift": 4.85},
+	"hangar": {"half": Vector2(21.1, 22.1), "tall": 9.5, "mat": 11, "roof": Vector3(43.0, 0.5, 44.0), "lift": 10.5},
+	"control": {"half": Vector2(1.0, 1.0), "tall": 20.0, "mat": 0, "roof": Vector3(12.4, 4.0, 12.4), "lift": 19.2},
+}
+const SHAFT_FOOT := 4.0
+## Wachtürme zum Hinaufklettern; Gegenstück: `Lookout` in server/src/level.rs
+const LOOKOUT_DECK := 5.15
+const LOOKOUT_HALF := 2.3
+const LOOKOUT_RAIL := 1.62
+const LOOKOUT_HEADROOM := 2.27
+const LADDER_HALF := 0.7
+const LADDER_NEAR := 2.2
+const LADDER_FAR := 3.0
+const LADDER_Z := 2.6
+const LADDER_SPEED := 2.4
 const STURDY_ROOFS := [27, 30]
 ## {min: Vector3, max: Vector3, material: int, top: float}
 var blocks: Array[Dictionary] = []
@@ -321,10 +342,28 @@ func parse(text: String) -> void:
 			"material": p[6].to_int(),
 			"overhead": overhead,
 			"vault": not overhead and h <= VAULT_HEIGHT,
-		})
+		}, not overhead and _in_building(cx, cz, h, p[6].to_int()))
 		if p[0] == "box" and p[6].to_int() in TREES:
 			trees.append({"block": blocks.size() - 1, "min": blocks[-1].min, "max": blocks[-1].max, "felled": false})
+	for p in props:
+		if BUILDINGS.has(p.kind):
+			var kind: Dictionary = BUILDINGS[p.kind]
+			var half: Vector3 = kind.roof / 2.0
+			var c := Vector3(p.x, height(p.x, p.z) + kind.lift + half.y, p.z)
+			blocks.append({"min": c - half, "max": c + half, "material": kind.mat, "overhead": true, "vault": false, "hollow": true})
 	_found_houses()
+	for p in props:
+		if p.kind == "tower":
+			for w in walls:
+				if w.frame and w.roof >= 0 and walls[w.roof] == w and absf(w.min.x + w.max.x - 2.0 * p.x) < 0.01 and absf(w.min.z + w.max.z - 2.0 * p.z) < 0.01:
+					lookouts.append({"x": p.x, "z": p.z, "deck": height(p.x, p.z) + LOOKOUT_DECK, "roof": w.roof, "cover": _lookout_cover(Vector3(p.x, height(p.x, p.z), p.z))})
+					break
+	for b in blocks:
+		if b.has("hollow"):
+			b.min = NOWHERE
+			b.max = NOWHERE
+	for t in lookouts:
+		blocks.append_array(t.cover)
 	_fill_buckets()
 	for k in solid_min.size():
 		var lo := solid_min[k]
@@ -382,6 +421,11 @@ func blocked(x: float, z: float, feet: float, half: float, body := BODY_HEIGHT) 
 ## Ein 30-Hz-Schritt zu Fuß samt Springen, Fallen, Stufen und Decken.
 ## Liefert [Vector2(x, z), Fußhöhe, vy]; Gegenstück: step_foot in server/src/level.rs
 func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, dt: float, pace: float, jump: bool) -> Array:
+	for t in lookouts:
+		if absf(pos.x - t.x) < 4.0 and absf(pos.y - t.z) < 4.0 and not walls[t.roof].felled:
+			var done := _step_lookout(t, pos, feet, vy, yaw, buttons, dt, pace, jump)
+			if not done.is_empty():
+				return done
 	# In der Luft und in engen Öffnungen zieht man die Beine an, so geht es durch Fenster.
 	var body := TUCK_HEIGHT if vy != 0.0 or blocked(pos.x, pos.y, feet, HALF) else BODY_HEIGHT
 	var grounded := vy == 0.0 and feet <= floor_at(pos.x, pos.y, feet) + 0.001
@@ -504,23 +548,55 @@ func has_grid() -> bool:
 	return grid_nx > 0
 
 
+## Gehört ein Quader zu einem Turm oder Hangar?
+func _in_building(x: float, z: float, h: float, mat: int) -> bool:
+	for p in props:
+		if BUILDINGS.has(p.kind):
+			var kind: Dictionary = BUILDINGS[p.kind]
+			if absf(h - kind.tall) < 0.01 and mat == kind.mat and absf(x - p.x) < kind.half.x and absf(z - p.z) < kind.half.y:
+				return true
+	return false
+
+
 ## Hauswand in Pfosten, Sturz und herausreißbare Felder teilen; Gegenstück zu split_box im Server.
-func _split_box(base: float, h: float, b: Dictionary) -> void:
+func _split_box(base: float, h: float, b: Dictionary, building: bool) -> void:
 	var lo: Vector3 = b.min
 	var hi: Vector3 = b.max
 	var axis := 0 if hi.x - lo.x >= hi.z - lo.z else 2
 	var length := hi[axis] - lo[axis]
 	var thick := hi[2 - axis] - lo[2 - axis]
-	if b.overhead or not b.material in MAT_WALLS or thick > 0.62 or length < 1.93 or h < 2.23:
+	if building and length < 1.93:
+		b.wall = true
+		blocks.append(b)
+		walls.append({"solid": false, "index": blocks.size() - 1, "min": lo, "max": hi, "felled": false,
+			"bay": 0, "bays": 1, "width": length, "base": base, "frame": false, "roof": -1})
+		return
+	if building and thick > 2.0:  # Schaft eines Kontrollturms: unten 3 x 3 Blöcke, darüber ein Stück
+		var third := (hi - lo) / 3.0
+		for k in 9:
+			var cell := b.duplicate()
+			cell.min = Vector3(lo.x + (k % 3) * third.x, lo.y, lo.z + (k / 3) * third.z)
+			cell.max = Vector3(cell.min.x + third.x, base + SHAFT_FOOT, cell.min.z + third.z)
+			cell.wall = true
+			blocks.append(cell)
+			walls.append({"solid": false, "index": blocks.size() - 1, "min": cell.min, "max": cell.max, "felled": false,
+				"bay": 0, "bays": 1, "width": 0.0, "base": base, "frame": false, "roof": -1})
+		b.min.y = base + SHAFT_FOOT
+		b.overhead = true
+		b.wall = true
+		blocks.append(b)
+		return
+	if not building and (b.overhead or not b.material in MAT_WALLS or thick > 0.62 or length < 1.93 or h < 2.23):
 		blocks.append(b)
 		return
 	_piece(b, axis, 0.0, WALL_POST)
 	_piece(b, axis, length - WALL_POST, length)
 	var field := b.duplicate()
-	if hi.y - (base + WALL_HOLE) > 0.29:
-		field.max.y = base + WALL_HOLE
+	var hole := HANGAR_HOLE if building else WALL_HOLE
+	if hi.y - (base + hole) > 0.29:
+		field.max.y = base + hole
 		var lintel := b.duplicate()
-		lintel.min.y = base + WALL_HOLE
+		lintel.min.y = base + hole
 		lintel.overhead = true
 		_piece(lintel, axis, WALL_POST, length - WALL_POST)
 	var n := maxi(1, roundi((length - 2.0 * WALL_POST) / WALL_BAY + 0.01))
@@ -641,8 +717,15 @@ func set_fallen(window: int, mask: int) -> PackedInt32Array:
 			else:
 				# Dasselbe Dictionary steht auch in _buckets.
 				var block := blocks[t.get("index", t.get("block"))]
-				block.min = NOWHERE if down else t.min
-				block.max = NOWHERE if down else t.max
+				var gone: bool = down or block.has("hollow")
+				block.min = NOWHERE if gone else t.min
+				block.max = NOWHERE if gone else t.max
+				if block.has("hollow"):
+					for tower in lookouts:
+						if walls[tower.roof] == t:
+							for part: Dictionary in tower.cover:
+								part.min = NOWHERE if down else part.lo
+								part.max = NOWHERE if down else part.hi
 			changed.append(n)
 	return changed
 
@@ -951,13 +1034,100 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, b
 	return Vector2(nx, nz)
 
 
+## Boden und Brüstung halten Schüsse und Sicht auf wie `Lookout::cover` im Server; beim Gehen rechnet _step_lookout.
+func _lookout_cover(foot: Vector3) -> Array[Dictionary]:
+	var cover: Array[Dictionary] = []
+	for part: Array in [[Vector3(0, 5.0, 0), Vector3(4.4, 0.3, 4.4)], [Vector3(0, 5.6, 2.1), Vector3(4.4, 1.0, 0.15)],
+			[Vector3(-2.1, 5.6, 0), Vector3(0.15, 1.0, 4.4)], [Vector3(2.1, 5.6, 0), Vector3(0.15, 1.0, 4.4)],
+			[Vector3(-1.45, 5.6, -2.1), Vector3(1.5, 1.0, 0.15)], [Vector3(1.45, 5.6, -2.1), Vector3(1.5, 1.0, 0.15)]]:
+		var lo: Vector3 = foot + part[0] - part[1] / 2.0
+		var hi: Vector3 = foot + part[0] + part[1] / 2.0
+		cover.append({"min": lo, "max": hi, "lo": lo, "hi": hi, "material": 1, "overhead": true, "vault": false, "hollow": true, "wall": true})
+	return cover
+
+
+## Über dem Boden der Kanzel oder oben an der Leiter.
+func _over_lookout(t: Dictionary, x: float, z: float) -> bool:
+	var dx: float = absf(x - t.x)
+	var dz: float = z - t.z
+	return dx <= LOOKOUT_HALF and dz <= LOOKOUT_HALF and (dz >= -LOOKOUT_HALF or (dz >= -LADDER_FAR and dx <= LADDER_HALF))
+
+
+## Klettern an der Leiter und Gehen in der Kanzel; leer, wenn der Turm gerade keine Rolle spielt.
+func _step_lookout(t: Dictionary, pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, dt: float, pace: float, jump: bool) -> Array:
+	var deck: float = t.deck
+	if not _over_lookout(t, pos.x, pos.y) or feet > deck + LOOKOUT_HEADROOM:
+		return []
+	var up := feet >= deck - 0.02
+	var move := _stride(pos, feet, yaw, buttons, dt * pace)
+	var toward := move.y / maxf(move.length(), 1e-6)
+	var off: float = t.z - pos.y
+	if absf(pos.x - t.x) <= LADDER_HALF and off >= LADDER_NEAR and off <= LADDER_FAR and not jump:
+		var low := floor_at(pos.x, pos.y, feet)
+		var climbs := toward > 0.3 and not up
+		var sinks := toward < -0.3 and vy == 0.0 and feet > low + 0.001 and feet <= deck + 0.02
+		if climbs or sinks or (vy == 0.0 and not up and feet > low + 0.001):
+			var step := LADDER_SPEED * pace * dt
+			var at := pos
+			if climbs or sinks:
+				at += Vector2(clampf(t.x - pos.x, -step, step), clampf(t.z - LADDER_Z - pos.y, -step, step))
+			return [at, minf(feet + step, deck) if climbs else maxf(feet - step, low) if sinks else feet, 0.0]
+	if not up:
+		return []
+	var to := _rail(t, pos, feet, pos + move)
+	var stands := _over_lookout(t, to.x, to.y)
+	if vy == 0.0 and feet <= deck + 0.02:
+		if jump:
+			vy = JUMP_SPEED
+		elif stands:
+			return [to, deck, 0.0]
+	vy -= GRAVITY * dt
+	var y := feet + vy * dt
+	var ceiling := deck + LOOKOUT_HEADROOM - BODY_HEIGHT
+	if vy > 0.0 and y > ceiling:
+		y = maxf(ceiling, feet)
+		vy = -SKIN
+	if stands and y <= deck:
+		# Wer auf der Brüstung landet, rutscht nach innen; an der Leiter bleibt es offen.
+		var front := LADDER_FAR if absf(to.x - t.x) <= LADDER_HALF else LOOKOUT_RAIL
+		to = Vector2(clampf(to.x, t.x - LOOKOUT_RAIL, t.x + LOOKOUT_RAIL), clampf(to.y, t.z - front, t.z + LOOKOUT_RAIL))
+		return [to, deck, 0.0]
+	return [to, y, vy]
+
+
+## Die Brüstung hält auf, wer in der Kanzel steht; nur zur Leiter ist sie offen.
+func _rail(t: Dictionary, from: Vector2, feet: float, to: Vector2) -> Vector2:
+	var mid := Vector2(t.x, t.z)
+	var o := from - mid
+	var d := to - mid
+	if feet > t.deck + 0.5 or absf(o.x) > LOOKOUT_RAIL + 0.01 or o.y > LOOKOUT_RAIL + 0.01:
+		return to
+	if o.y < -LOOKOUT_RAIL - 0.01:
+		if absf(o.x) <= LADDER_HALF:
+			d.x = clampf(d.x, -LADDER_HALF, LADDER_HALF)
+		return mid + d
+	d.x = clampf(d.x, -LOOKOUT_RAIL, LOOKOUT_RAIL)
+	d.y = minf(d.y, LOOKOUT_RAIL)
+	if absf(d.x) > LADDER_HALF:
+		d.y = maxf(d.y, -LOOKOUT_RAIL)
+	return mid + d
+
+
 ## Waagerechter Teil eines 30-Hz-Schritts der Fußbewegung; pos.x = x, pos.y = z.
 func move_infantry(pos: Vector2, feet: float, yaw: float, buttons: int, dt: float, body := BODY_HEIGHT) -> Vector2:
+	var move := _stride(pos, feet, yaw, buttons, dt)
+	if move == Vector2.ZERO:
+		return pos
+	return _inside(slide(pos.x, pos.y, feet, move.x, move.y, HALF, body))
+
+
+## Was die Tasten in `dt` an Weg ergeben, ohne Hindernisse.
+func _stride(pos: Vector2, feet: float, yaw: float, buttons: int, dt: float) -> Vector2:
 	var mx := float((buttons & BTN_RIGHT) != 0) - float((buttons & BTN_LEFT) != 0)
 	var mz := float((buttons & BTN_FWD) != 0) - float((buttons & BTN_BACK) != 0)
 	var length := sqrt(mx * mx + mz * mz)
 	if length == 0.0:
-		return pos
+		return Vector2.ZERO
 	var swimming := swims(pos.x, pos.y, feet)
 	if (buttons & BTN_UP) != 0 and not swimming:
 		buttons &= ~BTN_SPRINT
@@ -970,8 +1140,7 @@ func move_infantry(pos: Vector2, feet: float, yaw: float, buttons: int, dt: floa
 	var s := sin(yaw)
 	var c := cos(yaw)
 	var step := speed * dt / length
-	var moved := slide(pos.x, pos.y, feet, (-s * mz + c * mx) * step, (-c * mz - s * mx) * step, HALF, body)
-	return _inside(moved)
+	return Vector2((-s * mz + c * mx) * step, (-c * mz - s * mx) * step)
 
 
 func _inside(at: Vector2) -> Vector2:

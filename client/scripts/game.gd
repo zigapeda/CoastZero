@@ -737,8 +737,13 @@ func _update_trees(s: Dictionary, first: bool) -> void:
 
 
 func _house_falls(roof: int, at: Vector3) -> void:
-	view.drop_roof(roof)
+	var tip := view.drop_roof(roof)
 	sound.house_falls(at)
+	# Ein umgekippter Turm wirbelt auf ganzer Länge Staub auf, wenn er aufschlägt.
+	for k in int(tip.length() / 2.5):
+		var spot := at + tip * ((k + 1) * 2.5 / tip.length())
+		spot.y = level.height(spot.x, spot.z) + 0.8
+		view.after(LevelView.topple_time(tip.length()), func() -> void: _burst(spot, randf_range(1.8, 3.0), "dust", randf_range(1.8, 2.8), 0.4))
 	var size: Vector3 = level.walls[roof].max - level.walls[roof].min
 	var wide := minf(size.x, size.z)
 	# Erst quillt Staub aus den Wänden, dann steigt beim Aufschlag die Wolke auf und wälzt sich nach außen.

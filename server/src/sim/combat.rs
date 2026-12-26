@@ -377,6 +377,10 @@ impl World {
                 self.mark_fallen(trees + n);
                 gone.push(self.level.walls[n].standing);
                 if let Some((roof, parts)) = self.level.collapse(n) {
+                    // Was in der Kanzel eines Wachturms lag, liegt danach darunter.
+                    for d in self.devices.iter_mut().filter(|d| d.pos.y > roof.min.y && d.pos.x > roof.min.x && d.pos.x < roof.max.x && d.pos.z > roof.min.z && d.pos.z < roof.max.z) {
+                        d.pos.y = self.level.height(d.pos.x, d.pos.z);
+                    }
                     parts.iter().for_each(|p| self.mark_fallen(trees + p));
                     gone.extend(parts.iter().map(|p| self.level.walls[*p].standing));
                     self.bury(roof, team, attacker);

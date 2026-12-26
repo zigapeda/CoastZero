@@ -4692,3 +4692,109 @@ fn every_wall_reaches_the_clients_even_under_constant_fire() {
     w.restart_round();
     assert!(w.fallen_at.is_empty());
 }
+
+/// Wachtürme fallen, wenn zwei der vier Pfosten weg sind, Hangars nach `HOUSE_BREAKS` Feldern; jeder Turm und Hangar gehört dazu.
+#[test]
+fn towers_and_hangars_can_be_blown_up() {
+    let mut seen = [0, 0, 0];
+    for m in crate::level::MAPS.iter() {
+        let mut w = world(Config { rotation: on(m.id, false), ..quiet() });
+        let me = Pilot::join(&mut w, "A", Class::Rifle);
+        for h in 0..w.level.houses.len() {
+            let house = w.level.houses[h].clone();
+            let width = house.roof.max.x - house.roof.min.x;
+            let kind = if (width - 4.4).abs() < 0.01 && house.parts.len() == 5 { 0 } else if (width - 43.0).abs() < 0.01 { 1 } else if (width - 12.4).abs() < 0.01 { 2 } else { continue };
+            seen[kind] += 1;
+            let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame).collect();
+            let mut shells = 0;
+            for p in fields {
+                if w.level.houses[h].fallen {
+                    break;
+                }
+                if w.level.walls[p].felled {
+                    continue;
+                }
+                let b = w.level.walls[p].standing;
+                w.explode(v3((b.min.x + b.max.x) / 2.0, b.min.y + 1.5, (b.min.z + b.max.z) / 2.0), 6.0, 140.0, TEAM_PLAYERS, me.id, None);
+                shells += 1;
+            }
+            println!("{}: {} nach {shells} Panzergranaten", m.id, ["Turm", "Hangar", "Kontrollturm"][kind]);
+            assert!(w.level.houses[h].fallen && shells <= [2, 20, 5][kind], "{}: {shells}", m.id);
+            assert!(house.parts.iter().all(|p| w.level.walls[*p].felled));
+        }
+        w.restart_round();
+        assert!(w.level.walls.iter().all(|x| !x.felled), "{}: neue Runde", m.id);
+    }
+    println!("Türme und Hangars: {seen:?}");
+    assert_eq!(seen[1..], [3, 2]);
+    assert!(seen[0] >= 20, "{seen:?}");
+}
+
+#[test]
+fn watchtowers_can_be_climbed_defended_and_shot_down() {
+    let mut n = 0;
+    for m in crate::level::MAPS.iter() {
+        let mut w = world(Config { rotation: on(m.id, false), ..quiet() });
+        for k in 0..w.level.lookouts.len() {
+            n += 1;
+            let l = &w.level;
+            let t = l.lookouts[k].clone();
+            let name = format!("{} {} {}", m.id, t.x, t.z);
+            let start = v3(t.x, l.height(t.x, t.z - 3.6), t.z - 3.6);
+            assert!(!l.overlaps_block(start.x, start.z, BODY_HALF) && !l.too_deep(start.x, start.z), "{name}: Leiter verstellt");
+            let run = |mut p: V3, yaw: f32, keys: u8, ticks: usize| {
+                let mut vy = 0.0;
+                for _ in 0..ticks {
+                    (p, vy) = l.step_foot(p, vy, yaw, keys, DT, 1.0, false);
+                }
+                (p, vy)
+            };
+            let pi = std::f32::consts::PI;
+            // Loslassen hält auf halber Höhe, weiter Vorwärts führt hinauf in die Kanzel.
+            let (half, _) = run(start, pi, BTN_FWD, 45);
+            assert!(half.y > start.y + 1.0 && half.y < t.deck - 0.5, "{name}: {half:?}");
+            assert_eq!(run(half, pi, 0, 60), (half, 0.0), "{name}: hängt nicht");
+            let (top, _) = run(half, pi, BTN_FWD, 120);
+            assert_eq!(top.y, t.deck, "{name}: {top:?}");
+            // Die Brüstung hält nach allen Seiten außer zur Leiter; schräg nach vorn geht es von dort weg.
+            for yaw in [pi, pi / 2.0, -pi / 2.0, 0.7, -0.7, 2.3] {
+                let side = if yaw == 0.7 { -1.0 } else { 1.0 };
+                let (at, _) = run(v3(t.x + side, t.deck, t.z), yaw, BTN_FWD | BTN_SPRINT, 60);
+                assert!(at.y == t.deck && (at.x - t.x).abs() < 1.7 && (at.z - t.z).abs() < 1.7, "{name} {yaw}: {at:?}");
+            }
+            // Blick nach draußen und Vorwärts: die Leiter hinunter statt in die Tiefe.
+            let (mut p, mut vy) = (v3(t.x, t.deck, t.z), 0.0);
+            for _ in 0..150 {
+                (p, vy) = l.step_foot(p, vy, 0.0, BTN_FWD, DT, 1.0, false);
+                assert!(vy == 0.0 || p.y < t.deck - 4.0, "{name}: stürzt ab {p:?}");
+            }
+            assert!(p.y < t.deck - 3.5 && p.z < t.z - 3.0, "{name}: {p:?}");
+            // Wer auf der Brüstung landet, steht danach drinnen und läuft nicht durch sie hinaus.
+            for (x, z, yaw) in [(1.9, 0.0, -pi / 2.0), (-2.2, 1.9, pi / 2.0), (2.0, -2.0, 0.0)] {
+                let (mut p, mut vy) = (v3(t.x + x, t.deck + 0.4, t.z + z), -2.0);
+                for i in 0..60 {
+                    (p, vy) = l.step_foot(p, vy, yaw, if i < 15 { 0 } else { BTN_FWD }, DT, 1.0, false);
+                }
+                assert_eq!(p.y, t.deck, "{name}: {x} {z} {p:?}");
+            }
+            // Boden und Brüstung halten Schüsse auf, der Einsturz nimmt alles mit.
+            let (o, d) = (v3(t.x + 1.0, t.deck - 3.0, t.z + 0.5), v3(0.0, 1.0, 0.0));
+            assert!((l.raycast(o, d, 5.0) - 2.7).abs() < 0.01, "{name}");
+            let me = Pilot::join(&mut w, "A", Class::Rifle);
+            assert_eq!(w.place_ahead(v3(t.x, t.deck, t.z), 1.0).y, t.deck, "{name}: Kiste fällt durch");
+            w.devices.clear();
+            w.drop_weapon(Class::Medic, (10, 10), v3(t.x + 0.5, t.deck, t.z), 0);
+            assert_eq!(w.devices[0].pos.y, t.deck, "{name}: Waffe fällt durch");
+            for (x, z) in [(-1.6, -1.6), (1.6, 1.6), (-1.6, 1.6), (1.6, -1.6)] {
+                w.explode(v3(t.x + x, t.deck - 4.0, t.z + z), 3.0, 0.1, TEAM_BOTS, me.id, None);
+                w.explode(v3(t.x + x, t.deck - 4.0, t.z + z), 6.0, 140.0, TEAM_BOTS, me.id, None);
+            }
+            assert_eq!(w.level.raycast(o, d, 5.0), 5.0, "{name}");
+            assert!(w.devices[0].pos.y < t.deck - 3.0, "{name}: Waffe schwebt");
+            let (p, _) = (0..60).fold((top, 0.0), |(p, vy), _| w.level.step_foot(p, vy, 0.0, 0, DT, 1.0, false));
+            assert!(p.y < t.deck - 3.0, "{name}: schwebt");
+        }
+    }
+    println!("Wachtürme: {n}");
+    assert!(n >= 29);
+}

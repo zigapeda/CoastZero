@@ -90,6 +90,8 @@ const PLANE_MAX: f32 = 34.0;
 /// Drehraten des Flugzeugs in rad/s: Es folgt der Maus träge.
 const PLANE_TURN: f32 = 0.95;
 const PLANE_TILT: f32 = 0.7;
+/// Bis zur Spitze des Leitwerks
+const PLANE_HEIGHT: f32 = 3.2;
 const PLANE_ROLL: f32 = 1.6;
 /// Ab dieser Höhe über Grund springt man mit dem Fallschirm ab.
 const CHUTE_MIN: f32 = 2.5;
@@ -1588,7 +1590,8 @@ impl World {
         x = x.clamp(l.xmin - edge, l.xmax + edge);
         z = z.clamp(l.zmin - edge, l.zmax + edge);
         let mut crash = hard_edge && !airborne && speed > 10.0;
-        crash |= l.blocks.iter().any(|b| y < b.max.y && x > b.min.x - 1.0 && x < b.max.x + 1.0 && z > b.min.z - 1.0 && z < b.max.z + 1.0) && speed > 5.0;
+        // Unter Stürzen und Dächern, etwa durch einen aufgesprengten Hangar, passt der Rumpf hindurch.
+        crash |= l.blocks.iter().any(|b| y < b.max.y && y + PLANE_HEIGHT > b.min.y && x > b.min.x - 1.0 && x < b.max.x + 1.0 && z > b.min.z - 1.0 && z < b.max.z + 1.0) && speed > 5.0;
         // Die Tragflächen sind breiter als der Rumpf und bleiben an allem hängen, was in ihre Höhe ragt.
         if speed > 5.0 {
             let edges = PLANE_EDGES.map(|p| v3(x, y.max(floor), z).add(v.to_world(p)));
