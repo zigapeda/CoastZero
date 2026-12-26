@@ -534,6 +534,25 @@ func mg_nest(x: float, z: float) -> void:
 	out.append("botvehicle 7 %s %s 180" % [num(x), num(z)])
 
 
+## Zerstörter Panzer, gezeichnet von tank_wreck.gd aus dem deco-Quader (letztes Feld: Drehung in Grad
+## plus 360 je Zerstörungsbild). Kollision: Wanne, Turm und bei Bild 1 der abgesprengte Turm samt Rohr.
+## `yaw` nur in Vierteldrehungen, 0 blickt nach Norden.
+func tank_wreck(x: float, z: float, yaw: int, look: int) -> void:
+	var parts := [[-2.25, -3.25, 2.25, 3.25, 0.0, 2.0]]
+	if look == 1:
+		parts.append_array([[2.75, 0.0, 5.5, 3.0, 0.0, 1.125], [3.875, -3.5, 4.375, 0.0, 0.0, 0.875]])
+	else:
+		parts.append([-1.375, -1.25, 1.375, 1.875, 2.0, 3.0])
+	solid(x - 2.25, G, z - 2.25, x + 2.25, G + 2.0, z + 2.25, WRECK, str(yaw + 360 * look), "deco")
+	for p: Array in parts:
+		var a := Vector2(p[0], p[1])
+		var b := Vector2(p[2], p[3])
+		for i in yaw / 90:
+			a = Vector2(a.y, -a.x)
+			b = Vector2(b.y, -b.x)
+		solid(x + minf(a.x, b.x), G + p[4], z + minf(a.y, b.y), x + maxf(a.x, b.x), G + p[5], z + maxf(a.y, b.y), WRECK, "c")
+
+
 ## Kartengrenze quer über eine Straße: lückenlose Panzersperren, dahinter eine zweite Reihe.
 ## axis "x": Riegel läuft in x bei z = at; `away` (-1/1) zeigt aus der Karte hinaus.
 func border(axis: String, u0: float, u1: float, at: float, away: float) -> void:
@@ -671,11 +690,11 @@ func _init() -> void:
 	barricade(-19.0, 19.0, 3.0, 0.0)
 	barricade(-20.0, 20.0, 79.0, 0.0)
 
-	# Wracks und Sandsäcke auf den Straßen
-	for w: Array in [[-32, -29.5, 62, 73, 2.75], [28.5, 31, -16, -7, 2.75], [-100, -90, 51, 53.25, 2.25], [42, 49, 47, 49.25, 2.25],
-			[-86, -83.75, 14, 20, 2.25], [84, 86.25, 20, 31, 2.75], [-98, -91, 1, 3.25, 2.25], [96, 103, -1, 1.25, 2.25],
-			[-59, -56.75, 60, 67, 2.25], [57, 59.25, -14, -3, 2.75], [-75, -68, 8, 10.25, 2.25], [66, 77, 48, 50.25, 2.75]]:
-		solid(w[0], G, w[2], w[1], G + w[4], w[3], WRECK)
+	# Zerstörte Panzer auf den Straßen: x, z, Blickrichtung, Zerstörungsbild
+	for w: Array in [[-31, 67, 180, 0], [29.75, -11.5, 0, 2], [-95, 52, 90, 2], [45.5, 48, 270, 0], [-85, 17, 0, 0], [85, 25.5, 180, 2],
+			[-94.5, 2, 270, 1], [99.5, 0, 90, 0], [-57.5, 63.5, 0, 2], [58, -8.5, 180, 0], [-71.5, 9, 270, 1], [71.5, 49, 90, 1]]:
+		tank_wreck(w[0], w[1], w[2], w[3])
+	# Sandsäcke
 	for p: Array in [[-114, -109, 46], [-99, -94, 46], [-46, -41, 44], [40, 45, 43.5], [-114, -109, 11], [-98, -93, 11], [94, 99, 5], [109, 114, 5],
 			[-46, -41, 14], [40, 45, 14], [-96, -91, 80], [91, 96, 80],
 			[-77, -72, 44], [72, 77, 14], [-70, -65, -2], [65, 70, 80]]:

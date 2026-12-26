@@ -29,6 +29,8 @@ const HORIZON := 1000.0
 ## Halbe Kante des Quadrats um einen Trichter, in Radien
 const CRATER_REACH := 2.25
 
+const TankWreck := preload("res://scripts/tank_wreck.gd")
+
 var level: LevelData
 var flags: Array[Dictionary] = []
 var _batch: Models.Batch
@@ -718,8 +720,12 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 			_batch.box(Vector3(size.x - 0.2, size.y - 0.125, size.z - 0.2), c - Vector3(0, 0.0625, 0), "wood")
 		SANDBAG:
 			_batch.box(size, c, "sandbag")
-		WRECK:
-			_wreck(lo, hi)
+		WRECK:  # Drehung in Grad, je volle Umdrehung mehr das nächste Zerstörungsbild
+			var turn: int = look.side.to_int()
+			var tank := TankWreck.build(turn / 360)
+			tank.position = Vector3(c.x, lo.y, c.z)
+			tank.rotation.y = deg_to_rad(turn % 360)
+			add_child(tank)
 		POOL:  # Wasserfläche über dem Meeresspiegel, etwa ein Stausee
 			var sheet := PlaneMesh.new()
 			sheet.size = Vector2(size.x, size.z)
@@ -941,27 +947,6 @@ func _place_sacks() -> void:
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = many
 	add_child(node)
-
-
-## Ausgebranntes Fahrzeug: Wagenkasten, dunkles Fensterband, Dach und Räder.
-func _wreck(lo: Vector3, hi: Vector3) -> void:
-	var size := hi - lo
-	var c := (lo + hi) / 2.0
-	var part := func(y0: float, y1: float, inset: float, color: String) -> void:
-		_batch.box(Vector3(size.x - inset, (y1 - y0) * size.y, size.z - inset), Vector3(c.x, lo.y + (y0 + y1) / 2.0 * size.y, c.z), color)
-	part.call(0.15, 0.5, 0.0, "rust")
-	part.call(0.5, 0.88, 0.2, "interior")
-	part.call(0.88, 1.0, 0.0, "iron")
-	var along_x := size.x > size.z
-	var span := maxf(size.x, size.z)
-	var posts := int(span / 1.6)
-	for i in posts + 1:
-		var u := -span / 2.0 + 0.1 + i * (span - 0.2) / posts
-		var at := Vector3(c.x + u, lo.y + 0.69 * size.y, c.z) if along_x else Vector3(c.x, lo.y + 0.69 * size.y, c.z + u)
-		_batch.box(Vector3(0.2, 0.38 * size.y, size.z) if along_x else Vector3(size.x, 0.38 * size.y, 0.2), at, "rust")
-	for t: float in [-0.32, 0.32]:
-		var at := Vector3(c.x + t * span, lo.y + 0.35, c.z) if along_x else Vector3(c.x, lo.y + 0.35, c.z + t * span)
-		_batch.box(Vector3(0.9, 0.7, size.z - 0.1) if along_x else Vector3(size.x - 0.1, 0.7, 0.9), at, "iron")
 
 
 ## Einschusslöcher auf der Außenseite eines Wandstücks: Garben kleiner Löcher und einzelne
