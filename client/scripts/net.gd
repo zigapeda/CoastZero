@@ -4,7 +4,7 @@ extends RefCounted
 
 const Seal := preload("res://scripts/seal.gd")
 const MAGIC := 0x5A43
-const VERSION := 19
+const VERSION := 20
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 

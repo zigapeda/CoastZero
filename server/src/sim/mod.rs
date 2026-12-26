@@ -2,9 +2,11 @@
 
 pub mod bots;
 pub mod combat;
+pub mod cover;
 pub mod gear;
 pub mod goals;
 pub mod round;
+pub mod routes;
 pub mod snapshot;
 pub mod tactics;
 pub mod vehicles;
@@ -390,6 +392,8 @@ pub struct World {
     raid_cd: f32,
     /// Nummer des zuletzt gebildeten Sturmtrupps.
     last_squad: u32,
+    /// Wege der Sturmtrupps, siehe `routes`.
+    pub plans: Vec<routes::Plan>,
     pub devices: Vec<gear::Device>,
     next_device: u8,
     /// Je Fenster von `Level::fallen` der Tick der letzten Änderung; 0, solange dort alles steht wie am Anfang.
@@ -424,6 +428,7 @@ impl World {
             reinforce_cd: [0.0; MAX_OBJECTIVES],
             raid_cd: 0.0,
             last_squad: 0,
+            plans: vec![],
             devices: vec![],
             next_device: 0,
             fallen_at: vec![],
@@ -600,7 +605,9 @@ impl World {
         if self.tick % TICK_RATE == 0 && self.round.playing() {
             self.sync_bots();
         }
+        self.nav.learn();
         self.step_orders();
+        self.step_plans();
         for i in 0..self.soldiers.len() {
             if self.soldiers[i].human.is_some() {
                 self.run_human(i);
