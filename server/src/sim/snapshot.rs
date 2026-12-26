@@ -10,6 +10,10 @@ pub const DEVICE_BYTES: usize = 8;
 const RESERVED_EVENTS: usize = 8;
 /// Änderungen gehen so viele Ticks in Folge mit, damit ein verlorenes Paket nicht auffällt.
 const URGENT_TICKS: u32 = 3;
+/// Kennzeichnet in der Art eines Geräts den Gegner.
+const FOE_BIT: u8 = 0x80;
+/// Platz für Einträge in einem Paket der Teilnehmerliste.
+const ROSTER_ROOM: usize = MAX_PACKET - 7;
 /// So viele Bäume beschreibt ein Snapshot; größere Wälder gehen reihum durch.
 const TREE_WINDOW: usize = 64;
 /// So lange nach einer Änderung kommen nur geänderte Fenster an die Reihe.
@@ -78,7 +82,7 @@ fn device_record(d: &gear::Device) -> Vec<u8> {
     let mut w = Writer(Vec::with_capacity(DEVICE_BYTES));
     w.u8(d.id);
     // Bit 7: Gerät der Bots
-    w.u8(d.kind | (d.team == TEAM_BOTS) as u8 * 0x80);
+    w.u8(d.kind | (d.team == TEAM_BOTS) as u8 * FOE_BIT);
     w.pos(d.pos);
     w.0
 }
@@ -137,24 +141,31 @@ impl World {
         let h = me.human.as_ref().unwrap();
         let mut w = Writer::packet(SNAPSHOT);
         let r = &self.round;
+        // Jeder bekommt die Lage aus Sicht seiner Seite: „eigene“ sind Team 1 oder Team 2.
+        let (team, foes) = (me.team, enemy_of(me.team));
+        let flipped = team == TEAM_BOTS;
         w.u32(self.tick);
         w.u16(r.id);
-        w.u8(r.phase as u8);
+        w.u8(match r.phase {
+            round::Phase::Won if flipped => round::Phase::Lost,
+            round::Phase::Lost if flipped => round::Phase::Won,
+            phase => phase,
+        } as u8);
         w.u8(r.section as u8);
         w.u8(if r.playing() { 0 } else { (30.0 - r.ended_t).max(0.0) as u8 });
         w.u16(r.time_left as u16);
-        // Nachschub der Menschen und der Bots; 0xFFFF = unbegrenzt
-        for supply in [r.supply(), r.bot_supply()] {
+        // Eigener Nachschub und der des Gegners; 0xFFFF = unbegrenzt
+        for supply in [r.supply_of(team), r.supply_of(foes)] {
             w.u16(supply.map_or(u16::MAX, |n| n.min(u16::MAX as u32 - 1) as u16));
         }
         for p in r.progress {
-            w.u8((p * 255.0) as u8);
+            w.u8((if flipped { 1.0 - p } else { p } * 255.0) as u8);
         }
-        w.u8(r.contested);
-        // Bit 0..4: Ziele der Menschen, Bit 6: Gegenrichtung, Bit 7: Verlängerung; danach die Ziele der Bots
+        w.u8(r.contested[team as usize]);
+        // Bit 0..4: eigene Ziele, Bit 6: Gegenrichtung, Bit 7: Verlängerung; danach die Ziele des Gegners
         let held = |team: u8| (0..r.stages).map(|k| (r.owns(team, k) as u8) << k).sum::<u8>();
-        w.u8(held(TEAM_PLAYERS) | (self.leg().reversed as u8) << 6 | (r.overtime as u8) << 7);
-        w.u8(held(TEAM_BOTS));
+        w.u8(held(team) | (self.leg().reversed as u8) << 6 | (r.overtime as u8) << 7);
+        w.u8(held(foes));
         w.u32(self.level.hash);
         // Nächste Runde: Bit 0 Gegenrichtung, darüber der Index in `MAPS`.
         let next = self.next_leg();
@@ -208,7 +219,7 @@ impl World {
             let rocket = s.bot.is_some() && s.class == Class::Engineer;
             w.u8(s.id);
             w.u8(s.alive as u8
-                | (s.bot.is_some() as u8) << 1
+                | ((s.team != team) as u8) << 1
                 | (s.class as u8) << 2
                 | ((s.fired_t < 0.15) as u8) << 4
                 | (alert as u8) << 5
@@ -222,8 +233,8 @@ impl World {
             }
             w.angle(s.yaw);
             w.tilt(s.pitch);
-            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm, Bit 6: liegt
-            w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3 | ((!s.alive && s.human.is_some() && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5 | (s.prone as u8) << 6);
+            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom eigenen Sensor erfasster Gegner, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm, Bit 6: liegt, Bit 7: Bot
+            w.u8(s.crouching as u8 | s.slot << 1 | ((s.spotted && s.team != team) as u8) << 3 | ((!s.alive && s.team == team && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5 | (s.prone as u8) << 6 | (s.bot.is_some() as u8) << 7);
         }
 
         let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;
@@ -268,7 +279,11 @@ impl World {
         for n in gadgets {
             let d = &self.devices[n];
             sent.devices[d.id as usize] = Some(self.tick);
-            w.0.extend(device_record(d));
+            let mut record = device_record(d);
+            if d.team != TEAM_NONE {
+                record[1] = record[1] & !FOE_BIT | (d.team != team) as u8 * FOE_BIT;
+            }
+            w.0.extend(record);
         }
 
         // Ereignisse füllen den Restplatz. Zielwechsel haben Vorrang vor Kampfeffekten.
@@ -290,7 +305,8 @@ impl World {
             w.u16(e.id);
             w.u8(e.kind);
             w.u8(e.a);
-            w.u8(e.b);
+            // Wer ein Ziel genommen hat, zählt ebenfalls aus Sicht des Empfängers: 0 eigene Seite, 1 Gegner.
+            w.u8(if e.kind == EV_CAPTURE { (e.b != team) as u8 } else { e.b });
             w.u8(e.value);
             w.pos(e.from);
             w.pos(e.to);
@@ -298,17 +314,31 @@ impl World {
         w.0
     }
 
-    pub fn roster(&self) -> Vec<u8> {
-        let mut w = Writer::packet(ROSTER);
-        let humans: Vec<&Soldier> = self.soldiers.iter().filter(|s| s.human.is_some()).collect();
-        w.u8(humans.len() as u8);
-        for s in humans {
+    /// Teilnehmerliste, auf so viele Pakete verteilt wie nötig: Nummer und Zahl der Pakete, dann die Einträge.
+    pub fn roster(&self) -> Vec<Vec<u8>> {
+        let mut parts: Vec<(u8, Vec<u8>)> = vec![(0, vec![])];
+        for s in self.soldiers.iter().filter(|s| s.human.is_some()) {
+            let mut w = Writer(vec![]);
             w.u8(s.id);
-            w.u8(s.class as u8);
+            w.u8(s.class as u8 | s.team << 7);
             w.u16(s.kills);
             w.u16(s.deaths);
             w.str(&s.name);
+            if parts.last().unwrap().1.len() + w.0.len() > ROSTER_ROOM {
+                parts.push((0, vec![]));
+            }
+            let part = parts.last_mut().unwrap();
+            part.0 += 1;
+            part.1.extend(w.0);
         }
-        w.0
+        let total = parts.len() as u8;
+        parts.into_iter().enumerate().map(|(n, (count, entries))| {
+            let mut w = Writer::packet(ROSTER);
+            w.u8(n as u8);
+            w.u8(total);
+            w.u8(count);
+            w.0.extend(entries);
+            w.0
+        }).collect()
     }
 }

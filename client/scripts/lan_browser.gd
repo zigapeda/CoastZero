@@ -86,9 +86,9 @@ func _process(_delta: float) -> void:
 			continue
 		var ip := _socket.get_packet_ip().trim_prefix("::ffff:")
 		var address := "%s:%d" % [ip, port]
-		var line := "%s   %s   %d/%d   %s" % [
+		var line := "%s   %s   %s   %s" % [
 			LevelData.TITLES.get(info.map, info.map),
-			LevelData.MODE_TITLES[info.mode], info.players, info.capacity, address]
+			LevelData.MODE_TITLES[info.mode], places(info), address]
 		if info.password:
 			line += "   (Passwort)"
 		changed = changed or _found.get(address, {}).get("line") != line
@@ -107,6 +107,13 @@ func _process(_delta: float) -> void:
 			if _socket.set_dest_address(ip, _port) == OK:
 				_socket.put_packet(Net.discovery_query(_nonce))
 		_next_query = now + QUERY_INTERVAL_MS
+
+
+## Menschen und Plätze; bei festen Seiten je Team.
+static func places(info: Dictionary) -> String:
+	if info.sides[1][1] == 0:
+		return "%d/%d" % [info.players, info.capacity]
+	return "Team 1: %d/%d, Team 2: %d/%d" % (info.sides[0] + info.sides[1])
 
 
 func _render() -> void:

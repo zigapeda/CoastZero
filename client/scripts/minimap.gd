@@ -128,15 +128,15 @@ func draw(c: Control, hud: Hud, mid: Vector2, delta: float) -> void:
 			c.draw_rect(Rect2(mid + p - Vector2(3, 3), Vector2(6, 6)), Color(0.85, 0.92, 0.8))
 	for id: int in s.entities:
 		var e: Dictionary = s.entities[id]
-		if id == game.my_id or (e.bot and not (e.alive and e.spotted)) or not (e.alive or e.down):
+		if id == game.my_id or (e.foe and not (e.alive and e.spotted)) or not (e.alive or e.down):
 			continue
 		var p: Vector2 = spot.call(e.pos)
-		if not e.bot and p.length() > RADIUS - 5.0:
+		if not e.foe and not e.bot and p.length() > RADIUS - 5.0:
 			p = p.normalized() * (RADIUS - 5.0)
 		elif p.length() > RADIUS - 4.0:
 			continue
 		c.draw_circle(mid + p, 5.0, Color(0, 0, 0, 0.7))
-		c.draw_circle(mid + p, 3.8, THEIRS if e.bot else OURS if e.alive else Color(1.0, 0.8, 0.3))
+		c.draw_circle(mid + p, 3.8, THEIRS if e.foe else OURS if e.alive else Color(1.0, 0.8, 0.3))
 	c.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -9), mid + Vector2(6, 7), mid + Vector2(0, 3), mid + Vector2(-6, 7)]), Color(1.0, 0.9, 0.3))
 	c.draw_arc(mid, RADIUS + 1.0, 0, TAU, 64, Color(0.85, 0.88, 0.9, 0.7), 2.0, true)
 	hud._text(c, mid + Vector2(0, -1).rotated(heading) * RADIUS + Vector2(0, 5), "N", 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)

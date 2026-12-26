@@ -45,7 +45,7 @@ func _join(nonce: int, password: String) -> Dictionary:
 	while seal != null and seal.key().is_empty():
 		await create_timer(0.05).timeout
 	for i in 30:
-		_guest.send_hello(nonce, 0, "Gast", seal, challenge)
+		_guest.send_hello(nonce, 0, 0, "Gast", seal, challenge)
 		await create_timer(0.1).timeout
 		for msg: Dictionary in _guest.receive():
 			if msg.get("nonce") != nonce:
@@ -104,12 +104,23 @@ func _run() -> void:
 	panel._change.pressed.emit()
 	_check(await _until(func() -> bool: return game.level.id == "silo" and game.level.reversed), "Map gewechselt")
 	panel._difficulty.item_selected.emit(2)
-	panel._bots.item_selected.emit(4)
+	panel._crew._choice.select(4)
+	panel._crew._choice.item_selected.emit(4)
 	_check(await _until(func() -> bool: return game.admin.difficulty == 2 and game.admin.bots_per_player == 5), "Bots eingestellt")
 	_check(game.latest.tickets == Net.UNLIMITED and game.latest.bot_tickets < Net.UNLIMITED, "als Verteidiger unbegrenzter Nachschub")
 	_check(panel._rules.values() == {"tickets": 44, "bot_tickets": 5, "attack": 12, "defend": 8, "battle": 15}, "Regeln vom Hoststart")
 	panel._rules._boxes.battle.value = 7
 	_check(await _until(func() -> bool: return game.admin.rules == [44, 5, 12, 8, 7]), "Regeln geändert")
+	panel._crew._choice.select(12)
+	panel._crew._choice.item_selected.emit(12)
+	panel._crew._boxes[0].value = 40
+	_check(panel._crew.sides() == [40, 24], "zusammen höchstens 64")
+	_check(await _until(func() -> bool: return game.admin.sides == [40, 24] and game.latest.entities.size() == 64), "feste Seiten: 64 Figuren")
+	_check(game.latest.entities.values().filter(func(e: Dictionary) -> bool: return e.foe).size() == 24, "24 Gegner")
+	await _shot("seiten")
+	panel._crew._choice.select(4)
+	panel._crew._choice.item_selected.emit(4)
+	_check(await _until(func() -> bool: return game.admin.sides == [0, 0] and game.latest.entities.values().all(func(e: Dictionary) -> bool: return e.foe == e.bot)), "zurück zum Koop")
 	panel._next.pressed.emit()
 	_check(await _until(func() -> bool: return game.level.id == "flusstal" and game.latest.time_left in [419, 420]), "nächste Map der Reihenfolge, mit neuer Zeit")
 	var before: int = game.latest.round

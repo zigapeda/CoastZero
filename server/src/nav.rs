@@ -206,7 +206,7 @@ impl Floors {
 /// Kommt das Fahrzeug je für Bots in Frage?
 fn for_bots(v: &crate::level::VehicleSpot) -> bool {
     use crate::sim::vehicles::{KIND_BOAT, KIND_CRUISER};
-    !matches!(v.kind, KIND_BOAT | KIND_CRUISER) && (v.defender || v.holder.is_some() || v.needs.is_some())
+    !matches!(v.kind, KIND_BOAT | KIND_CRUISER)
 }
 
 impl Nav {
@@ -249,7 +249,7 @@ impl Nav {
 
     /// Fahrwege der Bot-Panzer zu jedem Ziel, auch auf Maps mit Etagen immer am Boden im 2-m-Gitter.
     fn plan_drives(&mut self, l: &Level) {
-        if !l.vehicles.iter().any(|v| v.defender && v.kind == 1) {
+        if !l.vehicles.iter().any(|v| v.kind == 1) {
             return;
         }
         if self.heights.is_empty() {
@@ -262,7 +262,7 @@ impl Nav {
         }).collect();
         // Am Ziel endet der Weg auf Land, das die Panzer von ihrem Platz aus erreichen, nicht etwa im Rumpf eines Schiffs.
         let mut reach = vec![false; cells];
-        for v in l.vehicles.iter().filter(|v| v.defender && v.kind == 1) {
+        for v in l.vehicles.iter().filter(|v| v.kind == 1) {
             let from = self.field(&blocked, self.cell(v.x, v.z));
             from.iter().zip(&mut reach).for_each(|(d, r)| *r |= *d != UNREACHED);
         }

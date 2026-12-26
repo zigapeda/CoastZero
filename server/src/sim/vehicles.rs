@@ -592,14 +592,9 @@ impl World {
         }
     }
 
-    /// Hält Blau dieses Ziel?
-    pub fn blue_holds(&self, goal: usize) -> bool {
-        self.round.owner[goal] == TEAM_PLAYERS
-    }
-
-    /// Dürfen es die Bots von sich aus nehmen?
-    pub fn red_holds(&self, k: usize) -> bool {
-        self.home_side(k) == TEAM_BOTS
+    /// Dürfen Bots dieser Seite es von sich aus nehmen?
+    pub fn home_of(&self, team: u8, k: usize) -> bool {
+        self.home_side(k) == team
     }
 
     pub fn vehicle_team(&self, k: usize) -> Option<u8> {
@@ -702,10 +697,10 @@ impl World {
             return false;
         }
         let bot = s.bot.is_some();
-        if bot && v.kind == KIND_PLANE && v.home.needs.is_some() && !self.red_holds(k) {
-            return false; // Flugzeuge eines Stützpunkts fliegen Bots nur, solange Rot ihn hält
+        if bot && v.kind == KIND_PLANE && v.home.needs.is_some() && !self.home_of(s.team, k) {
+            return false; // Flugzeuge eines Stützpunkts fliegen Bots nur, solange ihre Seite ihn hält
         }
-        if !bot && v.home.needs.is_some_and(|goal| !self.blue_holds(goal)) {
+        if !bot && v.home.needs.is_some_and(|goal| !self.round.owns(s.team, goal)) {
             self.event(EV_MESSAGE, id, MSG_LOCKED, pos, pos);
             return false;
         }
@@ -1486,7 +1481,7 @@ impl World {
         let moved = (x - v.pos.x).hypot(z - v.pos.z) / DT;
         if let Some(i) = driver.filter(|_| moved > 3.0).and_then(|id| self.index_of(id)) {
             let (driver, team) = (self.soldiers[i].id, self.soldiers[i].team);
-            let dmg = if team == TEAM_BOTS { 200.0 * self.bot_vehicle_power() } else { 200.0 };
+            let dmg = 200.0 * self.vehicle_power(i);
             for i in 0..self.soldiers.len() {
                 let s = &self.soldiers[i];
                 if dmg > 0.0 && s.alive && s.team != team && s.vehicle.is_none() && s.pos.sub(pos).len_xz() < 2.8 && (s.pos.y - pos.y).abs() < 2.5 {
@@ -1642,8 +1637,10 @@ impl World {
     /// Nächster freier Bot, der die Flak bemannen kann.
     fn flak_gunner(&self, k: usize) -> Option<usize> {
         let p = self.vehicles[k].pos;
+        // Mit festen Seiten bemannt sie nur die Seite, der sie gehört.
+        let owner = self.cfg.sides.map(|_| self.home_side(k));
         self.soldiers.iter().enumerate()
-            .filter(|(_, s)| s.alive && s.bot.is_some() && s.vehicle.is_none() && (s.pos.y - p.y).abs() < 3.5)
+            .filter(|(_, s)| owner.is_none_or(|team| s.team == team) && s.alive && s.bot.is_some() && s.vehicle.is_none() && (s.pos.y - p.y).abs() < 3.5)
             .map(|(i, s)| (s.pos.sub(p).len_xz(), i))
             .filter(|(distance, _)| *distance < FLAK_CREW_REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i)
@@ -1666,11 +1663,12 @@ impl World {
         }
         let Some(gunner) = driver.or_else(|| self.flak_gunner(k)) else { return };
         let muzzle = v.pos.add(v3(0.0, muzzle_height(KIND_FLAK), 0.0));
+        let team = self.soldiers[gunner].team;
         let target = self
             .vehicles
             .iter()
             .enumerate()
-            .filter(|(i, a)| matches!(a.kind, KIND_PLANE | KIND_HELI) && a.alive && self.vehicle_team(*i) == Some(TEAM_PLAYERS))
+            .filter(|(i, a)| matches!(a.kind, KIND_PLANE | KIND_HELI) && a.alive && self.vehicle_team(*i) == Some(enemy_of(team)))
             .map(|(_, a)| a)
             .filter(|a| a.pos.y - self.level.height(a.pos.x, a.pos.z).max(0.0) > 3.0)
             .map(|a| (a.aim_point().sub(muzzle).len(), a.aim_point(), a.kind))
@@ -1705,7 +1703,7 @@ impl World {
         let damage = tactics::skill(self.cfg.difficulty).flak * if kind == KIND_HELI { 0.5 } else { 1.0 };
         let dir = dir_from(yaw + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD), pitch + self.rng.range(-FLAK_SPREAD, FLAK_SPREAD));
         // Die Granate zerlegt sich auf Höhe des Ziels, auch wenn sie danebengeht.
-        self.fire_as(Shot { shooter: gunner_id, team: TEAM_BOTS, origin: muzzle, dir, range: dist + 3.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: Damage::Flak }, SHOT_FLAK);
+        self.fire_as(Shot { shooter: gunner_id, team, origin: muzzle, dir, range: dist + 3.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: Damage::Flak }, SHOT_FLAK);
     }
 
     /// Rechtsklick im Flugzeug: Bombe unter dem Rumpf ausklinken, sie fliegt mit seiner Fahrt weiter.
@@ -1736,7 +1734,7 @@ impl World {
         let dir = dir_from(yaw + self.rng.range(-spread, spread), pitch + self.rng.range(-spread, spread));
         if let Some(i) = self.index_of(driver) {
             let team = self.soldiers[i].team;
-            let power = if team == TEAM_BOTS { self.bot_vehicle_power() } else { 1.0 };
+            let power = self.vehicle_power(i);
             self.fire(Shot { shooter: driver, team, origin, dir, range: 200.0, damage: MG_DAMAGE * power, rewind: 0.0, vehicle_damage: MG_DAMAGE * power * BULLET_BASE, kind: Damage::Bullet });
             self.soldiers[i].fired_t = 0.0;
         }
@@ -1766,7 +1764,7 @@ impl World {
         let range = if matches!(kind, KIND_CANNON | KIND_AA) { 310.0 } else { 200.0 };
         let Some(i) = self.index_of(driver) else { return };
         let team = self.soldiers[i].team;
-        let power = if team == TEAM_BOTS { self.bot_vehicle_power() } else { 1.0 };
+        let power = self.vehicle_power(i);
         let damage = s.damage * power;
         let (ammo, damage, vehicle_damage) = match kind {
             KIND_TANK | KIND_CANNON => (Damage::Shell, damage, damage * SHELL_BASE),
@@ -1793,8 +1791,9 @@ impl World {
         self.soldiers[i].fired_t = 0.0;
     }
 
-    fn bot_vehicle_power(&self) -> f32 {
-        tactics::skill(self.cfg.difficulty).vehicle
+    /// Anteil des vollen Schadens von Fahrzeugwaffen; Bots je nach Schwierigkeit weniger.
+    fn vehicle_power(&self, i: usize) -> f32 {
+        if self.soldiers[i].bot.is_some() { tactics::skill(self.cfg.difficulty).vehicle } else { 1.0 }
     }
 }
 

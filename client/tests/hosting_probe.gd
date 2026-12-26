@@ -56,7 +56,7 @@ func _run() -> void:
 	deadline = Time.get_ticks_msec() + 4000
 	var joined := false
 	while Time.get_ticks_msec() < deadline and not joined:
-		guest.send_hello(123, 0, "Gast")
+		guest.send_hello(123, 0, 0, "Gast")
 		await create_timer(0.1).timeout
 		for msg: Dictionary in guest.receive():
 			if msg.kind == Net.WELCOME and msg.nonce == 123:

@@ -5,10 +5,10 @@ signal changed
 
 ## Name, Standard wie im Server, Höchstwert, Beschriftung davor und dahinter, Erklärung.
 const FIELDS := [
-	["tickets", 30, 255, "Ihr:", "", "Euer Nachschub beim Angreifen: Jeder Wiedereinstieg kostet 1.\n+10 je weiterer Person, dazu mehr für jeden eroberten Abschnitt.\nVerteidiger und beide Seiten im Gefecht haben unbegrenzt Nachschub."],
-	["bot_tickets", 5, 50, "Bots:", "je Bot", "Nachschub der Bots, wenn sie angreifen: so oft kommt jeder im Schnitt zurück.\nDazu kommt mehr für jeden eroberten Abschnitt."],
-	["attack", 10, 240, "Angriff:", "min", "Zeit, um beim Angreifen alle Ziele zu nehmen; +40 % je Abschnitt"],
-	["defend", 8, 240, "Vert.:", "min", "So lange müsst ihr beim Verteidigen standhalten; +40 % je Abschnitt, den die Bots nehmen"],
+	["tickets", 30, 255, "Ihr:", "", "Euer Nachschub beim Angreifen: Jeder Wiedereinstieg kostet 1.\n+10 je weiterer Person, dazu mehr für jeden eroberten Abschnitt.\nVerteidiger und beide Seiten im Gefecht haben unbegrenzt Nachschub.\nBei festen Seiten zählt stattdessen der Wert je Kopf rechts daneben."],
+	["bot_tickets", 5, 50, "Bots:", "je Kopf", "Nachschub der Bots, wenn sie angreifen: so oft kommt jeder im Schnitt zurück.\nBei festen Seiten gilt das für die Angreifer, egal welche Seite und ob Mensch oder Bot.\nDazu kommt mehr für jeden eroberten Abschnitt."],
+	["attack", 10, 240, "Angriff:", "min", "So lange hat Team 1 beim Angreifen, um alle Ziele zu nehmen; +40 % je Abschnitt"],
+	["defend", 8, 240, "Vert.:", "min", "So lange muss Team 1 beim Verteidigen standhalten; +40 % je Abschnitt, den die Gegner nehmen"],
 	["battle", 15, 240, "Gefecht:", "min", "Danach gewinnt, wer mehr Ziele hält"],
 ]
 

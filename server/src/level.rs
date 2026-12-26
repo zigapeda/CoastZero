@@ -768,6 +768,8 @@ pub struct Level {
     pub objectives: Vec<Objective>,
     pub spawns: Vec<Spot>,
     pub bot_spawns: Vec<Spot>,
+    /// Nachschubplätze für Bots von Team 1: die der Gegenrichtung.
+    pub ally_spawns: Vec<Spot>,
     pub guards: Vec<Spot>,
     pub vehicles: Vec<VehicleSpot>,
     /// Hier beginnen im Gefecht die Bots: die Startseite gegenüber.
@@ -830,6 +832,7 @@ impl Level {
             objectives: vec![],
             spawns: vec![],
             bot_spawns: vec![],
+            ally_spawns: vec![],
             guards: vec![],
             vehicles: vec![],
             bot_base: vec![],
@@ -860,7 +863,7 @@ impl Level {
             let only = only.or(one_way.then_some(false));
             let other_side = only.is_some_and(|rev| rev != reversed);
             // Von der Gegenseite zählt der Start, im Gefecht und für angreifende Bots auch deren Gerät.
-            let shared = p[0] == "spawn" || matches!(p[0], "vehicle" | "reservevehicle") && l.mode != Mode::Attack;
+            let shared = one_way || matches!(p[0], "vehicle" | "reservevehicle") && l.mode != Mode::Attack;
             if other_side && !shared {
                 continue;
             }
@@ -938,7 +941,7 @@ impl Level {
                     let spot = Spot { stage: 0, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: num(4)?.to_radians(), second_base: p.len() > 5, lookout: false };
                     if other_side { l.bot_base.push(spot) } else { l.spawns.push(spot) }
                 }
-                "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: if p.len() > 4 { num(4)? } else { f32::NAN }, z: num(3)?, yaw: 0.0, second_base: false, lookout: false }),
+                "botspawn" => if other_side { &mut l.ally_spawns } else { &mut l.bot_spawns }.push(Spot { stage: num(1)? as usize, x: num(2)?, y: if p.len() > 4 { num(4)? } else { f32::NAN }, z: num(3)?, yaw: 0.0, second_base: false, lookout: false }),
                 "guard" => {
                     // Blickrichtung ist optional; ohne Angabe nach Süden.
                     let yaw = if p.len() > 4 { num(4)?.to_radians() } else { std::f32::consts::PI };
@@ -973,7 +976,7 @@ impl Level {
         if l.vehicles.iter().any(|v| v.needs.is_some_and(|k| k >= l.objectives.len())) {
             return Err("Fahrzeug hängt an einem unbekannten Ziel".into());
         }
-        if l.bot_spawns.iter().chain(&l.guards).any(|s| s.stage >= l.objectives.len()) {
+        if l.bot_spawns.iter().chain(&l.ally_spawns).chain(&l.guards).any(|s| s.stage >= l.objectives.len()) {
             return Err("botspawn oder guard hängt an einem unbekannten Ziel".into());
         }
         if l.mode != Mode::Battle && (l.sections.len() != l.objectives.len() || (0..l.section_count()).any(|n| !l.sections.contains(&n))) {
@@ -984,7 +987,9 @@ impl Level {
         }
         l.hand_out_vehicles();
         for stage in 0..l.objectives.len() {
-            if [&l.bot_spawns, &l.guards].iter().any(|list| !list.iter().any(|s| s.stage == stage)) {
+            // Im Gefecht kommen Bots von Team 1 an ihrer Basis und eigenen Zielen ins Spiel.
+            let needed = [&l.bot_spawns, &l.guards, &l.ally_spawns];
+            if needed.iter().take(if l.mode == Mode::Battle { 2 } else { 3 }).any(|list| !list.iter().any(|s| s.stage == stage)) {
                 return Err(format!("Ziel {stage}: botspawn oder guard fehlt"));
             }
         }
@@ -1047,9 +1052,19 @@ impl Level {
             return Err("zu viele Bäume und Wandstücke".into());
         }
         let on_floor = |s: &Spot| Spot { y: if s.y.is_nan() { l.height(s.x, s.z) } else { l.floor_at(s.x, s.z, s.y) }, ..*s };
-        let [spawns, bot_base, bot_spawns, guards] = [&l.spawns, &l.bot_base, &l.bot_spawns, &l.guards].map(|list| list.iter().map(on_floor).collect::<Vec<Spot>>());
-        (l.spawns, l.bot_base, l.bot_spawns, l.guards) = (spawns, bot_base, bot_spawns, guards);
+        let [spawns, bot_base, bot_spawns, ally_spawns, guards] = [&l.spawns, &l.bot_base, &l.bot_spawns, &l.ally_spawns, &l.guards].map(|list| list.iter().map(on_floor).collect::<Vec<Spot>>());
+        (l.spawns, l.bot_base, l.bot_spawns, l.ally_spawns, l.guards) = (spawns, bot_base, bot_spawns, ally_spawns, guards);
         Ok(l)
+    }
+
+    /// Startplätze einer Seite.
+    pub fn base(&self, team: u8) -> &[Spot] {
+        if team == crate::sim::TEAM_BOTS { &self.bot_base } else { &self.spawns }
+    }
+
+    /// Wo Bots einer Seite außerhalb des Gefechts nachrücken, je Ziel.
+    pub fn reinforcements(&self, team: u8) -> &[Spot] {
+        if team == crate::sim::TEAM_BOTS { &self.bot_spawns } else { &self.ally_spawns }
     }
 
     /// Zahl der Abschnitte; im Gefecht einer.

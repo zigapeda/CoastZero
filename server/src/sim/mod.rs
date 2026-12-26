@@ -23,12 +23,16 @@ use crate::rotation::{self, Leg, Stop};
 
 pub const TICK_RATE: u32 = 30;
 pub const DT: f32 = 1.0 / TICK_RATE as f32;
+/// Team 1 und Team 2. Im Koop sind das die Menschen und die Bots, mit festen Seitengrößen ist beides gemischt.
+/// `Level`, `Round::mode` und `Round::progress` beschreiben die Lage aus Sicht von Team 1.
 pub const TEAM_PLAYERS: u8 = 0;
 pub const TEAM_BOTS: u8 = 1;
 /// Keiner Seite: ein Flugzeug, dessen Stützpunkt gerade neutral ist. Beide Seiten können es beschädigen.
 pub const TEAM_NONE: u8 = 255;
 pub const MAX_HUMANS: usize = 16;
 pub const MAX_BOTS: usize = 48;
+/// So viele Figuren passen in einen Snapshot, Menschen und Bots zusammen.
+pub const MAX_SOLDIERS: usize = 64;
 /// Standardverhältnis, damit weitere Menschen die Runde nicht leichter machen.
 pub const BOTS_PER_PLAYER: usize = 3;
 /// Schwierigkeitsgrade: Attrappen bleiben auf ihren Posten, in der Übung spielt die volle KI ohne Schaden.
@@ -41,7 +45,17 @@ pub const EXTREME: u8 = 5;
 pub const MAX_DIFFICULTY: u8 = EXTREME;
 /// Gefallene Bots kommen frühestens danach zurück; so lange kann ein Bot-Sanitäter sie retten.
 pub const BOT_DOWN_SECS: f32 = 12.0;
-pub const FIRST_BOT_ID: u8 = 32;
+/// Menschen haben die Kennungen 1 bis `MAX_SOLDIERS`, dann kommen die Bots von Team 2 und die von Team 1.
+pub const FIRST_BOT_ID: u8 = 68;
+pub const FIRST_ALLY_ID: u8 = FIRST_BOT_ID + MAX_SOLDIERS as u8;
+
+pub fn enemy_of(team: u8) -> u8 {
+    if team == TEAM_BOTS { TEAM_PLAYERS } else { TEAM_BOTS }
+}
+
+pub fn first_bot(team: u8) -> u8 {
+    if team == TEAM_BOTS { FIRST_BOT_ID } else { FIRST_ALLY_ID }
+}
 /// Positionshistorie für die Lag-Kompensation.
 pub const HISTORY: usize = 16;
 pub const MAX_REWIND_TICKS: f32 = 8.0;
@@ -81,11 +95,14 @@ pub struct Config {
     /// So viele Bots je Mensch; None = feste Anzahl.
     pub bots_per_player: Option<usize>,
     pub max_players: usize,
+    /// Feste Kopfzahl von Team 1 und Team 2, zusammen höchstens `MAX_SOLDIERS`; Bots füllen auf, was Menschen frei
+    /// lassen, und Menschen dürfen auf beide Seiten. None = Koop: Menschen gegen Bots nach den drei Werten darüber.
+    pub sides: Option<[usize; 2]>,
     /// 0 = Bots richten keinen Schaden an, 1 = normal, 2 = schwer, 3 = extrem (siehe `tactics::skill`).
     pub difficulty: u8,
     /// Nachschub der Menschen, wenn sie angreifen; +10 je weiterer Person.
     pub tickets: u32,
-    /// Nachschub angreifender Bots, je Bot.
+    /// Nachschub angreifender Bots, je Bot; bei festen Seiten der Angreifer je Kopf.
     pub bot_tickets: u32,
     /// Rundenzeit in Sekunden für Angriff, Verteidigung und Gefecht (Index: `Mode`).
     pub time_s: [u32; 3],
@@ -102,6 +119,7 @@ impl Default for Config {
             bots: 18,
             bots_per_player: None,
             max_players: 8,
+            sides: None,
             difficulty: NORMAL,
             tickets: 30,
             bot_tickets: 5,
@@ -111,6 +129,12 @@ impl Default for Config {
             rotation: vec![Stop { map: 0, back: false, both: true }],
         }
     }
+}
+
+/// Mindestens einer je Seite, zusammen höchstens `MAX_SOLDIERS`.
+pub fn fit_sides([one, two]: [usize; 2]) -> [usize; 2] {
+    let one = one.clamp(1, MAX_SOLDIERS - 1);
+    [one, two.clamp(1, MAX_SOLDIERS - one)]
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -206,10 +230,8 @@ pub struct Soldier {
     pub recharge: [f32; 2],
     /// Restliche Kadenzzeit der weggesteckten Hauptwaffe.
     pub stowed_cd: f32,
-    /// Von einem Bewegungssensor erfasst.
+    /// Von einem Sensor der Gegner erfasst: Bots spüren ihn auf, Menschen sehen ihn markiert.
     pub spotted: bool,
-    /// Von einem Sensor der Bots erfasst.
-    pub exposed: bool,
     pub reload_t: f32,
     pub cooldown: f32,
     pub ability_cd: f32,
@@ -387,9 +409,9 @@ pub struct World {
     /// Neustart erst am Ende des Schritts: er baut die Soldatenliste um.
     restart_pending: bool,
     /// Wartezeit bis zum nächsten Bot-Nachschub je Ziel.
-    pub reinforce_cd: [f32; MAX_OBJECTIVES],
+    pub reinforce_cd: [[f32; MAX_OBJECTIVES]; 2],
     /// Wartezeit bis zum nächsten Sturmtrupp, siehe `goals`.
-    raid_cd: f32,
+    raid_cd: [f32; 2],
     /// Nummer des zuletzt gebildeten Sturmtrupps.
     last_squad: u32,
     /// Wege der Sturmtrupps, siehe `routes`.
@@ -404,6 +426,7 @@ impl World {
     pub fn new(mut cfg: Config) -> World {
         cfg.bots = cfg.bots.min(MAX_BOTS);
         cfg.max_players = cfg.max_players.clamp(1, MAX_HUMANS);
+        cfg.sides = cfg.sides.map(fit_sides);
         let legs = rotation::legs(&cfg.rotation);
         let level = Level::load(legs[0].map, legs[0].reversed);
         let nav = Nav::build(&level);
@@ -425,8 +448,8 @@ impl World {
             events: VecDeque::new(),
             next_event: 1,
             restart_pending: false,
-            reinforce_cd: [0.0; MAX_OBJECTIVES],
-            raid_cd: 0.0,
+            reinforce_cd: [[0.0; MAX_OBJECTIVES]; 2],
+            raid_cd: [0.0; 2],
             last_squad: 0,
             plans: vec![],
             devices: vec![],
@@ -483,6 +506,33 @@ impl World {
         self.soldiers.iter().filter(|s| s.human.is_some()).count()
     }
 
+    pub fn humans_in(&self, team: u8) -> usize {
+        self.soldiers.iter().filter(|s| s.human.is_some() && s.team == team).count()
+    }
+
+    /// So viele Menschen passen auf eine Seite.
+    pub fn capacity(&self, team: u8) -> usize {
+        match self.cfg.sides {
+            Some(sides) => sides[team as usize],
+            None if team == TEAM_PLAYERS => self.cfg.max_players,
+            None => 0,
+        }
+    }
+
+    /// Stellt feste Seiten ein (None = Koop). False, wenn schon mehr Menschen auf einer Seite sind.
+    /// Wechselt damit die Spielart, beginnt die Runde neu, sonst wachsen und schrumpfen die Seiten nach und nach.
+    pub fn set_sides(&mut self, sides: Option<[usize; 2]>) -> bool {
+        let before = std::mem::replace(&mut self.cfg.sides, sides.map(fit_sides));
+        if [TEAM_PLAYERS, TEAM_BOTS].iter().any(|t| self.humans_in(*t) > self.capacity(*t)) {
+            self.cfg.sides = before;
+            return false;
+        }
+        if before.is_some() != self.cfg.sides.is_some() {
+            self.restart_round();
+        }
+        true
+    }
+
     pub fn index_of(&self, id: u8) -> Option<usize> {
         self.soldiers.iter().position(|s| s.id == id)
     }
@@ -521,7 +571,6 @@ impl World {
             recharge: [0.0; 2],
             stowed_cd: 0.0,
             spotted: false,
-            exposed: false,
             reload_t: 0.0,
             cooldown: 0.0,
             ability_cd: 0.0,
@@ -537,18 +586,29 @@ impl World {
     }
 
     pub fn add_human(&mut self, name: &str, class: Class) -> Option<u8> {
-        if self.humans() >= self.cfg.max_players {
-            return None;
-        }
-        if self.humans() == 0 {
+        self.add_human_to(name, class, TEAM_PLAYERS)
+    }
+
+    /// Nimmt einen Menschen auf der gewünschten Seite auf; ist sie voll, auf der anderen.
+    pub fn add_human_to(&mut self, name: &str, class: Class, wanted: u8) -> Option<u8> {
+        let wanted = if wanted == TEAM_BOTS { TEAM_BOTS } else { TEAM_PLAYERS };
+        let team = [wanted, enemy_of(wanted)].into_iter().find(|t| self.humans_in(*t) < self.capacity(*t))?;
+        let first = self.humans() == 0;
+        if first {
             self.restart_round();
         }
-        let id = (1..=MAX_HUMANS as u8).find(|i| self.index_of(*i).is_none())?;
-        let mut s = Self::blank_soldier(id, TEAM_PLAYERS, class, name.chars().filter(|c| !c.is_control()).take(16).collect());
+        let id = (1..=MAX_SOLDIERS as u8).find(|i| self.index_of(*i).is_none())?;
+        let mut s = Self::blank_soldier(id, team, class, name.chars().filter(|c| !c.is_control()).take(16).collect());
         s.human = Some(Human { wanted_class: class as u8, ..Human::default() });
         self.soldiers.push(s);
         let idx = self.soldiers.len() - 1;
         self.spawn_human(idx);
+        if self.cfg.sides.is_some() {
+            if first {
+                self.spawn_all_bots(); // gleich ohne den Bot, dessen Platz er einnimmt
+            }
+            self.make_room(team);
+        }
         let n = self.humans() as u32;
         self.round.peak_humans = self.round.peak_humans.max(n);
         Some(id)
@@ -599,7 +659,11 @@ impl World {
             s.step_supply();
         }
 
-        for cd in &mut self.reinforce_cd {
+        // Ohne Menschen ruht das Gefecht der Bots, statt einen leeren Server zu beschäftigen.
+        if self.cfg.sides.is_some() && self.humans() == 0 {
+            return;
+        }
+        for cd in self.reinforce_cd.iter_mut().flatten() {
             *cd -= DT;
         }
         if self.tick % TICK_RATE == 0 && self.round.playing() {
@@ -688,7 +752,7 @@ impl World {
         s.yaw = wrap_angle(cmd.yaw);
         s.pitch = cmd.pitch.clamp(-1.5, 1.5);
         s.buttons = cmd.buttons;
-        if !s.alive && edge(5) && self.round.tickets_left() > 0 {
+        if !s.alive && edge(5) && self.round.tickets_left(s.team) > 0 {
             s.down_t = 0.0;
         }
         if !s.alive || !self.round.playing() {
@@ -746,8 +810,9 @@ impl World {
         }
         let (id, pos) = (s.id, s.pos);
         // Wer schon wartet, braucht seinen Nachschub selbst: Freiwillig geht nur, wer danach auch zurückkann.
-        let waiting = self.soldiers.iter().filter(|s| s.human.is_some() && !s.alive).count() as u32;
-        if self.round.tickets_left() <= waiting {
+        let team = s.team;
+        let waiting = self.soldiers.iter().filter(|s| s.team == team && s.human.is_some() && !s.alive).count() as u32;
+        if self.round.tickets_left(team) <= waiting {
             self.event(EV_MESSAGE, id, MSG_NO_TICKETS, pos, pos);
             return false;
         }
@@ -768,7 +833,7 @@ impl World {
         let mut aboard: Vec<Spot> = spots.iter().filter_map(|s| self.ship_spot(*s)).collect();
         if aboard.is_empty() {
             // Alle gewählten Schiffe sind versenkt: an einen Platz der Basis, der nicht an Deck liegt.
-            aboard = self.level.spawns.iter().copied().filter(|p| !self.on_ship(*p)).collect();
+            aboard = self.level.base(self.soldiers[i].team).iter().copied().filter(|p| !self.on_ship(*p)).collect();
         }
         let spots = if aboard.is_empty() { spots } else { aboard };
         let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];

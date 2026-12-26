@@ -87,7 +87,7 @@ fn play(w: &mut World, i: usize, n: usize, mind: &mut Mind, rng: &mut Rng) {
         mind.wait = tick + (rng.unit() * 90.0) as u32;
         // Am vordersten eigenen Ziel wieder einsteigen, sonst an der Basis.
         let held = (0..w.round.stages).rev().find(|k| w.round.owns(TEAM_PLAYERS, *k));
-        mind.cmd.spawn = held.map_or(1, |k| w.goal_spawn(k));
+        mind.cmd.spawn = held.map_or(1, |k| w.goal_spawn_of(TEAM_PLAYERS, k));
         if tick % 90 == 0 {
             mind.cmd.confirm = mind.cmd.confirm.wrapping_add(1);
         }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|verwaltung|all]
+# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|seiten|verwaltung|all]
 #         sowie [hafen|oelfeld|polar|staudamm|dschungel], jeweils auch mit angehängtem "back"
 #            Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
@@ -34,7 +34,7 @@ godot() {
 
 client() { # logname, szenario, klasse, name
 	godot -- --connect="127.0.0.1:$PORT" \
-		--autopilot="$2" --class="$3" --name="$4" --report="$OUT/$1.txt" >"$OUT/$1.log" 2>&1
+		--autopilot="$2" --class="$3" --name="$4" --side="${SIDE:-1}" --report="$OUT/$1.txt" >"$OUT/$1.log" 2>&1
 }
 
 pair() { # prefix, szenario_a, klasse_a, szenario_b, klasse_b
@@ -154,6 +154,15 @@ run() {
 		start_server sitz --map flusstal --bots 8 --difficulty 0
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=seat >"$OUT/sitz.log" 2>&1 || status=1
 		stop_server; show "$OUT/sitz.log" ;;
+	seiten)
+		# Feste Seiten mit einem Menschen je Team, Angriff wie Gefecht in beiden Richtungen.
+		for map in coast coast:back silo:back flusstal flusstal:back; do
+			start_server seiten --map "$map" --sides 8:8 --difficulty 1
+			SIDE=1 client seiten-a seiten_1 rifle Anna & a=$!
+			SIDE=2 client seiten-b seiten_2 medic Ben & b=$!
+			wait $a || status=1; wait $b || status=1
+			stop_server; echo "$map"; show "$OUT/seiten-a.log" "$OUT/seiten-b.log"
+		done ;;
 	verwaltung)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		# Startet seine Server selbst, wie der Host im Startmenü (UDP 47800).
@@ -188,7 +197,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run verwaltung ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run seiten; run verwaltung ;;
 *) for name in "$@"; do run "$name"; done ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

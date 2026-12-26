@@ -151,7 +151,13 @@ var _admin_t := 0.0
 var snapshots: Array[Dictionary] = []
 var latest: Dictionary = {}
 var me: Dictionary = {}
+## Alle Menschen beider Seiten; lange Listen kommen in mehreren Teilen.
 var roster: Dictionary = {}
+var _roster_parts := {}
+## Eigene Seite: 0 = Team 1, 1 = Team 2
+var team := 0
+## Gewünschte Seite; ohne Platz dort wird es die andere.
+var wanted_side := 0
 var render_tick := 0.0
 
 var yaw := 0.0
@@ -276,7 +282,7 @@ func _ready() -> void:
 
 ## Der Server bestimmt Map und Richtung; der Client erkennt die Map am Hash.
 func _load_level(wanted: int, from_back: bool) -> bool:
-	var loaded := LevelData.load_by_hash(wanted, from_back)
+	var loaded := LevelData.load_by_hash(wanted, from_back, team)
 	if loaded == null:
 		return false
 	level = loaded
@@ -346,7 +352,7 @@ func playing() -> bool:
 ## Map und Startseite der nächsten Runde; auf derselben Map als Seitenwechsel.
 func next_round_text() -> String:
 	var id: String = LevelData.TITLES.keys()[clampi(latest.next_map, 0, LevelData.TITLES.size() - 1)]
-	var text := "%s · %s" % [LevelData.TITLES[id], LevelData.side_title(id, latest.next_reversed)]
+	var text := "%s · %s" % [LevelData.TITLES[id], LevelData.side_title(id, latest.next_reversed != (team == 1))]
 	if id == level.id and latest.next_reversed != level.reversed:
 		return "Seitenwechsel – " + text
 	return text
@@ -370,7 +376,7 @@ func vehicle_livery(id: int) -> String:
 	var bound: int = home.holder if home.holder >= 0 else home.needs
 	if bound >= 0:
 		return ["enemy", "neutral", "ally"][goal_owner(bound) + 1]
-	if home.bot:
+	if home.foe:
 		return "enemy"
 	return "ally"
 
@@ -498,7 +504,7 @@ func _receive(delta: float) -> void:
 			_hello_t = 0.0
 		if _hello_t <= 0.0:
 			_hello_t = 0.5
-			net.send_hello(_nonce, wanted_class, player_name, join_seal, _challenge)
+			net.send_hello(_nonce, wanted_class, wanted_side, player_name, join_seal, _challenge)
 		if _silence > 6.0:
 			_leave("Keine Antwort von %s:%d – läuft der Server, stimmt die IP, blockt die Firewall?" % [host, port])
 			return
@@ -510,6 +516,7 @@ func _receive(delta: float) -> void:
 						net.send_bye(msg.session)
 						_leave("Das Spiel wurde aktualisiert – bitte ganz schließen und neu starten.")
 						return
+					team = msg.team
 					if not _load_level(msg.level_hash, msg.reversed):
 						# Abmelden, damit der Platz auf dem Server sofort frei wird.
 						net.send_bye(msg.session)
@@ -518,6 +525,8 @@ func _receive(delta: float) -> void:
 					connected = true
 					session = msg.session
 					my_id = msg.player
+					if team != wanted_side:
+						feed.append({"text": "In Team %d ist kein Platz – du spielst in Team %d" % [wanted_side + 1, team + 1], "at": Time.get_ticks_msec()})
 					_silence = 0.0
 					if join_seal != null and not _challenge.is_empty():
 						join_seal.settle(seal_address)
@@ -550,7 +559,7 @@ func _receive(delta: float) -> void:
 						admin_seal.settle(seal_address)
 					admin_answered.emit(action, msg.result)
 			Net.ROSTER:
-				roster = msg.players
+				_take_roster(msg)
 			Net.SNAPSHOT:
 				if connected:
 					_on_snapshot(msg)
@@ -563,6 +572,38 @@ func _receive(delta: float) -> void:
 		net.send_admin.callv([session, _nonce, _challenge, admin_seal.key()] + _admin_queue[0])
 	if connected and _silence > 5.0:
 		_leave("Verbindung zum Server verloren.")
+
+
+func _take_roster(msg: Dictionary) -> void:
+	_roster_parts[msg.part] = msg.players
+	roster = {}
+	for part: int in _roster_parts.keys():
+		if part < msg.parts:
+			roster.merge(_roster_parts[part], true)
+		else:
+			_roster_parts.erase(part)
+
+
+## Menschen der eigenen Seite.
+func mates() -> Dictionary:
+	var out := {}
+	for id: int in roster:
+		if roster[id].team == team:
+			out[id] = roster[id]
+	return out
+
+
+## Menschen der anderen Seite.
+func rivals() -> Dictionary:
+	var out := roster.duplicate()
+	for id: int in mates():
+		out.erase(id)
+	return out
+
+
+## Lässt sich dieser Verbündete noch wiederbeleben? Ohne Nachschub gilt das für Menschen bis zum Schluss.
+func revivable(e: Dictionary) -> bool:
+	return not e.foe and not e.alive and (e.down or not e.bot and latest.tickets == 0)
 
 
 func admin_login(password: String, keep: bool) -> void:
@@ -1302,10 +1343,10 @@ func _update_soldiers(delta: float) -> void:
 		var kind: int = newer.vehicles[b.vehicle].type if ride != null else -1
 		var armed: bool = not gunner and not swims and not (ride != null and b.seat in [0, gunner_seat(kind)])
 		var rec: Dictionary = _soldiers.get(id, {})
-		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed:
+		if rec.is_empty() or rec.cls != b.cls or rec.foe != b.foe or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.soldier(b.bot, b.cls, b.rocket, b.slot, armed)
+			var node := Models.soldier(b.foe, b.cls, b.rocket, b.slot, armed)
 			add_child(node)
 			var mark := Label3D.new()
 			mark.text = "!"
@@ -1326,7 +1367,7 @@ func _update_soldiers(delta: float) -> void:
 			spot.modulate = Color(1.0, 0.3, 0.2)
 			spot.position = Vector3(0, 1.2, 0)
 			node.add_child(spot)
-			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "armed": armed, "last": b.pos}
+			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "foe": b.foe, "rocket": b.rocket, "armed": armed, "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
@@ -1334,7 +1375,7 @@ func _update_soldiers(delta: float) -> void:
 		var shown: bool = ride != null or gunner or not b.seated
 		if id == my_id:  # Sich selbst sieht man, sobald die Kamera außerhalb der Figur steht.
 			shown = not me.alive or me.in_vehicle and (ride != null or gunner) and not rides_ego() and not inside_view()
-		node.visible = shown and not (_map_open and b.bot and not b.spotted)
+		node.visible = shown and not (_map_open and b.foe and not b.spotted)
 		node.position = pos + Vector3(0, view.swell(pos) if swims else 0.0, 0)
 		var heading := lerp_angle(a.yaw, b.yaw, t)
 		node.rotation = Vector3(0, heading, 0)
@@ -1370,7 +1411,7 @@ func _update_soldiers(delta: float) -> void:
 		if node.visible:
 			var mode := Models.SoldierRig.Mode.LEDGE if ride != null and on_ledge(kind, b.seat) else Models.SoldierRig.Mode.SIT if ride != null and b.crouching else Models.SoldierRig.Mode.SWIM if swims else (Models.SoldierRig.Mode.CHUTE if b.chute and b.alive else Models.SoldierRig.Mode.PRONE if lies else Models.SoldierRig.Mode.FOOT)
 			body.animate(delta, node.basis.inverse() * moved, b.crouching and b.alive, mode)
-		_show_chute(id, b.chute and not b.seated, b.bot, pos, node.rotation.y)
+		_show_chute(id, b.chute and not b.seated, b.foe, pos, node.rotation.y)
 	for id: int in _soldiers.keys():
 		if not newer.entities.has(id):
 			_soldiers[id].node.queue_free()
@@ -1445,7 +1486,7 @@ func soldier_position(id: int) -> Vector3:
 
 
 func enemy_vehicle(v: Dictionary) -> bool:
-	return v.driver != 0 and latest.entities.get(v.driver, {}).get("bot", false)
+	return v.driver != 0 and latest.entities.get(v.driver, {}).get("foe", false)
 
 
 func _update_vehicles(delta: float) -> void:
@@ -1676,7 +1717,7 @@ func _update_devices(_delta: float) -> void:
 		if rec.is_empty() or rec.type != b.type:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.device(b.type, b.bot)
+			var node := Models.device(b.type, b.foe)
 			add_child(node)
 			node.position = b.pos
 			rec = {"node": node, "type": b.type, "shift": Vector3.ZERO, "size": 1.0}
@@ -1773,7 +1814,7 @@ func _find_aim_range() -> float:
 	var ray := aim_ray()
 	var targets: Array = []
 	for e: Dictionary in latest.entities.values():
-		if e.bot and e.alive and not e.seated:
+		if e.foe and e.alive and not e.seated:
 			targets.append([e.pos + Vector3(0, 0.9, 0), 1.3])
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
@@ -2067,11 +2108,18 @@ func _on_event(e: Dictionary) -> void:
 				show_banner(["", "Zu tief zum Aussteigen – näher ans Ufer", "Kein Nachschub mehr", "Alle Plätze belegt", "Noch gesperrt – erst das zugehörige Ziel erobern"][clampi(e.b, 0, 4)])
 
 
+## Nummern der Bots von Team 2 und Team 1, wie im Server.
+const FIRST_BOT_ID := 68
+const FIRST_ALLY_ID := 132
+
+
 func display_name(id: int) -> String:
 	if roster.has(id):
 		return roster[id].name
-	if id >= 32:
-		return "Garde %d" % (id - 31)
+	if id >= FIRST_ALLY_ID:
+		return "Miliz %d" % (id - FIRST_ALLY_ID + 1)
+	if id >= FIRST_BOT_ID:
+		return "Garde %d" % (id - FIRST_BOT_ID + 1)
 	return "Spieler %d" % id
 
 
@@ -2218,7 +2266,7 @@ func vehicle_in_reach() -> int:
 	var nearest := INF
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
-		if not v.alive or latest.entities.get(v.driver, {}).get("bot", false):
+		if not v.alive or latest.entities.get(v.driver, {}).get("foe", false):
 			continue
 		var d := reach_from(v, _pred)
 		if d <= 2.2 and d < nearest and absf(v.pos.y - me.pos.y) < (1.5 if v.type == MG else 3.5):

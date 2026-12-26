@@ -4,6 +4,7 @@ use crate::proto::MAX_PACKET;
 
 mod goals;
 mod modes;
+mod sides;
 
 fn world(cfg: Config) -> World {
     World::new(cfg)
@@ -292,7 +293,7 @@ fn a_counterattack_takes_back_an_objective_of_the_running_section() {
         let (x, z) = s.bot.as_ref().unwrap().post;
         s.pos = v3(x, w.level.height(x, z), z);
     }
-    assert!(w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(1)));
+    assert!(w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == w.goal_spawn_of(TEAM_PLAYERS, 1)));
     p.run(&mut w, 30 * 7);
     assert_eq!(w.round.progress[1], 1.0, "kurze Sicherungszeit nach der Einnahme");
     let mut announced = false;
@@ -304,7 +305,7 @@ fn a_counterattack_takes_back_an_objective_of_the_running_section() {
         }
     }
     assert!(announced && w.round.owns(TEAM_BOTS, 1), "Bots müssen den leeren Bunker zurückerobern");
-    assert!(w.round.is_open(1) && !w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(1)));
+    assert!(w.round.is_open(1) && !w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == w.goal_spawn_of(TEAM_PLAYERS, 1)));
     assert!(w.round.owns(TEAM_PLAYERS, 0) && w.round.progress[0] == 1.0, "der Strandkopf ist endgültig gefallen");
 }
 
@@ -320,7 +321,7 @@ fn an_even_defense_pauses_a_counterattack() {
     w.round.progress[1] = 0.6;
     w.step_round();
     assert_eq!(w.round.progress[1], 0.6);
-    assert_ne!(w.round.contested & 2, 0);
+    assert_ne!(w.round.contested[0] & 2, 0);
 }
 
 #[test]
@@ -456,7 +457,7 @@ fn bots_on_the_objective_contest_it() {
     let o = w.level.objectives[0].clone();
     add_bot_at(&mut w, o.x - 3.0, o.z);
     p.run(&mut w, 10);
-    assert_eq!(w.round.contested, 1);
+    assert_eq!(w.round.contested[0], 1);
     assert_eq!(w.round.progress[0], 0.0);
 }
 
@@ -487,7 +488,7 @@ fn a_new_class_works_anywhere_but_forces_a_respawn() {
     p.run(&mut w, 30 * 5);
     assert!(!p.me(&w).alive, "die Wartezeit gilt");
     p.run(&mut w, 40);
-    assert!(p.me(&w).alive && p.me(&w).class == Class::Sniper && w.round.tickets_left() == 4);
+    assert!(p.me(&w).alive && p.me(&w).class == Class::Sniper && w.round.tickets_left(TEAM_PLAYERS) == 4);
     // Wiederbelebt mit anderer Wunschklasse: weiterspielen, die Klasse gilt erst beim nächsten Einstieg.
     let i = p.i(&w);
     w.kill(i, 0);
@@ -540,7 +541,7 @@ fn only_as_many_players_change_class_as_can_come_back() {
         p.send(&mut w);
         q.run(&mut w, 1);
     }
-    w.round.used_tickets += w.round.tickets_left() - 1;
+    w.round.used_tickets += w.round.tickets_left(TEAM_PLAYERS) - 1;
     p.cmd.class = Class::Medic as u8;
     p.run(&mut w, 2);
     q.cmd.class = Class::Medic as u8;
@@ -593,14 +594,14 @@ fn respawn_uses_a_shared_ticket() {
     p.run(&mut w, 30 * 9);
     assert!(!p.me(&w).alive && p.me(&w).respawn_t == 0.0);
     // Ein nicht erobertes Ziel ist kein Einstiegspunkt.
-    p.cmd.spawn = w.goal_spawn(0);
+    p.cmd.spawn = w.goal_spawn_of(TEAM_PLAYERS, 0);
     p.run(&mut w, 5);
     assert!(!p.me(&w).alive);
-    assert_eq!(w.round.tickets_left(), 5);
+    assert_eq!(w.round.tickets_left(TEAM_PLAYERS), 5);
     p.cmd.spawn = SPAWN_BASE;
     p.run(&mut w, 2);
     assert!(p.me(&w).alive);
-    assert_eq!(w.round.tickets_left(), 4);
+    assert_eq!(w.round.tickets_left(TEAM_PLAYERS), 4);
 }
 
 #[test]
@@ -695,7 +696,7 @@ fn coast_attackers_start_on_both_ships_and_can_choose_one() {
         }
     }
     let back = world(Config { rotation: on("coast", true), ..quiet() });
-    assert_eq!(back.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>(), [1, 2, 3, 4], "eine Basis an Land und die drei eigenen Ziele");
+    assert_eq!(back.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>(), [1, 2, 3, 4], "eine Basis an Land und die drei eigenen Ziele");
 }
 
 #[test]
@@ -730,7 +731,7 @@ fn ordered_mode_offers_the_base_and_captured_objectives() {
     for map in MAPS.iter().map(|m| m.id) {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, false), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-        let ids = |w: &World| w.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>();
+        let ids = |w: &World| w.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>();
         let bases = match map {
             "coast" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
             "insel" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
@@ -741,7 +742,7 @@ fn ordered_mode_offers_the_base_and_captured_objectives() {
         stand_on_objective(&mut w, &mut p, 0);
         p.run(&mut w, 40);
         let goal = bases.last().unwrap() + 1;
-        assert_eq!(goal, w.goal_spawn(0));
+        assert_eq!(goal, w.goal_spawn_of(TEAM_PLAYERS, 0));
         assert_eq!(ids(&w), [bases, vec![goal]].concat());
         for (choice, near_base) in [(SPAWN_BASE, true), (goal, false)] {
             let i = p.i(&w);
@@ -1350,7 +1351,7 @@ fn snapshot_fits_one_datagram_when_full() {
         assert!(s.len() <= MAX_PACKET, "{}", s.len());
         assert!(s.len() > 1200, "Ereignisse füllen den Rest");
     }
-    assert!(w.roster().len() <= MAX_PACKET);
+    assert!(w.roster().iter().all(|part| part.len() <= MAX_PACKET));
 }
 
 #[test]
@@ -1587,13 +1588,13 @@ fn every_map_can_be_won_and_every_objective_adds_a_spawn() {
         // Die Insel bietet vorwärts Träger und Kreuzer an.
         let bases = if (map, back) == ("insel", false) || (map, back) == ("coast", false) { 2 } else { 1 };
         if w.round.mode == Mode::Defend {
-            assert_eq!(w.rally_groups().len(), n + 1, "{map}: Verteidiger haben alle Ziele");
+            assert_eq!(w.rally_groups(TEAM_PLAYERS).len(), n + 1, "{map}: Verteidiger haben alle Ziele");
             continue;
         }
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by_key(|k| w.level.section_of(*k));
         for (done, k) in order.into_iter().enumerate() {
-            assert_eq!((w.round.count(TEAM_PLAYERS), w.rally_groups().len()), (done, done + bases), "{map}");
+            assert_eq!((w.round.count(TEAM_PLAYERS), w.rally_groups(TEAM_PLAYERS).len()), (done, done + bases), "{map}");
             stand_on_objective(&mut w, &mut p, k);
             p.run(&mut w, 40);
         }
@@ -2452,7 +2453,7 @@ fn in_battle_players_respawn_where_they_choose() {
     };
     stand_on_objective(&mut w, &mut p, 3);
     p.run(&mut w, 40);
-    for (die_at, choice, expect) in [((w.level.objectives[4].x, w.level.objectives[4].z), SPAWN_BASE, None), ((base.x, base.z), w.goal_spawn(3), Some(3))] {
+    for (die_at, choice, expect) in [((w.level.objectives[4].x, w.level.objectives[4].z), SPAWN_BASE, None), ((base.x, base.z), w.goal_spawn_of(TEAM_PLAYERS, 3), Some(3))] {
         p.place(&mut w, die_at.0, die_at.1);
         let i = p.i(&w);
         w.kill(i, 0);
@@ -3464,8 +3465,8 @@ fn a_bot_sniper_secures_its_post_and_its_sensor_calls_the_others() {
     let at = w.soldiers[bot].pos;
     p.place(&mut w, at.x + 6.0, at.z);
     w.step();
-    assert!(p.me(&w).exposed && !p.me(&w).spotted);
-    assert!(!w.soldiers[bot].spotted && !w.soldiers[bot].exposed);
+    assert!(p.me(&w).spotted);
+    assert!(!w.soldiers[bot].spotted);
 }
 
 #[test]
@@ -3767,7 +3768,7 @@ fn island_planes_take_off_from_the_airfield_the_hangar_and_the_carrier() {
     assert_eq!(planes.len(), 8);
     let strip: Vec<usize> = planes.iter().copied().filter(|k| w.vehicles[*k].home.needs == Some(4)).collect();
     assert_eq!(strip.len(), 2, "zwei Jäger auf der Graspiste, an Ziel E gebunden");
-    assert!(strip.iter().all(|k| w.red_holds(*k)), "zu Beginn hält Rot E und damit die Jäger");
+    assert!(strip.iter().all(|k| w.home_of(TEAM_BOTS, *k)), "zu Beginn hält Rot E und damit die Jäger");
     let on_deck = planes.iter().filter(|k| w.vehicles[**k].home.needs.is_none()).count();
     assert_eq!(on_deck, 2, "zwei Jäger auf dem Träger, sofort startklar");
     for k in planes {
@@ -4067,7 +4068,7 @@ fn island_attackers_start_on_the_carrier_or_a_cruiser() {
     let mut w = world(Config { capture_secs: 1.0, rotation: on("insel", false), ..quiet() });
     let carrier = *w.level.decks.iter().find(|d| d.hull && d.bow == 0.0).expect("Die Insel hat einen Träger");
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    assert_eq!(w.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>(), vec![SPAWN_BASE, SPAWN_SECOND_BASE]);
+    assert_eq!(w.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>(), vec![SPAWN_BASE, SPAWN_SECOND_BASE]);
     assert!(p.me(&w).pos.y == 2.8, "Start an Deck: {:?}", p.me(&w).pos);
     for (choice, on_carrier) in [(SPAWN_BASE, true), (SPAWN_SECOND_BASE, false)] {
         let i = p.i(&w);
@@ -4182,7 +4183,7 @@ fn a_bot_pilot_takes_off_and_bombs_the_attackers_ships() {
         for _ in 0..30 * 4 {
             w.step(); // letzte Bombe fallen lassen
         }
-        let hit = w.vehicles.iter().zip(&before).enumerate().any(|(n, (v, hp))| !w.red_holds(n) && (v.hp < *hp || !v.alive));
+        let hit = w.vehicles.iter().zip(&before).enumerate().any(|(n, (v, hp))| !w.home_of(TEAM_BOTS, n) && (v.hp < *hp || !v.alive));
         assert!(hit, "roter Jäger {k}: keine Bombe hat ein Fahrzeug der Spieler getroffen");
     }
 }
@@ -4250,7 +4251,7 @@ fn the_grass_strip_fighters_change_hands_with_objective_e() {
     assert!(!w.board_vehicle(p.i(&w), plane), "solange Rot E hält, ist der Jäger gesperrt");
     // Neutral: gehört keinem Bot mehr.
     (w.round.owner[4], w.round.progress[4]) = (TEAM_NONE, 0.7);
-    assert!(!w.red_holds(plane));
+    assert!(!w.home_of(TEAM_BOTS, plane));
     assert!(!w.board_vehicle(bot, plane), "neutral steigt kein Bot ein");
     assert_eq!(w.vehicle_side(plane), TEAM_NONE, "neutral gehört der Jäger keiner Seite");
     assert!(!w.board_vehicle(p.i(&w), plane), "neutral steigt auch kein Spieler ein");
@@ -4462,9 +4463,9 @@ fn the_island_works_backwards() {
     let planes: Vec<usize> = (0..w.vehicles.len()).filter(|k| w.vehicles[*k].kind == vehicles::KIND_PLANE).collect();
     println!("Start {me:?}, Ziele {:?}", w.level.objectives.iter().map(|o| (o.x, o.z)).collect::<Vec<_>>());
     for k in &planes {
-        println!("Flugzeug {:?} Ziel {:?} rot {}", (w.vehicles[*k].home.x, w.vehicles[*k].home.z), w.vehicles[*k].home.needs, w.red_holds(*k));
+        println!("Flugzeug {:?} Ziel {:?} rot {}", (w.vehicles[*k].home.x, w.vehicles[*k].home.z), w.vehicles[*k].home.needs, w.home_of(TEAM_BOTS, *k));
     }
-    assert!(planes.iter().any(|k| w.red_holds(*k)), "auch rückwärts hat Rot Jäger");
+    assert!(planes.iter().any(|k| w.home_of(TEAM_BOTS, *k)), "auch rückwärts hat Rot Jäger");
     for _ in 0..30 * 60 {
         w.step();
     }

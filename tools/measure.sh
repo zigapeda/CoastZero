@@ -7,11 +7,13 @@ SECS="${1:-60}"
 PORT="${PORT:-47921}"
 OUT=build/measure
 mkdir -p "$OUT"
-for combo in "2 18" "8 32" "16 48"; do
-	set -- $combo
+# Clients und Bots im Koop oder Clients und feste Seiten
+for combo in ${COMBOS:-2,18 8,32 16,48 2,32:32 64,32:32}; do
+	set -- $(echo "$combo" | tr , " ")
 	clients=$1; bots=$2
-	server/target/release/coastzero-server --bind 127.0.0.1 --port "$PORT" --bots "$bots" --max-players 16 \
-		--tickets 100000 --time-limit 3600 --stats 10 >"$OUT/server-$clients-$bots.log" 2>&1 &
+	case "$bots" in *:*) crew="--sides $bots" ;; *) crew="--bots $bots --max-players 16" ;; esac
+	server/target/release/coastzero-server --bind 127.0.0.1 --port "$PORT" $crew \
+		--tickets 255 --time-attack 60 --stats 10 >"$OUT/server-$clients-$bots.log" 2>&1 &
 	pid=$!
 	sleep 0.5
 	server/target/release/coastzero-loadclient 127.0.0.1:"$PORT" "$clients" "$SECS" >"$OUT/load-$clients-$bots.log" 2>&1 &

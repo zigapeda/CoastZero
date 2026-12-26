@@ -6,6 +6,7 @@ signal closed
 
 const KeepBox := preload("res://scripts/keep_box.gd")
 const HostMenu := preload("res://scripts/host_menu.gd")
+const Crew := preload("res://scripts/crew.gd")
 const Rules := preload("res://scripts/rules.gd")
 const DONE := {
 	Net.ADMIN_LOGIN: "Angemeldet.",
@@ -17,6 +18,7 @@ const DONE := {
 	Net.ADMIN_RESTART: "Runde neu gestartet.",
 	Net.ADMIN_DIFFICULTY: "Schwierigkeit geändert.",
 	Net.ADMIN_BOTS: "Zahl der Bots geändert.",
+	Net.ADMIN_SIDES: "Größe der Seiten geändert.",
 	Net.ADMIN_RULES: "Gilt ab der nächsten Runde.",
 }
 
@@ -34,7 +36,9 @@ var _change := Button.new()
 var _next := Button.new()
 var _restart := Button.new()
 var _difficulty := OptionButton.new()
-var _bots := OptionButton.new()
+var _crew := Crew.new()
+## Verzögert wie die Regeln.
+var _crew_t := 0.0
 var _rules := Rules.new()
 ## Verzögert, damit nicht jeder Klick auf den Pfeil einen Befehl schickt.
 var _rules_t := 0.0
@@ -94,7 +98,7 @@ func _build_controls() -> void:
 	_controls.add_child(choice)
 	for title: String in LevelData.TITLES.values():
 		_map.add_item(title)
-	_start.tooltip_text = "Hier starten die Menschen"
+	_start.tooltip_text = "Hier startet Team 1; im Koop sind das alle Menschen"
 	for option: OptionButton in [_map, _start]:
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.add_child(option)
@@ -112,11 +116,10 @@ func _build_controls() -> void:
 	for level: String in HostMenu.DIFFICULTIES:
 		_difficulty.add_item(level)
 	_difficulty.item_selected.connect(func(index: int) -> void: game.admin_command(Net.ADMIN_DIFFICULTY, PackedByteArray([index])))
-	for n in range(1, HostMenu.MAX_BOTS_PER_PLAYER + 1):
-		_bots.add_item("%d %s je Spieler" % [n, "Bot" if n == 1 else "Bots"])
-	_bots.tooltip_text = "Überzählige Bots verschwinden erst, wenn sie gefallen sind"
-	_bots.item_selected.connect(func(index: int) -> void: game.admin_command(Net.ADMIN_BOTS, PackedByteArray([index + 1])))
-	for option: OptionButton in [_difficulty, _bots]:
+	_crew.tooltip_text = "Überzählige Bots verschwinden erst, wenn sie gefallen sind.\nDer Wechsel zwischen Koop und festen Seiten beginnt die Runde neu."
+	_crew.changed.connect(func(_bots: int, _sides: Array) -> void: _crew_t = 0.6)
+	_difficulty.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	for option: Control in [_difficulty, _crew]:
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bots.add_child(option)
 
@@ -167,6 +170,7 @@ func _on_answer(action: int, result: int) -> void:
 			_status.text = "Bitte zuerst anmelden."
 		_:
 			_status.text = "Nicht möglich: Der Spieler ist weg oder teilt deine Adresse." if action in [Net.ADMIN_KICK, Net.ADMIN_BAN] \
+					else "Nicht möglich: Auf einer Seite spielen schon mehr Menschen." if action in [Net.ADMIN_BOTS, Net.ADMIN_SIDES] \
 					else "Der Server hat das abgelehnt."
 
 
@@ -184,6 +188,14 @@ func _process(delta: float) -> void:
 		_rules_t -= delta
 		if _rules_t <= 0.0:
 			game.admin_command(Net.ADMIN_RULES, PackedByteArray(_rules.values().values()))
+	if _crew_t > 0.0:
+		_crew_t -= delta
+		if _crew_t <= 0.0:
+			var sides := _crew.sides()
+			if sides.is_empty():
+				game.admin_command(Net.ADMIN_BOTS, PackedByteArray([_crew.settings().bots_per_player]))
+			else:
+				game.admin_command(Net.ADMIN_SIDES, PackedByteArray(sides))
 	if not visible:
 		return
 	var admin: bool = game.admin.get("admin", false)
@@ -200,20 +212,14 @@ func _process(delta: float) -> void:
 			_rules.take(game.admin.rules)
 		if not _difficulty.get_popup().visible and _difficulty.selected != game.admin.difficulty:
 			_difficulty.select(game.admin.difficulty)
-		var wanted: int = game.admin.bots_per_player - 1
-		if not _bots.get_popup().visible:
-			if wanted >= 0 and wanted < _bots.item_count:
-				if _bots.selected != wanted:
-					_bots.select(wanted)
-			else:
-				_bots.select(-1)
-				_bots.text = "Feste Zahl Bots" if wanted < 0 else "%d Bots je Spieler" % (wanted + 1)
+		if _crew_t <= 0.0 and not _crew.editing():
+			_crew.take(game.admin.bots_per_player, [] if game.admin.sides[0] == 0 else game.admin.sides)
 
 
 func _list_players() -> void:
 	var names := {}
 	for id: int in game.roster:
-		names[id] = game.roster[id].name
+		names[id] = game.roster[id].name + ("" if game.rivals().is_empty() else " · Team %d" % (game.roster[id].team + 1))
 	if names == _listed:
 		return
 	_listed = names

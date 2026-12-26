@@ -16,6 +16,7 @@ var _menu: CanvasLayer
 var _ip: LineEdit
 var _name: LineEdit
 var _class: OptionButton
+var _side := OptionButton.new()
 var _sensitivity: HSlider
 var _message: Label
 var _music: Music
@@ -110,7 +111,7 @@ func _build_menu() -> void:
 	_outline(title, 10)
 	header.add_child(title)
 	var sub := Label.new()
-	sub.text = "LAN-Koop: gemeinsam von der Küste zur Höhenbatterie"
+	sub.text = "LAN-Gefechte: gemeinsam gegen Bots oder in zwei Teams"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(sub, 6)
 	header.add_child(sub)
@@ -125,6 +126,12 @@ func _build_menu() -> void:
 		_class.add_item(entry)
 	_class.select(config.get_value("player", "class", 0))
 	column.add_child(_class)
+
+	column.add_child(_label("Seite"))
+	for entry: String in ["Team 1 – im Koop alle Menschen", "Team 2 – nur bei Servern mit festen Seiten"]:
+		_side.add_item(entry)
+	_side.tooltip_text = "Bei festen Seiten füllen Bots beide Teams auf. Ist auf der gewählten Seite kein Platz, spielst du auf der anderen."
+	column.add_child(_side)
 
 	column.add_child(_label("Mausempfindlichkeit"))
 	_sensitivity = HSlider.new()
@@ -246,6 +253,8 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 		saved.set_value("host", "rotation", rotation)
 		for key: String in settings:
 			saved.set_value("host", "level" if key == "difficulty" else key, settings[key])
+		if not settings.has("sides") and saved.has_section_key("host", "sides"):
+			saved.erase_section_key("host", "sides")
 		saved.save(SETTINGS)
 		host.set_busy(true)
 		await _start_host(rotation, settings, password)
@@ -374,6 +383,7 @@ func _connect_to(address: String, remember_address := true) -> void:
 	_game.player_name = _options.get("name", _name.text)
 	var classes := {"rifle": 0, "sniper": 1, "medic": 2, "engineer": 3}
 	_game.wanted_class = classes.get(_options.get("class", ""), _class.selected)
+	_game.wanted_side = int(_options.side == "2") if _options.has("side") else _side.selected
 	_game.sensitivity = _sensitivity.value
 	if scripted:
 		_game.autopilot = Autopilot.new()

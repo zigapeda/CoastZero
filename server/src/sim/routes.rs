@@ -37,6 +37,7 @@ pub enum Style {
 }
 
 pub struct Plan {
+    pub team: u8,
     pub squad: u32,
     pub goal: usize,
     pub style: Style,
@@ -91,7 +92,7 @@ impl World {
         let Some(plan) = self.plan_of(squad[0]).filter(|p| p.style == Style::Ambush) else { return false };
         let brains = || squad.iter().filter_map(|i| self.soldiers[*i].bot.as_ref());
         let others = self.soldiers.iter().any(|s| {
-            s.alive && s.bot.as_ref().is_some_and(|b| b.goal == Goal::Capture(k) && b.storm && b.squad != plan.squad)
+            s.alive && s.team == plan.team && s.bot.as_ref().is_some_and(|b| b.goal == Goal::Capture(k) && b.storm && b.squad != plan.squad)
         });
         !others && brains().all(|b| b.startled <= 0.0 && b.wait_t < AMBUSH_WAIT)
     }
@@ -104,13 +105,14 @@ impl World {
         if squad.iter().any(near) {
             return;
         }
-        let used = |style: Style| self.plans.iter().filter(|p| p.goal == k && p.style == style).count() as f32;
+        let team = self.soldiers[squad[0]].team;
+        let used = |style: Style| self.plans.iter().filter(|p| p.team == team && p.goal == k && p.style == style).count() as f32;
         // Was gegen dieses Ziel schon läuft, wird unwahrscheinlicher: So kommen die Trupps aus mehreren Richtungen.
         let odds = [(Style::Front, 0.34), (Style::Flank, 0.24), (Style::Rear, 0.24), (Style::Ambush, 0.18)]
             .map(|(style, share)| (style, share / (1.0 + 2.0 * used(style))));
         let mut pick = self.rng.unit() * odds.iter().map(|o| o.1).sum::<f32>();
         let style = odds.iter().find(|o| { pick -= o.1; pick <= 0.0 }).map_or(Style::Front, |o| o.0);
-        self.plans.push(Plan { squad: id, goal: k, style, gate, entry: None, route: None, way: vec![], stale: true, checked: 0.0, limit: 60.0 });
+        self.plans.push(Plan { team, squad: id, goal: k, style, gate, entry: None, route: None, way: vec![], stale: true, checked: 0.0, limit: 60.0 });
     }
 
     fn followers(&self, p: &Plan) -> Vec<usize> {
@@ -125,10 +127,10 @@ impl World {
         let mut plans = std::mem::take(&mut self.plans);
         if self.tick % (TICK_RATE / 2) == 0 {
             plans.retain(|p| !self.followers(p).is_empty());
-            let crowds = self.crowds(None);
+            let crowds = [TEAM_PLAYERS, TEAM_BOTS].map(|team| self.crowds(team, None));
             for p in &mut plans {
                 p.checked -= 0.5;
-                if !p.stale && p.checked <= 0.0 && self.jammed(p, &crowds) {
+                if !p.stale && p.checked <= 0.0 && self.jammed(p, &crowds[p.team as usize]) {
                     p.stale = true;
                 }
             }
@@ -142,9 +144,9 @@ impl World {
         self.plans = plans;
     }
 
-    /// Volle Stellen: Bots, um die herum genug andere stehen. Die eigenen Leute zählen nicht mit.
-    fn crowds(&self, squad: Option<u32>) -> Vec<V3> {
-        let on_foot: Vec<V3> = self.soldiers.iter().filter(|s| s.alive && s.vehicle.is_none())
+    /// Volle Stellen: Bots, um die herum genug andere derselben Seite stehen. Die eigenen Leute zählen nicht mit.
+    fn crowds(&self, team: u8, squad: Option<u32>) -> Vec<V3> {
+        let on_foot: Vec<V3> = self.soldiers.iter().filter(|s| s.team == team && s.alive && s.vehicle.is_none())
             .filter(|s| s.bot.as_ref().is_some_and(|b| squad.is_none_or(|n| b.squad != n))).map(|s| s.pos).collect();
         on_foot.iter().copied().filter(|a| on_foot.iter().filter(|b| b.sub(*a).len() < CROWD_RADIUS).count() >= CROWD).collect()
     }
@@ -176,7 +178,7 @@ impl World {
             let d = self.nav.place(n).sub(centre);
             d.x.atan2(d.z)
         };
-        let crowds = self.crowds(Some(p.squad));
+        let crowds = self.crowds(p.team, Some(p.squad));
         if p.entry.is_none() {
             let expected = bearing(front);
             let fits = |n: usize| {
@@ -217,7 +219,7 @@ impl World {
             }
         }
         // Andere Trupps nehmen möglichst andere Wege, außer dort, wo alle herkommen.
-        for n in others.iter().filter(|q| q.route.is_some()).flat_map(|q| &q.way) {
+        for n in others.iter().filter(|q| q.team == p.team && q.route.is_some()).flat_map(|q| &q.way) {
             let at = self.nav.place(*n);
             if at.sub(from).len() > 15.0 {
                 for m in self.nav.around(at, 2.1) {
@@ -361,7 +363,7 @@ mod tests {
     fn plan(w: &World, style: Style) -> Plan {
         let b = w.soldiers[0].bot.as_ref().unwrap();
         let Goal::Capture(goal) = b.goal else { unreachable!() };
-        Plan { squad: b.squad, goal, style, gate: b.spot.0, entry: None, route: None, way: vec![], stale: true, checked: 0.0, limit: 60.0 }
+        Plan { team: TEAM_BOTS, squad: b.squad, goal, style, gate: b.spot.0, entry: None, route: None, way: vec![], stale: true, checked: 0.0, limit: 60.0 }
     }
 
     #[test]
@@ -402,7 +404,7 @@ mod tests {
                 assert!(w.solve(&mut p, &[]), "ein Weg bleibt immer");
                 if avoided {
                     detours += (through(&w, &p) == 0) as u32;
-                    assert_eq!(w.jammed(&free, &w.crowds(None)), w.nav.place(free.way[0]).sub(jam).len() < LOOK_AHEAD - 4.0, "unterwegs bemerkt");
+                    assert_eq!(w.jammed(&free, &w.crowds(TEAM_BOTS, None)), w.nav.place(free.way[0]).sub(jam).len() < LOOK_AHEAD - 4.0, "unterwegs bemerkt");
                 } else {
                     assert_eq!(p.way, free.way, "fünf Bots stören noch nicht");
                 }

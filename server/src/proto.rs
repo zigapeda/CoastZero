@@ -6,7 +6,7 @@ use crate::math::V3;
 use crate::sim::Cmd;
 
 pub const MAGIC: u16 = 0x5A43; // "CZ"
-pub const VERSION: u8 = 20;
+pub const VERSION: u8 = 21;
 /// Obergrenze je Datagramm, damit nichts fragmentiert.
 pub const MAX_PACKET: usize = 1400;
 
@@ -51,6 +51,8 @@ pub const ADMIN_DIFFICULTY: u8 = 8;
 pub const ADMIN_BOTS: u8 = 9;
 /// Nachschub der Menschen und je Bot, Minuten für Angriff, Verteidigung und Gefecht (je u8); gilt ab der nächsten Runde.
 pub const ADMIN_RULES: u8 = 10;
+/// Feste Größe von Team 1 und Team 2 (je u8, zusammen höchstens 64); `ADMIN_BOTS` führt zurück zum Koop.
+pub const ADMIN_SIDES: u8 = 11;
 
 pub const ADMIN_OK: u8 = 0;
 pub const ADMIN_WRONG_PASSWORD: u8 = 1;
@@ -169,10 +171,11 @@ impl<'a> Reader<'a> {
 }
 
 /// `proof` erst, wenn der Server mit CHALLENGE nach dem Passwort gefragt hat.
-pub fn hello(nonce: u32, class: u8, name: &str, proof: Option<(Challenge, Id, Proof)>) -> Vec<u8> {
+pub fn hello(nonce: u32, class: u8, side: u8, name: &str, proof: Option<(Challenge, Id, Proof)>) -> Vec<u8> {
     let mut w = Writer::packet(HELLO);
     w.u32(nonce);
     w.u8(class);
+    w.u8(side);
     w.str(name);
     if let Some((challenge, id, proof)) = proof {
         w.0.extend_from_slice(&challenge);
@@ -239,7 +242,7 @@ mod tests {
 
     #[test]
     fn truncated_packets_are_rejected() {
-        let p = hello(1, 0, "Test", None);
+        let p = hello(1, 0, 0, "Test", None);
         for n in 0..4 {
             assert!(Reader::new(&p[..n]).header().is_none());
         }

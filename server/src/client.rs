@@ -190,10 +190,12 @@ pub struct AdminState {
     /// Bots je Mensch, 0 = feste Zahl
     pub bots_per_player: u8,
     pub bans: u8,
+    /// Größe von Team 1 und Team 2, 0 = Koop
+    pub sides: [u8; 2],
 }
 
 fn parse_admin(r: &mut Reader) -> Option<AdminState> {
-    Some(AdminState { ack: r.u32()?, result: r.u8()?, admin: r.u8()? != 0, difficulty: r.u8()?, bots_per_player: r.u8()?, bans: r.u8()? })
+    Some(AdminState { ack: r.u32()?, result: r.u8()?, admin: r.u8()? != 0, difficulty: r.u8()?, bots_per_player: r.u8()?, bans: r.u8()?, sides: { r.bytes::<5>()?; [r.u8()?, r.u8()?] } })
 }
 
 pub struct Client {
@@ -204,6 +206,8 @@ pub struct Client {
     admin_seal: Proof,
     pub session: u32,
     pub player: u8,
+    /// 0 = Team 1, 1 = Team 2
+    pub team: u8,
     pub level_hash: u32,
     pub admin_available: bool,
     pub admin: AdminState,
@@ -224,6 +228,11 @@ impl Client {
 
     /// `base`: Grundschlüssel des Serverpassworts
     pub fn connect_with(server: SocketAddr, name: &str, class: Class, base: Option<&Proof>) -> io::Result<Client> {
+        Self::connect_to(server, name, class, 0, base)
+    }
+
+    /// `side`: gewünschte Seite, 0 = Team 1, 1 = Team 2
+    pub fn connect_to(server: SocketAddr, name: &str, class: Class, side: u8, base: Option<&Proof>) -> io::Result<Client> {
         let socket = UdpSocket::bind(if server.ip().is_loopback() { "127.0.0.1:0" } else { "0.0.0.0:0" })?;
         socket.connect(server)?;
         socket.set_read_timeout(Some(Duration::from_millis(200)))?;
@@ -233,7 +242,7 @@ impl Client {
         let mut proof = None;
         let id = auth::challenge();
         while started.elapsed() < Duration::from_secs(5) {
-            socket.send(&hello(nonce, class as u8, name, proof))?;
+            socket.send(&hello(nonce, class as u8, side, name, proof))?;
             let Ok(n) = socket.recv(&mut buf) else { continue };
             let mut r = Reader::new(&buf[..n]);
             let Some((kind, _)) = r.header() else { continue };
@@ -249,7 +258,7 @@ impl Client {
             }
             if kind == WELCOME && r.u32() == Some(nonce) {
                 let (Some(session), Some(player), Some(level_hash)) = (r.u32(), r.u8(), r.u32()) else { continue };
-                let (_, _, Some(flags), Some(challenge)) = (r.u8(), r.u8(), r.u8(), r.bytes()) else { continue };
+                let (_, _, Some(flags), Some(team), Some(challenge)) = (r.u8(), r.u8(), r.u8(), r.u8(), r.bytes()) else { continue };
                 socket.set_nonblocking(true)?;
                 return Ok(Client {
                     socket,
@@ -259,6 +268,7 @@ impl Client {
                     admin_seal: Proof::default(),
                     session,
                     player,
+                    team,
                     level_hash,
                     admin_available: flags & 1 != 0,
                     admin: AdminState::default(),

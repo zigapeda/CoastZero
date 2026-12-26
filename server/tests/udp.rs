@@ -273,12 +273,12 @@ fn a_recorded_join_cannot_be_replayed() {
         }
     };
     let owner = open();
-    let asked = ask(&owner, &hello(7, 0, "A", None));
+    let asked = ask(&owner, &hello(7, 0, 0, "A", None));
     assert_eq!(asked[3], CHALLENGE);
     let challenge = asked[8..24].try_into().unwrap();
     let id = [5; 16];
     let seal = auth::seal(&key("geheim").unwrap(), auth::JOIN, &id);
-    let recorded = hello(7, 0, "A", Some((challenge, id, auth::proof(&seal, 7, &challenge, &[]))));
+    let recorded = hello(7, 0, 0, "A", Some((challenge, id, auth::proof(&seal, 7, &challenge, &[]))));
     assert!(!recorded.windows(6).any(|w| w == b"geheim"));
 
     assert_eq!(ask(&open(), &recorded)[3], CHALLENGE, "von einer anderen Adresse");
@@ -304,7 +304,7 @@ fn a_banned_address_stays_out_until_it_is_unbanned() {
     guest_socket.connect(("::1", port)).unwrap();
     guest_socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let join = |nonce: u32| {
-        guest_socket.send(&hello(nonce, 0, "Gast", None)).unwrap();
+        guest_socket.send(&hello(nonce, 0, 0, "Gast", None)).unwrap();
         let mut buf = [0u8; 2048];
         loop {
             let n = guest_socket.recv(&mut buf).unwrap();
@@ -321,4 +321,18 @@ fn a_banned_address_stays_out_until_it_is_unbanned() {
     assert_eq!((join(2)[3], join(2)[8]), (REJECT, REJECT_BANNED));
     assert_eq!(command(&mut c, 3, |c| c.admin(3, ADMIN_UNBAN_ALL, &[])), ADMIN_OK);
     assert_eq!(join(3)[3], WELCOME);
+}
+
+#[test]
+fn humans_play_on_both_sides() {
+    let server = start(Config { sides: Some([2, 3]), difficulty: DUMMY, ..Config::default() }, NetSim::default());
+    let join = |name: &str, side: u8| Client::connect_to(server.addr, name, Class::Rifle, side, None).unwrap();
+    // Team 1 hat zwei Plätze; wer danach kommt, landet in Team 2.
+    let mut all = vec![join("A", 0), join("B", 1), join("C", 0), join("D", 0)];
+    assert_eq!(all.iter().map(|c| c.team).collect::<Vec<_>>(), [0, 1, 0, 1]);
+    assert!(drive(&mut all, 3.0, |c| c.iter().all(|c| c.last.entities.len() >= 5)));
+    let foe = |c: &Client, id: u8| c.last.entities.iter().find(|e| e.id == id).unwrap().flags & 2 != 0;
+    let ids: Vec<u8> = all.iter().map(|c| c.player).collect();
+    assert_eq!(ids.iter().map(|id| foe(&all[0], *id)).collect::<Vec<_>>(), [false, true, false, true]);
+    assert_eq!(ids.iter().map(|id| foe(&all[1], *id)).collect::<Vec<_>>(), [true, false, true, false]);
 }

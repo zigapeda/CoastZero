@@ -9,7 +9,7 @@ use crate::level::MAPS;
 use crate::math::Rng;
 use crate::proto::*;
 use crate::rotation::Leg;
-use crate::sim::{Class, Config, World, DT, MAX_BOTS, MAX_DIFFICULTY, TICK_RATE};
+use crate::sim::{Class, Config, World, DT, MAX_BOTS, MAX_DIFFICULTY, MAX_SOLDIERS, TEAM_BOTS, TEAM_PLAYERS, TICK_RATE};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// So lange bleibt eine Adresse nach einem falschen Passwort ungehört, damit niemand Passwörter durchprobiert.
@@ -207,8 +207,11 @@ impl Server {
                 let Some(nonce) = r.u32() else { return };
                 let mut reply = Writer::packet(SERVER_INFO);
                 reply.u32(nonce);
-                reply.u8(self.sessions.len() as u8);
-                reply.u8(self.world.cfg.max_players as u8);
+                // Je Seite die Menschen und wie viele Platz haben; im Koop hat Team 2 keinen.
+                for team in [TEAM_PLAYERS, TEAM_BOTS] {
+                    reply.u8(self.world.humans_in(team) as u8);
+                    reply.u8(self.world.capacity(team) as u8);
+                }
                 reply.u8(self.world.round.mode as u8 | u8::from(self.access.join.is_some()) << 2);
                 reply.str(self.world.leg().id());
                 if reply.0.len() <= DISCOVER_BYTES {
@@ -216,7 +219,7 @@ impl Server {
                 }
             }
             HELLO => {
-                let (Some(nonce), Some(class), Some(name)) = (r.u32(), r.u8(), r.str()) else { return };
+                let (Some(nonce), Some(class), Some(side), Some(name)) = (r.u32(), r.u8(), r.u8(), r.str()) else { return };
                 if let Some(s) = self.sessions.iter().find(|s| s.addr == addr) {
                     if s.nonce == nonce {
                         let (token, player) = (s.token, s.player);
@@ -240,13 +243,13 @@ impl Server {
                     self.drop_player(old, "ersetzt");
                 }
                 let name = if name.trim().is_empty() { "Rekrut".to_string() } else { name };
-                let Some(player) = self.world.add_human(&name, Class::from_u8(class)) else {
+                let Some(player) = self.world.add_human_to(&name, Class::from_u8(class), side) else {
                     self.reject(addr, nonce, REJECT_FULL);
                     return;
                 };
                 let token = (self.rng.next_u64() >> 16) as u32 | 1;
                 self.sessions.push(Session { token, nonce, addr, player, seen: Instant::now(), admin: None, challenge: auth::challenge(), admin_ack: (0, ADMIN_OK) });
-                self.log(&format!("+ Spieler {player} '{name}' von {addr} ({} verbunden)", self.sessions.len()));
+                self.log(&format!("+ Spieler {player} '{name}' von {addr}, Team {} ({} verbunden)", self.team_of(player) + 1, self.sessions.len()));
                 self.welcome(addr, nonce, token, player);
             }
             INPUT => {
@@ -400,10 +403,16 @@ impl Server {
                 self.world.cfg.difficulty = v;
                 format!("stellt die Schwierigkeit auf {v}")
             }),
-            ADMIN_BOTS => r.u8().filter(|v| (1..=MAX_BOTS as u8).contains(v)).map(|v| {
+            ADMIN_BOTS => r.u8().filter(|v| (1..=MAX_BOTS as u8).contains(v)).filter(|_| self.world.set_sides(None)).map(|v| {
                 (self.world.cfg.bots_per_player, self.world.cfg.bots) = (Some(v as usize), MAX_BOTS);
                 format!("stellt {v} Bots je Spieler ein")
             }),
+            ADMIN_SIDES => match (r.u8(), r.u8()) {
+                (Some(one), Some(two)) if one > 0 && two > 0 && one as usize + two as usize <= MAX_SOLDIERS && self.world.set_sides(Some([one as usize, two as usize])) => {
+                    Some(format!("stellt die Seiten auf {one} gegen {two}"))
+                }
+                _ => None,
+            },
             ADMIN_RULES => match [(); 5].map(|_| r.u8()) {
                 [Some(tickets), Some(bot_tickets), Some(attack), Some(defend), Some(battle)] if [attack, defend, battle].iter().all(|m| *m > 0) => {
                     let cfg = &mut self.world.cfg;
@@ -461,15 +470,20 @@ impl Server {
         let cfg = &self.world.cfg;
         let byte = |n: u32| n.min(255) as u8;
         let [attack, defend, battle] = cfg.time_s.map(|s| byte(s.div_ceil(60)));
+        let sides = cfg.sides.unwrap_or_default();
         let settings = if s.admin.is_some() {
-            [cfg.difficulty, cfg.bots_per_player.unwrap_or(0) as u8, self.banned.len().min(255) as u8, byte(cfg.tickets), byte(cfg.bot_tickets), attack, defend, battle]
+            [cfg.difficulty, cfg.bots_per_player.unwrap_or(0) as u8, self.banned.len().min(255) as u8, byte(cfg.tickets), byte(cfg.bot_tickets), attack, defend, battle, sides[0] as u8, sides[1] as u8]
         } else {
-            [0; 8]
+            [0; 10]
         };
         for v in settings {
             w.u8(v);
         }
         self.send(addr, &w.0);
+    }
+
+    fn team_of(&self, player: u8) -> u8 {
+        self.world.index_of(player).map_or(TEAM_PLAYERS, |i| self.world.soldiers[i].team)
     }
 
     fn drop_player(&mut self, player: u8, why: &str) {
@@ -487,6 +501,7 @@ impl Server {
         w.u8(TICK_RATE as u8);
         w.u8(self.world.leg().reversed as u8);
         w.u8((self.access.admin.is_some() && !self.access.host_only) as u8);
+        w.u8(self.team_of(player));
         let Some(s) = self.sessions.iter().find(|s| s.token == token) else { return };
         w.0.extend_from_slice(&s.challenge);
         self.send(addr, &w.0);
@@ -510,11 +525,12 @@ impl Server {
         let owner = self.world.round.owner;
         let round = self.world.round.id;
         self.world.step();
+        let coop = self.world.cfg.sides.is_none();
         for (k, o) in self.world.level.objectives.iter().enumerate() {
             if self.world.round.id == round && self.world.round.owner[k] != owner[k] {
                 self.log(&format!("* Ziel {}: {}", o.name, match self.world.round.owner[k] {
-                    crate::sim::TEAM_PLAYERS => "Menschen",
-                    crate::sim::TEAM_BOTS => "Bots",
+                    TEAM_PLAYERS => if coop { "Menschen" } else { "Team 1" },
+                    TEAM_BOTS => if coop { "Bots" } else { "Team 2" },
                     _ => "neutral",
                 }));
             }
@@ -531,8 +547,10 @@ impl Server {
             if let Some(snap) = self.world.snapshot_for(player) {
                 self.send(addr, &snap);
             }
-            if let Some(r) = &roster {
-                self.send(addr, r);
+            if let Some(parts) = &roster {
+                for part in parts {
+                    self.send(addr, part);
+                }
                 // Mehrere Admins sehen so auch die Änderungen der anderen.
                 if self.sessions.iter().any(|s| s.addr == addr && s.admin.is_some()) {
                     self.send_admin_state(addr, None);

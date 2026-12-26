@@ -4,7 +4,7 @@ extends RefCounted
 
 const Seal := preload("res://scripts/seal.gd")
 const MAGIC := 0x5A43
-const VERSION := 20
+const VERSION := 21
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -39,9 +39,12 @@ const ADMIN_MAP := 5
 const ADMIN_NEXT := 6
 const ADMIN_RESTART := 7
 const ADMIN_DIFFICULTY := 8
+## Bots je Spieler; beendet feste Seiten.
 const ADMIN_BOTS := 9
 ## Nachschub der Menschen und je Bot, Minuten für Angriff, Verteidigung und Gefecht; gilt ab der nächsten Runde.
 const ADMIN_RULES := 10
+## Größen von Team 1 und Team 2, Bots füllen beide auf.
+const ADMIN_SIDES := 11
 ## Nachschub ohne Grenze im Snapshot
 const UNLIMITED := 0xFFFF
 const ADMIN_OK := 0
@@ -109,11 +112,13 @@ static func _proof(key: PackedByteArray, nonce: int, challenge: PackedByteArray,
 	return Seal.hmac(key, message)
 
 
+## side: gewünschte Seite, 0 = Team 1, 1 = Team 2; ist dort kein Platz, wählt der Server die andere.
 ## Weder Passwort noch Siegel gehen über die Leitung; ohne Challenge oder fertiges Siegel fragt der Server danach.
-func send_hello(nonce: int, cls: int, player_name: String, seal: Seal = null, challenge := PackedByteArray()) -> void:
+func send_hello(nonce: int, cls: int, side: int, player_name: String, seal: Seal = null, challenge := PackedByteArray()) -> void:
 	var b := _packet(HELLO)
 	b.put_u32(nonce)
 	b.put_u8(cls)
+	b.put_u8(side)
 	b.put_data(text_bytes(player_name.substr(0, 16)))
 	if seal != null and not seal.key().is_empty() and not challenge.is_empty():
 		b.put_data(challenge)
@@ -208,9 +213,9 @@ static func parse(data: PackedByteArray) -> Dictionary:
 		return {}
 	match kind:
 		WELCOME:
-			if _left(b) < 16 + CHALLENGE_BYTES:
+			if _left(b) < 17 + CHALLENGE_BYTES:
 				return {}
-			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "player": b.get_u8(), "level_hash": b.get_u32(), "tick_rate": b.get_u8(), "reversed": b.get_u8() != 0, "admin_available": b.get_u8() != 0, "challenge": b.get_data(CHALLENGE_BYTES)[1]}
+			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "player": b.get_u8(), "level_hash": b.get_u32(), "tick_rate": b.get_u8(), "reversed": b.get_u8() != 0, "admin_available": b.get_u8() != 0, "team": b.get_u8() & 1, "challenge": b.get_data(CHALLENGE_BYTES)[1]}
 		CHALLENGE:
 			if _left(b) < 4 + CHALLENGE_BYTES:
 				return {}
@@ -220,24 +225,27 @@ static func parse(data: PackedByteArray) -> Dictionary:
 				return {}
 			return {"kind": kind, "nonce": b.get_u32(), "reason": b.get_u8()}
 		ADMIN_STATE:
-			if _left(b) < 14:
+			if _left(b) < 16:
 				return {}
 			return {"kind": kind, "ack": b.get_u32(), "result": b.get_u8(), "admin": b.get_u8() != 0, "difficulty": b.get_u8(), "bots_per_player": b.get_u8(), "bans": b.get_u8(),
-				"rules": [b.get_u8(), b.get_u8(), b.get_u8(), b.get_u8(), b.get_u8()]}
+				"rules": [b.get_u8(), b.get_u8(), b.get_u8(), b.get_u8(), b.get_u8()],
+				"sides": [b.get_u8(), b.get_u8()]}  # 0, 0 = Koop
 		SERVER_INFO:
-			if data.size() < 13 or data.size() > DISCOVER_BYTES:
+			if data.size() < 15 or data.size() > DISCOVER_BYTES:
 				return {}
 			var nonce := b.get_u32()
-			var players := b.get_u8()
-			var capacity := b.get_u8()
+			# Menschen und Plätze je Seite; im Koop hat Team 2 keine Plätze.
+			var sides := [[b.get_u8(), b.get_u8()], [b.get_u8(), b.get_u8()]]
+			var players: int = sides[0][0] + sides[1][0]
+			var capacity: int = sides[0][1] + sides[1][1]
 			var mode := b.get_u8()
 			var length := b.get_u8()
-			if length != _left(b) or capacity < players or capacity < 1 or capacity > 16 or mode > 7 or (mode & 3) >= LevelData.MODE_TITLES.size():
+			if length != _left(b) or capacity < players or capacity < 1 or capacity > 64 or mode > 7 or (mode & 3) >= LevelData.MODE_TITLES.size():
 				return {}
 			var map: String = b.get_data(length)[1].get_string_from_ascii()
 			if not map.is_valid_identifier():
 				return {}
-			return {"kind": kind, "nonce": nonce, "players": players, "capacity": capacity, "mode": mode & 3, "password": (mode & 4) != 0, "map": map}
+			return {"kind": kind, "nonce": nonce, "players": players, "capacity": capacity, "sides": sides, "mode": mode & 3, "password": (mode & 4) != 0, "map": map}
 		ROSTER:
 			return _parse_roster(b)
 		SNAPSHOT:
@@ -247,8 +255,10 @@ static func parse(data: PackedByteArray) -> Dictionary:
 
 static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 	var players := {}
-	if _left(b) < 1:
+	if _left(b) < 3:
 		return {}
+	var part := b.get_u8()
+	var parts := b.get_u8()
 	for i in b.get_u8():
 		if _left(b) < 7:
 			return {}
@@ -256,8 +266,8 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 		var cls := b.get_u8()
 		var kills := b.get_u16()
 		var deaths := b.get_u16()
-		players[id] = {"cls": cls, "kills": kills, "deaths": deaths, "name": _str(b)}
-	return {"kind": ROSTER, "players": players}
+		players[id] = {"cls": cls & 0x7F, "team": cls >> 7, "kills": kills, "deaths": deaths, "name": _str(b)}
+	return {"kind": ROSTER, "part": part, "parts": parts, "players": players}
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
@@ -279,10 +289,10 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		s.progress.append(b.get_u8() / 255.0)
 	s.contested = b.get_u8()  # Bitmaske
 	var goals := b.get_u8()
-	s.done = goals & 0x1F  # Ziele der Menschen
+	s.done = goals & 0x1F  # eigene Ziele; der Server schickt alles aus Sicht des Empfängers
 	s.reversed = (goals & 0x40) != 0
 	s.overtime = (goals & 0x80) != 0
-	s.theirs = b.get_u8()  # Ziele der Bots
+	s.theirs = b.get_u8()  # Ziele der Gegner
 	s.level_hash = b.get_u32()
 	var next := b.get_u8()
 	s.next_map = next >> 1
@@ -346,10 +356,10 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		var pitch := _tilt(b)
 		var extra := b.get_u8()
 		entities[id] = {
-			"alive": (f & 1) != 0, "bot": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
+			"alive": (f & 1) != 0, "foe": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
 			"alert": (f & 32) != 0, "seated": place >= 0, "vehicle": place >> 3, "seat": place & 7, "rocket": (f & 128) != 0,
 			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "crouching": (extra & 1) != 0,
-			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0, "prone": (extra & 64) != 0,
+			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0, "prone": (extra & 64) != 0, "bot": (extra & 128) != 0,
 		}
 	s.entities = entities
 
@@ -390,7 +400,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	for i in n:
 		var id := b.get_u8()
 		var dkind := b.get_u8()
-		devices[id] = {"type": dkind & 0x7F, "bot": (dkind & 0x80) != 0, "pos": _pos(b), "tick": s.tick}
+		devices[id] = {"type": dkind & 0x7F, "foe": (dkind & 0x80) != 0, "pos": _pos(b), "tick": s.tick}
 	s.devices = devices
 
 	var events: Array = []

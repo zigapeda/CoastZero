@@ -49,7 +49,7 @@ fn defenders_lose_when_every_section_has_fallen() {
     p.run(&mut w, 1);
     assert_eq!((w.round.section, w.round.phase), (1, Phase::Play));
     // Der Strandkopf ist weg: weder zurückzuholen noch ein Einstiegspunkt.
-    assert!(!w.round.is_open(0) && !w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(0)));
+    assert!(!w.round.is_open(0) && !w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == w.goal_spawn_of(TEAM_PLAYERS, 0)));
     stand_on_objective(&mut w, &mut p, 0);
     p.run(&mut w, 30 * 20);
     assert!(w.round.owns(TEAM_BOTS, 0));
@@ -167,15 +167,15 @@ fn a_battle_ends_with_all_objectives_or_by_count_then_lead() {
 fn a_contested_objective_offers_no_spawn() {
     let (mut w, mut p) = start("flusstal", false, quiet());
     take(&mut w, 1);
-    let id = w.goal_spawn(1);
-    assert!(w.rally_groups().iter().any(|g| g.0 == id));
+    let id = w.goal_spawn_of(TEAM_PLAYERS, 1);
+    assert!(w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == id));
     let o = w.level.objectives[1].clone();
     let bot = add_bot_at(&mut w, o.x, o.z);
     w.step_round();
-    assert!(!w.rally_groups().iter().any(|g| g.0 == id));
+    assert!(!w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == id));
     w.kill(bot, 0);
     p.run(&mut w, 1);
-    assert!(w.rally_groups().iter().any(|g| g.0 == id));
+    assert!(w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == id));
 }
 
 #[test]

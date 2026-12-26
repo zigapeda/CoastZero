@@ -94,7 +94,10 @@ pub struct Device {
     pub id: u8,
     pub kind: u8,
     pub owner: u8,
+    /// Seite des Besitzers; bei liegenden Waffen `TEAM_NONE`.
     pub team: u8,
+    /// Von einem Bot eingesetzt.
+    pub by_bot: bool,
     /// Anteil des vollen Schadens; bei Bots je nach Schwierigkeit.
     pub power: f32,
     pub pos: V3,
@@ -249,16 +252,16 @@ impl World {
     pub(super) fn spawn_device(&mut self, kind: u8, owner: u8, pos: V3, vel: V3) {
         if self.devices.len() >= MAX_DEVICES {
             // Geräte der Bots weichen zuerst.
-            let old = self.devices.iter().position(|d| d.team == TEAM_BOTS).unwrap_or(0);
+            let old = self.devices.iter().position(|d| d.by_bot).unwrap_or(0);
             self.devices.remove(old);
         }
-        let team = self.index_of(owner).map_or(TEAM_PLAYERS, |i| self.soldiers[i].team);
-        let power = if team == TEAM_BOTS { tactics::skill(self.cfg.difficulty).gadget } else { 1.0 };
+        let (team, by_bot) = self.index_of(owner).map_or((TEAM_PLAYERS, false), |i| (self.soldiers[i].team, self.soldiers[i].bot.is_some()));
+        let power = if by_bot { tactics::skill(self.cfg.difficulty).gadget } else { 1.0 };
         // Reihum vergeben, damit ein frei gewordener Platz möglichst lange leer bleibt.
         while self.devices.iter().any(|d| d.id == self.next_device) {
             self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
         }
-        self.devices.push(Device { id: self.next_device, kind, owner, team, power, pos, vel, age: 0.0, timer: 0.0, rounds: 0, spare: 0, news: Default::default() });
+        self.devices.push(Device { id: self.next_device, kind, owner, team, by_bot, power, pos, vel, age: 0.0, timer: 0.0, rounds: 0, spare: 0, news: Default::default() });
         self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
     }
 
@@ -276,7 +279,7 @@ impl World {
         let ground = v3(pos.x, if !self.level.solids.boxes.is_empty() || pos.y > low + 2.0 && !self.level.lookouts.is_empty() { self.level.rest_at(pos.x, pos.z, pos.y) } else { low }, pos.z);
         self.spawn_device(DEV_WEAPON + class as u8, 0, ground, v3(0.0, 0.0, 0.0));
         let d = self.devices.last_mut().unwrap();
-        (d.rounds, d.spare, d.owner, d.team) = (rounds, spare, owner, TEAM_PLAYERS);
+        (d.rounds, d.spare, d.owner, d.team) = (rounds, spare, owner, TEAM_NONE);
     }
 
     /// Benutzen-Taste neben einer liegenden Waffe: tauschen gegen die eigene Hauptwaffe. true, wenn getauscht.
@@ -313,7 +316,7 @@ impl World {
 
     pub(super) fn revive_nearby(&mut self, medic: u8, team: u8, pos: V3) {
         // Ohne Nachschub bleibt Hilfe jederzeit möglich, einen anderen Weg zurück gibt es nicht.
-        let last_hope = self.round.tickets_left() == 0;
+        let last_hope = self.round.tickets_left(team) == 0;
         let found = self
             .soldiers
             .iter()
@@ -388,7 +391,6 @@ impl World {
     pub fn step_devices(&mut self) {
         for s in &mut self.soldiers {
             s.spotted = false;
-            s.exposed = false;
         }
         if !self.round.playing() {
             return;
@@ -407,7 +409,7 @@ impl World {
     /// false, wenn das Gerät verschwindet. Entfernt selbst nichts aus der Liste.
     fn step_device(&mut self, n: usize) -> bool {
         let d = &self.devices[n];
-        let (kind, owner, team, power, pos, age) = (d.kind, d.owner, d.team, d.power, d.pos, d.age);
+        let (kind, owner, team, by_bot, power, pos, age) = (d.kind, d.owner, d.team, d.by_bot, d.power, d.pos, d.age);
         match kind {
             DEV_FRAG => {
                 self.roll_device(n);
@@ -504,14 +506,12 @@ impl World {
                     self.explode(eye, 5.0, 150.0 * power, team, owner, None);
                 }
                 // Bot-Claymores verfallen, damit alte Stellungen nicht vermint bleiben.
-                !near && (team == TEAM_PLAYERS || age < 90.0)
+                !near && (!by_bot || age < 90.0)
             }
             k if is_weapon(k) => age < WEAPON_SECS,
             _ => {
                 for s in &mut self.soldiers {
-                    let found = s.alive && s.team != team && s.pos.sub(pos).len_xz() < SENSOR_RADIUS;
-                    s.spotted |= found && team == TEAM_PLAYERS;
-                    s.exposed |= found && team == TEAM_BOTS;
+                    s.spotted |= s.alive && s.team != team && s.pos.sub(pos).len_xz() < SENSOR_RADIUS;
                 }
                 age < 45.0
             }

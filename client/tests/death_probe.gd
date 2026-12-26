@@ -38,7 +38,7 @@ func _run() -> void:
 		return
 	var foe := -1
 	for id: int in game.latest.entities:
-		if game.latest.entities[id].bot:
+		if game.latest.entities[id].foe:
 			foe = id
 	var aim := game.camera.position + Game.dir_from(game.yaw, 0.0) * 14.0
 	game._on_event({"id": 0, "type": Game.EV_HIT, "a": foe, "b": game.my_id, "value": 26, "head": false, "from": game.camera.position, "to": aim})

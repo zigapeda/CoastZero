@@ -47,6 +47,12 @@ func _run() -> void:
 		var dummies: Node = script.new(entry[0], {"difficulty": 0})
 		root.add_child(dummies)
 		_expect("%s %d" % [entry[0], dummies.settings().difficulty], "%s %d" % entry)
+	# Feste Seiten kommen zurück und schließen Dummys aus; zusammen sind es nie mehr als 64.
+	var fixed: Node = script.new("coast:front:once", {"sides": "40:24", "difficulty": 0})
+	root.add_child(fixed)
+	_expect("%s %d %s" % [fixed.settings().sides, fixed.settings().difficulty, fixed.settings().has("bots_per_player")], "40:24 1 false")
+	fixed._crew._boxes[1].value = 50
+	_expect(fixed.settings().sides, "14:50")
 	var start: OptionButton = saved._rows.get_child(1).get_node("Start")
 	_expect(start.get_item_text(0) + ", " + start.get_item_text(1), "Angreifen: Flugzeugträger, Verteidigen: Festland")
 	if not _failed:
