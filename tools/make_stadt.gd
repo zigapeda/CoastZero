@@ -360,18 +360,86 @@ func double_x(x: float, z: float, side := 1.0) -> void:
 	hedgehog(x + side * 2.0, z + 2.0)
 
 
-## Sperrriegel quer über eine Straße in x-Richtung; `gap` bleibt frei.
-func barricade(x0: float, x1: float, z: float, gap: float) -> void:
-	var k := 0
-	var x := x0
-	while x <= x1:
-		if absf(x - gap) > 1.8:
-			if k % 4 == 1:
-				double_x(x, z)
+## Sperren und Granattrichter lose über alle Straßen verteilen. Von mehreren zufälligen Plätzen gewinnt jeweils
+## der, der am weitesten von seinesgleichen liegt: Alles ist gestreut, aber nirgends gehäuft oder in einer Reihe.
+func scatter() -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 1945
+	# Vor dem Platz stehen die Sperren aus konzept.png, dort kommt nichts dazu.
+	var taken: Array[Rect2] = [Rect2(-22, 40, 44, 12)]
+	for line in out:
+		var f := line.split(" ")
+		if f[0] in ["solid", "deco"] and int(f[7]) in [TOOTH, HEDGEHOG, RUBBLE, STALL, SANDBAG, WRECK, NEST]:
+			taken.append(Rect2(float(f[1]), float(f[3]), float(f[4]) - float(f[1]), float(f[6]) - float(f[3])))
+		elif "guard" in f or "spawn" in f:
+			var k := f.find("guard") + f.find("spawn") + 1
+			taken.append(Rect2(float(f[k + 2]) - 0.5, float(f[k + 3]) - 0.5, 1, 1))
+	var craters: Array[Vector2] = []
+	for i in 40:
+		var radius := snappedf(dice.randf_range(1.5, 2.2), 0.1)
+		var reach := Vector2.ONE * (radius * 1.5 + 0.1)
+		var at := _loosest(dice, craters, taken, reach, 1.0)
+		if is_nan(at.x):
+			continue
+		craters.append(at)
+		taken.append(Rect2(at - reach, reach * 2.0))
+		out.append("crater %s %s %s %s" % [num(at.x), num(at.y), num(radius), num(snappedf(radius * 0.35, 0.05))])
+	# Gruppen aus Höckern (t) und Igeln (x), Lage gegenüber der Mitte
+	var groups := [[["t", 0, 0]], [["x", 0, 0]], [["x", -1, -1], ["x", 1, 1]], [["t", -1.25, 0.75], ["t", 1.25, -0.5]],
+		[["t", -2.25, -1], ["t", 0.25, 0.75], ["t", 2.5, -0.5]], [["x", -1.5, 0.5], ["t", 1.25, -0.75]], [["x", -1.75, -0.75], ["x", 0.5, 1], ["t", 2.75, -0.5]]]
+	var placed: Array[Vector2] = []
+	for i in 64:
+		var parts: Array = []
+		var half := Vector2.ZERO
+		var quarter := dice.randi() % 4
+		for p: Array in groups[i % groups.size()]:
+			var d := Vector2(p[1], p[2])
+			for q in quarter:
+				d = Vector2(d.y, -d.x)
+			parts.append([p[0], d])
+			half = half.max(d.abs() + Vector2.ONE * (1.25 if p[0] == "x" else 0.75))
+		var at := _loosest(dice, placed, taken, half, 2.5)
+		if is_nan(at.x):
+			continue
+		placed.append(at)
+		taken.append(Rect2(at - half, half * 2.0))
+		for p: Array in parts:
+			if p[0] == "x":
+				hedgehog(at.x + p[1].x, at.y + p[1].y)
 			else:
-				tooth(x, z - 0.5 * (k % 2))
-		x += 2.75
-		k += 1
+				tooth(at.x + p[1].x, at.y + p[1].y)
+	print("%d Trichter, %d Sperren" % [craters.size(), placed.size()])
+
+
+## Freier Platz auf der Straße mit dem größten Abstand zu `others`; NAN, wenn keiner passt.
+func _loosest(dice: RandomNumberGenerator, others: Array[Vector2], taken: Array[Rect2], half: Vector2, gap: float) -> Vector2:
+	var best := Vector2(NAN, NAN)
+	var best_far := -1.0
+	var found := 0
+	for attempt in 4000:
+		var at := Vector2(snappedf(dice.randf_range(XMIN + 3, XMAX - 3), 0.25), snappedf(dice.randf_range(ZMIN + 3, ZMAX - 3), 0.25))
+		var area := Rect2(at - half, half * 2.0)
+		if not _on_street(area) or taken.any(func(r: Rect2) -> bool: return r.grow(gap).intersects(area)):
+			continue
+		var far := INF
+		for o in others:
+			far = minf(far, at.distance_to(o))
+		if far > best_far:
+			best = at
+			best_far = far
+		found += 1
+		if found == 14:
+			break
+	return best
+
+
+## Nur Pflaster, keine Gehwege: So bleiben Häuser und ihre Türen frei.
+func _on_street(area: Rect2) -> bool:
+	for j in range(floori(area.position.y) - ZMIN, ceili(area.end.y) - ZMIN):
+		for i in range(floori(area.position.x) - XMIN, ceili(area.end.x) - XMIN):
+			if j < 0 or i < 0 or j >= paint.size() or i >= paint[j].size() or paint[j][i] != "k".unicode_at(0):
+				return false
+	return true
 
 
 ## Haus gegenüber dem Platz: Loch in der Nordfassade, Treppe links daneben (spielansicht-haus.png).
@@ -711,19 +779,6 @@ func _init() -> void:
 		tooth(side * 11.5, 48.5)
 		double_x(side * 16.5, 44.0, side)
 		tooth(side * 20.0, 47.0)
-		for z: float in [48.0, 3.0, 80.0, -27.0, 110.0, -56.0]:
-			barricade(minf(side * 25.5, side * 35.0), maxf(side * 25.5, side * 35.0), z, side * (26.0 if int(z) % 4 == 0 else 32.0))
-		# Straße zwischen den beiden Häuserreihen, Durchlass abwechselnd links und rechts
-		barricade(minf(side * 51.5, side * 60.5), maxf(side * 51.5, side * 60.5), 45.0, side * 52.0)
-		barricade(minf(side * 51.5, side * 60.5), maxf(side * 51.5, side * 60.5), 97.0, side * 60.0)
-		barricade(minf(side * 51.5, side * 60.5), maxf(side * 51.5, side * 60.5), -45.0, side * 52.0)
-		barricade(minf(side * 51.5, side * 60.5), maxf(side * 51.5, side * 60.5), 14.0, side * 60.0)
-	barricade(-19.0, 19.0, 3.0, 0.0)
-	barricade(-20.0, 20.0, 79.0, 0.0)
-	barricade(-20.0, 20.0, 110.5, 0.0)
-	# Der Trichter bei x = 8 bleibt frei
-	barricade(-20.0, 2.0, -23.0, 0.0)
-	barricade(12.5, 20.0, -23.0, 0.0)
 
 	# Zerstörte Panzer auf den Straßen: x, z, Blickrichtung, Zerstörungsbild
 	for w: Array in [[-31, 67, 180, 0], [29.75, -11.5, 0, 2], [-95, 52, 90, 2], [45.5, 48, 270, 0], [-85, 17, 0, 0], [85, 25.5, 180, 2],
@@ -742,16 +797,6 @@ func _init() -> void:
 	mg_nest(3.5, 37.5)
 	mg_nest(104.0, 36.0)
 
-	# Granattrichter auf den Straßen: x, z, Radius, Tiefe
-	for c: Array in [[-85, 58, 2.0, 0.7], [-30, 57, 1.6, 0.55], [30, 60, 2.1, 0.75], [84, 82, 1.7, 0.6], [-41, 82, 2.0, 0.7],
-			[-9, 74.5, 1.5, 0.5], [110, 82, 2.0, 0.7], [-114, 82, 1.6, 0.55], [30, 93, 1.9, 0.65], [-84, 34, 1.9, 0.65],
-			[-28, 29, 1.6, 0.55], [32, 13, 2.0, 0.7], [-85, 5, 2.1, 0.75], [87, 1, 1.7, 0.6], [90, 50, 1.9, 0.65],
-			[-30, -12, 2.0, 0.7], [30, -36, 1.8, 0.6], [-100, -26, 1.9, 0.65], [106, -26, 2.0, 0.7], [8, -22, 1.7, 0.6],
-			[-56, 30, 2.0, 0.7], [56, 33, 1.8, 0.6], [-70, 49, 2.1, 0.75], [70, 9, 2.0, 0.7], [56, 66, 1.9, 0.65], [-55, -12, 1.7, 0.6],
-			[-4, 89, 1.8, 0.6], [4, -31, 1.8, 0.6], [55, 88, 2.0, 0.7], [-55, 106, 1.9, 0.65], [-84, 104, 1.8, 0.6], [104, 111, 2.0, 0.7],
-			[-55, -34, 2.0, 0.7], [56, -52, 1.9, 0.65], [84, -38, 1.8, 0.6], [-108, -58, 1.9, 0.65]]:
-		out.append("crater %s %s %s %s" % [num(c[0]), num(c[1]), str(c[2]), str(c[3])])
-
 	# Posten: [x, z] am Boden oder [x, z, Etage]
 	var south := Vector2(0, 122)
 	spots("spawn", 0, [[-8, 121], [-5, 123], [-2, 121], [1, 123], [4, 121], [7, 123], [10, 121], [-10, 124]], Vector2(0, 30))
@@ -769,6 +814,8 @@ func _init() -> void:
 	spots("rev spawn", 2, [[-8, -61], [-5, -63], [-2, -61], [1, -63], [4, -61], [7, -63], [10, -61], [-10, -64]], Vector2(0, 30))
 	for stage in 3:
 		spots("rev botspawn", stage, [[-10, 123], [0, 121], [10, 123]], Vector2.ZERO)
+
+	scatter()
 
 	var head := PackedStringArray([
 		"# Coast Zero – Level \"Stadt\". Erzeugt von tools/make_stadt.gd, nicht von Hand ändern.",
