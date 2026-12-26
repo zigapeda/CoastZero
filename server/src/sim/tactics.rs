@@ -285,6 +285,7 @@ impl World {
             self.soldiers[i].select_slot(0);
             return false;
         };
+        self.set_pose(i, super::cover::Pose::Stand);
         let s = &mut self.soldiers[i];
         s.select_slot(slot);
         s.yaw = turn_towards(s.yaw, yaw, 7.0 * DT);
@@ -312,7 +313,7 @@ impl World {
     }
 
     /// Gerader Fußweg ohne Hindernis oder tiefes Wasser.
-    fn bot_path_clear(&self, from: V3, x: f32, z: f32) -> bool {
+    pub fn bot_path_clear(&self, from: V3, x: f32, z: f32) -> bool {
         if !self.level.solids.boxes.is_empty() {
             return self.level.walk_clear(from, x, z).is_some();
         }

@@ -3007,7 +3007,8 @@ fn mg_nests(w: &World) -> Vec<usize> {
 /// Je Einnahmepunkt ein MG im Kreis: einsteigen, treffen, nach hinten wieder aussteigen.
 #[test]
 fn stadt_every_objective_has_a_working_mg_nest() {
-    let mut w = world(stadt());
+    // Attrappen bleiben stehen; andere Bots ducken sich hinter die Säcke.
+    let mut w = world(Config { difficulty: DUMMY, ..stadt() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let nests = mg_nests(&w);
     assert_eq!(nests.len(), w.level.objectives.len());
