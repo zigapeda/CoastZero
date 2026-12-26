@@ -255,6 +255,6 @@ func update_player(game: Game) -> void:
 
 func _step(game: Game, pos: Vector3, db: float) -> void:
 	var level := game.level
-	var wet: bool = level.height(pos.x, pos.z) < 0.0 if level.has_grid() else pos.z > level.waterline
+	var wet: bool = level.height(pos.x, pos.z) < level.water(pos.x, pos.z) if level.has_grid() else pos.z > level.waterline
 	var key := "splash%d" % _rng.randi_range(1, 2) if wet else "step%d" % _rng.randi_range(1, 4)
 	_local(key, db, _rng.randf_range(0.93, 1.08))

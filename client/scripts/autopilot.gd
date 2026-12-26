@@ -123,6 +123,9 @@ func _ready() -> void:
 				["drive", {"buttons": FIRE, "secs": 1.5, "yaw": 0.8, "pitch": 0.7, "name": "Flak feuert"}], ["shot", "61_flak_hoch"], ["leave"]]
 		"schwimmen_fluss":
 			_steps = [["join", 1], ["walk", -27.0, 25.0], ["swim", 13.0, 25.0], ["shot", "70_fluss"], ["swim", 50.0, 25.0, 60]]
+		"schwimmen_see":
+			# Vom Strand am Westufer in den Stausee und über die Rampe am Damm wieder heraus
+			_steps = [["join", 1], ["walk", -90.0, -66.0], ["swim", -66.0, -72.0, 60], ["shot", "72_see"], ["swim", -66.0, -48.0, 90]]
 		"schwimmen_meer":
 			# Von der Deckkante des Trägers ins Wasser und schwimmend an den Strand
 			_steps = [["join", 1], ["walk", -19.0, 140.0], ["swim", 4.0, 140.0, 100], ["shot", "71_meer"], ["swim", 4.0, 84.0, 150]]

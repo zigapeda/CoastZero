@@ -396,7 +396,7 @@ func last_wave() -> bool:
 
 ## Im tiefen Wasser: keine Waffen, kein Ducken und Springen.
 func swimming() -> bool:
-	return alive() and not me.in_vehicle and _feet < LevelData.DEEP
+	return alive() and not me.in_vehicle and level.swims(_pred.x, _pred.y, _feet)
 
 
 ## Hängt am Fallschirm.
@@ -969,9 +969,9 @@ func _carry(pos: Vector2) -> Vector2:
 func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var buttons: int = cmd.buttons
 	var aiming := (buttons & LevelData.BTN_UP) != 0
-	var swims := _feet < LevelData.DEEP
+	var swims := level.swims(pos.x, pos.y, _feet)
 	var locked: bool = aiming and me.gun == 1 and cmd.slot == 0 and not swims
-	var prone: bool = (cmd.stance & PRONE) != 0 and (cmd.stance & JUMP) == 0 and not _chute and _vy == 0.0 and _feet > PRONE_MIN
+	var prone: bool = (cmd.stance & PRONE) != 0 and (cmd.stance & JUMP) == 0 and not _chute and _vy == 0.0 and _feet > level.water(pos.x, pos.y) + PRONE_MIN
 	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims and not _chute and not prone
 	if _chute:
 		buttons &= ~LevelData.BTN_SPRINT
@@ -1297,7 +1297,7 @@ func _update_soldiers(delta: float) -> void:
 		var b: Dictionary = newer.entities[id]
 		var a: Dictionary = older.entities.get(id, b)
 		var gunner := gunners.has(id)
-		var swims: bool = b.alive and not b.seated and b.pos.y < LevelData.DEEP
+		var swims: bool = b.alive and not b.seated and level.swims(b.pos.x, b.pos.z, b.pos.y)
 		var ride := _open_ride(newer, b)
 		var kind: int = newer.vehicles[b.vehicle].type if ride != null else -1
 		var armed: bool = not gunner and not swims and not (ride != null and b.seat in [0, gunner_seat(kind)])
@@ -1821,7 +1821,7 @@ func _plane_camera(delta: float) -> void:
 	var turn := 1.0 if _plane_look == Vector2.INF else minf(1.0, delta * 12.0)
 	_plane_look = Vector2(lerp_angle(_plane_look.x, plane.rotation.x, turn), lerp_angle(_plane_look.y, heading, turn)) if turn < 1.0 else Vector2(plane.rotation.x, heading)
 	var at := plane.position + Basis.from_euler(Vector3(_plane_look.x, _plane_look.y, 0)) * PLANE_CAM * _zoomed
-	at.y = maxf(at.y, maxf(level.height(at.x, at.z), 0.0) + 2.0)
+	at.y = maxf(at.y, maxf(level.height(at.x, at.z), level.water(at.x, at.z)) + 2.0)
 	# Im Hangar darf sie nicht in der Wand stecken.
 	camera.position = _clear_spot(plane.position + Vector3(0, 2.6, 0), at)
 	camera.rotation = Vector3(_plane_look.x + PLANE_TILT, _plane_look.y, 0)
@@ -1915,7 +1915,7 @@ func _update_camera(delta: float) -> void:
 			var dir := dir_from(yaw, pitch)
 			var over := center + Vector3(0, [3.6, 4.4, 4.1][v.type], 0)
 			var at: Vector3 = over - dir * float(VEHICLE_CAM[v.type]) * _zoomed
-			at.y = maxf(at.y, maxf(level.height(at.x, at.z), view.swell(at)) + 1.0)
+			at.y = maxf(at.y, maxf(level.height(at.x, at.z), level.water(at.x, at.z) + view.swell(at)) + 1.0)
 			# Vor Häusern und Felsen rückt sie näher heran, statt darin zu stecken.
 			camera.position = _clear_spot(over, at)
 			camera.rotation = Vector3(pitch, yaw, 0)

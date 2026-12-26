@@ -224,9 +224,9 @@ pub struct Soldier {
 
 impl Soldier {
     fn move_on_foot(&mut self, level: &Level, boats: &[Footprint], stance: u8) {
-        let swimming = self.swimming();
+        let swimming = self.swimming(level);
         let scoped = !swimming && self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
-        self.prone = !self.chute && self.vy == 0.0 && self.pos.y > PRONE_MIN && stance & STANCE_PRONE != 0 && stance & STANCE_JUMP == 0;
+        self.prone = !self.chute && self.vy == 0.0 && self.pos.y > level.water(self.pos.x, self.pos.z) + PRONE_MIN && stance & STANCE_PRONE != 0 && stance & STANCE_JUMP == 0;
         self.crouching = !swimming && !self.chute && !self.prone && stance & STANCE_CROUCH != 0;
         if self.chute {
             return self.glide(level, boats, self.buttons, scoped);
@@ -257,12 +257,17 @@ impl Soldier {
     }
 
     /// Im tiefen Wasser: langsamer, ohne Waffen, Ducken und Springen.
-    pub fn swimming(&self) -> bool {
-        self.vehicle.is_none() && self.pos.y < DEEP
+    pub fn swimming(&self, level: &Level) -> bool {
+        self.vehicle.is_none() && level.swims(self.pos)
     }
 
     fn stance_drop(&self) -> f32 {
         if self.prone { PRONE_DROP } else if self.crouching { CROUCH_DROP } else { 0.0 }
+    }
+
+    /// Augenhöhe: Darüber sieht jemand hinweg, dort ragt er selbst über niedrige Deckung.
+    fn head(&self) -> V3 {
+        self.pos.add(v3(0.0, EYE - self.stance_drop(), 0.0))
     }
 
     fn chest(&self) -> V3 {
@@ -704,7 +709,7 @@ impl World {
             s.reload_t = gun(s.primary, s.slot).reload;
         }
         let gadget = s.slot >= 2;
-        let swimming = s.swimming();
+        let swimming = s.swimming(&self.level);
         match s.vehicle {
             Some((v, seat)) if seat == 0 || seat == vehicles::gunner_seat(self.vehicles[v].kind) => {
                 self.crew_input(v, seat, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot)

@@ -43,7 +43,7 @@ func _init() -> void:
 			pos = expected
 			feet = p[5].to_float()
 			vy = p[6].to_float()
-			swum += int(feet < LevelData.DEEP)
+			swum += int(level.swims(pos.x, pos.y, feet))
 			steps += 1
 	var ok := steps > 1000 and worst < 0.005 and wrong == 0 and walls == level.walls.size()
 	print("%s Bewegung Client = Server: %d Schritte (%d schwimmend), größte Abweichung %.5f m, %d Wandstücke (%d falsch), Level-Hash %08x" % ["ok  " if ok else "FAIL", steps, swum, worst, walls, wrong, level.hash_value])
