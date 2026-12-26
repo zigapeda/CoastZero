@@ -14,7 +14,7 @@ const COLORS := {
 	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "olive": Color("6b7257"), "brass": Color("c29a48"), "burlap": Color("b3945f"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "bush": Color("4a8a24"), "bush_dark": Color("336b19"), "bark": Color("6e5238"), "canvas": Color("5b6440"),
 	"palm_leaf": Color("4f8f2c"), "palm_trunk": Color("8a6238"), "fir": Color("24502f"), "fir_light": Color("2f6339"), "snow": Color("c3ccd6"),
 	"cont_red": Color("a83a30"), "cont_blue": Color("2f5c9c"), "cont_green": Color("3f7d3a"), "cont_orange": Color("cf6a26"), "crane": Color("e0741c"),
-	"adobe": Color("c79a66"), "adobe_dark": Color("9c5f42"), "temple": Color("7f8279"), "moss": Color("5b7a34"), "ice": Color("6f9fc2"), "ship_red": Color("8c3226"), "yellow": Color("d9a321"),
+	"adobe": Color("c79a66"), "adobe_dark": Color("9c5f42"), "temple": Color("7f8279"), "moss": Color("5b7a34"), "ice": Color("6f9fc2"), "ship_red": Color("8c3226"), "ship_blue": Color("26394d"), "ship_deck": Color("5f7466"), "ship_panel": Color("b4bdb8"), "ship_green": Color("5d8271"), "yellow": Color("d9a321"),
 	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "dust": Color(0.76, 0.71, 0.62, 0.65), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "flag_neutral": Color("8c8c86"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 

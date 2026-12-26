@@ -437,7 +437,7 @@ func spawn_points() -> Array[Dictionary]:
 		if not goal_done(i) or goal_contested(i):
 			continue
 		var o: Dictionary = level.objectives[i]
-		out.append({"id": i + first_goal(), "name": "%s %s" % [level.labels[i], o.name], "pos": Vector3(o.x, level.height(o.x, o.z), o.z)})
+		out.append({"id": i + first_goal(), "name": "%s %s" % [level.labels[i], o.name], "pos": Vector3(o.x, level.goal_height(o), o.z)})
 	return out
 
 

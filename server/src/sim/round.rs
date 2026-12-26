@@ -244,7 +244,7 @@ impl World {
 
     /// Zählt für die Einnahme: zu Fuß, im Boot oder Panzer, oder dicht über dem Boden.
     fn on_objective(&self, s: &Soldier, obj: &Objective) -> bool {
-        s.alive && (s.pos.x - obj.x).hypot(s.pos.z - obj.z) <= obj.radius && s.pos.y - self.level.height(s.pos.x, s.pos.z) < 4.0
+        s.alive && (s.pos.x - obj.x).hypot(s.pos.z - obj.z) <= obj.radius && self.level.at_goal_height(obj, s.pos)
     }
 
     pub fn step_round(&mut self) {
@@ -374,7 +374,7 @@ impl World {
     fn presence(&self, k: usize) -> (i32, i32, V3) {
         let obj = &self.level.objectives[k];
         let count = |team: u8| self.soldiers.iter().filter(|s| s.team == team && self.on_objective(s, obj)).count() as i32;
-        (count(TEAM_PLAYERS), count(TEAM_BOTS), v3(obj.x, self.level.height(obj.x, obj.z), obj.z))
+        (count(TEAM_PLAYERS), count(TEAM_BOTS), v3(obj.x, obj.floor.unwrap_or(self.level.height(obj.x, obj.z)), obj.z))
     }
 
     /// Bewegt die Leiste eines offenen Ziels; true, wenn es den Besitzer gewechselt hat.

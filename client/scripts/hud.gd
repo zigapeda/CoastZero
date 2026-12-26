@@ -737,7 +737,7 @@ func _markers(c: Control, size: Vector2) -> void:
 
 func _goal_marker(c: Control, size: Vector2, i: int) -> void:
 	var o: Dictionary = game.level.objectives[i]
-	var world := Vector3(o.x, game.level.height(o.x, o.z) + 7.0, o.z)
+	var world := Vector3(o.x, game.level.goal_height(o) + 7.0, o.z)
 	var p := _screen(c, world)
 	if p == Vector2.INF:
 		# Im Gefecht wären es am Rand zu viele auf einmal.

@@ -286,7 +286,9 @@ func parse(text: String) -> void:
 			"sky":
 				sky = p.slice(1)
 			"obj":
-				objectives.append({"x": p[2].to_float(), "z": p[3].to_float(), "radius": p[4].to_float(), "name": " ".join(p.slice(5))})
+				objectives.append({"x": p[2].to_float(), "z": p[3].to_float(), "radius": p[4].to_float(), "name": " ".join(p.slice(5)), "floor": NAN})
+			"objfloor":
+				objectives[p[1].to_int()].floor = p[2].to_float()
 			"spawn":
 				if p.size() > 5:
 					second_base_name = " ".join(p.slice(5))
@@ -339,6 +341,11 @@ func parse(text: String) -> void:
 
 func has_floors() -> bool:
 	return not solid_min.is_empty()
+
+
+## Bodenhöhe eines Ziels: seine Etage (`objfloor`) oder das Gelände.
+func goal_height(o: Dictionary) -> float:
+	return height(o.x, o.z) if is_nan(o.floor) else float(o.floor)
 
 
 func _solids_near(x: float, z: float) -> PackedInt32Array:

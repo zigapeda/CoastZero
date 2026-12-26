@@ -26,6 +26,10 @@ DEEP = -1.2
 # Nummern wie BOX_COLORS in client/scripts/level_view.gd
 (CONCRETE, WOOD, HOUSE, SANDBAG, ROCK, TREE, TENT, WALL, BARRACK, TRUCK, RUIN, STEEL, OLD_CONTAINER, FUEL, FENCE, PLANE, HEDGEHOG,
  PALM, FIR, SNOWFIR, CONT_BLUE, CONT_GREEN, CONT_ORANGE, ADOBE, TEMPLE, ICE, TANK, MODULE, PIPE, JUNGLE, ORANGE, WHITE, CONTAINER) = range(33)
+# Bauteile mit Etagen (`solid`), Nummern wie in client/scripts/level_view.gd
+STEP, BAG = 3, 11
+(SHIP_HULL, SHIP_DECK, SHIP_CABIN, SHIP_STEEL, SHIP_ENGINE, SHIP_GRATE, SHIP_RAIL, SHIP_CARGO, SHIP_PANEL, SHIP_LAMP, SHIP_GLASS, SHIP_FUNNEL) = range(40, 52)
+RISE, TREAD = 0.25, 0.375   # Treppenstufe
 TREES = (TREE, PALM, FIR, SNOWFIR, JUNGLE)
 BOAT, TANKV, HELI, PLANEV, FLAK = range(5)
 MG = 7                # Stellung der Verteidiger
@@ -90,6 +94,7 @@ class Map:
         self.boxes, self.roofs, self.props, self.decks, self.decos, self.flaks, self.lakes = [], [], [], [], [], [], []
         self.goals, self.vehicles, self.reserved, self.nests, self.bag_lines = [], [], [], [], []
         self.reach = None
+        self.solids, self.closed = [], []
 
     # -------------------------------------------------------------- Gelände
     def level(self, r, y, edge=6.0):
@@ -122,6 +127,50 @@ class Map:
             for x, z in (a, b):
                 k = 1 - smooth(4, 13, np.hypot(self.X - x, self.Z - z))
                 self.H = self.H * (1 - k) + (y - 0.1) * k
+
+    # -------------------------------------------------------------- Bauteile mit Etagen
+    def solid(self, x0, y0, z0, x1, y1, z1, mat, look="", kind="solid"):
+        """Quader mit Ober- und Unterseite, auf, unter und über dem man stehen kann. Maße in Achteln (1/8 m),
+        damit Server (f32) und Client (f64) gleich rechnen; `deco` ist nur Optik."""
+        if kind == "solid":
+            assert all(abs(v * 8 - round(v * 8)) < 1e-9 for v in (x0, y0, z0, x1, y1, z1)), (x0, y0, z0, x1, y1, z1)
+        assert x0 < x1 and y0 < y1 and z0 < z1, (x0, y0, z0, x1, y1, z1)
+        self.solids.append((kind, x0, y0, z0, x1, y1, z1, mat, look))
+
+    def layer(self, r, y0, y1, mat, cuts=()):
+        """Platte über (x0, z0, x1, z1) mit rechteckigen Öffnungen, in möglichst lange Streifen zerlegt."""
+        xs = sorted({r[0], r[2], *(min(max(c[k], r[0]), r[2]) for c in cuts for k in (0, 2))})
+        for a, b in zip(xs, xs[1:]):
+            gaps = sorted((max(c[1], r[1]), min(c[3], r[3])) for c in cuts if c[0] < b and c[2] > a and c[1] < r[3] and c[3] > r[1])
+            z = r[1]
+            for lo, hi in gaps + [(r[3], r[3])]:
+                if lo > z:
+                    self.solid(a, y0, z, b, y1, lo, mat)
+                z = max(z, hi)
+
+    def pierced(self, axis, at, u0, u1, y0, y1, mat, holes=(), thick=0.5):
+        """Wand entlang `axis` von u0 bis u1, Dicke ab `at`; `holes`: (u0, u1, y0, y1)."""
+        us = sorted({u0, u1, *(min(max(h[k], u0), u1) for h in holes for k in (0, 1))})
+        for a, b in zip(us, us[1:]):
+            y = y0
+            for lo, hi in sorted((h[2], h[3]) for h in holes if h[0] < b and h[1] > a) + [(y1, y1)]:
+                if lo > y:
+                    self.solid(*((a, y, at, b, lo, at + thick) if axis == "x" else (at, y, a, at + thick, lo, b)), mat)
+                y = max(y, hi)
+
+    def flight(self, axis, end, way, lane, low, high, mat=SHIP_STEEL, solid=False):
+        """Treppe zur Kante `end` in Höhe `high`; die Kante selbst ist die letzte Stufe. `way`: Laufrichtung beim
+        Aufstieg (+1 oder -1), `lane`: Breite quer dazu. Liefert die nötige Deckenöffnung (x0, z0, x1, z1)."""
+        n = round((high - low) / RISE) - 1
+        start = end - way * n * TREAD
+        for i in range(n):
+            a, b = sorted((start + way * i * TREAD, start + way * (i + 1) * TREAD))
+            top = low + (i + 1) * RISE
+            under = low if solid else max(low, top - 0.5)
+            self.solid(*((a, under, lane[0], b, top, lane[1]) if axis == "x" else (lane[0], under, a, lane[1], top, b)), mat)
+        # Unter niedrigen Decken braucht schon der Fuß der Treppe Kopffreiheit.
+        a, b = sorted((start + way * TREAD if high - low > 3 else start - way * 0.25, end))
+        return (a, lane[0], b, lane[1]) if axis == "x" else (lane[0], a, lane[1], b)
 
     # -------------------------------------------------------------- Bauten
     def box(self, x, z, w, d, h, mat, only=""):
@@ -197,6 +246,13 @@ class Map:
         assert angle % 90 == 0
         self.nests.append((x, z, angle))
 
+    def deck_mg(self, x, z, y, angle):
+        """MG-Nest auf einer Etage in Höhe `y`, aus `solid`-Säcken."""
+        for bx, bz, *_ in nest(x, z, angle):
+            bx, bz = round(bx * 8) / 8, round(bz * 8) / 8
+            self.solid(bx - 0.25, y, bz - 0.25, bx + 0.25, y + 0.875, bz + 0.25, BAG)
+        self.vehicles.append(("", "botvehicle", MG, x, z, angle, y))
+
     def vehicle(self, kind, x, z, angle, only="", art="vehicle", needs=None):
         self.vehicles.append((only, art, kind, x, z, angle, needs))
         self.reserved.append((x, z, 6.0))
@@ -252,6 +308,8 @@ class Map:
             shut |= (cx > x0) & (cx < x1) & (cz > z0) & (cz < z1) & (self.height(cx, cz) < y + 0.3)
         for x, z, bw, bd, _, _, _ in self.boxes:
             shut |= (np.abs(cx - x) < bw / 2 + 0.6) & (np.abs(cz - z) < bd / 2 + 0.6)
+        for x0, z0, x1, z1 in self.closed:     # Schiffe legen ihre Plätze selbst fest
+            shut |= (cx > x0) & (cx < x1) & (cz > z0) & (cz < z1)
         start = (int((self.base[1] + self.hz) / NAV), int((self.base[0] + self.hx) / NAV))
         free = np.argwhere(~shut)
         start = tuple(free[np.argmin(np.hypot(*(free - start).T))])
@@ -288,9 +346,10 @@ class Map:
                 return found
         raise SystemExit(f"{self.ident}: nur {len(found)} von {count} Plätzen um {x}, {z}")
 
-    def goal(self, label, name, x, z, r, back, forth, posts=27):
-        """`back`: Nachschub der Verteidiger vorwärts, `forth`: in Gegenrichtung."""
-        self.goals.append(dict(label=label, name=name, x=x, z=z, r=r, back=back, forth=forth, posts=posts))
+    def goal(self, label, name, x, z, r, back, forth, posts=27, floor=None):
+        """`back`: Nachschub der Verteidiger vorwärts, `forth`: in Gegenrichtung. `posts` ist der Umkreis der Posten
+        oder ihre Liste (x, z, Höhe). Mit `floor` zählt nur, wer auf dieser Etage steht."""
+        self.goals.append(dict(floor=floor, label=label, name=name, x=x, z=z, r=r, back=back, forth=forth, posts=posts))
         self.reserved.append((x, z, 1.5))
 
     def near_deck(self, x, z):
@@ -315,10 +374,10 @@ class Map:
         g = self.goals
         self.spawns = [self.spots(*base, 8, 1, 13, 2.6)] + [self.spots(o["x"], o["z"], 8, 4, max(9, o["r"]), 2.6) for o in g[:-1]]
         self.rev_spawns = self.spots(*rev_base, 8, 1, 13, 2.6)
-        self.guards = [self.spots(o["x"], o["z"], 12, 3, o["posts"], 4.5) for o in g]
+        self.guards = [list(o["posts"]) if isinstance(o["posts"], list) else self.spots(o["x"], o["z"], 12, 3, o["posts"], 4.5) for o in g]
         for x, z, goal, _ in sorted(self.flaks, key=lambda f: f[3]):
             self.guards[goal].insert(0, self.spots(x, z, 1, 2.4, 3.8, 1, avoid=False)[0])
-        self.back = [[self.spots(*p, 1, 0, 9, 1)[0] for p in o["back"]] for o in g]
+        self.back = [[p if len(p) > 2 else self.spots(*p, 1, 0, 9, 1)[0] for p in o["back"]] for o in g]
         self.forth = [[self.spots(*p, 1, 0, 9, 1)[0] for p in o["forth"]] for o in g]
         # Dieselben Mindestabstände prüft server/src/level.rs.
         for side, group in (("vorwärts", self.spawns[0]), ("rückwärts", self.rev_spawns)):
@@ -329,10 +388,10 @@ class Map:
         for group in (self.back, self.forth):
             for o, spots in zip(g, group):
                 for p in spots:
-                    if math.dist(p, (o["x"], o["z"])) <= 40:
-                        print(f"{self.ident}: Nachschub {p} nur {math.dist(p, (o['x'], o['z'])):.0f} m von {o['name']}")
+                    if math.dist(p[:2], (o["x"], o["z"])) <= 40:
+                        print(f"{self.ident}: Nachschub {p} nur {math.dist(p[:2], (o['x'], o['z'])):.0f} m von {o['name']}")
         figures = self.spawns + [self.rev_spawns] + self.guards + self.back + self.forth
-        self.taken = [(x, z, 3) for group in figures for x, z in group] + [(o["x"], o["z"], 6) for o in g] + list(self.reserved)
+        self.taken = [(p[0], p[1], 3) for group in figures for p in group] + [(o["x"], o["z"], 6) for o in g] + list(self.reserved)
 
     # -------------------------------------------------------------- Bodenfarben
     def paint_base(self, main, mix, steep=None, limit=0.42):
@@ -383,7 +442,7 @@ class Map:
         self.boxes = self.sandbag_rows()
         solid = [b for b in self.boxes if b[5] not in TREES]
         figures = self.spawns + [self.rev_spawns] + self.guards + self.back + self.forth
-        busy = [(x, z, 2.85) for group in figures for x, z in group] + [(v[3], v[4], 6) for v in self.vehicles] + [(o["x"], o["z"], 4) for o in self.goals]
+        busy = [(p[0], p[1], 2.85) for group in figures for p in group] + [(v[3], v[4], 6) for v in self.vehicles] + [(o["x"], o["z"], 4) for o in self.goals]
         lowest = float(self.H.min()) - 9
 
         def ground(x, z):
@@ -419,17 +478,22 @@ class Map:
             out += ["# deck x z länge breite winkel oberkante [art]"] + [("deck " + " ".join(num(v) for v in d[:6]) + " " + d[6]).strip() for d in self.decks]
         out += ["# box cx cz breite tiefe höhe material"] + [(b[6] + " box ").lstrip() + " ".join(num(v) for v in b[:6]) for b in self.boxes]
         out += ["roof " + " ".join(num(v) for v in r) for r in self.roofs]
+        if self.solids:
+            out.append("# solid x0 y0 z0 x1 y1 z1 material [farbe]: Quader mit Ober- und Unterseite; deco ohne Kollision")
+            out += [f"{s[0]} " + " ".join(f"{v + 0.0:.3f}".rstrip("0").rstrip(".") for v in s[1:7]) + f" {s[7]} {s[8]}".rstrip() for s in self.solids]
         out += ["deco " + " ".join(num(v) for v in d) for d in self.decos]
         out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {team}" for k, x, z, team in self.props]
         if self.sections:  # Angriffsmap: Abschnitt je Ziel; ohne ist sie ein Gefecht
             out.append("sections " + self.sections)
         out += [f"obj {i} {num(o['x'])} {num(o['z'])} {num(o['r'])} {o['name']}" for i, o in enumerate(g)]
+        out += [f"objfloor {i} {num(o['floor'])}" for i, o in enumerate(g) if o["floor"] is not None]
+        high = lambda p: f" {num(p[2])}" if len(p) > 2 else ""
         for i, o in enumerate(g):
             at = (o["x"], o["z"])
             middle = tuple(np.mean(self.spawns[i], axis=0))
             out += [f"spawn {i} {num(x)} {num(z)} {yaw((x, z), at)}" for x, z in self.spawns[i]]
-            out += [f"botspawn {i} {num(x)} {num(z)}" for x, z in self.back[i]]
-            out += [f"guard {i} {num(x)} {num(z)} {yaw((x, z), middle)}" for x, z in self.guards[i]]
+            out += [f"botspawn {i} {num(p[0])} {num(p[1])}{high(p)}" for p in self.back[i]]
+            out += [f"guard {i} {num(p[0])} {num(p[1])} {yaw(p, middle)}{high(p)}" for p in self.guards[i]]
             out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in self.forth[i]]
         out += [f"rev spawn {len(g) - 1} {num(x)} {num(z)} {yaw((x, z), (g[-1]['x'], g[-1]['z']))}" for x, z in self.rev_spawns]
         out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
@@ -476,7 +540,7 @@ class Map:
                     x, y = at((i + 0.5) * NAV - self.hx, (j + 0.5) * NAV - self.hz)
                     dr.line([x - 2, y - 2, x + 2, y + 2], fill=(255, 0, 0))
         for groups, col in [(self.spawns + [self.rev_spawns], (60, 120, 255)), (self.back, (255, 60, 220)), (self.forth, (255, 160, 220)), (self.guards, (255, 50, 40))]:
-            for x, y in (at(*p) for group in groups for p in group):
+            for x, y in (at(*p[:2]) for group in groups for p in group):
                 dr.ellipse([x - 3, y - 3, x + 3, y + 3], fill=col)
         for o in self.goals:
             x, y = at(o["x"], o["z"])

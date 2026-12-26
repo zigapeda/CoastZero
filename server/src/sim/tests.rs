@@ -225,6 +225,9 @@ fn lag_compensation_hits_where_the_client_saw_the_target() {
 fn stand_on_objective(w: &mut World, p: &mut Pilot, k: usize) {
     let o = w.level.objectives[k].clone();
     p.place(w, o.x + 3.0, o.z + 3.0);
+    if let Some(y) = o.floor {
+        w.soldiers.iter_mut().find(|s| s.id == p.id).unwrap().pos.y = y;
+    }
 }
 
 #[test]
@@ -4690,4 +4693,45 @@ fn every_wall_reaches_the_clients_even_under_constant_fire() {
     assert!((0..5).all(|f| seen.contains(&f)), "frische Fenster fehlen: {seen:?}");
     w.restart_round();
     assert!(w.fallen_at.is_empty());
+}
+
+/// Ziel E liegt auf der Brücke: Wer im Maschinenraum darunter oder an Deck steht, nimmt es nicht ein.
+#[test]
+fn the_freighter_is_only_taken_on_its_bridge() {
+    let mut w = world(Config { capture_secs: 1.0, rotation: on("hafen", false), ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    for k in [0, 1, 2, 3] {
+        stand_on_objective(&mut w, &mut p, k);
+        p.run(&mut w, 40);
+    }
+    let i = p.i(&w);
+    for (x, y, z) in [(-75.0, 1.0, -81.0), (-75.0, 6.0, -78.0), (-75.0, 9.25, -79.0)] {
+        assert!(w.level.floors_at(x, z).contains(&y), "kein Boden auf {y}");
+        w.soldiers[i].pos = v3(x, y, z);
+        p.run(&mut w, 40);
+        assert!((w.soldiers[i].pos.y - y).abs() < 0.01 && w.round.progress[4] == 0.0, "zählt auf Höhe {y}: {:?}", w.round.progress);
+    }
+    stand_on_objective(&mut w, &mut p, 4);
+    p.run(&mut w, 40);
+    assert_eq!(w.round.phase, round::Phase::Won);
+}
+
+/// Der Hubschrauber landet auf dem Hauptdeck statt durch es hindurch, und wer aussteigt, steht an Deck.
+#[test]
+fn a_helicopter_lands_on_the_freighter() {
+    let mut w = world(Config { rotation: on("hafen", false), ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_HELI);
+    w.vehicles[k].pos = v3(3.0, 14.0, -83.0);
+    p.cmd.buttons = BTN_DOWN;
+    p.run(&mut w, 30 * 3);
+    assert!((w.vehicles[k].pos.y - 6.0).abs() < 0.01, "{:?}", w.vehicles[k].pos);
+    p.cmd.buttons = 0;
+    p.cmd.use_ += 1;
+    p.run(&mut w, 2);
+    let me = p.me(&w);
+    assert!(me.vehicle.is_none() && !me.chute && (me.pos.y - 6.0).abs() < 0.01, "{:?}", me.pos);
+    // Gegen den Aufbau fliegt er nicht hinein.
+    w.vehicles[k].pos = v3(-62.0, 11.0, -81.0);
+    assert!(w.level.hits_solid(-66.0, -81.0, 2.05, 11.0, 13.6));
 }

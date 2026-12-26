@@ -272,7 +272,7 @@ impl World {
             let old = self.devices.iter().position(|d| is_weapon(d.kind)).unwrap();
             self.devices.remove(old);
         }
-        let ground = v3(pos.x, self.level.height(pos.x, pos.z), pos.z);
+        let ground = v3(pos.x, self.level.floor_below(pos.x, pos.z, pos.y), pos.z);
         self.spawn_device(DEV_WEAPON + class as u8, 0, ground, v3(0.0, 0.0, 0.0));
         let d = self.devices.last_mut().unwrap();
         (d.rounds, d.spare, d.owner, d.team) = (rounds, spare, owner, TEAM_PLAYERS);

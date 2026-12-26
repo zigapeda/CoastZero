@@ -652,7 +652,7 @@ impl World {
         let controls = if kind == KIND_HELI {
             let direction = dir_from(aim, 0.0);
             let ahead = pos.add(direction.scale(15.0));
-            let floor = self.level.height(pos.x, pos.z).max(self.level.height(ahead.x, ahead.z)).max(0.0);
+            let floor = self.level.top_at(pos.x, pos.z).max(self.level.top_at(ahead.x, ahead.z)).max(0.0);
             let height = pos.y - floor;
             let lift = if height < 11.0 { BTN_UP } else if height > 15.0 { BTN_DOWN } else { 0 };
             let approach = target.map_or(distance > 15.0, |p| p.sub(pos).len_xz() > 25.0);
