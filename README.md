@@ -114,7 +114,7 @@ Häuserkampf zwischen Ruinen. Viele Gebäude sind über mehrere Etagen begehbar.
 
 ### Letztes Signal
 
-Durch ein enges Tal hinauf zum Antennenfeld und hinein in den Bunker.
+In Serpentinen einen steilen Berg hinauf, unter den Augen der Schützen auf dem Bunkerdach. Oben verzweigen sich die Wege: durch drei Tore oder über das Dach mit seinen Antennen hinunter zum Leitstand am Raketenschacht.
 
 <table>
 <tr>
@@ -123,7 +123,7 @@ Durch ein enges Tal hinauf zum Antennenfeld und hinein in den Bunker.
 </tr>
 </table>
 
-**Abschnitte:** Talposten → Nordkehre → Antennenfeld → Bunkertor → Leitstand<br>
+**Abschnitte:** Talposten → Westkehre → Ostkehre → Bunkertor → Leitstand<br>
 **Angriff ab:** Tal · **Verteidigung ab:** Silokammer<br>
 **Gerät:** MG, keine Fahrzeuge
 

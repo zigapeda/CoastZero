@@ -33,8 +33,8 @@ const SCENES := {
 	"map-flugplatz": {"map": "flugplatz", "from": Vector3(34, 13, 46), "to": Vector3(-30, 1, -8), "vehicles": [
 		[PLANE, 9, 20, 0, {"crew": [0]}], [PLANE, 9, -45, 0, {"y": 9.0, "pitch": 12.0, "crew": [0]}], [TANK, -14, 14, 60, {}]],
 		"soldiers": [[0, 0, 22, 60, {"speed": 6.0}], [3, 3, 26, 60, {"speed": 6.0, "phase": 6}]]},
-	"map-silo": {"map": "silo", "from": Vector3(48, 6, -34), "to": Vector3(52, 3, 12), "soldiers": [
-		[0, 50, -22, 180, {"speed": 6.0}], [2, 54, -25, 180, {"speed": 6.0, "phase": 6}], [1, 47, -17, 180, {"crouch": true}], [3, 55.5, -18, 180, {"crouch": true}]]},
+	"map-silo": {"map": "silo", "from": Vector3(-39, 3.5, -19), "to": Vector3(4, 4, -34), "soldiers": [
+		[0, -31, -23, -90, {"speed": 6.0}], [2, -34, -20.5, -80, {"speed": 6.0, "phase": 6}], [1, -24, -24.4, -90, {"crouch": true}], [3, -28, -27.5, -70, {"crouch": true}]]},
 	"map-stadt": {"map": "stadt", "from": Vector3(11, 3.4, 46), "to": Vector3(-5, 4.2, 26), "soldiers": [
 		[0, 5, 38.5, 25, {"speed": 6.0}], [2, 8, 40, 25, {"speed": 6.0, "phase": 6}], [3, 0, 39, 20, {"crouch": true}], [1, 3, 42, 30, {"mode": PRONE}]]},
 	"map-insel": {"map": "insel", "from": Vector3(-120, 46, 250), "to": Vector3(-215, 12, 215), "vehicles": [

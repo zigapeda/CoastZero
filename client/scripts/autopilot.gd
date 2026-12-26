@@ -130,8 +130,8 @@ func _ready() -> void:
 			# Von der Deckkante des Trägers ins Wasser und schwimmend an den Strand
 			_steps = [["join", 1], ["walk", -19.0, 140.0], ["swim", 4.0, 140.0, 100], ["shot", "71_meer"], ["swim", 4.0, 84.0, 150]]
 		"silo":
-			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_talposten"], ["assault", 1], ["shot", "42_nordkehre"],
-				["assault", 2], ["shot", "43_antennenfeld"], ["assault", 3], ["shot", "44_bunkertor"], ["assault", 4], ["shot", "45_leitstand"], ["phase", 1], ["restart"]]
+			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_talposten"], ["assault", 1], ["shot", "42_westkehre"],
+				["assault", 2], ["shot", "43_ostkehre"], ["assault", 3], ["shot", "44_bunkertor"], ["assault", 4], ["shot", "45_leitstand"], ["phase", 1], ["restart"]]
 		"siloback":
 			_steps = [["join", 1], ["level", "silo", true], ["shot", "80_verteidigung"], ["phase", 1], ["shot", "81_gehalten"], ["restart"]]
 		"hafenback", "staudammback":

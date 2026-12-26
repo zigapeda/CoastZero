@@ -59,6 +59,8 @@ const SOLID_BUCKET := 2.0
 const SOLID_MARGIN := 0.8
 ## Bloßes Berühren zählt nicht; so entscheiden f32 (Server) und f64 (Client) gleich.
 const SKIN := 0.001
+## Wie HELD_SLACK im Server: Spielraum an der Naht zwischen Bauteil und Gelände.
+const HELD_SLACK := 0.05
 ## Anteil des spitzen Bugs an der Länge eines Kriegsschiffs (BOW_SHARE im Server)
 const BOW_SHARE := 0.3
 ## Fahrzeugart Kreuzer (KIND_CRUISER im Server)
@@ -266,7 +268,8 @@ func parse(text: String) -> void:
 					"bow": p[3].to_float() * BOW_SHARE if p.size() > 7 and p[7] == "warship" else 0.0,
 					"active": true, "cruiser": -1})
 			"prop":
-				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int()})
+				props.append({"kind": p[1], "x": p[2].to_float(), "z": p[3].to_float(), "team": p[4].to_int(),
+					"y": p[5].to_float() if p.size() > 5 else NAN})
 			"sections":
 				for i in range(1, p.size()):
 					sections.append(p[i].to_int() - 1)
@@ -766,12 +769,23 @@ func _on_bank(x: float, z: float) -> bool:
 
 
 ## Hält steiler Fels einen Schritt von `from` nach (x, z) auf? Gegenstück: shift_infantry im Server.
-func _rock_bars(from: Vector2, on_rock: bool, x: float, z: float) -> bool:
-	if not too_steep(x, z):
+func _rock_bars(from: Vector2, on_rock: bool, x: float, z: float, feet: float) -> bool:
+	if not too_steep(x, z) or _held(x, z, feet):
 		return false
 	if _on_bank(x, z):
 		return ground(x, z) > ground(from.x, from.y) + BANK_CREEP
 	return not on_rock or _on_bank(from.x, from.y)
+
+
+## Trägt jemanden mit Füßen auf Höhe `feet` hier ein Bauteil statt des Geländes? Dann stört steiler Fels
+## darunter nicht. Gegenstück: Level::held im Server.
+func _held(x: float, z: float, feet: float) -> bool:
+	var level_ground := ground(x, z) - HELD_SLACK
+	for k in _solids_near(x, z):
+		var top := solid_max[k].y
+		if top >= level_ground and top <= feet + STEP_UP and _overlaps(k, x, z, HALF):
+			return true
+	return false
 
 
 ## Worauf Menschen stehen oder schwimmen, abhängig von ihrer jetzigen Fußhöhe.
@@ -920,7 +934,7 @@ func _stops(b: Dictionary, feet: float) -> bool:
 func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, body := BODY_HEIGHT) -> Vector2:
 	var near: Array = _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), [])
 	# Steiler Fels hält auf; wer schon darauf steht, kommt herunter.
-	var on_rock := too_steep(x, z)
+	var on_rock := too_steep(x, z) and not _held(x, z, feet)
 	var solids := _solids_near(x, z)
 	var nx := x + dx
 	if dx != 0.0:
@@ -933,7 +947,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, b
 			if _obstructs(k, feet, body) and _overlaps(k, nx, z, half) and not _overlaps(k, x, z, half):
 				nx = solid_min[k].x - half if dx > 0.0 else solid_max[k].x + half
 	nx = _hull_stop(Vector2(x, z), Vector2(nx, z), feet, half).x
-	if _rock_bars(Vector2(x, z), on_rock, nx, z):
+	if _rock_bars(Vector2(x, z), on_rock, nx, z, feet):
 		nx = x
 	var nz := z + dz
 	if dz != 0.0:
@@ -946,7 +960,7 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, b
 			if _obstructs(k, feet, body) and _overlaps(k, nx, nz, half) and not _overlaps(k, nx, z, half):
 				nz = solid_min[k].z - half if dz > 0.0 else solid_max[k].z + half
 	nz = _hull_stop(Vector2(nx, z), Vector2(nx, nz), feet, half).y
-	if _rock_bars(Vector2(x, z), on_rock, nx, nz):
+	if _rock_bars(Vector2(x, z), on_rock, nx, nz, feet):
 		nz = z
 	return Vector2(nx, nz)
 

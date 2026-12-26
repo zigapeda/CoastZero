@@ -9,6 +9,8 @@ use super::*;
 
 const VIEW_RANGE: f32 = 65.0;
 const SNIPER_VIEW_RANGE: f32 = 85.0;
+/// Sicht und Schussweite eines Postens auf einem Ausguck (`lookout` in der Map).
+const LOOKOUT_RANGE: f32 = 135.0;
 const VEHICLE_VIEW_RANGE: f32 = 90.0;
 const LEASH: f32 = 28.0;
 const BOT_SPEED: f32 = 3.6;
@@ -202,7 +204,7 @@ impl World {
         POST_OFFSETS
             .iter()
             .map(|(dx, dz)| (spot.x + dx, spot.z + dz))
-            .filter(|(x, z)| !self.level.overlaps_at(*x, *z, spot.y, BODY_HALF) && !self.level.too_deep(*x, *z))
+            .filter(|(x, z)| !self.level.overlaps_at(*x, *z, spot.y, BODY_HALF) && !self.level.too_deep_at(*x, *z, spot.y))
             // Mit Etagen darf zwischen Posten und Platz weder Wand noch Abgrund liegen.
             .filter(|(x, z)| !floors || self.level.walk_clear(at, *x, *z).is_some())
             .collect()
@@ -215,7 +217,7 @@ impl World {
         (0..=6).flat_map(|ring: i32| (-ring..=ring).flat_map(move |a| (-ring..=ring).map(move |b| (ring, a, b))))
             .filter(|(ring, a, b)| a.abs().max(b.abs()) == *ring)
             .map(|(_, a, b)| (spot.x + a as f32 * 1.5, spot.z + b as f32 * 1.5))
-            .filter(|(x, z)| !self.level.overlaps_at(*x, *z, spot.y, BODY_HALF) && !self.level.too_deep(*x, *z))
+            .filter(|(x, z)| !self.level.overlaps_at(*x, *z, spot.y, BODY_HALF) && !self.level.too_deep_at(*x, *z, spot.y))
             .filter(|(x, z)| if floors { self.level.walk_clear(at, *x, *z).is_some() } else { (self.level.height(*x, *z) - spot.y).abs() < 2.0 })
             .find(|(x, z)| self.soldiers.iter().all(|s| (s.pos.x - x).hypot(s.pos.z - z) > 0.9))
             .unwrap_or((spot.x, spot.z))
@@ -382,7 +384,7 @@ impl World {
         }
         self.round.used_bot_tickets += 1;
         let mut x = spot.x + self.rng.range(-1.5, 1.5);
-        if self.level.overlaps_at(x, spot.z, spot.y, BODY_HALF) || self.level.too_deep(x, spot.z)
+        if self.level.overlaps_at(x, spot.z, spot.y, BODY_HALF) || self.level.too_deep_at(x, spot.z, spot.y)
             || !self.level.solids.boxes.is_empty() && self.level.walk_clear(v3(spot.x, spot.y, spot.z), x, spot.z).is_none()
         {
             x = spot.x;
@@ -475,6 +477,15 @@ impl World {
             .min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1)
     }
 
+    /// Steht der Bot auf seinem Posten und ist das ein Ausguck?
+    fn on_lookout(&self, i: usize) -> bool {
+        let s = &self.soldiers[i];
+        s.bot.as_ref().is_some_and(|b| {
+            let post = &self.level.guards[b.spot.0];
+            post.lookout && post.stage == b.stage && s.pos.sub(v3(post.x, post.y, post.z)).len() < 4.0
+        })
+    }
+
     /// Nächstes sichtbares Ziel; außerhalb des Gefechts nur im Sichtfeld oder ganz nah.
     fn sense(&self, i: usize) -> Option<Foe> {
         let s = &self.soldiers[i];
@@ -482,7 +493,7 @@ impl World {
         let b = s.bot.as_ref().unwrap();
         let alert = b.mode != Mode::Guard;
         let rocket = s.class == Class::Engineer && s.charges[1] > 0;
-        let view = if s.class == Class::Sniper { SNIPER_VIEW_RANGE } else { VIEW_RANGE };
+        let view = if self.on_lookout(i) { LOOKOUT_RANGE } else if s.class == Class::Sniper { SNIPER_VIEW_RANGE } else { VIEW_RANGE };
         let mut found: Vec<(f32, Foe)> = vec![];
         for o in &self.soldiers {
             if o.team != TEAM_PLAYERS || !o.alive || self.aboard(o) || self.sheltered(o) {
@@ -880,7 +891,8 @@ impl World {
             _ => 0.0,
         };
         let dir = dir_from(ty + self.rng.range(-spread, spread), tp + self.rng.range(-spread, spread));
-        self.fire(Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 100.0, damage, rewind: 0.0, vehicle_damage, kind: combat::Damage::Bullet });
+        let range = if self.on_lookout(i) { LOOKOUT_RANGE } else { 100.0 };
+        self.fire(Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range, damage, rewind: 0.0, vehicle_damage, kind: combat::Damage::Bullet });
     }
 
     fn bot_rocket(&mut self, i: usize, eye: V3, point: V3, damage: f32) {

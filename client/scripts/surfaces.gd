@@ -8,7 +8,7 @@ const NONE := -1
 ## Kantenlänge einer Kachel in Metern, Reihenfolge wie oben.
 const METRES: Array[float] = [5.0, 5.0, 5.0, 4.0, 2.5, 5.0, 1.8, 2.5, 2.2, 4.0, 2.4, 3.2, 2.4, 1.6, 1.4]
 const LAYERS := {
-	"grass": GRASS, "sand": SAND, "rock": ROCK, "boulder": ROCK, "rubble": ROCK,
+	"grass": GRASS, "turf": GRASS, "sand": SAND, "rock": ROCK, "boulder": ROCK, "rubble": ROCK,
 	"concrete": CONCRETE, "stone": CONCRETE, "slab": CONCRETE, "block": CONCRETE, "church": CONCRETE,
 	"asphalt": ASPHALT, "wood": WOOD, "sandbag": SANDBAGS, "linen": BURLAP, "canvas": BURLAP, "roof": ROOF, "tile": ROOF,
 	"plaster": PLASTER, "facade": PLASTER, "wall_in": PLASTER,

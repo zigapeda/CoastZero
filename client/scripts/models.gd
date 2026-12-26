@@ -4,7 +4,7 @@ extends RefCounted
 
 const Surfaces = preload("res://scripts/surfaces.gd")
 const COLORS := {
-	"sand": Color("b59c66"), "grass": Color("5f7040"), "rock": Color("77736b"), "water": Color(0.16, 0.36, 0.48, 0.82),
+	"sand": Color("b59c66"), "grass": Color("5f7040"), "turf": Color("437829"), "rock": Color("77736b"), "water": Color(0.16, 0.36, 0.48, 0.82),
 	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "plaster": Color("cfc3a8"), "sandbag": Color("927d57"), "linen": Color("a89263"),
 	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
 	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"), "mark": Color("c0261d"),
@@ -229,11 +229,14 @@ class Batch:
 
 ## Wie Batch, aber ein Mesh je Kartenfeld: Was hinter der Kamera oder außerhalb des Schattens liegt, wird nicht gezeichnet.
 class BatchGrid extends Batch:
-	const CELL := 64.0
 	var _cells := {}
+	var _size: float
+
+	func _init(cell := 64.0) -> void:
+		_size = cell
 
 	func _cell(at: Vector3) -> Batch:
-		var key := Vector2i(floori(at.x / CELL), floori(at.z / CELL))
+		var key := Vector2i(floori(at.x / _size), floori(at.z / _size))
 		if not _cells.has(key):
 			_cells[key] = Batch.new()
 		return _cells[key]
