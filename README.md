@@ -114,7 +114,7 @@ Häuserkampf zwischen Ruinen. Viele Gebäude sind über mehrere Etagen begehbar.
 
 ### Letztes Signal
 
-In Serpentinen einen steilen Berg hinauf, unter den Augen der Schützen auf dem Bunkerdach. Oben verzweigen sich die Wege: durch drei Tore oder über das Dach mit seinen Antennen hinunter zum Leitstand am Raketenschacht.
+Zwei Serpentinen einen steilen Berg hinauf, unter den Augen der Schützen auf dem Bunkerdach, dazu ein Hubschrauber gegen Luftabwehr. Ab dem Bunkertor geht es nur noch zu Fuß weiter: durch drei Tore oder über das Dach hinein und drei Ebenen hinunter bis zum Fuß der Rakete.
 
 <table>
 <tr>
@@ -123,9 +123,9 @@ In Serpentinen einen steilen Berg hinauf, unter den Augen der Schützen auf dem 
 </tr>
 </table>
 
-**Abschnitte:** Talposten → Westkehre → Ostkehre → Bunkertor → Leitstand<br>
-**Angriff ab:** Tal · **Verteidigung ab:** Silokammer<br>
-**Gerät:** MG, keine Fahrzeuge
+**Abschnitte:** Ostkehre → Bunkertor → Leitstand → Raketenschacht<br>
+**Angriff ab:** Westkehre · **Verteidigung ab:** Silokammer<br>
+**Gerät:** Hubschrauber, Luftabwehr, MG
 
 ### Hafen
 

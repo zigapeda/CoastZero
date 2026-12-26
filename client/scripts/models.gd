@@ -236,7 +236,7 @@ class BatchGrid extends Batch:
 		_size = cell
 
 	func _cell(at: Vector3) -> Batch:
-		var key := Vector2i(floori(at.x / _size), floori(at.z / _size))
+		var key := Vector3i(floori(at.x / _size), floori(at.y / _size), floori(at.z / _size)) if _size < 64.0 else Vector3i(floori(at.x / _size), 0, floori(at.z / _size))
 		if not _cells.has(key):
 			_cells[key] = Batch.new()
 		return _cells[key]

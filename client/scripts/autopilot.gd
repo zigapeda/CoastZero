@@ -130,8 +130,11 @@ func _ready() -> void:
 			# Von der Deckkante des Trägers ins Wasser und schwimmend an den Strand
 			_steps = [["join", 1], ["walk", -19.0, 140.0], ["swim", 4.0, 140.0, 100], ["shot", "71_meer"], ["swim", 4.0, 84.0, 150]]
 		"silo":
-			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_talposten"], ["assault", 1], ["shot", "42_westkehre"],
-				["assault", 2], ["shot", "43_ostkehre"], ["assault", 3], ["shot", "44_bunkertor"], ["assault", 4], ["shot", "45_leitstand"], ["phase", 1], ["restart"]]
+			# Vom Leitstand über die Schachttreppen zwei Ebenen hinunter; "go" zählt Etagen zu 3,25 m über dem Schachtgrund.
+			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_ostkehre"], ["assault", 1], ["shot", "42_bunkertor"],
+				["assault", 2], ["shot", "43_leitstand"], ["walk", -11.25, -72.0], ["go", -11.25, -78.6, 20.0 / 3.25], ["go", -7.0, -79.5, 20.0 / 3.25],
+				["go", -7.0, -98.5, 10.0 / 3.25], ["go", -10.0, -98.5, 10.0 / 3.25], ["go", -10.0, -80.0, 10.0 / 3.25], ["go", 7.0, -80.0, 10.0 / 3.25], ["go", 7.0, -98.5, 0],
+				["assault", 3], ["shot", "44_raketenschacht"], ["phase", 1], ["restart"]]
 		"siloback":
 			_steps = [["join", 1], ["level", "silo", true], ["shot", "80_verteidigung"], ["phase", 1], ["shot", "81_gehalten"], ["restart"]]
 		"hafenback", "staudammback":

@@ -553,7 +553,9 @@ impl World {
                     let (s, b) = (&self.soldiers[i], self.brain(i));
                     let far = s.pos.sub(at).len_xz();
                     let o = &self.level.objectives[b.stage];
-                    let fits = s.class != Class::Medic && (gun || s.class != Class::Sniper)
+                    // Um ein Ziel tief im Bunker kreist kein Hubschrauber.
+                    let useful = kind != KIND_HELI || !self.level.underground(o.x, o.z);
+                    let fits = useful && s.class != Class::Medic && (gun || s.class != Class::Sniper)
                         && (!gun || (at.x - o.x).hypot(at.z - o.z) <= GUN_USEFUL);
                     (fits && far < range && matches!(b.goal, Goal::Position | Goal::Muster) && matches!(b.mode, Mode::Guard | Mode::Move)
                         && b.vehicle_retry <= 0.0 && !self.flak_crew(i) && self.nav.to_berth(k, s.pos).is_some()).then_some((far, i))

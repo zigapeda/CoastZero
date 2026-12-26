@@ -1551,7 +1551,7 @@ func _update_vehicles(delta: float) -> void:
 
 ## Verlassen in der Luft: Rotor und Propeller drehen im Sturz weiter.
 func _aloft(v: Dictionary) -> bool:
-	return v.alive and v.pos.y > maxf(0.0, level.height(v.pos.x, v.pos.z)) + 1.0
+	return v.alive and v.pos.y > maxf(0.0, level.surface(v.pos.x, v.pos.z)) + 1.0
 
 
 ## Blickrichtung (yaw, pitch) des Insassen auf einem Platz, ohne ihn Vector2.INF.

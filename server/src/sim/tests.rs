@@ -1580,7 +1580,7 @@ fn every_map_can_be_won_and_every_objective_adds_a_spawn() {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, back), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let n = w.level.objectives.len();
-        assert_eq!(n, match map { "coast" | "stadt" => 3, "flugplatz" | "polar" => 4, _ => 5 });
+        assert_eq!(n, match map { "coast" | "stadt" => 3, "flugplatz" | "polar" | "silo" => 4, _ => 5 });
         // Die Insel bietet vorwärts Träger und Kreuzer an.
         let bases = if (map, back) == ("insel", false) || (map, back) == ("coast", false) { 2 } else { 1 };
         if w.round.mode == Mode::Defend {
@@ -1782,7 +1782,7 @@ fn silo_bots_reach_their_posts() {
     bots_reach_their_posts("silo", true);
 }
 
-/// Vom Ausguck auf dem Bunkerdach feuern Bots weiter als jeder andere: bis auf die unteren Bahnen des Wegs.
+/// Vom Ausguck auf dem Bunkerdach feuern Bots weiter als jeder andere: bis auf die untere Bahn des Wegs.
 #[test]
 fn lookouts_on_the_silo_roof_fire_down_the_mountain() {
     let mut w = world(Config { bots: 20, difficulty: HARD, rotation: on("silo", false), ..Config::default() });
@@ -1791,9 +1791,9 @@ fn lookouts_on_the_silo_roof_fire_down_the_mountain() {
     w.soldiers.retain(|s| s.bot.is_none() || s.pos.y > 47.0);
     let eyes: Vec<V3> = w.soldiers.iter().filter(|s| s.bot.is_some()).map(|s| s.pos.add(v3(0.0, EYE, 0.0))).collect();
     assert!(!eyes.is_empty(), "niemand auf dem Dach");
-    let (x, z) = (-40..40).flat_map(|x| (58..70).map(move |z| (x as f32, z as f32)))
+    let (x, z) = (-40..40).flat_map(|x| (30..45).map(move |z| (x as f32, z as f32)))
         .find(|(x, z)| !w.level.overlaps_block(*x, *z, 1.0) && eyes.iter().any(|e| w.level.line_of_sight(*e, v3(*x, w.level.height(*x, *z) + 1.2, *z))))
-        .expect("keine einsehbare Stelle auf der zweiten Bahn");
+        .expect("keine einsehbare Stelle auf der ersten Bahn");
     let mut far = 0.0f32;
     for _ in 0..30 * 12 {
         p.place(&mut w, x, z);
@@ -1803,7 +1803,42 @@ fn lookouts_on_the_silo_roof_fire_down_the_mountain() {
             far = far.max(s.pos.sub(at).len());
         }
     }
-    assert!(far > 90.0, "weitester Schütze: {far}");
+    assert!(far > 68.0, "weitester Schütze: {far}");
+}
+
+/// Der Hubschrauber landet auf dem Bunkerdach statt darunter, kommt nicht durchs Tor, und wer aussteigt, steht oben.
+#[test]
+fn the_helicopter_lands_on_the_silo_roof() {
+    let mut w = world(Config { rotation: on("silo", false), ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_HELI);
+    w.vehicles[k].pos = v3(4.0, 56.0, -75.0);
+    p.cmd.buttons = BTN_DOWN;
+    p.run(&mut w, 120);
+    assert!((w.vehicles[k].pos.y - 48.0).abs() < 0.1 && w.vehicles[k].alive, "{:?}", w.vehicles[k].pos);
+    p.cmd.buttons = 0;
+    p.cmd.use_ += 1;
+    p.run(&mut w, 2);
+    assert!(p.me(&w).vehicle.is_none() && (p.me(&w).pos.y - 48.0).abs() < 0.1, "{:?}", p.me(&w).pos);
+    // Vom Vorplatz nach Norden: Vordach und Front halten ihn auf.
+    let v = &mut w.vehicles[k];
+    v.pos = v3(-13.0, w.level.height(-13.0, 65.0), 65.0);
+    let k = board(&mut w, &mut p, vehicles::KIND_HELI);
+    w.vehicles[k].pos = v3(0.0, 41.0, -17.5);
+    p.cmd.buttons = BTN_FWD;
+    p.cmd.yaw = 0.0;
+    for _ in 0..90 {
+        w.vehicles[k].yaw = 0.0;
+        w.vehicles[k].aim_yaw = 0.0;
+        p.run(&mut w, 1);
+    }
+    assert!(w.vehicles[k].pos.z > -19.0, "{:?}", w.vehicles[k].pos);
+    // Aus der Luft über dem Dach abgesprungen, landet man am Schirm auf dem Dach.
+    w.vehicles[k].pos = v3(4.0, 75.0, -75.0);
+    p.cmd.buttons = 0;
+    p.cmd.use_ += 1;
+    p.run(&mut w, 30 * 8);
+    assert!(!p.me(&w).chute && (p.me(&w).pos.y - 48.0).abs() < 1.1, "{:?}", p.me(&w).pos);
 }
 
 #[test]

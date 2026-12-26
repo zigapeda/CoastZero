@@ -17,7 +17,7 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "coast", title: "Küste – Trägerverband und Festung Möwenkopf", sides: ["Flugzeugträger", "Festland"], text: include_str!("../../client/level/coast.txt") },
     MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flusstal.txt") },
     MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flugplatz.txt") },
-    MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", sides: ["Tal", "Silokammer"], text: include_str!("../../client/level/silo.txt") },
+    MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", sides: ["Westkehre", "Silokammer"], text: include_str!("../../client/level/silo.txt") },
     MapInfo { id: "stadt", title: "Stadt – Markthalle, Platz, Kirche (Häuserkampf auf mehreren Etagen)", sides: ["Stützpunkt Süd", "Stützpunkt Nord"], text: include_str!("../../client/level/stadt.txt") },
     MapInfo { id: "insel", title: "Insel – Vulkangipfel, Flugfeld Süd, Motoyama, Steinbruch, Reservefeld", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel.txt") },
     MapInfo { id: "hafen", title: "Hafen – Zolltor, Containerlager, Lagerhalle, Krankai, Frachter", sides: ["Landseite", "Hafenamt"], text: include_str!("../../client/level/hafen.txt") },
@@ -889,8 +889,8 @@ impl Level {
                 l.trees.push(Tree { block: l.blocks.len() - 1, standing: l.blocks[l.blocks.len() - 1], felled: false });
             }
         }
-        if !solids.is_empty() && l.vehicles.iter().any(|v| v.kind != crate::sim::vehicles::KIND_MG) {
-            return Err("Fahrzeuge kennen keine Etagen: neben solid geht nur die MG-Stellung".into());
+        if !solids.is_empty() && l.vehicles.iter().any(|v| !matches!(v.kind, crate::sim::vehicles::KIND_MG | crate::sim::vehicles::KIND_HELI | crate::sim::vehicles::KIND_AA)) {
+            return Err("Neben Etagen (solid) gehen nur MG-Stellung, Luftabwehr und Hubschrauber".into());
         }
         l.found_houses(&frames, &roofs);
         l.solids = Solids::new(solids);
@@ -1038,6 +1038,27 @@ impl Level {
             }
         }
         y
+    }
+
+    /// Oberste Fläche von oben gesehen, auch das Dach eines Bunkers: Darauf landen Hubschrauber und Fallschirme.
+    /// `half` ist die halbe Kante des Grundrisses. Gegenstück: `surface` in client/scripts/level_data.gd
+    pub fn surface(&self, x: f32, z: f32, half: f32) -> f32 {
+        let mut y = self.height(x, z);
+        if self.solids.boxes.is_empty() {
+            return y;
+        }
+        let r = (half - BODY_HALF).max(0.0);
+        for (dx, dz) in [(0.0, 0.0), (-r, -r), (0.0, -r), (r, -r), (-r, 0.0), (r, 0.0), (-r, r), (0.0, r), (r, r)] {
+            for b in self.solids.near(x + dx, z + dz).filter(|b| overlaps(b, x, z, half)) {
+                y = y.max(b.max.y);
+            }
+        }
+        y
+    }
+
+    /// Liegt hier ein ganzes Geschoss über dem Gelände, etwa in einem Bunker?
+    pub fn underground(&self, x: f32, z: f32) -> bool {
+        self.surface(x, z, BODY_HALF) > self.height(x, z) + 7.0
     }
 
     fn lake(&self, x: f32, z: f32) -> Option<&Lake> {
@@ -1648,8 +1669,8 @@ mod tests {
             assert_eq!(names(&there), names(&back));
             assert_eq!(there.hash, back.hash);
             assert!(matches!((there.mode, back.mode), (Mode::Attack, Mode::Defend) | (Mode::Battle, Mode::Battle)), "{}", m.id);
-            // Silo und Stadt sind kompakte Infanteriemaps ohne Fahrzeuge, höchstens mit festen MGs.
-            let compact = there.vehicles.iter().all(|v| v.kind == crate::sim::vehicles::KIND_MG);
+            // Silo und Stadt sind kompakte Infanteriemaps ohne Panzer.
+            let compact = there.vehicles.iter().all(|v| v.kind != 1);
             let (start_gap, reserve_gap) = if compact { (28.0, 12.0) } else { (70.0, 40.0) };
             for l in [&there, &back] {
                 let gap = |base: &[Spot], x: f32, z: f32| base.iter().map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
@@ -1768,25 +1789,25 @@ mod tests {
         // In den Bunker führen Haupttor, Westtor, Osttor und der Bergpfad übers Dach, jeder für sich.
         let gates = [(-5.0, 5.0), (-28.0, -24.0), (23.0, 26.0), (36.0, 46.0)];
         std::thread::scope(|s| {
-            s.spawn(|| assert_eq!(reached(&|_| true), [true; 5]));
+            s.spawn(|| assert_eq!(reached(&|_| true), [true; 4]));
             // Wer an einer Kehre nicht vorbeikommt, kommt auch nirgends sonst den Fels hinauf.
-            for (k, o) in l.objectives[..3].iter().enumerate() {
+            for (x, z, name) in [(-61.0, 51.0, "Westkehre"), (61.0, 25.0, "Ostkehre")] {
                 let reached = &reached;
                 s.spawn(move || {
-                    let got = reached(&|p| (p.x - o.x).hypot(p.z - o.z) > 14.0);
-                    assert!(got[k + 1..].iter().all(|r| !r), "Abkürzung an {} vorbei: {got:?}", o.name);
+                    let got = reached(&|p| (p.x - x).hypot(p.z - z) > 14.0);
+                    assert!(got[1..].iter().all(|r| !r), "Abkürzung an {name} vorbei: {got:?}");
                 });
             }
             for (a, b) in gates {
                 let reached = &reached;
                 s.spawn(move || {
                     let got = reached(&|p| !(-35.0..=-31.0).contains(&p.z) || p.x > a - 0.5 && p.x < b + 0.5);
-                    assert!(got[4], "Weg bei x {a} bis {b} führt nicht zum Leitstand");
+                    assert!(got[2] && got[3], "Weg bei x {a} bis {b} führt nicht zum Leitstand");
                 });
             }
         });
         // Rakete samt Spitze unter dem Dach
-        assert!(l.height(0.0, -91.0) + 22.8 < 47.0);
+        assert!(l.height(0.0, -91.0) + 22.8 < 47.0 && l.underground(0.0, -91.0));
     }
 
     /// Vom Bunkerdach aus sind auf jeder Bahn Stellen einsehbar und andere nicht; an den Kehren steht man geschützt.
@@ -1797,13 +1818,27 @@ mod tests {
         assert!(posts.len() >= 4 && posts.iter().all(|p| p.y > 49.0), "{posts:?}");
         let seen = |x: f32, z: f32| posts.iter().any(|p| l.line_of_sight(*p, v3(x, l.height(x, z) + 1.25, z)));
         let share = |spots: Vec<(f32, f32)>| spots.iter().filter(|(x, z)| seen(*x, *z)).count() as f32 / spots.len() as f32;
-        for z in [92.0, 64.0, 37.0, 12.0] {
+        for z in [37.0, 12.0] {
             let lane = share((-40..=40).step_by(2).flat_map(|x| [-4.0, 0.0, 4.0].map(|dz| (x as f32, z + dz))).collect());
             assert!((0.1..0.7).contains(&lane), "Bahn bei z {z}: {lane}");
         }
-        for o in &l.objectives[..3] {
-            let bend = share((0..64).map(|k| (o.x + ((k % 8) as f32 - 3.5) * 2.0, o.z + ((k / 8) as f32 - 3.5) * 2.0)).collect());
-            assert!(bend < 0.15, "{}: {bend}", o.name);
+        let o = &l.objectives[0];
+        let bend = share((0..64).map(|k| (o.x + ((k % 8) as f32 - 3.5) * 2.0, o.z + ((k / 8) as f32 - 3.5) * 2.0)).collect());
+        assert!(bend < 0.15, "{}: {bend}", o.name);
+        // Am Start trifft niemand, der in der Ostkehre, auf der ersten Bahn oder auf dem Dach steht.
+        let mut eyes = posts.clone();
+        for x in (-20..=66).step_by(4) {
+            for z in (16..=42).step_by(3) {
+                let (x, z) = (x as f32, z as f32);
+                if !l.too_deep(x, z) && !l.overlaps_block(x, z, BODY_HALF) {
+                    eyes.push(v3(x, l.height(x, z) + 1.6, z));
+                }
+            }
+        }
+        for s in l.spawns.iter().filter(|s| s.stage == 0) {
+            for e in &eyes {
+                assert!(!l.line_of_sight(*e, v3(s.x, s.y + 1.6, s.z)), "Start {} {} einsehbar von {e:?}", s.x, s.z);
+            }
         }
     }
 

@@ -10,7 +10,7 @@ const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugpl
 	"hafen": "Hafen", "oelfeld": "Ölfeld", "polar": "Polarstation", "staudamm": "Staudamm", "dschungel": "Dschungel"}
 ## Startseiten der Menschen, vorwärts und in Gegenrichtung; wie `sides` im Server.
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
-	"silo": ["Tal", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Flugzeugträger", "Nordplateau"],
+	"silo": ["Westkehre", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Flugzeugträger", "Nordplateau"],
 	"hafen": ["Landseite", "Hafenamt"], "oelfeld": ["Südlager", "Nordlager"], "polar": ["Südlager", "Nordlager"], "staudamm": ["Tal", "Westplateau"], "dschungel": ["Südwestbasis", "Nordostbasis"]}
 ## Spielmodi aus Sicht der Menschen, Reihenfolge wie `level::Mode` im Server.
 enum Mode { ATTACK, DEFEND, BATTLE }
@@ -775,6 +775,15 @@ func _rock_bars(from: Vector2, on_rock: bool, x: float, z: float, feet: float) -
 	if _on_bank(x, z):
 		return ground(x, z) > ground(from.x, from.y) + BANK_CREEP
 	return not on_rock or _on_bank(from.x, from.y)
+
+
+## Oberste Fläche von oben gesehen, auch ein Bunkerdach. Gegenstück: Level::surface im Server.
+func surface(x: float, z: float) -> float:
+	var y := height(x, z)
+	for k in _solids_near(x, z):
+		if solid_max[k].y > y and _overlaps(k, x, z, HALF):
+			y = solid_max[k].y
+	return y
 
 
 ## Trägt jemanden mit Füßen auf Höhe `feet` hier ein Bauteil statt des Geländes? Dann stört steiler Fels
