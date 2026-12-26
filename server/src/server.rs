@@ -2,12 +2,14 @@
 
 use std::io::{self, Write as _};
 use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::auth::{self, Challenge, Id, Proof, PROOF_BYTES};
 use crate::level::MAPS;
 use crate::math::Rng;
 use crate::proto::*;
+use crate::report::{self, Upload};
 use crate::rotation::Leg;
 use crate::sim::{Class, Config, World, DT, MAX_BOTS, MAX_DIFFICULTY, TICK_RATE};
 
@@ -15,6 +17,9 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// So lange bleibt eine Adresse nach einem falschen Passwort ungehört, damit niemand Passwörter durchprobiert.
 /// Der Client wiederholt seine Pakete, ein richtiger zweiter Versuch kommt also von selbst durch.
 const PASSWORD_PAUSE: Duration = Duration::from_secs(1);
+
+/// So oft sucht der Server nach abgelaufenen Fehlerberichten.
+const CLEAN_EVERY: Duration = Duration::from_secs(3600);
 
 /// So lange gilt eine Challenge; der Client gibt nach 6 s auf.
 const CHALLENGE_TTL: Duration = Duration::from_secs(10);
@@ -58,6 +63,8 @@ struct Session {
     challenge: Challenge,
     /// Nummer und Ergebnis des letzten ausgeführten Adminbefehls.
     admin_ack: (u32, u8),
+    /// Letzter Fehlerbericht dieses Spielers.
+    report: Option<Upload>,
 }
 
 /// Beitritt, der noch das Passwort nachweisen muss.
@@ -90,6 +97,8 @@ pub struct Server {
     socket: UdpSocket,
     pub world: World,
     pub access: Access,
+    /// Ordner für Fehlerberichte der Spieler; None nimmt keine an.
+    pub reports: Option<PathBuf>,
     sessions: Vec<Session>,
     removed: Vec<Removed>,
     banned: Vec<IpAddr>,
@@ -113,6 +122,7 @@ impl Server {
             socket,
             world: World::new(cfg),
             access: Access::default(),
+            reports: None,
             sessions: vec![],
             removed: vec![],
             banned: vec![],
@@ -245,8 +255,8 @@ impl Server {
                     return;
                 };
                 let token = (self.rng.next_u64() >> 16) as u32 | 1;
-                self.sessions.push(Session { token, nonce, addr, player, seen: Instant::now(), admin: None, challenge: auth::challenge(), admin_ack: (0, ADMIN_OK) });
-                self.log(&format!("+ Spieler {player} '{name}' von {addr} ({} verbunden)", self.sessions.len()));
+                self.sessions.push(Session { token, nonce, addr, player, seen: Instant::now(), admin: None, challenge: auth::challenge(), admin_ack: (0, ADMIN_OK), report: None });
+                self.log(&format!("+ Spieler {player} ({} verbunden)", self.sessions.len()));
                 self.welcome(addr, nonce, token, player);
             }
             INPUT => {
@@ -271,6 +281,30 @@ impl Server {
                     let player = s.player;
                     self.drop_player(player, "abgemeldet");
                 }
+            }
+            REPORT => {
+                let (Some(token), Some(id), Some(total), Some(index)) = (r.u32(), r.u32(), r.u32(), r.u32()) else { return };
+                let Some(s) = self.sessions.iter_mut().find(|s| s.token == token && s.addr == addr) else { return };
+                if s.report.as_ref().is_none_or(|u| u.id != id) {
+                    s.report = Some(Upload::new(id, total, self.reports.as_deref()));
+                }
+                let player = s.player;
+                let Some(upload) = &mut s.report else { return };
+                let mut note = None;
+                if let (true, Some(dir)) = (upload.take(index, r.rest()), &self.reports) {
+                    note = Some(match upload.save(dir, player) {
+                        Ok(path) => format!("! Fehlerbericht von Spieler {player}: {}", path.display()),
+                        Err(e) => format!("! Fehlerbericht von Spieler {player} nicht gespeichert: {e}"),
+                    });
+                }
+                let mut w = Writer::packet(REPORT_ACK);
+                w.u32(id);
+                w.u32(upload.chunks);
+                w.u8(upload.state);
+                if let Some(note) = note {
+                    self.log(&note);
+                }
+                self.send(addr, &w.0);
             }
             ADMIN => {
                 let (Some(token), Some(number), Some(action)) = (r.u32(), r.u32(), r.u8()) else { return };
@@ -349,7 +383,7 @@ impl Server {
         }
         if !right {
             self.misses.push((addr.ip(), Instant::now()));
-            self.log(&format!("! Falsches {what} von {addr}"));
+            self.log(&format!("! Falsches {what}"));
         }
         Some(right)
     }
@@ -446,7 +480,7 @@ impl Server {
         if ban && !self.banned.contains(&ip) {
             self.banned.push(ip);
         }
-        Some(if ban { format!("sperrt {ip}") } else { format!("wirft Spieler {player} hinaus") })
+        Some(if ban { format!("sperrt Spieler {player}") } else { format!("wirft Spieler {player} hinaus") })
     }
 
     /// `refused`: Nummer und Grund eines abgelehnten Befehls, der seine Nummer nicht verbraucht.
@@ -574,12 +608,28 @@ impl Server {
         self.stats.late = 0;
     }
 
+    fn clean_reports(&self) {
+        let Some(dir) = &self.reports else { return };
+        let (gone, failed) = report::expire(dir, SystemTime::now());
+        if gone > 0 {
+            self.log(&format!("! {gone} Fehlerberichte nach {} Tagen gelöscht", report::KEEP_DAYS));
+        }
+        if failed > 0 {
+            self.log(&format!("! {failed} abgelaufene Fehlerberichte in {} lassen sich nicht löschen", dir.display()));
+        }
+    }
+
     /// Läuft, bis `stop` true liefert.
     pub fn run(&mut self, mut stop: impl FnMut() -> bool) {
         let step = Duration::from_secs_f32(DT);
         let mut next = Instant::now();
         let mut reported = Instant::now();
+        let mut cleaned: Option<Instant> = None;
         while !stop() {
+            if cleaned.is_none_or(|at| at.elapsed() >= CLEAN_EVERY) {
+                cleaned = Some(Instant::now());
+                self.clean_reports();
+            }
             self.tick();
             next += step;
             let now = Instant::now();
