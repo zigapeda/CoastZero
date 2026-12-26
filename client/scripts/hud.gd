@@ -21,6 +21,7 @@ var _canvas: Canvas
 var _menu: PanelContainer
 var _admin: PanelContainer
 var _admin_button := Button.new()
+var report: PanelContainer
 
 
 func _ready() -> void:
@@ -47,6 +48,10 @@ func _ready() -> void:
 		_admin.visible = true)
 	column.add_child(_admin_button)
 	column.add_child(preload("res://scripts/graphics.gd").new())
+	var fault := Button.new()
+	fault.text = "Fehler melden (F12)"
+	fault.pressed.connect(open_report)
+	column.add_child(fault)
 	var leave := Button.new()
 	leave.text = "Verbindung trennen"
 	leave.pressed.connect(func() -> void: game.disconnect_now())
@@ -64,6 +69,25 @@ func _ready() -> void:
 		_admin.visible = false
 		_menu.visible = true)
 	add_child(_admin)
+	report = preload("res://scripts/bug_report.gd").new(game)
+	report.visible = false
+	report.closed.connect(func() -> void:
+		report.visible = false
+		menu_open = true
+		toggle_menu())
+	add_child(report)
+
+
+func open_report() -> void:
+	if game.latest.is_empty() or report.visible:
+		return
+	if menu_open:
+		_menu.visible = false
+		_admin.visible = false
+	menu_open = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	report.visible = true
+	report.open()
 
 
 func toggle_menu() -> void:
@@ -111,6 +135,8 @@ func paint(c: Control) -> void:
 		return
 	var s := game.latest
 	var me := game.me
+	if game.replay != null:
+		_replay_bar(c, size)
 	if game._map_open:
 		if game.overview:
 			_overview(c, size, s)
@@ -187,8 +213,16 @@ func paint(c: Control) -> void:
 		_scoreboard(c, Vector2(mid.x - BOARD_WIDTH / 2.0 + 16, size.y * 0.17 + 160))
 	elif Input.is_physical_key_pressed(KEY_TAB):
 		_scoreboard(c, Vector2(mid.x - BOARD_WIDTH / 2.0 + 16, size.y * 0.25))
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.autopilot == null and not menu_open and s.phase == 0:
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.autopilot == null and game.replay == null and not menu_open and s.phase == 0:
 		_text(c, Vector2(mid.x, size.y * 0.6), "Klicken, um zu steuern · Esc öffnet das Menü", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _replay_bar(c: Control, size: Vector2) -> void:
+	var r := game.replay
+	_bar(c, Rect2(0, size.y - 6.0, size.x, 6), r.clock / maxf(r.length, 1.0), Color(1.0, 0.85, 0.3))
+	var state := "Ende" if r.at_end() else "Pause" if r.paused else "%s×" % String.num(r.speed, 2)
+	_text(c, Vector2(size.x / 2.0, size.y - 34.0), "„%s“" % r.text.replace("\n", " ").left(90), 16, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2(size.x / 2.0, size.y - 14.0), "%.1f s vor der Meldung · Tick %d · %s · Leertaste Pause · ←/→ 5 s · ↑/↓ Tempo · Esc Ende" % [(r.length - r.clock) / 1000.0, game.latest.tick, state], 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## Warum die Runde so ausging.

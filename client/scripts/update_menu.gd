@@ -1,4 +1,4 @@
-extends HBoxContainer
+extends VBoxContainer
 
 const REPO := "zigapeda/CoastZero"
 const API := "https://api.github.com/repos/" + REPO + "/releases/latest"
@@ -6,9 +6,12 @@ const RELEASES := "https://github.com/" + REPO + "/releases"
 const Store = preload("res://scripts/update_store.gd")
 const FullUpdate = preload("res://scripts/full_update.gd")
 
+static var path := "user://settings.cfg"
+
 var status := Label.new()
 var button := Button.new()
 var bar := ProgressBar.new()
+var auto := OptionButton.new()
 var current := str(ProjectSettings.get_setting(Store.VERSION))
 var pending := ""
 var _download: HTTPRequest
@@ -20,24 +23,52 @@ static func enabled() -> bool:
 	return not OS.has_feature("editor") and DisplayServer.get_name() != "headless"
 
 
+## Von sich aus fragt das Spiel erst bei GitHub an, wenn der Spieler es erlaubt hat.
+static func automatic() -> bool:
+	var config := ConfigFile.new()
+	config.load(path)
+	return config.get_value("update", "auto", false) == true
+
+
+static func _save_automatic(choice: int) -> void:
+	var config := ConfigFile.new()
+	# Andere Einstellungen stehen in derselben Datei.
+	config.load(path)
+	config.set_value("update", "auto", choice == 1)
+	config.save(path)
 
 
 func _ready() -> void:
+	var choice := HBoxContainer.new()
+	add_child(choice)
+	var label := Label.new()
+	label.text = "Updates"
+	label.custom_minimum_size.x = 86
+	choice.add_child(label)
+	auto.add_item("Nur von Hand suchen")
+	auto.add_item("Beim Start automatisch suchen")
+	auto.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	auto.tooltip_text = "Fragt bei GitHub nach der neuesten Version. GitHub erfährt dabei deine IP-Adresse."
+	auto.select(int(automatic()))
+	auto.item_selected.connect(_save_automatic)
+	choice.add_child(auto)
+	var row := HBoxContainer.new()
+	add_child(row)
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status.clip_text = true
 	status.text = "v" + current
-	add_child(status)
+	row.add_child(status)
 	bar.custom_minimum_size = Vector2(150, 0)
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.visible = false
-	add_child(bar)
-	add_child(button)
+	row.add_child(bar)
+	row.add_child(button)
 	button.text = "Update suchen"
 	button.pressed.connect(_check)
 	if enabled() and not OS.get_cmdline_user_args().has("--no-update"):
 		if OS.get_cmdline_user_args().has("--update-reverted"):
 			status.text = "Update zurückgesetzt · v" + current
-		elif current != "0.0.0":
+		elif automatic() and current != "0.0.0":
 			_check()
 	else:
 		button.disabled = true

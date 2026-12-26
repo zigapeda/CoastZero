@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|verwaltung|all]
+# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|verwaltung|bericht|all]
 #         sowie [hafen|oelfeld|polar|staudamm|dschungel], jeweils auch mit angehängtem "back"
 #            Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
@@ -162,6 +162,18 @@ run() {
 		"$GODOT" --headless --path client --script res://tests/collapse_test.gd >"$OUT/collapse.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/admin_probe.gd >"$OUT/verwaltung.log" 2>&1 || status=1
 		grep -E "^CHECK|SCRIPT ERROR" "$OUT/verwaltung.log" ;;
+	bericht)
+		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
+		rm -rf "$OUT/bugreports"
+		start_server bericht --map flusstal --bots 8 --difficulty 0 --bug-reports "$OUT/bugreports" --sim-loss 3
+		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=report >"$OUT/bericht.log" 2>&1 || status=1
+		stop_server; show "$OUT/bericht.log"
+		tools/bugreport.sh "$OUT"/bugreports/*.zip >"$OUT/bericht-auswertung.log" 2>&1 || status=1
+		grep -E "SCRIPT ERROR|Beschreibung|Aufzeichnung" "$OUT/bericht-auswertung.log" || status=1
+		# Echte Gefechte: Die Auswertung muss zu jedem Schuss dasselbe sagen wie der Server.
+		start_server bericht-kampf --map stadt --bots 24 --difficulty 1 --bug-reports ""
+		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Anna --autopilot=stadt --input-test=report >"$OUT/bericht-kampf.log" 2>&1 || status=1
+		stop_server; grep -E "bericht\]|SCRIPT ERROR|UNKLAR" "$OUT/bericht-kampf.log" ;;
 	defeat)
 		start_server defeat --bots 14 --difficulty 4 --tickets 0
 		client defeat-a defeat rifle Anna || status=1
@@ -188,7 +200,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run verwaltung ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run verwaltung; run bericht ;;
 *) for name in "$@"; do run "$name"; done ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

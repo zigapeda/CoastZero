@@ -116,7 +116,10 @@ const PLANE_CAM := Vector3(0, 5.5, 14.0)
 const PLANE_TILT := -0.22
 var _plane_look := Vector2.INF
 var sound := preload("res://scripts/sound.gd").new()
+const Replay := preload("res://scripts/replay.gd")
 var net := Net.new()
+## Wiedergabe eines Fehlerberichts statt einer Verbindung
+var replay: Replay = null
 var level: LevelData
 var view: LevelView
 const Barrels := preload("res://scripts/barrels.gd")
@@ -270,6 +273,8 @@ func _ready() -> void:
 	hud.game = self
 	add_child(hud)
 	_nonce = randi()
+	if replay != null:
+		net = replay
 	if not net.open(host, port):
 		_leave.call_deferred("Adresse %s ist nicht erreichbar" % host)
 
@@ -462,6 +467,9 @@ func my_vehicle() -> Dictionary:
 # ---------------------------------------------------------------- Netzwerk
 
 func _process(delta: float) -> void:
+	if replay != null:
+		replay.advance(delta)
+		_silence = 0.0
 	_receive(delta)
 	if not connected or latest.is_empty():
 		return
@@ -471,6 +479,8 @@ func _process(delta: float) -> void:
 	_update_devices(delta)
 	_update_deploy(delta)
 	_update_camera(delta)
+	if replay != null and not _map_open:
+		replay.aim(camera)
 	sound.update_player(self)
 	sound.update_loops(delta)
 	_update_effects(delta)
@@ -549,6 +559,8 @@ func _receive(delta: float) -> void:
 					if action == Net.ADMIN_LOGIN and msg.result == Net.ADMIN_OK:
 						admin_seal.settle(seal_address)
 					admin_answered.emit(action, msg.result)
+			Net.REPORT_ACK:
+				hud.report.answer(msg)
 			Net.ROSTER:
 				roster = msg.players
 			Net.SNAPSHOT:
@@ -625,6 +637,8 @@ func _on_snapshot(s: Dictionary) -> void:
 	# Wiedereinstieg und Einsteigen beginnen mit der Hauptwaffe.
 	if (me.alive and not _was_alive) or (me.in_vehicle and slot > 1):
 		slot = 0
+	if me.alive and not _was_alive and replay == null:
+		net.recorder.mark_life()
 	if me.alive and not _was_alive and s.entities.has(my_id):
 		yaw = s.entities[my_id].yaw
 		pitch = 0.0
@@ -996,7 +1010,7 @@ func predicted_position() -> Vector3:
 # ---------------------------------------------------------------- Eingabe
 
 func _unhandled_input(event: InputEvent) -> void:
-	if autopilot != null or not connected:
+	if autopilot != null or replay != null or not connected or hud.report.visible:
 		return
 	var captured := _captured()
 	if overview and event is InputEventMouse:
@@ -1058,6 +1072,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_prone = false
 			KEY_C:
 				_prone = not _prone and captured and alive() and not me.in_vehicle
+			KEY_F12:
+				hud.open_report()
 			KEY_ESCAPE:
 				hud.toggle_menu()
 			KEY_M:
@@ -1189,6 +1205,10 @@ func _keys() -> int:
 func _physics_process(_delta: float) -> void:
 	if not connected or latest.is_empty():
 		return
+	if replay != null:
+		for step in replay.due_steps():
+			_repeat_step(step)
+		return
 	var buttons := 0
 	if autopilot != null:
 		buttons = autopilot.control(self)
@@ -1223,6 +1243,42 @@ func _physics_process(_delta: float) -> void:
 	while _history.size() > 4:
 		_history.pop_front()
 	net.send_input(session, _history)
+	_run_command(cmd)
+	net.recorder.step(cmd, camera, predicted_position(), inside, overview)
+
+
+## Schritt aus einem Fehlerbericht statt von Maus und Tastatur
+func _repeat_step(step: Dictionary) -> void:
+	var cmd: Dictionary = step.cmd
+	yaw = cmd.yaw
+	pitch = cmd.pitch
+	slot = cmd.slot
+	wanted_class = cmd.cls
+	spawn_choice = cmd.spawn
+	inside = step.inside
+	overview = step.overview
+	_aiming = alive() and (not me.in_vehicle and not swimming() or rides_ego()) and (int(cmd.buttons) & LevelData.BTN_UP) != 0
+	scoped = _aiming and SCOPES.has(me.gun) and slot == 0
+	_run_command(cmd)
+
+
+## Springt in der Wiedergabe; rückwärts beginnt der Client mit dem ersten Paket neu.
+func seek_replay(to: float) -> void:
+	if not replay.seek(to):
+		return
+	latest = {}
+	snapshots.clear()
+	_pending.clear()
+	_seen_events.clear()
+	_tree_windows.clear()
+	feed.clear()
+	damage_numbers.clear()
+	_was_alive = false
+	_rebuild()
+
+
+## Rechnet ein Kommando in der Vorhersage mit.
+func _run_command(cmd: Dictionary) -> void:
 	_pending.append(cmd)
 	while _pending.size() > 60:
 		_pending.pop_front()
@@ -1241,6 +1297,9 @@ func _physics_process(_delta: float) -> void:
 # ---------------------------------------------------------------- Darstellung
 
 func _advance_clock(delta: float) -> void:
+	if replay != null:
+		render_tick = replay.view_tick()
+		return
 	var target: float = latest.tick - INTERP_TICKS
 	render_tick += delta * 30.0
 	if absf(target - render_tick) > 8.0:
