@@ -110,9 +110,13 @@ var trees: Array[Dictionary] = []
 var walls: Array[Dictionary] = []
 ## Wachtürme: x, z, deck (Oberkante des Bodens), roof (Dach in `walls`)
 var lookouts: Array[Dictionary] = []
-const MAT_WALLS := [2, 7, 8, 10, 23]
+const MAT_WALLS := [0, 2, 7, 8, 10, 23]
 const SOLID_WALLS := [0, 8, 9]
 const SOLID_SLAB := 1
+## Bunker mit Schießscharten, siehe split_box im Server; wie viele Treffer sie aushalten, weiß nur er.
+const SLIT_WALL := 5.0
+const SLIT_LOW := 1.3
+const SLIT_HIGH := 1.85
 const WALL_BAY := 1.0
 const WALL_POST := 0.4
 const WALL_HOLE := 2.6
@@ -596,7 +600,8 @@ func _split_box(base: float, h: float, b: Dictionary, building: bool) -> void:
 		b.wall = true
 		blocks.append(b)
 		return
-	if not building and (b.overhead or not b.material in MAT_WALLS or thick > 0.62 or length < 1.93 or h < 2.23):
+	var bunker: bool = b.material == 0 and not b.overhead and thick >= 0.7 and thick < 0.9
+	if not building and (b.overhead or not b.material in MAT_WALLS or (thick > 0.62 and not bunker) or length < 1.93 or h < 2.23):
 		blocks.append(b)
 		return
 	_piece(b, axis, 0.0, WALL_POST)
@@ -611,7 +616,14 @@ func _split_box(base: float, h: float, b: Dictionary, building: bool) -> void:
 		_piece(lintel, axis, WALL_POST, length - WALL_POST)
 	var n := maxi(1, roundi((length - 2.0 * WALL_POST) / WALL_BAY + 0.01))
 	var w := (length - 2.0 * WALL_POST) / n
+	var slit := bunker and length > SLIT_WALL
+	if slit:
+		var lintel := b.duplicate()
+		lintel.min.y = base + SLIT_HIGH
+		lintel.overhead = true
+		_piece(lintel, axis, WALL_POST + w, length - WALL_POST - w)
 	for k in n:
+		field.max.y = base + SLIT_LOW if slit and k > 0 and k < n - 1 else minf(hi.y, field.max.y) if not slit else hi.y
 		_piece(field, axis, WALL_POST + k * w, WALL_POST + (k + 1) * w)
 		walls.append({"solid": false, "index": blocks.size() - 1, "min": blocks[-1].min, "max": blocks[-1].max, "felled": false,
 			"bay": k, "bays": n, "width": length, "base": base, "frame": false, "roof": -1})

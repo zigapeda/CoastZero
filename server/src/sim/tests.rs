@@ -3100,6 +3100,42 @@ fn stadt_every_objective_has_a_working_mg_nest() {
     }
 }
 
+/// Mit ruhiger Hand trifft das Stand-MG auf mittlere Entfernung; ein Bot dahinter streut mehr.
+#[test]
+fn the_mg_nest_is_steadier_for_people_than_for_bots() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_MG);
+    let i = p.i(&w);
+    let mut rate = |team: u8, dist: f32| {
+        // Hoch über der Map ist die Bahn frei; der Kreis entspricht der Brust.
+        let y = w.vehicles[k].pos.y;
+        w.vehicles[k].pos.y = 150.0;
+        w.soldiers[i].team = team;
+        w.vehicles[k].buttons = BTN_FIRE;
+        (w.vehicles[k].turret_yaw, w.vehicles[k].gun_pitch) = (0.0, 0.0);
+        let mut hits = 0;
+        for _ in 0..200 {
+            w.vehicles[k].cooldown = 0.0;
+            w.events.clear();
+            w.vehicle_weapon(k);
+            let shot = w.events.iter().find(|e| e.kind == EV_SHOT).unwrap();
+            let (a, b) = (shot.from, shot.to);
+            let t = dist / b.sub(a).len();
+            hits += ((b.x - a.x).abs() * t < 0.35 && (b.y - a.y).abs() * t < 0.6) as i32;
+        }
+        w.vehicles[k].pos.y = y;
+        w.soldiers[i].team = TEAM_PLAYERS;
+        hits / 2
+    };
+    for dist in [50.0, 80.0, 100.0, 150.0] {
+        println!("MG auf {dist} m: Mensch {} %, Bot {} %", rate(TEAM_PLAYERS, dist), rate(TEAM_BOTS, dist));
+    }
+    // Spürbar besser als ein Bot, aber keine Scharfschützenwaffe.
+    assert!((38..=65).contains(&rate(TEAM_PLAYERS, 80.0)) && rate(TEAM_PLAYERS, 50.0) >= 75);
+    assert!(rate(TEAM_BOTS, 80.0) <= 38);
+}
+
 /// Das MG ist schmal: Kugeln treffen den Schützen dahinter, nur in der Mitte das Gerät.
 #[test]
 fn the_mg_nest_only_shields_its_gunner_behind_the_gun_itself() {
@@ -4642,7 +4678,10 @@ fn explosions_open_house_walls_until_the_next_round() {
         assert!(!w.level.walls[n].felled, "{map}: ohne Schaden kein Loch");
         w.fire(combat::Shot { shooter: p.id, team: TEAM_PLAYERS, origin: c.add(out.scale(1.0)), dir: out.scale(-1.0), range: 5.0, damage: 500.0, rewind: 0.0, vehicle_damage: 500.0, kind: combat::Damage::Bullet });
         assert!(!w.level.walls[n].felled, "{map}: Kugeln reißen nichts auf");
-        w.explode(c.add(out.scale(0.6)), 6.0, 140.0, TEAM_PLAYERS, p.id, None);
+        for _ in 0..w.level.walls[n].tough {
+            assert!(!w.level.walls[n].felled, "{map}: zu früh offen");
+            w.explode(c.add(out.scale(0.6)), 6.0, 140.0, TEAM_PLAYERS, p.id, None);
+        }
         assert!(w.level.walls[n].felled && through(&w) > 0.7, "{map}: Loch {b:?} {}", through(&w));
         let gone = w.level.walls.iter().filter(|x| x.felled).count();
         assert!(gone <= 24, "{map}: nur in der Nähe, nicht {gone}");
@@ -4666,9 +4705,10 @@ fn explosions_open_house_walls_until_the_next_round() {
 fn a_shell_hole_is_wide_enough_to_walk_through() {
     for map in ["flusstal", "hafen", "oelfeld", "insel", "stadt"] {
         let mut w = world(Config { rotation: on(map, false), ..quiet() });
-        let spots: Vec<_> = w.level.walls.iter().map(|x| x.standing).collect();
+        let tough = |x: &crate::level::Wall| w.level.walls.iter().filter(|y| y.house == x.house && x.house.is_some()).map(|y| y.tough).max().unwrap_or(1);
+        let spots: Vec<_> = w.level.walls.iter().map(|x| (x.standing, tough(x))).collect();
         let (mut open, mut tried) = (0, 0);
-        for b in spots {
+        for (b, shells) in spots {
             let c = b.min.add(b.max).scale(0.5);
             let along_x = b.max.x - b.min.x >= b.max.z - b.min.z;
             let out = if along_x { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
@@ -4681,7 +4721,9 @@ fn a_shell_hole_is_wide_enough_to_walk_through() {
                 continue;
             }
             tried += 1;
-            w.explode(v3(c.x, feet + 1.3, c.z).add(out.scale(0.55)), 6.0, 140.0, TEAM_PLAYERS, 1, None);
+            for _ in 0..shells {
+                w.explode(v3(c.x, feet + 1.3, c.z).add(out.scale(0.55)), 6.0, 140.0, TEAM_PLAYERS, 1, None);
+            }
             let yaw = if along_x { 0.0 } else { std::f32::consts::FRAC_PI_2 };
             let (mut at, mut vy) = (from, 0.0);
             for _ in 0..30 {
@@ -4907,4 +4949,64 @@ fn watchtowers_can_be_climbed_defended_and_shot_down() {
     }
     println!("Wachtürme: {n}");
     assert!(n >= 29);
+}
+
+#[test]
+fn island_bunkers_fall_but_the_headquarters_stands() {
+    let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+    let me = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut bunkers = 0;
+    for h in 0..w.level.houses.len() {
+        let house = w.level.houses[h].clone();
+        if (house.roof.max.x - house.roof.min.x - 7.6).abs() > 0.01 || (house.roof.max.z - house.roof.min.z - 7.6).abs() > 0.01 {
+            continue;
+        }
+        bunkers += 1;
+        // Drinnen auf Augenhöhe sieht man durch die Scharte nach Süden, geduckt ist man gedeckt.
+        let (x, z) = ((house.roof.min.x + house.roof.max.x) / 2.0, (house.roof.min.z + house.roof.max.z) / 2.0);
+        let floor = w.level.height(x, z);
+        let out = |up: f32| w.level.raycast(v3(x, floor + up, z), v3(0.0, 0.0, 1.0), 4.0);
+        assert_eq!(out(EYE), 4.0, "{x} {z}: Scharte zu");
+        assert!(out(EYE - CROUCH_DROP) < 3.0, "{x} {z}: keine Deckung");
+        // Ein Feld hält zwei Granaten aus, erst die dritte öffnet es; von Bomben reichen zwei.
+        let first = house.parts.iter().copied().find(|p| !w.level.walls[*p].frame).unwrap();
+        let b = w.level.walls[first].standing;
+        let c = b.min.add(b.max).scale(0.5);
+        for (reach, needed) in [(1.62, 3), (4.0, 2)] {
+            for n in 1..=needed {
+                w.level.breach(c, reach);
+                assert_eq!(w.level.walls[first].felled, n == needed, "Treffer {n} von {needed}");
+            }
+            w.level.rebuild();
+        }
+        let mut shells = 0;
+        for _ in 0..3 {
+            for p in house.parts.iter().copied() {
+                if w.level.houses[h].fallen {
+                    break;
+                }
+                if w.level.walls[p].felled || w.level.walls[p].frame {
+                    continue;
+                }
+                let b = w.level.walls[p].standing;
+                w.explode(v3((b.min.x + b.max.x) / 2.0, b.min.y + 1.5, (b.min.z + b.max.z) / 2.0), 6.0, 140.0, TEAM_PLAYERS, me.id, None);
+                shells += 1;
+            }
+        }
+        println!("Bunker nach {shells} Panzergranaten");
+        assert!(w.level.houses[h].fallen && (5..=14).contains(&shells), "{shells}");
+    }
+    assert_eq!(bunkers, 20);
+    // Rings um die drei Bauten des roten Hauptquartiers eine Bombe nach der anderen: nichts bricht heraus.
+    for (x, z, half) in [(108.44, -254.82, (13.0, 10.0)), (129.7, -286.88, (9.0, 9.0)), (87.18, -222.77, (7.0, 7.0))] {
+        let walls = w.level.blocks.iter().filter(|b| !b.overhead && (b.min.x - x).abs() < half.0 + 1.0 && (b.min.z - z).abs() < half.1 + 1.0 && (b.max.x - b.min.x).min(b.max.z - b.min.z) > 0.7).count();
+        assert!(walls >= 6, "{x} {z}: {walls}");
+        let before = w.level.fallen().filter(|f| *f).count();
+        for (dx, dz) in [(-half.0, 0.0), (half.0, 0.0), (0.0, -half.1), (0.0, half.1), (0.0, 0.0)] {
+            for _ in 0..6 {
+                w.explode(v3(x + dx, w.level.height(x, z) + 1.5, z + dz), 15.0, 220.0, TEAM_PLAYERS, me.id, None);
+            }
+        }
+        assert_eq!(w.level.fallen().filter(|f| *f).count(), before, "{x} {z}");
+    }
 }
