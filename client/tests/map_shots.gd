@@ -19,6 +19,13 @@ func _run() -> void:
 	root.add_child(view)
 	view.build(level)
 	view.set_goals(0, 1)
+	# Fahrzeuge und Geschütze stellt sonst der Server auf; hier stehen sie an ihrem Startplatz.
+	for v: Dictionary in level.vehicle_homes:
+		if v.type != 8:
+			var model := Models.vehicle(v.type)
+			model.position = Vector3(v.x, maxf(level.floor_at(v.x, v.z, level.height(v.x, v.z)), 0.0), v.z)
+			model.rotation.y = v.yaw
+			root.add_child(model)
 	print("Aufbau %d ms" % (Time.get_ticks_msec() - started))
 	var camera := Camera3D.new()
 	camera.fov = 78.0

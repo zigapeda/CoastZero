@@ -13,7 +13,7 @@ const HELI := 2
 const PLANE := 3
 
 ## Kreuzer liegen als Fahrzeug im Wasser und fehlen im Gelände: [x, z, Grad].
-const CRUISERS := {"coast": [[43.0, 168.0, 180.0]], "insel": [[142.46, 215.29, -90.0], [229.63, 266.58, -90.0]]}
+const CRUISERS := {"coast": [[43.0, 228.0, 180.0]], "insel": [[142.46, 215.29, -90.0], [229.63, 266.58, -90.0]]}
 const FOOT := Models.SoldierRig.Mode.FOOT
 const SWIM := Models.SoldierRig.Mode.SWIM
 const CHUTE := Models.SoldierRig.Mode.CHUTE

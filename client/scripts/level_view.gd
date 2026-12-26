@@ -16,6 +16,9 @@ enum {PALM = 17, FIR, SNOWFIR, CONT_BLUE, CONT_GREEN, CONT_ORANGE, ADOBE, TEMPLE
 enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST, POST, POOL, BUNKER, PLATE, LAMP, TURF}
 ## Bauteile des Frachters (`solid` und `deco`), Reihenfolge wie in tools/mapkit.py
 enum {SHIP_HULL = 40, SHIP_DECK, SHIP_CABIN, SHIP_STEEL, SHIP_ENGINE, SHIP_GRATE, SHIP_RAIL, SHIP_CARGO, SHIP_PANEL, SHIP_LAMP, SHIP_GLASS, SHIP_FUNNEL}
+## Stacheldrahtverhau und die unsichtbare Kollision eines Panzerwracks (`deco` mit WRECK) aus `box`-Quadern
+const BOX_WIRE := 34
+const BOX_WRECK := 35
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
@@ -29,6 +32,8 @@ const HORIZON := 1000.0
 ## Halbe Kante des Quadrats um einen Trichter, in Radien
 const CRATER_REACH := 2.25
 
+const TankWreck := preload("res://scripts/tank_wreck.gd")
+
 var level: LevelData
 var flags: Array[Dictionary] = []
 var _batch: Models.Batch
@@ -38,6 +43,7 @@ var _bunker: Models.Batch
 var _scars := RandomNumberGenerator.new()
 var _hedgehogs: Array[Transform3D] = []
 var _sacks: Array[Transform3D] = []
+var _wires: Array[Transform3D] = []
 
 
 func build(data: LevelData) -> void:
@@ -70,6 +76,7 @@ func build(data: LevelData) -> void:
 	_masonry.commit(self, Models.brick_material())
 	_bunker.commit(self)
 	_place_hedgehogs()
+	_place_many(_wire_fence, _wires)
 	_place_sacks()
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	Models.bake(scenery, [], true)
@@ -289,6 +296,11 @@ func _blocks(scenery: Node3D) -> void:
 			var fit := size.x / 2.2
 			var turn := Basis(Vector3.UP, deg_to_rad(fposmod(center.x * 37.0 + center.z * 53.0, 120.0)))
 			_hedgehogs.append(Transform3D(turn.scaled(Vector3.ONE * fit), Vector3(center.x, level.height(center.x, center.z) + 0.95 * fit, center.z)))
+			continue
+		if mat == BOX_WIRE:
+			_wires.append(_on_slope(center, Vector3.RIGHT if size.x >= size.z else Vector3.BACK, maxf(size.x, size.z)))
+			continue
+		if mat == BOX_WRECK:
 			continue
 		if mat == FENCE:  # Gezeichnet wird er dünner als sein Kollisionsquader.
 			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
@@ -718,6 +730,15 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 			_batch.box(Vector3(size.x - 0.2, size.y - 0.125, size.z - 0.2), c - Vector3(0, 0.0625, 0), "wood")
 		SANDBAG:
 			_batch.box(size, c, "sandbag")
+		WRECK when look.side != "":  # Drehung in Grad, je volle Umdrehung mehr das nächste Zerstörungsbild
+			var turn: int = look.side.to_int()
+			var tank := TankWreck.build(turn / 360)
+			tank.position = Vector3(c.x, lo.y, c.z)
+			tank.rotation.y = deg_to_rad(turn % 360)
+			if level.has_grid():
+				tank.transform = _on_slope(c, tank.basis.x, 4.4, 6.0)
+			add_child(TankWreck.scorch(tank.position, level.height if level.has_grid() else func(_x: float, _z: float) -> float: return lo.y))
+			add_child(tank)
 		WRECK:
 			_wreck(lo, hi)
 		POOL:  # Wasserfläche über dem Meeresspiegel, etwa ein Stausee
@@ -891,20 +912,68 @@ func _place_hedgehogs() -> void:
 	var wired: Array[Transform3D] = []
 	for i in range(0, _hedgehogs.size(), 3):
 		wired.append(_hedgehogs[i])
-	for kind: Array in [[_hedgehog, _hedgehogs], [_barbed_wire, wired]]:
-		var model := Node3D.new()
-		kind[0].call(model)
-		Models.bake(model)
-		var many := MultiMesh.new()
-		many.transform_format = MultiMesh.TRANSFORM_3D
-		many.mesh = (model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
-		many.instance_count = kind[1].size()
-		for i in many.instance_count:
-			many.set_instance_transform(i, kind[1][i])
-		var node := MultiMeshInstance3D.new()
-		node.multimesh = many
-		add_child(node)
-		model.free()
+	_place_many(_hedgehog, _hedgehogs)
+	_place_many(_barbed_wire, wired)
+
+
+## Zeichnet das Modell, das `make` baut, als ein Mesh an allen Stellen.
+func _place_many(make: Callable, spots: Array[Transform3D]) -> void:
+	if spots.is_empty():
+		return
+	var model := Node3D.new()
+	make.call(model)
+	Models.bake(model)
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.mesh = (model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+	many.instance_count = spots.size()
+	for i in many.instance_count:
+		many.set_instance_transform(i, spots[i])
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = many
+	add_child(node)
+	model.free()
+
+
+## Lage auf dem Gelände: `along` ist die eigene x-Achse mit der Spannweite `width`, quer dazu wird bei
+## `depth` > 0 ebenfalls geneigt.
+func _on_slope(at: Vector3, along: Vector3, width: float, depth := 0.0) -> Transform3D:
+	var ground := func(p: Vector3) -> Vector3:
+		return Vector3(p.x, level.height(p.x, p.z), p.z)
+	var across := along.cross(Vector3.UP)
+	var side: Vector3 = ground.call(at + along * width / 2.0) - ground.call(at - along * width / 2.0)
+	var back := across
+	if depth > 0.0:
+		back = ground.call(at + across * depth / 2.0) - ground.call(at - across * depth / 2.0)
+	var up := back.cross(side).normalized()
+	var x := side.normalized()
+	return Transform3D(Basis(x, up, x.cross(up)), ground.call(at))
+
+
+const WIRE_SPAN := 2.0
+## Ein Feld Stacheldrahtverhau: schiefe Pfosten an beiden Enden, dazwischen eine Drahtwendel und drei Spanndrähte.
+func _wire_fence(parent: Node3D) -> void:
+	for end: float in [-1.0, 1.0]:
+		var post := Models.box(parent, Vector3(0.1, 1.35, 0.1), Vector3(end * WIRE_SPAN / 2.0, 0.45, 0), "wood")
+		post.rotation = Vector3(0.06, 0.3, 0.07)
+	var strand := func(from: Vector3, to: Vector3) -> void:
+		var step := to - from
+		Models.box(parent, Vector3(0.024, 0.024, step.length() + 0.01), (from + to) / 2.0, "iron").basis = Basis.looking_at(step.normalized(), Vector3(0.3, 0.2, 0.9).normalized())
+	for y: float in [0.28, 0.62, 0.98]:
+		strand.call(Vector3(-WIRE_SPAN / 2.0, y, 0), Vector3(WIRE_SPAN / 2.0, y, 0))
+	# Drei volle Windungen je Feld, damit die Wendel am nächsten Pfosten anschließt
+	var turns := 3
+	var steps := 12 * turns
+	var last := Vector3.ZERO
+	for i in steps + 1:
+		var a := TAU * turns * i / steps
+		var at := Vector3((float(i) / steps - 0.5) * WIRE_SPAN + 0.16 * sin(a * 2.0), 0.56 + sin(a) * 0.46, cos(a) * 0.34)
+		if i > 0:
+			strand.call(last, at)
+		if i % 2 == 0:  # Stacheln
+			Models.box(parent, Vector3(0.14, 0.018, 0.018), at, "iron").rotation = Vector3(0, i * 0.9, i * 1.3)
+			Models.box(parent, Vector3(0.018, 0.14, 0.018), at, "iron").rotation = Vector3(i * 0.7, 0, i * 1.1)
+		last = at
 
 
 ## MG-Stellung: Bogen aus drei Lagen Sandsäcken, vorn geschlossen und hinten offen. Das MG selbst

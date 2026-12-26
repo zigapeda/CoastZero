@@ -5010,3 +5010,25 @@ fn island_bunkers_fall_but_the_headquarters_stands() {
         assert_eq!(w.level.fallen().filter(|f| *f).count(), before, "{x} {z}");
     }
 }
+
+#[test]
+fn players_man_the_machine_guns_in_the_coast_bunkers() {
+    let mut w = world(Config { rotation: on("coast", false), ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    for side in [-18.0, 18.0] {
+        let gun = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_MG && (v.pos.x - side).abs() < 1.0 && v.pos.z > 0.0).expect("MG im Bunker");
+        assert!(dir_from(w.vehicles[gun].turret_yaw, 0.0).z > 0.99, "{side}: Mündung zeigt nicht zum Strand");
+        let at = w.vehicles[gun].pos;
+        p.place(&mut w, at.x, at.z - 1.2);
+        w.toggle_vehicle(p.i(&w));
+        assert_eq!(p.me(&w).vehicle, Some((gun, 0)), "{side}: kein Zugriff");
+        // Freies Schussfeld über Sandsäcke und Brüstung hinweg bis weit auf den Strand
+        let muzzle = at.add(v3(0.0, 1.25, 0.0));
+        for (dx, dz) in [(0.0, 40.0), (-18.0, 40.0), (18.0, 40.0), (0.0, 90.0)] {
+            let target = v3(at.x + dx, w.level.height(at.x + dx, at.z + dz) + 1.2, at.z + dz);
+            assert!(w.level.line_of_sight(muzzle, target), "{side}: verdeckt nach {dx} {dz}");
+        }
+        w.toggle_vehicle(p.i(&w));
+        assert_eq!(p.me(&w).vehicle, None);
+    }
+}
