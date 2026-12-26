@@ -129,6 +129,8 @@ pub struct Spec {
 /// Mitte und halbe Breite des Kastens, mit dem Bug und Heck des Panzers anstoßen.
 const TANK_END: f32 = 1.75;
 const TANK_END_HALF: f32 = 1.5;
+/// Halbe Kante, mit der ein Hubschrauber an Dächer stößt und auf ihnen aufsetzt.
+const HELI_HALF: f32 = 2.05;
 
 pub fn spec(kind: u8) -> Spec {
     match kind {
@@ -720,9 +722,23 @@ impl World {
         true
     }
 
-    fn standable(&self, x: f32, z: f32) -> bool {
+    /// Boden für jemanden, der bei (x, z) aus dem Fahrzeug steigt: aus der Luft die oberste Fläche, sonst die Etage,
+    /// auf der das Fahrzeug steht.
+    fn landing(&self, k: usize, x: f32, z: f32) -> f32 {
         let l = &self.level;
-        x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && !l.too_deep(x, z) && !l.overlaps_block(x, z, BODY_HALF)
+        let y = if l.solids.boxes.is_empty() {
+            l.height(x, z)
+        } else if self.airborne(k) {
+            l.surface(x, z, BODY_HALF)
+        } else {
+            l.floor_at(x, z, self.vehicles[k].pos.y + 0.5)
+        };
+        y.max(l.water(x, z) + SWIM_FEET)
+    }
+
+    fn standable(&self, x: f32, z: f32, feet: f32) -> bool {
+        let l = &self.level;
+        x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && !l.too_deep_at(x, z, feet) && !l.overlaps_at(x, z, feet, BODY_HALF)
     }
 
     fn swimmable(&self, x: f32, z: f32) -> bool {
@@ -732,7 +748,7 @@ impl World {
 
     fn airborne(&self, k: usize) -> bool {
         let p = self.vehicles[k].pos;
-        p.y - self.level.height(p.x, p.z).max(0.0) > CHUTE_MIN
+        p.y - self.level.surface(p.x, p.z, BODY_HALF).max(0.0) > CHUTE_MIN
     }
 
     /// Absprungstelle in der Luft: möglichst senkrecht unter dem Fahrzeug, nicht über Gebäuden oder Fels.
@@ -745,7 +761,8 @@ impl World {
         let l = &self.level;
         let clear = |x: f32, z: f32| {
             x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && z < l.zmax - 1.0
-                && !l.overlaps_block(x, z, BODY_HALF) && !l.too_steep(x, z) && l.height(x, z) < p.y - 0.5
+                && !l.overlaps_at(x, z, l.surface(x, z, BODY_HALF), BODY_HALF) && !(l.too_steep(x, z) && l.too_deep_at(x, z, l.surface(x, z, BODY_HALF)))
+                && l.surface(x, z, BODY_HALF) < p.y - 0.5
         };
         let spot = if bot {
             self.exit_spot(k)
@@ -760,7 +777,7 @@ impl World {
     /// Ein im Fahrzeug Gefallener sinkt aus der Höhe am Schirm, sonst liegt er sofort am Boden.
     pub fn drop_body(&mut self, i: usize) {
         let at = self.soldiers[i].pos;
-        let floor = self.level.height(at.x, at.z).max(self.level.water(at.x, at.z) + SWIM_FEET);
+        let floor = self.level.floor_at(at.x, at.z, at.y).max(self.level.water(at.x, at.z) + SWIM_FEET);
         let high = at.y - floor > CHUTE_MIN;
         self.put_down(i, v3(at.x, if high { at.y } else { floor }, at.z), high);
     }
@@ -818,10 +835,10 @@ impl World {
         }
         let parked = self.footprints(if airborne { Some(k) } else { None });
         // Auf der Höhe, auf der man dort landet: Ein Hubschrauber hoch darüber sperrt nichts.
-        let feet = |x: f32, z: f32| if airborne { self.level.height(x, z).max(0.0) } else { self.level.floor_at(x, z, v.pos.y + 0.5) };
+        let feet = |x: f32, z: f32| if airborne { self.level.surface(x, z, BODY_HALF).max(0.0) } else { self.level.floor_at(x, z, v.pos.y + 0.5) };
         candidates.retain(|(x, z)| parked.iter().all(|f| f.push(*x, *z, feet(*x, *z), BODY_HALF).is_none()));
         let near = |x: f32, z: f32| airborne || (v.pos.x - x).hypot(v.pos.z - z) <= 16.0;
-        let land = candidates.iter().find(|(x, z)| self.standable(*x, *z) && near(*x, *z));
+        let land = candidates.iter().find(|(x, z)| self.standable(*x, *z, self.landing(k, *x, *z)) && near(*x, *z));
         // Kein Ufer in der Nähe: schwimmen.
         land.or_else(|| candidates.iter().find(|(x, z)| self.swimmable(*x, *z) && near(*x, *z))).copied()
     }
@@ -838,8 +855,8 @@ impl World {
             self.event(EV_MESSAGE, id, MSG_TOO_DEEP, pos, pos);
             return false;
         };
+        let y = self.landing(k, x, z);
         self.vacate_seat(i);
-        let y = self.level.height(x, z).max(self.level.water(x, z) + SWIM_FEET);
         self.put_down(i, v3(x, y, z), false);
         true
     }
@@ -870,7 +887,7 @@ impl World {
             let v = &self.vehicles[k];
             // Ohne freien Platz: an der Küste ins flache Wasser, sonst neben den Startplatz.
             let (x, z) = spot.unwrap_or(if self.level.grid.is_some() { (v.home.x, v.home.z) } else { (v.pos.x, self.level.wade - 1.0) });
-            let y = self.level.height(x, z).max(self.level.water(x, z) + SWIM_FEET);
+            let y = if spot.is_some() { self.landing(k, x, z) } else { self.level.height(x, z).max(self.level.water(x, z) + SWIM_FEET) };
             self.put_down(i, v3(x, y, z), false);
             self.damage_soldier(i, 40.0, 0, center, center);
         }
@@ -1497,7 +1514,7 @@ impl World {
         let side = bit(BTN_RIGHT) - bit(BTN_LEFT);
         let yaw = if piloted { turn_towards(v.yaw, v.aim_yaw, 2.2 * DT) } else { v.yaw };
         let l = &self.level;
-        let ground = l.height(v.pos.x, v.pos.z).max(0.0);
+        let ground = l.surface(v.pos.x, v.pos.z, HELI_HALF).max(0.0);
         let grounded = v.pos.y <= ground + 0.3;
         // Ohne Pilot stürzt er trudelnd ab, bis ein Mitfahrer den Platz übernimmt.
         // Kurz über dem Boden gilt noch, was er an Fall mitbringt: Sonst setzte er im letzten Schritt heil auf.
@@ -1516,13 +1533,14 @@ impl World {
         let mut crash = false;
         let mut x = (v.pos.x + vx * DT).clamp(l.xmin - OUTSIDE_MARGIN, l.xmax + OUTSIDE_MARGIN);
         let mut z = (v.pos.z + vz * DT).clamp(l.zmin - OUTSIDE_MARGIN, l.zmax + OUTSIDE_MARGIN);
-        // Hindernisse, die höher als die Flughöhe sind, blockieren.
-        if l.blocks.iter().any(|b| v.pos.y < b.max.y && x + 2.05 > b.min.x && x - 2.05 < b.max.x && z + 2.05 > b.min.z && z - 2.05 < b.max.z) {
+        // Hindernisse, die höher als die Flughöhe sind, blockieren; unter Dächer geht es nicht.
+        let roof = l.surface(x, z, HELI_HALF);
+        if roof > v.pos.y && roof > l.height(x, z) || l.blocks.iter().any(|b| v.pos.y < b.max.y && x + 2.05 > b.min.x && x - 2.05 < b.max.x && z + 2.05 > b.min.z && z - 2.05 < b.max.z) {
             crash = adrift && vx.hypot(vz) > 5.0;
             x = v.pos.x;
             z = v.pos.z;
         }
-        let floor = l.height(x, z).max(0.0);
+        let floor = l.surface(x, z, HELI_HALF).max(0.0);
         let y = (v.pos.y + vy * DT).clamp(floor, CEILING);
         // Wer dicht über dem Boden aussteigt, setzt ihn nur hart auf.
         crash |= adrift && y <= floor && vy < -7.0;

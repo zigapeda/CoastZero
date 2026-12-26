@@ -17,7 +17,7 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "coast", title: "Küste – Trägerverband und Festung Möwenkopf", sides: ["Flugzeugträger", "Festland"], text: include_str!("../../client/level/coast.txt") },
     MapInfo { id: "flusstal", title: "Flusstal – Dorf, Steinbrücke, Burgruine, Waldlager, Depot", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flusstal.txt") },
     MapInfo { id: "flugplatz", title: "Flugplatz – Flakstellung, Lager, Rollfeld, Höhenposten", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/flugplatz.txt") },
-    MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", sides: ["Tal", "Silokammer"], text: include_str!("../../client/level/silo.txt") },
+    MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", sides: ["Westkehre", "Silokammer"], text: include_str!("../../client/level/silo.txt") },
     MapInfo { id: "stadt", title: "Stadt – Markthalle, Platz, Kirche (Häuserkampf auf mehreren Etagen)", sides: ["Stützpunkt Süd", "Stützpunkt Nord"], text: include_str!("../../client/level/stadt.txt") },
     MapInfo { id: "insel", title: "Insel – Vulkangipfel, Flugfeld Süd, Motoyama, Steinbruch, Reservefeld", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel.txt") },
     MapInfo { id: "hafen", title: "Hafen – Zolltor, Containerlager, Lagerhalle, Krankai, Frachter", sides: ["Landseite", "Hafenamt"], text: include_str!("../../client/level/hafen.txt") },
@@ -86,6 +86,8 @@ const BUCKET: f32 = 2.0;
 const BUCKET_MARGIN: f32 = 0.8;
 /// Bloßes Berühren zählt nicht; so entscheiden f32 (Server) und f64 (Client) gleich.
 const SKIN: f32 = 0.001;
+/// So viel höher als ein Bauteil darf das Gelände an der Naht sein, damit man noch auf dem Bauteil steht.
+const HELD_SLACK: f32 = 0.05;
 
 pub const BTN_FWD: u8 = 1;
 pub const BTN_BACK: u8 = 2;
@@ -124,6 +126,8 @@ pub struct Spot {
     pub yaw: f32,
     /// Gehört zur zweiten Basis (`spawn`-Zeile mit Namen am Ende).
     pub second_base: bool,
+    /// Ausguck (`guard`-Zeile mit `lookout` am Ende): Wer hier Wache steht, sieht und schießt weiter.
+    pub lookout: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -921,15 +925,15 @@ impl Level {
                 // Vorwärts zählt nur der Start; weiter vorn steigt man an den Zielen selbst ein.
                 "spawn" if only == Some(false) && num(1)? != 0.0 => {}
                 "spawn" => {
-                    let spot = Spot { stage: 0, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: num(4)?.to_radians(), second_base: p.len() > 5 };
+                    let spot = Spot { stage: 0, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: num(4)?.to_radians(), second_base: p.len() > 5, lookout: false };
                     if other_side { l.bot_base.push(spot) } else { l.spawns.push(spot) }
                 }
-                "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: 0.0, second_base: false }),
+                "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: 0.0, second_base: false, lookout: false }),
                 "guard" => {
                     // Blickrichtung ist optional; ohne Angabe nach Süden.
                     let yaw = if p.len() > 4 { num(4)?.to_radians() } else { std::f32::consts::PI };
                     let y = if p.len() > 5 { num(5)? } else { f32::NAN };
-                    l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, y, z: num(3)?, yaw, second_base: false })
+                    l.guards.push(Spot { stage: num(1)? as usize, x: num(2)?, y, z: num(3)?, yaw, second_base: false, lookout: p.last() == Some(&"lookout") })
                 }
                 "vehicle" | "botvehicle" | "reservevehicle" => l.vehicles.push(VehicleSpot {
                     kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians(),
@@ -1014,8 +1018,8 @@ impl Level {
             roofs.push((l.blocks.len(), Block { min: v3(x - sx / 2.0, y, z - sz / 2.0), max: v3(x + sx / 2.0, y + h, z + sz / 2.0), overhead: true, vault: false }, true));
             l.blocks.push(GONE);
         }
-        if !solids.is_empty() && l.vehicles.iter().any(|v| v.kind != crate::sim::vehicles::KIND_MG) {
-            return Err("Fahrzeuge kennen keine Etagen: neben solid geht nur die MG-Stellung".into());
+        if !solids.is_empty() && l.vehicles.iter().any(|v| !matches!(v.kind, crate::sim::vehicles::KIND_MG | crate::sim::vehicles::KIND_HELI | crate::sim::vehicles::KIND_AA)) {
+            return Err("Neben Etagen (solid) gehen nur MG-Stellung, Luftabwehr und Hubschrauber".into());
         }
         l.found_houses(&frames, &roofs);
         for (_, x, z) in buildings.iter().filter(|(k, ..)| k.0 == "tower") {
@@ -1177,6 +1181,27 @@ impl Level {
         y
     }
 
+    /// Oberste Fläche von oben gesehen, auch das Dach eines Bunkers: Darauf landen Hubschrauber und Fallschirme.
+    /// `half` ist die halbe Kante des Grundrisses. Gegenstück: `surface` in client/scripts/level_data.gd
+    pub fn surface(&self, x: f32, z: f32, half: f32) -> f32 {
+        let mut y = self.height(x, z);
+        if self.solids.boxes.is_empty() {
+            return y;
+        }
+        let r = (half - BODY_HALF).max(0.0);
+        for (dx, dz) in [(0.0, 0.0), (-r, -r), (0.0, -r), (r, -r), (-r, 0.0), (r, 0.0), (-r, r), (0.0, r), (r, r)] {
+            for b in self.solids.near(x + dx, z + dz).filter(|b| overlaps(b, x, z, half)) {
+                y = y.max(b.max.y);
+            }
+        }
+        y
+    }
+
+    /// Liegt hier ein ganzes Geschoss über dem Gelände, etwa in einem Bunker?
+    pub fn underground(&self, x: f32, z: f32) -> bool {
+        self.surface(x, z, BODY_HALF) > self.height(x, z) + 7.0
+    }
+
     fn lake(&self, x: f32, z: f32) -> Option<&Lake> {
         self.lakes.iter().find(|w| x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1)
     }
@@ -1240,7 +1265,7 @@ impl Level {
         tops.extend(self.solids.near(x, z).filter(|b| overlaps(b, x, z, BODY_HALF)).map(|b| b.max.y));
         tops.sort_by(f32::total_cmp);
         tops.dedup();
-        tops.retain(|y| self.floor_at(x, z, *y) == *y && !self.overlaps_at(x, z, *y, BODY_HALF));
+        tops.retain(|y| self.floor_at(x, z, *y) == *y && !self.overlaps_at(x, z, *y, BODY_HALF) && !self.too_deep_at(x, z, *y));
         tops
     }
 
@@ -1249,6 +1274,10 @@ impl Level {
         let (dx, dz) = (x - from.x, z - from.z);
         let n = (dx.hypot(dz) / 0.12).ceil().max(1.0);
         let mut y = from.y;
+        // Quader (`box`) auf dem Weg; auf niedrige springt hier niemand.
+        let r = BODY_HALF - SKIN;
+        let (x0, x1, z0, z1) = (from.x.min(x) - r, from.x.max(x) + r, from.z.min(z) - r, from.z.max(z) + r);
+        let near: Vec<&Block> = self.blocks.iter().filter(|b| !b.overhead && b.min.x < x1 && b.max.x > x0 && b.min.z < z1 && b.max.z > z0).collect();
         for k in 1..=n as usize {
             let t = k as f32 / n;
             let (px, pz) = (from.x + dx * t, from.z + dz * t);
@@ -1256,7 +1285,9 @@ impl Level {
                 return None;
             }
             let floor = self.floor_at(px, pz, y);
-            if y - floor > STEP_UP || self.blocked(px, pz, floor, BODY_HALF) {
+            if y - floor > STEP_UP || self.blocked(px, pz, floor, BODY_HALF) || self.too_deep_at(px, pz, floor)
+                || near.iter().any(|b| stops(b, floor) && overlaps(b, px, pz, BODY_HALF))
+            {
                 return None;
             }
             y = floor;
@@ -1340,6 +1371,18 @@ impl Level {
         z > self.wade || (self.grid.is_some() && (self.height(x, z) < self.water(x, z) + DEEP || self.too_steep(x, z)))
     }
 
+    /// Wie `too_deep` für jemanden mit Füßen auf Höhe `feet`: Auf Bauteilen (`solid`) über steilem Gelände
+    /// geht man wie auf einer Brücke, etwa auf einem Bunkerdach, das in den Fels übergeht.
+    pub fn too_deep_at(&self, x: f32, z: f32, feet: f32) -> bool {
+        self.too_deep(x, z) && !self.held(x, z, feet)
+    }
+
+    /// Trägt ihn hier ein Bauteil statt des Geländes? Gegenstück: `_held` in client/scripts/level_data.gd
+    fn held(&self, x: f32, z: f32, feet: f32) -> bool {
+        let ground = self.ground(x, z) - HELD_SLACK;
+        self.solids.near(x, z).any(|b| b.max.y >= ground && b.max.y <= feet + STEP_UP && overlaps(b, x, z, BODY_HALF))
+    }
+
     /// Fels statt Weg: Steigung des Rasterdreiecks über der Grenze der Map. Brücken führen darüber hinweg.
     pub fn too_steep(&self, x: f32, z: f32) -> bool {
         let Some(g) = self.grid.as_ref().filter(|_| self.climb.is_finite()) else { return false };
@@ -1402,9 +1445,10 @@ impl Level {
     /// `feet` entscheidet, welche `solid`-Quader im Weg sind; wer schon in einem steckt, kommt heraus.
     /// Tiefes Wasser und für Fahrzeuge der Brückenrand sperren; wer schon drin ist, kommt heraus.
     pub fn slide(&self, x: f32, z: f32, feet: f32, dx: f32, dz: f32, half: f32) -> (f32, f32) {
-        let guard = self.grid.is_some() && !self.footprint_deep(x, z, half);
+        let deep = |x: f32, z: f32| self.footprint_deep(x, z, half) && !(half <= BODY_HALF && self.held(x, z, feet));
+        let guard = self.grid.is_some() && !deep(x, z);
         let rail = !self.footprint_ledge(x, z, half);
-        self.slide_with(x, z, feet, BODY_HEIGHT, dx, dz, half, |x, z| (guard && self.footprint_deep(x, z, half)) || (rail && self.footprint_ledge(x, z, half)))
+        self.slide_with(x, z, feet, BODY_HEIGHT, dx, dz, half, |x, z| (guard && deep(x, z)) || (rail && self.footprint_ledge(x, z, half)))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1599,11 +1643,12 @@ impl Level {
 
     fn shift_infantry(&self, x: f32, z: f32, feet: f32, height: f32, dx: f32, dz: f32) -> (f32, f32) {
         // Menschen schwimmen, aber steiler Fels hält auch sie auf.
-        let on_rock = self.too_steep(x, z);
+        let steep = |x: f32, z: f32| self.too_steep(x, z) && !self.held(x, z, feet);
+        let on_rock = steep(x, z);
         let bank = self.on_bank(x, z);
         let from = if self.lakes.is_empty() { 0.0 } else { self.ground(x, z) };
         let (x, z) = self.slide_with(x, z, feet, height, dx, dz, BODY_HALF, |x, z| {
-            if self.on_bank(x, z) { self.too_steep(x, z) && self.ground(x, z) > from + BANK_CREEP } else { (!on_rock || bank) && self.too_steep(x, z) }
+            if self.on_bank(x, z) { steep(x, z) && self.ground(x, z) > from + BANK_CREEP } else { (!on_rock || bank) && steep(x, z) }
         });
         (
             x.clamp(self.xmin + BODY_HALF, self.xmax - BODY_HALF),
@@ -1770,6 +1815,19 @@ impl Level {
                 let _ = writeln!(out, "step {yaw} {buttons} {} {} {} {vy} {}", pos.x, pos.z, pos.y, jump as u8);
             }
         }
+        // Von erhöhten Posten, etwa auf einem Bunkerdach, in alle Richtungen: über die Naht zum Fels und über Kanten.
+        for g in l.guards.iter().filter(|g| g.y > l.height(g.x, g.z) + 1.0) {
+            for k in 0..8 {
+                let yaw = k as f32 * std::f32::consts::PI / 4.0;
+                let (mut pos, mut vy) = (v3(g.x, g.y, g.z), 0.0f32);
+                let _ = writeln!(out, "start {} {} {}", pos.x, pos.z, pos.y);
+                for i in 0..90 {
+                    let buttons = BTN_FWD | BTN_SPRINT;
+                    (pos, vy) = l.step_foot(pos, vy, yaw, buttons, dt, 1.0, i % 40 == 20);
+                    let _ = writeln!(out, "step {yaw} {buttons} {} {} {} {vy} {}", pos.x, pos.z, pos.y, (i % 40 == 20) as u8);
+                }
+            }
+        }
         // Wachtürme: hinauf, oben umher und springen, wieder hinunter.
         for t in &l.lookouts {
             let (mut pos, mut vy) = (v3(t.x + 0.3, l.height(t.x + 0.3, t.z - 2.9), t.z - 2.9), 0.0f32);
@@ -1833,8 +1891,8 @@ mod tests {
             assert_eq!(names(&there), names(&back));
             assert_eq!(there.hash, back.hash);
             assert!(matches!((there.mode, back.mode), (Mode::Attack, Mode::Defend) | (Mode::Battle, Mode::Battle)), "{}", m.id);
-            // Silo und Stadt sind kompakte Infanteriemaps ohne Fahrzeuge, höchstens mit festen MGs.
-            let compact = there.vehicles.iter().all(|v| v.kind == crate::sim::vehicles::KIND_MG);
+            // Silo und Stadt sind kompakte Infanteriemaps ohne Panzer.
+            let compact = there.vehicles.iter().all(|v| v.kind != 1);
             let (start_gap, reserve_gap) = if compact { (28.0, 12.0) } else { (70.0, 40.0) };
             for l in [&there, &back] {
                 let gap = |base: &[Spot], x: f32, z: f32| base.iter().map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
@@ -1877,8 +1935,8 @@ mod tests {
     fn level_parses_and_is_playable() {
         for (m, l) in both_directions() {
             for s in l.spawns.iter().chain(&l.bot_base).chain(&l.bot_spawns).chain(&l.guards) {
-                assert!(!l.overlaps_block(s.x, s.z, BODY_HALF), "{}: Punkt in Quader: {} {}", m.id, s.x, s.z);
-                assert!(!l.too_deep(s.x, s.z), "{}: Punkt im Wasser: {} {}", m.id, s.x, s.z);
+                assert!(!l.overlaps_at(s.x, s.z, s.y, BODY_HALF), "{}: Punkt in Quader: {} {}", m.id, s.x, s.z);
+                assert!(!l.too_deep_at(s.x, s.z, s.y), "{}: Punkt im Wasser: {} {}", m.id, s.x, s.z);
             }
             for v in &l.vehicles {
                 // In der MG-Stellung muss der Schütze rundum Platz haben.
@@ -1917,31 +1975,93 @@ mod tests {
         assert!(x < bridge.x);
     }
 
-    #[test]
-    fn the_silo_is_only_reached_along_the_spiral() {
-        let l = Level::named("silo").unwrap();
-        // Flutfüllung im 1-m-Raster vom Start aus; `open` sperrt Teile der Karte.
-        let flood = |open: &dyn Fn(f32, f32) -> bool| {
-            let mut seen = std::collections::HashSet::new();
-            let mut todo = vec![(l.spawns[0].x as i32, l.spawns[0].z as i32)];
-            while let Some((x, z)) = todo.pop() {
-                let (fx, fz) = (x as f32, z as f32);
-                if fx < l.xmin || fx > l.xmax || fz < l.zmin || !open(fx, fz) || l.too_deep(fx, fz) || l.overlaps_block(fx, fz, BODY_HALF) || !seen.insert((x, z)) {
-                    continue;
-                }
-                todo.extend([(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)]);
+    /// Wo Menschen zu Fuß hinkommen: Felder zu je 1 m samt Standhöhe, Sprünge hinab eingeschlossen.
+    fn walkable(l: &Level, open: impl Fn(V3) -> bool) -> std::collections::HashSet<(i32, i32, i32)> {
+        let key = |p: V3| (p.x.round() as i32, p.z.round() as i32, p.y.round() as i32);
+        let mut seen = std::collections::HashSet::new();
+        let start = l.spawns[0];
+        let mut todo = vec![v3(start.x, start.y, start.z)];
+        while let Some(p) = todo.pop() {
+            if !open(p) || !seen.insert(key(p)) {
+                continue;
             }
-            l.objectives.iter().map(|o| seen.contains(&(o.x as i32, o.z as i32))).collect::<Vec<_>>()
-        };
-        assert_eq!(flood(&|_, _| true), [true; 5]);
-        assert_eq!(flood(&|_, z| z > -30.0), [true, false, false, false, false], "Abkürzung durch das Massiv");
-        assert_eq!(flood(&|x, z| x < 0.0 || z > -30.0), [true, true, false, false, false], "Abkürzung hinter der Nordkehre");
-        // Wer vom Start gerade auf das Silo zuläuft, bleibt am Fels hängen.
-        let (mut x, mut z) = (l.spawns[0].x, l.spawns[0].z);
-        for _ in 0..900 {
-            (x, z) = l.move_infantry(x, z, l.height(x, z), -std::f32::consts::FRAC_PI_2, BTN_FWD | BTN_SPRINT, 1.0 / 30.0);
+            for k in 0..8 {
+                let yaw = k as f32 * std::f32::consts::PI / 4.0;
+                let (mut q, mut vy) = (p, 0.0);
+                for i in 0..60 {
+                    // Einmal mit Sprung, sonst bis der Fuß wieder steht.
+                    if i >= 8 && vy == 0.0 {
+                        break;
+                    }
+                    (q, vy) = l.step_foot(q, vy, yaw, if i < 8 { BTN_FWD } else { 0 }, 1.0 / 30.0, 1.0, i == 0 && k % 2 == 0);
+                }
+                todo.push(q);
+            }
         }
-        assert!(x < -25.0 && l.height(x, z) < 6.0, "{x} {z}");
+        seen
+    }
+
+    #[test]
+    fn the_silo_is_only_reached_along_the_serpentines() {
+        let l = Level::named("silo").unwrap();
+        let reached = |open: &dyn Fn(V3) -> bool| {
+            let seen = walkable(&l, open);
+            l.objectives.iter().map(|o| seen.iter().any(|s| (s.0 as f32 - o.x).hypot(s.1 as f32 - o.z) < 2.0 && (s.2 as f32 - l.height(o.x, o.z)).abs() < 1.5)).collect::<Vec<_>>()
+        };
+        // In den Bunker führen Haupttor, Westtor, Osttor und der Bergpfad übers Dach, jeder für sich.
+        let gates = [(-5.0, 5.0), (-28.0, -24.0), (23.0, 26.0), (36.0, 46.0)];
+        std::thread::scope(|s| {
+            s.spawn(|| assert_eq!(reached(&|_| true), [true; 4]));
+            // Wer an einer Kehre nicht vorbeikommt, kommt auch nirgends sonst den Fels hinauf.
+            for (x, z, name) in [(-61.0, 51.0, "Westkehre"), (61.0, 25.0, "Ostkehre")] {
+                let reached = &reached;
+                s.spawn(move || {
+                    let got = reached(&|p| (p.x - x).hypot(p.z - z) > 14.0);
+                    assert!(got[1..].iter().all(|r| !r), "Abkürzung an {name} vorbei: {got:?}");
+                });
+            }
+            for (a, b) in gates {
+                let reached = &reached;
+                s.spawn(move || {
+                    let got = reached(&|p| !(-35.0..=-31.0).contains(&p.z) || p.x > a - 0.5 && p.x < b + 0.5);
+                    assert!(got[2] && got[3], "Weg bei x {a} bis {b} führt nicht zum Leitstand");
+                });
+            }
+        });
+        // Rakete samt Spitze unter dem Dach
+        assert!(l.height(0.0, -91.0) + 22.8 < 47.0 && l.underground(0.0, -91.0));
+    }
+
+    /// Vom Bunkerdach aus sind auf jeder Bahn Stellen einsehbar und andere nicht; an den Kehren steht man geschützt.
+    #[test]
+    fn the_silo_roof_overlooks_parts_of_the_climb() {
+        let l = Level::named("silo").unwrap();
+        let posts: Vec<V3> = l.guards.iter().filter(|g| g.lookout).map(|g| v3(g.x, g.y + 1.6, g.z)).collect();
+        assert!(posts.len() >= 4 && posts.iter().all(|p| p.y > 49.0), "{posts:?}");
+        let seen = |x: f32, z: f32| posts.iter().any(|p| l.line_of_sight(*p, v3(x, l.height(x, z) + 1.25, z)));
+        let share = |spots: Vec<(f32, f32)>| spots.iter().filter(|(x, z)| seen(*x, *z)).count() as f32 / spots.len() as f32;
+        for z in [37.0, 12.0] {
+            let lane = share((-40..=40).step_by(2).flat_map(|x| [-4.0, 0.0, 4.0].map(|dz| (x as f32, z + dz))).collect());
+            assert!((0.1..0.7).contains(&lane), "Bahn bei z {z}: {lane}");
+        }
+        let o = &l.objectives[0];
+        let bend = share((0..64).map(|k| (o.x + ((k % 8) as f32 - 3.5) * 2.0, o.z + ((k / 8) as f32 - 3.5) * 2.0)).collect());
+        assert!(bend < 0.15, "{}: {bend}", o.name);
+        // Am Start trifft niemand, der in der Ostkehre, auf der ersten Bahn oder auf dem Dach steht.
+        let mut eyes = posts.clone();
+        for x in (-20..=66).step_by(4) {
+            for z in (16..=42).step_by(3) {
+                let (x, z) = (x as f32, z as f32);
+                if !l.too_deep(x, z) && !l.overlaps_block(x, z, BODY_HALF) {
+                    eyes.push(v3(x, l.height(x, z) + 1.6, z));
+                }
+            }
+        }
+        for s in l.spawns.iter().filter(|s| s.stage == 0) {
+            for e in &eyes {
+                assert!(!l.line_of_sight(*e, v3(s.x, s.y + 1.6, s.z)), "Start {} {} einsehbar von {e:?}", s.x, s.z);
+            }
+        }
     }
 
     /// Trichter liegen frei auf der Straße, und man kommt überall hinein und wieder heraus.

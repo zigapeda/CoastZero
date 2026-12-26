@@ -13,7 +13,7 @@ const BOX_HEDGEHOG := 16
 ## Weitere Bauten der Raster-Maps, Reihenfolge wie in tools/mapkit.py
 enum {PALM = 17, FIR, SNOWFIR, CONT_BLUE, CONT_GREEN, CONT_ORANGE, ADOBE, TEMPLE, ICE, TANK, MODULE, PIPE, JUNGLE, ORANGE, WHITE, CONT_RED}
 ## Bauteile der Maps mit Etagen (`solid` und `deco`), Reihenfolge wie in tools/make_stadt.gd
-enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST, POST, POOL}
+enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST, POST, POOL, BUNKER, PLATE, LAMP, TURF}
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
@@ -21,6 +21,7 @@ const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222")
 	"n": Color("b3bcc6"), "j": Color("9fabb8"), "i": Color("7ea9c0"), "f": Color("5f93b8"), "u": Color("a98748"), "v": Color("967339"), "q": Color("35302c"),
 	"c": Color("92938e"), "z": Color("2c4a18"), "o": Color("66763f")}
 const BORDER := 80.0
+const BUNKER_CELL := 12.0
 ## So weit reichen Boden und Meer, etwa die Sichtweite.
 const HORIZON := 1000.0
 ## Halbe Kante des Quadrats um einen Trichter, in Radien
@@ -30,6 +31,8 @@ var level: LevelData
 var flags: Array[Dictionary] = []
 var _batch: Models.Batch
 var _masonry: Models.Batch
+## Bunker mit Deckenleuchten: Je Mesh wirken höchstens acht Lampen, darum kleine Stücke.
+var _bunker: Models.Batch
 var _scars := RandomNumberGenerator.new()
 var _hedgehogs: Array[Transform3D] = []
 var _sacks: Array[Transform3D] = []
@@ -54,6 +57,7 @@ func build(data: LevelData) -> void:
 		_bays.get_or_add(key, {"walls": [], "node": null}).walls.append(n)
 	_batch = Models.BatchGrid.new()
 	_masonry = Models.BatchGrid.new()
+	_bunker = Models.BatchGrid.new(BUNKER_CELL)
 	_scars.seed = 1944
 	for k in level.solid_min.size():
 		if not level.solid_look[k].wall:  # _bake_bay
@@ -62,6 +66,7 @@ func build(data: LevelData) -> void:
 		_solid(scenery, k, level.decos[k].min, level.decos[k].max, level.decos[k])
 	_batch.commit(self)
 	_masonry.commit(self, Models.brick_material())
+	_bunker.commit(self)
 	_place_hedgehogs()
 	_place_sacks()
 	# Hunderte unbewegte Quader werden zu einem Mesh.
@@ -724,11 +729,44 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 			add_child(pool)
 		POST:
 			_batch.box(size, c, "wood")
+		BUNKER:
+			_bunker_box(lo, hi, "concrete")
+		PLATE:
+			_bunker_box(lo, hi, "steel")
+		TURF:
+			_batch.box(size, c, "turf")
+		LAMP:
+			Models.box(scenery, size, c, "white", true)
+			if size.y < 0.2:  # Deckenleuchte; Bildschirme leuchten nur selbst
+				var light := OmniLight3D.new()
+				light.position = c - Vector3(0, 0.6, 0)
+				light.light_color = Color("ffe9c4")
+				light.light_energy = 2.4
+				light.omni_range = 13.0
+				light.distance_fade_enabled = true
+				light.distance_fade_begin = 45.0
+				light.distance_fade_length = 15.0
+				add_child(light)
 		NEST:
 			_nest(Vector3(c.x, lo.y, c.z), deg_to_rad(look.side.to_float()))
 		_:
 			# Lieber falsch gefärbt als eine unsichtbare Wand
 			_batch.box(size, c, "facade")
+
+
+## Quader an den Rändern der Bunkerstücke zerteilt zeichnen.
+func _bunker_box(lo: Vector3, hi: Vector3, color: String) -> void:
+	var x := lo.x
+	while x < hi.x:
+		var x1 := minf(hi.x, (floorf(x / BUNKER_CELL) + 1.0) * BUNKER_CELL)
+		var z := lo.z
+		while z < hi.z:
+			var z1 := minf(hi.z, (floorf(z / BUNKER_CELL) + 1.0) * BUNKER_CELL)
+			var a := Vector3(x, lo.y, z)
+			var b := Vector3(x1, hi.y, z1)
+			_bunker.box(b - a, (a + b) / 2.0, color)
+			z = z1
+		x = x1
 
 
 ## Tschechenigel aus drei Winkeleisen, die paarweise senkrecht stehen. Im gekippten System
@@ -1197,7 +1235,8 @@ func _ship(root: Node3D, length: float, width: float, carrier: bool, bow: float)
 
 func _props(scenery: Node3D) -> void:
 	for p in level.props:
-		var y := level.height(p.x, p.z)
+		# Auf Bauteilen, etwa einem Bunkerdach, steht die Höhe in der Map.
+		var y: float = level.height(p.x, p.z) if is_nan(p.y) else p.y
 		var at := Models.pivot(scenery, Vector3(p.x, y, p.z))
 		var roof := _roof_of(p)
 		if roof >= 0:
@@ -1242,6 +1281,22 @@ func _props(scenery: Node3D) -> void:
 					Models.cylinder(reflector, radius, 0.22, Vector3(0, rise, 0), "steel", 28)
 				Models.cylinder(reflector, 0.17, 4.0, Vector3(0, 2.0, 0), "dark")
 				Models.cylinder(reflector, 0.45, 0.7, Vector3(0, 4.0, 0), "plaster")
+			"satdish":  # Satellitenschüssel auf einem Sockel von 1 m
+				Models.cylinder(at, 0.35, 2.6, Vector3(0, 1.3, 0), "steel")
+				var bowl := Models.pivot(at, Vector3(0, 2.7, 0))
+				bowl.rotation_degrees = Vector3(48, p.team * 45, 0)
+				for band in 4:
+					var wide := 0.5 + band * 0.42
+					Models.cylinder(bowl, wide, 0.14, Vector3(0, 0.11 * wide * wide, 0), "white", 20)
+				Models.cylinder(bowl, 0.07, 1.7, Vector3(0, 0.85, 0), "dark")
+				Models.box(bowl, Vector3(0.3, 0.3, 0.3), Vector3(0, 1.7, 0), "dark")
+			"silolid":  # Geschlossener Deckel des Raketenschachts, fast bündig im Dach
+				Models.cylinder(at, 7.6, 0.1, Vector3(0, 0.05, 0), "yellow", 32)
+				Models.cylinder(at, 7.2, 0.2, Vector3(0, 0.1, 0), "steel", 32)
+				Models.box(at, Vector3(0.25, 0.06, 14.2), Vector3(0, 0.22, 0), "dark")
+				for side: float in [-1.0, 1.0]:
+					for along: float in [-3.6, 0.0, 3.6]:
+						Models.box(at, Vector3(1.6, 0.06, 0.5), Vector3(side * 4.2, 0.22, along), "dark")
 			"morgenstern":
 				Models.cylinder(at, 3.2, 1.8, Vector3(0, 0.9, 0), "dark")
 				Models.cylinder(at, 2.2, 16.0, Vector3(0, 9.5, 0), "plaster", 24)

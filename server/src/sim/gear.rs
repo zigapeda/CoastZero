@@ -265,7 +265,7 @@ impl World {
     /// Legt eine Hauptwaffe mit Magazin und Ersatz auf den Boden; die älteste weicht, wenn zu viele liegen.
     /// `owner` ist der Gefallene, dem sie gehört (0 = getauscht): Steht er wieder auf, nimmt er sie zurück.
     pub(super) fn drop_weapon(&mut self, class: Class, (rounds, spare): (u16, u16), pos: V3, owner: u8) {
-        if rounds + spare == 0 || self.level.too_deep(pos.x, pos.z) {
+        if rounds + spare == 0 || self.level.too_deep_at(pos.x, pos.z, pos.y) {
             return;
         }
         if self.devices.iter().filter(|d| is_weapon(d.kind)).count() >= MAX_WEAPONS {

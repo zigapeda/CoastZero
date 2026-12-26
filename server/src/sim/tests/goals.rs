@@ -165,7 +165,7 @@ fn orders_never_strand_a_bot_on_any_map() {
                         // Auch vor einem fahrenden Panzer her geht es ruckweise.
                         let shoved = w.vehicles.iter().any(|v| v.solid() && v.pos.sub(s.pos).len_xz() < 6.0);
                         jumps += (step > 0.5 && step < 3.0 && !shoved) as u32;
-                        assert!(!w.level.too_deep(s.pos.x, s.pos.z), "{id} {back}: {} im Wasser", s.name);
+                        assert!(!w.level.too_deep_at(s.pos.x, s.pos.z, s.pos.y), "{id} {back}: {} im Wasser", s.name);
                         if b.mode != Mode::Move || b.job.is_some() || w.holds_back(i) || s.pos.sub(since[i].0).len_xz() > 0.5 {
                             since[i] = (s.pos, t);
                         }
