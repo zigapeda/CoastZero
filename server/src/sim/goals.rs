@@ -153,6 +153,13 @@ impl World {
         if !matches!(b.goal, Goal::Capture(_)) || b.storm || b.rally {
             return false;
         }
+        if self.plan_of(i).is_some() {
+            // Am Sammelpunkt, oder der Weg steht noch nicht fest. Unterwegs wartet der Vordere, aber nicht ewig.
+            let Some(left) = self.way_left(i) else { return b.arrived || b.raid_t < 1.0 };
+            return b.arrived || b.wait_t < ASSEMBLE_WAIT && (0..self.soldiers.len()).any(|n| {
+                n != i && self.on_call(n) && self.brain(n).squad == b.squad && self.way_left(n).is_some_and(|l| l > left + MARCH_GAP)
+            });
+        }
         let left = self.path_to_goal(i);
         left < ASSEMBLE || (0..self.soldiers.len()).any(|n| {
             n != i && self.on_call(n) && self.brain(n).goal == b.goal && self.brain(n).squad == b.squad && self.path_to_goal(n) > left + MARCH_GAP
@@ -414,11 +421,20 @@ impl World {
                 }
                 continue;
             }
-            // Auch wer unterwegs in ein Gefecht gerät, rückt nach einer Weile vor.
-            for i in squad {
-                let b = self.soldiers[*i].bot.as_mut().unwrap();
-                b.wait_t += if b.mode == Mode::Combat { ORDER_DT } else { 0.0 };
+            if let Some(limit) = self.plan_of(squad[0]).map(|p| p.limit) {
+                active += (squad.len() >= size.min(2)) as usize;
+                self.count_fight(squad);
+                let ready = squad.iter().all(|i| self.brain(*i).arrived) || squad.iter().any(|i| self.brain(*i).arrived && self.brain(*i).wait_t > ASSEMBLE_WAIT);
+                if ready && !self.lurks(squad, k) || self.brain(squad[0]).raid_t > limit {
+                    for i in squad {
+                        let b = self.soldiers[*i].bot.as_mut().unwrap();
+                        b.storm = true;
+                        b.raid_t = 0.0; // die Zeit für den Sturm zählt ohne den Umweg
+                    }
+                }
+                continue;
             }
+            self.count_fight(squad);
             let gathered = squad.iter().all(|i| self.path_to_goal(*i) < ASSEMBLE + 4.0);
             if gathered || squad.iter().any(|i| self.brain(*i).wait_t > ASSEMBLE_WAIT) {
                 for i in squad {
@@ -435,6 +451,14 @@ impl World {
             }
         }
         (active, raiders.len())
+    }
+
+    /// Auch wer unterwegs in ein Gefecht gerät, rückt nach einer Weile vor: Kämpfen zählt als Warten.
+    fn count_fight(&mut self, squad: &[usize]) {
+        for i in squad {
+            let b = self.soldiers[*i].bot.as_mut().unwrap();
+            b.wait_t += if b.mode == Mode::Combat { ORDER_DT } else { 0.0 };
+        }
     }
 
     /// Schickt einen neuen Trupp los.
@@ -469,7 +493,9 @@ impl World {
             b.rally = false;
             b.raid_t = 0.0;
             b.wait_t = 0.0;
+            b.arrived = false;
         }
+        self.plan_attack(squad, k);
     }
 
     /// Bots, die gerade für einen Trupp in Frage kommen.

@@ -237,13 +237,13 @@ impl World {
         (hand, dir.scale(17.0).add(v3(0.0, 3.0, 0.0)))
     }
 
-    fn place_ahead(&self, pos: V3, yaw: f32) -> V3 {
+    pub(super) fn place_ahead(&self, pos: V3, yaw: f32) -> V3 {
         let l = &self.level;
         let (x, z) = (pos.x - yaw.sin(), pos.z - yaw.cos());
         let inside = x > l.xmin + 0.5 && x < l.xmax - 0.5 && z > l.zmin + 0.5 && z < l.zmax - 0.5;
-        let free = inside && !l.overlaps_at(x, z, pos.y, 0.3) && (l.floor_at(x, z, pos.y) - pos.y).abs() < 1.2;
+        let free = inside && !l.overlaps_at(x, z, pos.y, 0.3) && (l.rest_at(x, z, pos.y) - pos.y).abs() < 1.2;
         let (x, z) = if free { (x, z) } else { (pos.x, pos.z) };
-        v3(x, l.floor_at(x, z, pos.y), z)
+        v3(x, l.rest_at(x, z, pos.y), z)
     }
 
     pub(super) fn spawn_device(&mut self, kind: u8, owner: u8, pos: V3, vel: V3) {
@@ -272,7 +272,8 @@ impl World {
             let old = self.devices.iter().position(|d| is_weapon(d.kind)).unwrap();
             self.devices.remove(old);
         }
-        let ground = v3(pos.x, self.level.floor_below(pos.x, pos.z, pos.y), pos.z);
+        let low = self.level.height(pos.x, pos.z);
+        let ground = v3(pos.x, if !self.level.solids.boxes.is_empty() || pos.y > low + 2.0 && !self.level.lookouts.is_empty() { self.level.rest_at(pos.x, pos.z, pos.y) } else { low }, pos.z);
         self.spawn_device(DEV_WEAPON + class as u8, 0, ground, v3(0.0, 0.0, 0.0));
         let d = self.devices.last_mut().unwrap();
         (d.rounds, d.spare, d.owner, d.team) = (rounds, spare, owner, TEAM_PLAYERS);

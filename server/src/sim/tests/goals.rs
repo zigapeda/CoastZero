@@ -100,12 +100,12 @@ fn three_bots_gather_before_they_storm_a_lost_objective() {
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = lose_objective(&mut w).unwrap();
     // Ohne Fahrzeuge: Eine Besatzung nähme das Ziel ein, bevor der Trupp da ist.
-    w.vehicles.iter_mut().for_each(|v| v.alive = false);
     let o = w.level.objectives[k].clone();
     let mut team: Vec<usize> = vec![];
     let mut arrived = [None; 64];
     let mut waited = false;
     for t in 0..30 * 90 {
+        w.vehicles.iter_mut().for_each(|v| v.alive = false); // auch kein Nachschub
         p.run(&mut w, 1);
         let now = squad(&w, Goal::Capture(k));
         if team.is_empty() {
@@ -162,7 +162,9 @@ fn orders_never_strand_a_bot_on_any_map() {
                         let step = s.pos.sub(before[i]).len_xz();
                         walked += step.min(1.0);
                         // Rennend und von anderen geschoben sind es bis zu 0,45 m.
-                        jumps += (step > 0.5 && step < 3.0) as u32;
+                        // Auch vor einem fahrenden Panzer her geht es ruckweise.
+                        let shoved = w.vehicles.iter().any(|v| v.solid() && v.pos.sub(s.pos).len_xz() < 6.0);
+                        jumps += (step > 0.5 && step < 3.0 && !shoved) as u32;
                         assert!(!w.level.too_deep(s.pos.x, s.pos.z), "{id} {back}: {} im Wasser", s.name);
                         if b.mode != Mode::Move || b.job.is_some() || w.holds_back(i) || s.pos.sub(since[i].0).len_xz() > 0.5 {
                             since[i] = (s.pos, t);
@@ -172,7 +174,7 @@ fn orders_never_strand_a_bot_on_any_map() {
                 }
                 let pace = walked / 18.0 / (ticks as f32 / 1800.0);
                 assert!(pace > 30.0, "{id} {back}: nur {pace:.0} m je Bot und Minute");
-                assert!(jumps < 40, "{id} {back}: {jumps} mal von Hindernissen freigesetzt");
+                assert!(jumps < 20, "{id} {back}: {jumps} mal von Hindernissen freigesetzt");
                 assert!(lost.is_none() || raided, "{id} {back}: Ziel nicht zurückerobert");
             });
         }

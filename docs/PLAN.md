@@ -40,6 +40,11 @@ Kein Account, keine Cloud, Beitritt per LAN-IP.
 - Als Angreifer und im Gefecht stürmen dieselben Trupps, dann fast alle Bots statt eines Teils und auf mehrere
   Ziele verteilt. Wer noch keinen Trupp hat, sammelt sich am Einstieg (`Goal::Muster`); wer nach 20 s keine
   Kameraden findet, geht zu zweit oder allein. Ein Rest hält, was schon erobert ist.
+- Angriffspläne (`server/src/sim/routes.rs`): Jeder Trupp greift von vorn, über die Flanke, von hinten oder aus dem
+  Hinterhalt an, mit eigenem Sammelpunkt und Weg. Wo schon sechs Bots stehen, geht es möglichst außen herum;
+  gesperrt ist die Stelle nie, falls es der einzige Übergang ist. Begehbare Löcher in Wänden kommen sofort ins Wegenetz.
+- Haltung (`server/src/sim/cover.rs`): Bots ducken oder legen sich beim Nachladen, auf Posten und beim Lauern,
+  verwundet suchen sie Deckung in der Nähe. Dummys bleiben stehen.
 - Navigation: A* auf 2-m-Gitter, Pfade gecacht, höchstens wenige A*-Läufe pro Tick.
   Wahrnehmung gestaffelt mit ca. 5 Hz.
 - Verständlichkeit: sichtbares „!“ bei Alarm, Tracer, Richtungsanzeige bei Treffern.

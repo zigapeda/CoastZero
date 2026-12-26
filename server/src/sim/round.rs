@@ -151,6 +151,10 @@ impl World {
         self.events.clear();
         self.devices.clear();
         self.level.rebuild();
+        self.plans.clear();
+        if self.nav.altered {
+            self.nav = Nav::build(&self.level); // ohne die Löcher der letzten Runde
+        }
         // Die Clients stellen bei einer neuen Rundennummer selbst alles wieder hin.
         self.fallen_at.clear();
         for k in 0..self.vehicles.len() {
