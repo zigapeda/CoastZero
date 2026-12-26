@@ -47,6 +47,8 @@ const HELP: &str = "Coast Zero – LAN-Server
   --time-defend M    Minuten, die ihr standhalten müsst, 1..240; +40 % je Abschnitt (Standard 8)
   --time-battle M    Minuten je Gefecht, 1..240 (Standard 15)
   --capture-secs S   Einnahmedauer für eine Person (Standard 12)
+  --bug-reports ORDNER  hierhin kommen Fehlerberichte der Spieler (F12 im Spiel) als ZIP,
+                     höchstens 100, je 30 Tage lang (Standard bugreports, leerer Wert = keine)
   --stats S          alle S Sekunden Messwerte ausgeben (Standard 10, 0 = aus)
   --sim-loss P       Testhilfe: P % Paketverlust je Richtung
   --sim-jitter MS    Testhilfe: eingehende Pakete bis zu MS verzögern
@@ -120,6 +122,7 @@ fn main() {
     let (mut bind, mut port, mut stats) = ("0.0.0.0".to_string(), 47800u16, 10u64);
     let (mut map, mut vectors) = (None, false);
     let mut hosted_ready = None;
+    let mut reports = "bugreports".to_string();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         if a == "--help" || a == "-h" {
@@ -166,6 +169,7 @@ fn main() {
                 cfg.time_s[mode] = num::<u32>(&a, &value).clamp(1, 240) * 60;
             }
             "--capture-secs" => cfg.capture_secs = num::<f32>(&a, &value).max(0.5),
+            "--bug-reports" => reports = value,
             "--stats" => stats = num(&a, &value),
             "--sim-loss" => netsim.loss = num(&a, &value),
             "--sim-jitter" => netsim.jitter_ms = num(&a, &value),
@@ -208,6 +212,7 @@ fn main() {
         }
     };
     server.access = Access { host_only: hosted_ready.is_some(), ..Access::new(&password, &admin_password) };
+    server.reports = (!reports.is_empty()).then(|| reports.into());
     if let Some(path) = hosted_ready {
         let stopped = Arc::new(AtomicBool::new(false));
         let pipe_closed = Arc::clone(&stopped);

@@ -3,6 +3,7 @@ extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
 const Seal := preload("res://scripts/seal.gd")
+const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
 const VERSION := 20
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
@@ -13,6 +14,7 @@ const INPUT := 2
 const BYE := 3
 const DISCOVER := 4
 const ADMIN := 5
+const REPORT := 6
 const WELCOME := 10
 const REJECT := 11
 const SNAPSHOT := 12
@@ -20,8 +22,15 @@ const ROSTER := 13
 const SERVER_INFO := 14
 const ADMIN_STATE := 15
 const CHALLENGE := 16
+const REPORT_ACK := 17
 const DISCOVER_BYTES := 32
 const CHALLENGE_BYTES := 16
+
+## Ein Kommando im INPUT-Paket (CMD_BYTES im Server)
+const COMMAND_BYTES := 27
+const COUNTERS := ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn"]
+const REPORT_SAVED := 1
+const REPORT_REFUSED := 2
 
 const REJECT_VERSION := 1
 const REJECT_FULL := 2
@@ -59,6 +68,8 @@ const EVENT_BYTES := 18
 const DEVICE_BYTES := 8
 
 var peer := PacketPeerUDP.new()
+## Schreibt für Fehlerberichte mit.
+var recorder: Recorder = Recorder.new()
 
 
 func open(host: String, port: int) -> bool:
@@ -140,13 +151,38 @@ func send_input(session: int, cmds: Array) -> void:
 	b.put_u32(session)
 	b.put_u8(cmds.size())
 	for c: Dictionary in cmds:
-		b.put_u32(c.seq)
-		b.put_u8(c.buttons)
-		b.put_float(c.yaw)
-		b.put_float(c.pitch)
-		b.put_float(c.view_tick)
-		for key: String in ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn"]:
-			b.put_u8(int(c[key]) & 0xFF)
+		put_command(b, c)
+	peer.put_packet(b.data_array)
+
+
+static func put_command(b: StreamPeerBuffer, c: Dictionary) -> void:
+	b.put_u32(c.seq)
+	b.put_u8(c.buttons)
+	b.put_float(c.yaw)
+	b.put_float(c.pitch)
+	b.put_float(c.view_tick)
+	for key: String in COUNTERS:
+		b.put_u8(int(c[key]) & 0xFF)
+
+
+static func get_command(b: StreamPeerBuffer) -> Dictionary:
+	var c := {}
+	c.seq = b.get_u32()
+	c.buttons = b.get_u8()
+	c.yaw = b.get_float()
+	c.pitch = b.get_float()
+	c.view_tick = b.get_float()
+	for key: String in COUNTERS:
+		c[key] = b.get_u8()
+	return c
+
+
+## Stück `index` eines Fehlerberichts mit zusammen `total` Bytes.
+func send_report(session: int, id: int, total: int, index: int, chunk: PackedByteArray) -> void:
+	var b := _packet(REPORT)
+	for v: int in [session, id, total, index]:
+		b.put_u32(v)
+	b.put_data(chunk)
 	peer.put_packet(b.data_array)
 
 
@@ -160,8 +196,12 @@ func send_bye(session: int) -> void:
 func receive() -> Array:
 	var out: Array = []
 	while peer.get_available_packet_count() > 0:
-		var msg := parse(peer.get_packet())
+		var data := peer.get_packet()
+		var msg := parse(data)
 		if not msg.is_empty():
+			# ROSTER nicht: Dort stehen die Namen der Spieler.
+			if msg.kind == SNAPSHOT:
+				recorder.packet(data)
 			out.append(msg)
 	return out
 
@@ -219,6 +259,10 @@ static func parse(data: PackedByteArray) -> Dictionary:
 			if _left(b) < 5:
 				return {}
 			return {"kind": kind, "nonce": b.get_u32(), "reason": b.get_u8()}
+		REPORT_ACK:
+			if _left(b) < 9:
+				return {}
+			return {"kind": kind, "id": b.get_u32(), "chunks": b.get_u32(), "state": b.get_u8()}
 		ADMIN_STATE:
 			if _left(b) < 14:
 				return {}

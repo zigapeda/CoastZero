@@ -15,6 +15,8 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | 3 BYE | C→S | Sitzung |
 | 5 ADMIN | C→S | Sitzung, Nummer u32, Aktion u8, Daten je Aktion, Nachweis (32 Byte) |
 | 15 ADMIN_STATE | S→C | bestätigte Nummer u32, Ergebnis u8, angemeldet u8, Schwierigkeit u8, Bots je Mensch u8 (0 = feste Zahl), Sperren u8, Regeln (5 × u8 wie Aktion 10) |
+| 6 REPORT | C→S | Sitzung, Nummer des Berichts u32, Gesamtgröße u32, Stück u32, bis zu 1200 Byte |
+| 17 REPORT_ACK | S→C | Nummer des Berichts u32, lückenlos angekommene Stücke u32, Stand u8 (0 läuft, 1 gespeichert, 2 abgelehnt) |
 | 12 SNAPSHOT | S→C | 30×/s, siehe unten |
 | 13 ROSTER | S→C | 1×/s: ID, Klasse, Abschüsse, Ausfälle, Name |
 
@@ -103,6 +105,27 @@ Aktionen: 1 Anmelden (Kennung des Siegels, 16 Byte), 2 Kick (Spieler), 3 Sperren
 Eine Map außerhalb der Reihenfolge ist ein Abstecher, danach läuft die Reihenfolge an der alten Stelle weiter.
 Wer entfernt wurde, bekommt REJECT mit der Nonce seiner Sitzung, auch als Antwort auf jedes weitere INPUT.
 
+
+## Fehlerberichte
+
+F12 öffnet im Client den Dialog (`client/scripts/bug_report.gd`). Der Client schreibt laufend mit (`recorder.gd`): alle SNAPSHOT-Pakete
+im Original, dazu je 30-Hz-Schritt das eigene Kommando, die Kamera und die vorhergesagte Position. In den Bericht
+kommt das laufende Leben, mindestens 60 s und höchstens 5 min. Weil jeder Snapshot alle Figuren enthält, genügt die Sicht des
+Meldenden. Sitzung, Challenge und Nachweise werden nicht aufgezeichnet, ROSTER auch nicht:
+Spielernamen kommen in keine Datei des Berichts, es gibt nur Nummern. Darum ist auch kein Bild dabei. Namen aktueller Mitspieler im Text ersetzt der Client.
+
+Gemessen auf Hafen, ein Client: 5 KiB/s mit 3 Bots, 14 KiB/s mit 24 und 24 KiB/s mit 48, als ZIP etwa ein Viertel davon oder weniger. Fünf Minuten im
+vollen Gefecht sind also rund 2 MB.
+
+Die ZIP-Datei enthält `beschreibung.txt`, `info.json` und `aufzeichnung.bin` (je Eintrag Zeit in ms u32, Art u8 mit 1 Paket und
+2 Schritt, Länge u16, Daten). Der Client schickt sie in Stücken, höchstens 48 unbestätigt; der Server nimmt nur das nächste fehlende, der
+Client wiederholt nach 250 ms ab dort. Der Server speichert sie im Ordner aus `--bug-reports`, höchstens 8 MB je Bericht und 100 Dateien.
+Nach 30 Tagen löscht er sie; er prüft das beim Start und dann stündlich, maßgeblich ist die Zeit im Dateinamen.
+Lehnt er ab oder schweigt er 5 s lang (ältere Server kennen das Paket nicht), bleibt die Datei beim Spieler unter `user://bugreports`.
+
+`tools/bugreport.sh DATEI.zip` rechnet jeden eigenen Schuss nach: Treffer, verdeckt, zu weit, daneben und um wie viel, dazu Streuung,
+Paketverlust, zu alte Ansicht und Abweichung der Vorhersage. „UNKLAR“ heißt, dass die Linie durch den Gegner geht und der Server trotzdem
+keinen Treffer meldet. `--play` zeigt den Bericht im Spiel aus Sicht des Spielers.
 
 ## LAN-Suche
 

@@ -13,6 +13,8 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client
 - **Hosten.** Wähle im Hauptmenü Karten, Startseite, Schwierigkeit, Nachschub und Zeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt. Fragt die Windows-Firewall nach `coastzero-server.exe`, wähle **Zugriff zulassen**. Wenn du bereits `cz-server.exe` freigegeben hast, kann die Abfrage beim Namenswechsel erneut erscheinen. Die Freigabe für den neuen Pfad gilt auch nach Updates.
 - **Passwort und Verwaltung.** Das Serverpasswort beim Hosten ist freiwillig. Damit kommt nur herein, wer es kennt. Wer selbst hostet, ist immer und als Einziger Admin. Als Admin hast du im Spiel unter **Esc → Serververwaltung** Knöpfe zum Hinauswerfen und Sperren von Spielern, für Mapwechsel und Rundenneustart sowie für Zahl und Schwierigkeit der Bots; Nachschub und Zeit gelten ab der nächsten Runde. Bei einem Dedicated Server meldest du dich dort mit dessen Adminpasswort an. Hat er keins, fehlt die Verwaltung. Mit **Auf diesem Gerät merken** musst du ein Passwort je Server-IP nur einmal eingeben. Gespeichert wird nicht das Passwort, sondern ein daraus berechnetes Siegel nur für diesen Server; **Gemerkte Passwörter löschen** im Startmenü entfernt alle.
 - **Beitreten.** Wähle den Server in der LAN-Liste oder gib unter **Direkt beitreten** seine IP-Adresse oder seinen Hostnamen ein, zum Beispiel `192.168.1.20:47800`.
+- **Updates.** Im Hauptmenü sucht **Update suchen** auf GitHub nach einer neuen Version, lädt sie herunter und bereitet sie vor. Stellst du **Updates** auf **Beim Start automatisch suchen**, geschieht das bei jedem Start; ab Werk ist das aus. Bei der Suche erfährt GitHub deine IP-Adresse.
+- **Datenschutz.** Im Hauptmenü zeigt **Datenschutz**, was das Spiel speichert und wohin es etwas sendet.
 
 Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü.
 
@@ -280,6 +282,7 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 | V im Fahrzeug | Zwischen Außen- und Innenansicht wechseln (Mitfahrer in Boot und Hubschrauber sehen immer aus den eigenen Augen) |
 | Mausrad im Fahrzeug | Kamera näher heran oder weiter weg; in der Zieloptik des Panzers Vergrößerung bis 4× |
 | Tab, Esc, F11 | Rangliste, Menü, Vollbild |
+| F12 (am Mac meist fn+F12) | Fehler melden, auch im Menü unter Esc |
 
 Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
 
@@ -297,6 +300,8 @@ Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.
 
 - **Karten.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. Standard ist `front:both`. Auf Karten mit Angriff und Verteidigung heißt `front` angreifen und `back` verteidigen.
 - **Nachschub und Zeit.** Beides gilt für den ganzen Server, nicht je Karte. `--tickets` ist der gemeinsame Nachschub beim Angreifen (Standard 30, dazu 10 je weiterer Person), `--bot-tickets` der Nachschub angreifender Bots je Bot (Standard 5). `--time-attack`, `--time-defend` und `--time-battle` setzen die Minuten für Angriff (10), Verteidigung (8) und Gefecht (15).
+- **Fehlerberichte.** Was Spieler mit F12 melden, landet als ZIP im Ordner `bugreports` im Startverzeichnis des Servers, höchstens 100 Dateien. Nach 30 Tagen löscht der laufende Server sie. `--bug-reports` wählt einen anderen Ordner. Wer selbst hostet, findet sie im Datenordner des Spiels unter `bugreports`. Im Projekt zeigt `tools/bugreport.sh DATEI.zip` zu jedem Schuss, was ihn aufhielt, und `tools/bugreport.sh --play DATEI.zip` spielt die Szene ab.
+- **Datenschutz.** Der Server verarbeitet IP-Adressen und Spielernamen im Arbeitsspeicher und gibt sie nicht aus. Betreibst du ihn öffentlich, bist du dafür verantwortlich und brauchst in der Regel eine eigene Datenschutzerklärung.
 - **Verbindung.** Gib eingehenden UDP-Verkehr für Port 47800 in der Server-Firewall frei. Die Gäste treten über die LAN-Liste oder die im Terminal ausgegebene Verbindungsadresse bei. Bei einem abweichenden `--port` geben sie den Port beim Direktbeitritt mit an oder stellen den LAN-Suchport darauf ein.
 - **Einstellungen.** `--difficulty` geht von `0` bis `5`: `0` Dummys (Bots bleiben auf ihren Posten, kein Schaden), `1` Übung (volle Bot-KI, kein Schaden), `2` Einfach, `3` Normal (Standard), `4` Schwer und `5` Extrem. Mit `--bots-per-player` stellst du die Zahl der Bots pro Person ein (Standard 3). `--max-players` erlaubt bis zu 16 Personen. `--help` listet alle Karten-IDs und Optionen.
 - **Passwörter.** `--password` verlangt ein Passwort zum Beitreten, `--admin-password` schaltet die Serververwaltung im Client frei. Damit sie nicht in der Prozessliste stehen, kannst du sie stattdessen als `COASTZERO_PASSWORD` und `COASTZERO_ADMIN_PASSWORD` in die Umgebung setzen. Übertragen werden sie nie, nur ein einmaliger Nachweis (HMAC-SHA256). Wer im Netz mitliest, kann kurze Passwörter damit trotzdem durchprobieren, nimm also lange und keine, die du anderswo benutzt.
