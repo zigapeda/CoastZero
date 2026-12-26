@@ -21,7 +21,7 @@ pub struct Nav {
     floors: Option<Floors>,
     berths: Vec<Option<Vec<u32>>>,
     driving: Vec<Vec<u32>>,
-    /// Bodenhöhe je Zelle, leer auf Maps mit Etagen
+    /// Bodenhöhe je Zelle; auf Maps mit Etagen nur, wenn Bots dort Panzer fahren
     heights: Vec<f32>,
     /// Zu Fuß gesperrte Zellen, leer auf Maps mit Etagen
     blocked: Vec<bool>,
@@ -216,15 +216,16 @@ impl Nav {
         let mut nav = Nav { w, h, xmin: l.xmin, zmin: l.zmin, fields: vec![], berths: vec![], driving: vec![], heights: vec![], floors: None,
             blocked: vec![], gaps: HashMap::new(), severed: HashSet::new(), goals: vec![], news: VecDeque::new(), altered: false };
         nav.goals = l.guards.iter().map(|g| Some(v3(g.x, g.y, g.z)))
-            .chain(l.vehicles.iter().map(|v| for_bots(v).then(|| v3(v.x, l.height(v.x, v.z), v.z)))).collect();
+            .chain(l.vehicles.iter().map(|v| for_bots(v).then(|| v3(v.x, v.floor.unwrap_or(l.height(v.x, v.z)), v.z)))).collect();
         if !l.solids.boxes.is_empty() {
             let floors = Floors::build(l);
             nav.fields = l.guards.iter().map(|g| floors.field(v3(g.x, g.y, g.z))).collect();
-            nav.berths = l.vehicles.iter().map(|v| for_bots(v).then(|| floors.field(v3(v.x, l.height(v.x, v.z), v.z)))).collect();
+            nav.berths = l.vehicles.iter().map(|v| for_bots(v).then(|| floors.field(v3(v.x, v.floor.unwrap_or(l.height(v.x, v.z)), v.z)))).collect();
             nav.floors = Some(floors);
+            nav.plan_drives(l);
             return nav;
         }
-        nav.heights = (0..w * h).map(|c| nav.center(c)).map(|(x, z)| l.height(x, z)).collect();
+        nav.heights = nav.surface(l);
         let blocked: Vec<bool> = (0..w * h)
             .map(|c| {
                 let (x, z) = nav.center(c);
@@ -238,23 +239,42 @@ impl Nav {
         nav.berths = l.vehicles.iter().map(|v| {
             for_bots(v).then(|| nav.field(&blocked, nav.cell(v.x, v.z)))
         }).collect();
-        if l.vehicles.iter().any(|v| v.defender && v.kind == 1) {
-            let blocked: Vec<bool> = (0..w * h).map(|c| {
-                let (x, z) = nav.center(c);
-                l.footprint_deep(x, z, 2.0) || l.footprint_ledge(x, z, 2.0) || l.overlaps_block(x, z, 2.25)
-            }).collect();
-            for o in &l.objectives {
-                let nearest = (0..w * h).filter(|c| !blocked[*c]).min_by(|a, b| {
-                    let distance = |c| {
-                        let (x, z) = nav.center(c);
-                        (x - o.x).hypot(z - o.z)
-                    };
-                    distance(*a).total_cmp(&distance(*b))
-                });
-                nav.driving.push(nearest.map_or_else(|| vec![UNREACHED; w * h], |goal| nav.field(&blocked, goal)));
-            }
-        }
+        nav.plan_drives(l);
         nav
+    }
+
+    fn surface(&self, l: &Level) -> Vec<f32> {
+        (0..self.w * self.h).map(|c| self.center(c)).map(|(x, z)| l.height(x, z)).collect()
+    }
+
+    /// Fahrwege der Bot-Panzer zu jedem Ziel, auch auf Maps mit Etagen immer am Boden im 2-m-Gitter.
+    fn plan_drives(&mut self, l: &Level) {
+        if !l.vehicles.iter().any(|v| v.defender && v.kind == 1) {
+            return;
+        }
+        if self.heights.is_empty() {
+            self.heights = self.surface(l);
+        }
+        let cells = self.w * self.h;
+        let blocked: Vec<bool> = (0..cells).map(|c| {
+            let (x, z) = self.center(c);
+            l.footprint_deep(x, z, 2.0) || l.footprint_ledge(x, z, 2.0) || l.overlaps_block(x, z, 2.25)
+        }).collect();
+        // Am Ziel endet der Weg auf Land, das die Panzer von ihrem Platz aus erreichen, nicht etwa im Rumpf eines Schiffs.
+        let mut reach = vec![false; cells];
+        for v in l.vehicles.iter().filter(|v| v.defender && v.kind == 1) {
+            let from = self.field(&blocked, self.cell(v.x, v.z));
+            from.iter().zip(&mut reach).for_each(|(d, r)| *r |= *d != UNREACHED);
+        }
+        for o in &l.objectives {
+            let distance = |c: usize| {
+                let (x, z) = self.center(c);
+                (x - o.x).hypot(z - o.z)
+            };
+            let nearest = (0..cells).filter(|c| !blocked[*c] && (self.floors.is_none() || reach[*c])).min_by(|a, b| distance(*a).total_cmp(&distance(*b)));
+            let field = nearest.map_or_else(|| vec![UNREACHED; cells], |goal| self.field(&blocked, goal));
+            self.driving.push(field);
+        }
     }
 
     fn cell(&self, x: f32, z: f32) -> usize {
@@ -691,6 +711,48 @@ mod tests {
                     assert!(nav.reachable(g, next), "{}: Posten {} {} unerreichbar von {} {}", MAPS[map].id, guard.x, guard.z, s.x, s.z);
                 }
             }
+        }
+    }
+
+    /// Am Ende des Hafens soll es viele Wege geben: Jeder Aufgang ist für sich offen, nicht nur einer für alle.
+    #[test]
+    fn many_ways_lead_onto_the_freighter_and_up_to_its_bridge() {
+        for reversed in [false, true] {
+            let l = Level::named("hafen").map(|_| Level::load(MAPS.iter().position(|m| m.id == "hafen").unwrap(), reversed)).unwrap();
+            let nav = Nav::build(&l);
+            let floors = nav.floors.as_ref().unwrap();
+            // (Name, von, nach, höchstens so viele Meter Fußweg)
+            let ways = [
+                ("Landgang West", v3(-43.0, 3.0, -58.5), v3(-50.0, 6.0, -64.5), 20.0),
+                ("Landgang Mitte", v3(-5.0, 3.0, -58.5), v3(2.0, 6.0, -64.5), 20.0),
+                ("Landgang Ost", v3(37.0, 3.0, -58.5), v3(44.0, 6.0, -64.5), 20.0),
+                ("Pforte Maschinenraum", v3(-74.5, 3.0, -56.5), v3(-74.5, 3.25, -67.5), 14.0),
+                ("Pforte Laderaum", v3(-31.5, 3.0, -56.5), v3(-31.5, 3.25, -67.5), 14.0),
+                ("Laderaum 2 zum Maschinenraum", v3(20.0, 1.0, -91.0), v3(-58.0, 1.0, -91.0), 95.0),
+                ("Maschinenraum zum Achterdeck", v3(-88.5, 1.0, -76.5), v3(-88.5, 6.0, -86.0), 13.0),
+                ("Maschinenraum in den Aufbau", v3(-76.5, 3.25, -91.5), v3(-82.5, 6.0, -91.5), 9.0),
+                ("Laderaum 1 an Deck", v3(-33.5, 1.0, -77.5), v3(-43.0, 6.0, -77.5), 13.0),
+                ("Laderaum 2 an Deck", v3(10.5, 1.0, -81.5), v3(20.5, 6.0, -81.5), 14.0),
+                ("Treppenhaus Süd", v3(-82.0, 6.0, -71.0), v3(-82.0, 9.25, -78.0), 10.0),
+                ("Treppenhaus Nord", v3(-68.0, 6.0, -91.5), v3(-68.0, 9.25, -84.0), 11.0),
+                ("Treppenhaus Süd zur Brücke", v3(-82.0, 9.25, -91.5), v3(-82.0, 12.5, -84.0), 11.0),
+                ("Treppenhaus Nord zur Brücke", v3(-68.0, 9.25, -70.5), v3(-68.0, 12.5, -78.0), 11.0),
+                ("Außentreppe achtern", v3(-85.5, 6.0, -93.5), v3(-85.5, 9.25, -87.0), 10.0),
+                ("Außentreppe zur Nock", v3(-85.5, 9.25, -75.0), v3(-85.5, 12.5, -67.5), 11.0),
+                ("Außentreppe vorn", v3(-64.5, 6.0, -65.5), v3(-64.5, 9.25, -72.5), 10.0),
+                ("Containerdächer", v3(-43.5, 6.0, -79.5), v3(-64.5, 9.25, -81.0), 30.0),
+            ];
+            let goal = l.guards.iter().find(|g| g.stage == 4 && g.y == 12.5).unwrap();
+            let up = floors.field(v3(goal.x, goal.y, goal.z));
+            for (name, from, to, most) in ways {
+                let at = floors.nearest(from).filter(|n| floors.nodes[*n].sub(from).len() < 1.5).unwrap_or_else(|| panic!("{name}: kein Stand bei {from:?}"));
+                assert!(floors.nearest(to).is_some_and(|n| floors.nodes[n].sub(to).len() < 1.5), "{name}: kein Stand bei {to:?}");
+                let way = floors.field(to)[at];
+                assert!(way != UNREACHED && way as f32 / 10.0 <= most, "{name}: Weg {} m", way / 10);
+                assert_ne!(up[at], UNREACHED, "{name}: von hier führt nichts auf die Brücke");
+            }
+            // Wasser ist kein Weg.
+            assert!(floors.nodes.iter().all(|n| n.y > crate::level::DEEP));
         }
     }
 }

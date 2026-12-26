@@ -129,7 +129,7 @@ Zwei Serpentinen einen steilen Berg hinauf, unter den Augen der Schützen auf de
 
 ### Hafen
 
-Zwischen Containerstapeln und Lagerhallen kämpft ihr euch zum Kai vor und über die Gangways auf den Frachter.
+Zwischen Containerstapeln und Lagerhallen kämpft ihr euch zum Kai vor und auf den großen Frachter. Das letzte Ziel ist seine Brücke, und dorthin führen viele Wege: über drei Landgänge aufs Deck, durch zwei Seitenpforten in Laderaum und Maschinenraum, über die Containerdächer oder die Außentreppen. Es zählt nur, wer oben auf der Brücke steht.
 
 <table>
 <tr>
@@ -138,7 +138,7 @@ Zwischen Containerstapeln und Lagerhallen kämpft ihr euch zum Kai vor und über
 </tr>
 </table>
 
-**Abschnitte:** Zolltor → Containerlager, Lagerhalle → Krankai → Frachter<br>
+**Abschnitte:** Zolltor → Containerlager, Lagerhalle → Krankai → Frachterbrücke<br>
 **Angriff ab:** Landseite · **Verteidigung ab:** Hafenamt<br>
 **Gerät:** Panzer, Hubschrauber, Flak, MG
 

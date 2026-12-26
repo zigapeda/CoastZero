@@ -14,6 +14,8 @@ const BOX_HEDGEHOG := 16
 enum {PALM = 17, FIR, SNOWFIR, CONT_BLUE, CONT_GREEN, CONT_ORANGE, ADOBE, TEMPLE, ICE, TANK, MODULE, PIPE, JUNGLE, ORANGE, WHITE, CONT_RED}
 ## Bauteile der Maps mit Etagen (`solid` und `deco`), Reihenfolge wie in tools/make_stadt.gd
 enum {FACADE, SLAB, TILE, STEP, TOOTH, HEDGEHOG, RUBBLE, HOUSE, BRICK, STONE, STALL, SANDBAG, WRECK, NEST, POST, POOL, BUNKER, PLATE, LAMP, TURF}
+## Bauteile des Frachters (`solid` und `deco`), Reihenfolge wie in tools/mapkit.py
+enum {SHIP_HULL = 40, SHIP_DECK, SHIP_CABIN, SHIP_STEEL, SHIP_ENGINE, SHIP_GRATE, SHIP_RAIL, SHIP_CARGO, SHIP_PANEL, SHIP_LAMP, SHIP_GLASS, SHIP_FUNNEL}
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
@@ -80,7 +82,7 @@ func build(data: LevelData) -> void:
 		var x: float = o.x
 		var z: float = o.z
 		var radius: float = o.radius
-		flags.append(Models.flag(self, Vector3(x, level.height(x, z), z), radius))
+		flags.append(Models.flag(self, Vector3(x, level.goal_height(o), z), radius))
 
 
 var env := Environment.new()
@@ -172,7 +174,7 @@ func _environment() -> void:
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_max_distance = 160.0
 	sun.directional_shadow_fade_start = 0.85
-	if level.has_floors():
+	if level.id == "stadt":
 		# Stadt: Sonne von vorn links, damit die Hoffassaden Licht bekommen
 		sun.rotation = Vector3(-0.8, -0.4, 0)
 		sun.light_energy = 0.85
@@ -729,6 +731,36 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 			add_child(pool)
 		POST:
 			_batch.box(size, c, "wood")
+		SHIP_HULL:  # unter der Wasserlinie rot, darüber dunkel mit hellem Streifen
+			var sea := clampf(1.0, lo.y, hi.y)
+			if sea > lo.y:
+				_batch.box(Vector3(size.x, sea - lo.y, size.z), Vector3(c.x, (lo.y + sea) / 2.0, c.z), "ship_red")
+			if hi.y > sea:
+				_batch.box(Vector3(size.x, hi.y - sea, size.z), Vector3(c.x, (hi.y + sea) / 2.0, c.z), "ship_blue")
+		SHIP_DECK:
+			_batch.box(size, c, "ship_deck")
+		SHIP_CABIN:
+			_batch.box(size, c, "white")
+		SHIP_STEEL:
+			_batch.box(size, c, "steel")
+		SHIP_ENGINE:
+			_ship_engine(lo, hi)
+		SHIP_GRATE:
+			_batch.box(size, c, "steel")
+			_batch.box(Vector3(size.x + 0.04, 0.08, size.z + 0.04), Vector3(c.x, hi.y - 0.1, c.z), "yellow")
+		SHIP_RAIL:
+			_ship_rail(lo, hi)
+		SHIP_CARGO:
+			_ship_cargo(lo, hi, look.side.to_int())
+		SHIP_PANEL:
+			_batch.box(size, c, "ship_panel")
+		SHIP_LAMP:
+			Models.box(scenery, size, c, "white", true)
+		SHIP_GLASS:
+			Models.box(scenery, size, c, "pane")
+		SHIP_FUNNEL:
+			_batch.box(size, c, "dark")
+			_batch.box(Vector3(size.x + 0.1, size.y * 0.35, size.z + 0.1), c + Vector3(0, size.y * 0.1, 0), "cont_orange")
 		BUNKER:
 			_bunker_box(lo, hi, "concrete")
 		PLATE:
@@ -752,6 +784,52 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 		_:
 			# Lieber falsch gefärbt als eine unsichtbare Wand
 			_batch.box(size, c, "facade")
+
+
+## Schiffsdiesel: Block mit Zylinderköpfen, Handläufen und Wartungsklappen.
+func _ship_engine(lo: Vector3, hi: Vector3) -> void:
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	_batch.box(Vector3(size.x, size.y - 0.6, size.z), c - Vector3(0, 0.3, 0), "ship_green")
+	_batch.box(Vector3(size.x + 0.1, 0.4, size.z + 0.1), Vector3(c.x, lo.y + 0.2, c.z), "dark")
+	var n := maxi(1, roundi(size.x / 1.6))
+	for i in n:
+		var x := lo.x + (i + 0.5) * size.x / n
+		_batch.box(Vector3(1.0, 0.6, size.z * 0.7), Vector3(x, hi.y - 0.3, c.z), "steel")
+		_batch.box(Vector3(0.8, 0.8, size.z + 0.08), Vector3(x, lo.y + 1.3, c.z), "ship_panel")
+	_batch.box(Vector3(size.x, 0.12, size.z + 0.16), Vector3(c.x, lo.y + 2.3, c.z), "brass")
+
+
+## Schanzkleid: Blech mit hellem Handlauf.
+func _ship_rail(lo: Vector3, hi: Vector3) -> void:
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	_batch.box(size - Vector3(0, 0.1, 0), c - Vector3(0, 0.05, 0), "ship_blue")
+	_batch.box(Vector3(size.x + 0.06, 0.1, size.z + 0.06), Vector3(c.x, hi.y - 0.05, c.z), "white")
+
+
+## Containerstapel an Deck oder im Laderaum; die Farbe wechselt je Lage, darunter bleibt der Lukenrand sichtbar.
+func _ship_cargo(lo: Vector3, hi: Vector3, tint: int) -> void:
+	const TINTS := ["cont_red", "cont_blue", "cont_green", "cont_orange"]
+	const HIGH := 2.625
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	var layers := maxi(1, int(size.y / HIGH))
+	var foot := size.y - layers * HIGH
+	if foot > 0.01:
+		_batch.box(Vector3(size.x, foot, size.z), Vector3(c.x, lo.y + foot / 2.0, c.z), "steel")
+	var along := size.x > size.z
+	for k in layers:
+		var y := lo.y + foot + k * HIGH
+		var color: String = TINTS[(tint + k) % TINTS.size()]
+		_batch.box(Vector3(size.x - 0.06, HIGH, size.z - 0.06), Vector3(c.x, y + HIGH / 2.0, c.z), color)
+		_batch.box(Vector3(size.x, 0.12, size.z), Vector3(c.x, y + HIGH - 0.08, c.z), "dark")  # knapp unter dem Dach, sonst flimmern beide Flächen
+		_batch.box(Vector3(size.x, 0.12, size.z), Vector3(c.x, y + 0.06, c.z), "dark")
+		var ribs := int(maxf(size.x, size.z) / 1.0)
+		for i in ribs:
+			var u := (i + 0.5) / ribs - 0.5
+			_batch.box(Vector3(0.4, HIGH - 0.4, size.z) if along else Vector3(size.x, HIGH - 0.4, 0.4),
+				Vector3(c.x + (u * size.x if along else 0.0), y + HIGH / 2.0, c.z + (0.0 if along else u * size.z)), color)
 
 
 ## Quader an den Rändern der Bunkerstücke zerteilt zeichnen.
@@ -1138,7 +1216,7 @@ func _paint_image() -> Image:
 		palette[key.unicode_at(0)] = PAINT[key]
 	for code in level.paint:
 		var color: Color = palette[code]
-		var shade := rng.randf_range(0.985, 1.015) if level.has_floors() else rng.randf_range(0.93, 1.07)
+		var shade := rng.randf_range(0.985, 1.015) if level.id == "stadt" else rng.randf_range(0.93, 1.07)
 		bytes.append(int(minf(color.r * shade, 1.0) * 255.0))
 		bytes.append(int(minf(color.g * shade, 1.0) * 255.0))
 		bytes.append(int(minf(color.b * shade, 1.0) * 255.0))
@@ -1160,8 +1238,7 @@ func _decks(scenery: Node3D) -> void:
 		if d.hull:
 			_ship(root, length, width, d.style == "carrier", d.bow)
 			continue
-		if d.style == "freighter":
-			_freighter(root, length, width)
+		if d.style == "hidden":  # gezeichnet wird das Bauteil (`solid`) darunter
 			continue
 		if d.style == "gang":  # Landgang: Stahlplatte mit Geländer
 			Models.box(root, Vector3(length, 0.25, width), Vector3(0, -0.125, 0), "steel")
@@ -1313,14 +1390,6 @@ func _props(scenery: Node3D) -> void:
 					Models.box(at, Vector3(3.0, 0.12, 0.5), Vector3(dx, p.team / 10.0 - 0.1, 0), "white", true)
 			"crane":
 				_crane(at)
-			"bridge":  # Brücke des Frachters auf dem 13 m hohen Aufbau
-				for i in 3:
-					Models.box(at, Vector3(12.1, 1.0, 13.0), Vector3(0, 4.0 + i * 3.2, 0), "dark")
-				Models.box(at, Vector3(10.0, 3.0, 23.0), Vector3(0, 14.5, 0), "white")
-				Models.box(at, Vector3(10.1, 1.1, 22.0), Vector3(0, 14.9, 0), "glass")
-				Models.box(at, Vector3(4.0, 5.0, 4.0), Vector3(-2, 18.0, 0), "dark")
-				Models.box(at, Vector3(4.1, 1.2, 4.1), Vector3(-2, 18.8, 0), "cont_red")
-				Models.box(at, Vector3(0.3, 6.0, 0.3), Vector3(4, 19.0, 0), "white")
 			"pumpjack":
 				_pumpjack(at)
 			"flare":  # Fackel der Raffinerie
@@ -1529,20 +1598,6 @@ func _plane_wreck(at: Node3D) -> void:
 func _hut_roof(at: Node3D, wall: float) -> void:
 	for i in 4:
 		Models.box(at, Vector3(9.6 - i * 0.5, 0.55, 8.6 - i * 2.1), Vector3(0, wall + 0.25 + i * 0.5, 0), "adobe_dark" if i % 2 == 0 else "roof")
-
-
-## Rumpf des Containerfrachters unter dem Deck, dazu Bug, Bordwand und Relingstützen.
-func _freighter(root: Node3D, length: float, width: float) -> void:
-	Models.box(root, Vector3(length, 0.3, width), Vector3(0, -0.15, 0), "stone")
-	Models.box(root, Vector3(length, 3.0, width - 0.2), Vector3(0, -1.8, 0), "ship_red")
-	Models.box(root, Vector3(length - 3.0, 3.6, width - 1.2), Vector3(0, -4.6, 0), "dark")
-	for i in 5:
-		Models.box(root, Vector3(3.0, 4.6 - i * 0.1, width * (0.86 - i * 0.18)), Vector3(length / 2.0 + 1.5 + i * 3.0, -1.0, 0), "ship_red")
-	for i in int(length / 6.0):
-		var x := -length / 2.0 + 3.0 + i * 6.0
-		Models.box(root, Vector3(0.12, 1.0, 0.12), Vector3(x, 0.5, -width / 2.0 + 0.1), "white")
-	Models.box(root, Vector3(length, 0.1, 0.1), Vector3(0, 1.0, -width / 2.0 + 0.1), "white")
-	Models.box(root, Vector3(length, 0.1, 0.1), Vector3(0, 0.55, -width / 2.0 + 0.1), "white")
 
 
 ## Runde Bauten: Öltank als Zylinder, Rohrleitung auf Stützen. Kollision ist der Quader.

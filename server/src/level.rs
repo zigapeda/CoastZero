@@ -20,7 +20,7 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "silo", title: "Letztes Signal – Silo Morgenstern", sides: ["Westkehre", "Silokammer"], text: include_str!("../../client/level/silo.txt") },
     MapInfo { id: "stadt", title: "Stadt – Markthalle, Platz, Kirche (Häuserkampf auf mehreren Etagen)", sides: ["Stützpunkt Süd", "Stützpunkt Nord"], text: include_str!("../../client/level/stadt.txt") },
     MapInfo { id: "insel", title: "Insel – Vulkangipfel, Flugfeld Süd, Motoyama, Steinbruch, Reservefeld", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel.txt") },
-    MapInfo { id: "hafen", title: "Hafen – Zolltor, Containerlager, Lagerhalle, Krankai, Frachter", sides: ["Landseite", "Hafenamt"], text: include_str!("../../client/level/hafen.txt") },
+    MapInfo { id: "hafen", title: "Hafen – Zolltor, Containerlager, Lagerhalle, Krankai, Frachterbrücke", sides: ["Landseite", "Hafenamt"], text: include_str!("../../client/level/hafen.txt") },
     MapInfo { id: "oelfeld", title: "Ölfeld – Wadi, Pumpenfeld, Karawanserei, Raffinerie, Bohrturm", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/oelfeld.txt") },
     MapInfo { id: "polar", title: "Polarstation – Depot, Flugzeugwrack, Gletscherspalte, Forschungsstation", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/polar.txt") },
     MapInfo { id: "staudamm", title: "Staudamm – Dorf, Kraftwerk, Kehre, Dammkrone, Leitwarte", sides: ["Tal", "Westplateau"], text: include_str!("../../client/level/staudamm.txt") },
@@ -114,6 +114,8 @@ pub struct Objective {
     pub z: f32,
     pub radius: f32,
     pub name: String,
+    /// Etage des Ziels (`objfloor`-Zeile): Nur wer dort steht, zählt. Ohne Angabe zählt der Boden darunter.
+    pub floor: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -136,6 +138,8 @@ pub struct VehicleSpot {
     pub x: f32,
     pub z: f32,
     pub yaw: f32,
+    /// Etage, auf der es steht (nur `botvehicle`); ohne Angabe das Gelände.
+    pub floor: Option<f32>,
     pub restock_secs: f32,
     /// Gehört den Bots, unabhängig von den Zielen.
     pub defender: bool,
@@ -921,14 +925,20 @@ impl Level {
                     z: num(3)?,
                     radius: num(4)?,
                     name: p[5..].join(" "),
+                    floor: None,
                 }),
+                "objfloor" => {
+                    let floor = num(2)?;
+                    let k = num(1)? as usize;
+                    l.objectives.get_mut(k).ok_or_else(|| format!("Zeile {}: objfloor vor obj {k}", n + 1))?.floor = Some(floor);
+                }
                 // Vorwärts zählt nur der Start; weiter vorn steigt man an den Zielen selbst ein.
                 "spawn" if only == Some(false) && num(1)? != 0.0 => {}
                 "spawn" => {
                     let spot = Spot { stage: 0, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: num(4)?.to_radians(), second_base: p.len() > 5, lookout: false };
                     if other_side { l.bot_base.push(spot) } else { l.spawns.push(spot) }
                 }
-                "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: f32::NAN, z: num(3)?, yaw: 0.0, second_base: false, lookout: false }),
+                "botspawn" => l.bot_spawns.push(Spot { stage: num(1)? as usize, x: num(2)?, y: if p.len() > 4 { num(4)? } else { f32::NAN }, z: num(3)?, yaw: 0.0, second_base: false, lookout: false }),
                 "guard" => {
                     // Blickrichtung ist optional; ohne Angabe nach Süden.
                     let yaw = if p.len() > 4 { num(4)?.to_radians() } else { std::f32::consts::PI };
@@ -937,6 +947,7 @@ impl Level {
                 }
                 "vehicle" | "botvehicle" | "reservevehicle" => l.vehicles.push(VehicleSpot {
                     kind: num(1)? as u8, x: num(2)?, z: num(3)?, yaw: num(4)?.to_radians(),
+                    floor: if p[0] == "botvehicle" && p.len() > 5 { Some(num(5)?) } else { None },
                     restock_secs: if p[0] == "reservevehicle" { num(5)? } else { 0.0 },
                     defender: p[0] == "botvehicle" || other_side,
                     holder: None,
@@ -1018,8 +1029,9 @@ impl Level {
             roofs.push((l.blocks.len(), Block { min: v3(x - sx / 2.0, y, z - sz / 2.0), max: v3(x + sx / 2.0, y + h, z + sz / 2.0), overhead: true, vault: false }, true));
             l.blocks.push(GONE);
         }
-        if !solids.is_empty() && l.vehicles.iter().any(|v| !matches!(v.kind, crate::sim::vehicles::KIND_MG | crate::sim::vehicles::KIND_HELI | crate::sim::vehicles::KIND_AA)) {
-            return Err("Neben Etagen (solid) gehen nur MG-Stellung, Luftabwehr und Hubschrauber".into());
+        use crate::sim::vehicles::{KIND_AA, KIND_FLAK, KIND_HELI, KIND_MG, KIND_TANK};
+        if !solids.is_empty() && l.vehicles.iter().any(|v| !matches!(v.kind, KIND_TANK | KIND_HELI | KIND_FLAK | KIND_AA | KIND_MG)) {
+            return Err("Boote, Flugzeuge und Kreuzer kennen keine Etagen: neben solid gehen sie nicht".into());
         }
         l.found_houses(&frames, &roofs);
         for (_, x, z) in buildings.iter().filter(|(k, ..)| k.0 == "tower") {
@@ -1225,8 +1237,13 @@ impl Level {
     /// Boden unter jemandem, dessen Füße auf Höhe `feet` sind: Gelände oder die höchste
     /// Oberseite, die er von dort aus betreten kann.
     pub fn floor_at(&self, x: f32, z: f32, feet: f32) -> f32 {
+        self.floor_among(self.blocks.iter(), x, z, feet)
+    }
+
+    /// Wie `floor_at`, aber nur mit einer Vorauswahl von `box`-Quadern.
+    fn floor_among<'a>(&self, blocks: impl Iterator<Item = &'a Block>, x: f32, z: f32, feet: f32) -> f32 {
         let mut y = self.footing(x, z, feet);
-        for b in self.blocks.iter().filter(|b| b.vault) {
+        for b in blocks.filter(|b| b.vault) {
             if b.max.y > y && b.max.y <= feet + STEP_UP + SKIN && overlaps(b, x, z, BODY_HALF) {
                 y = b.max.y;
             }
@@ -1237,6 +1254,14 @@ impl Level {
             }
         }
         y
+    }
+
+    /// Steht jemand auf der Etage des Ziels? Ohne eigene Etage zählt, wer dicht über dem Boden ist.
+    pub fn at_goal_height(&self, o: &Objective, pos: V3) -> bool {
+        match o.floor {
+            Some(y) => pos.y > y - 1.0 && pos.y < y + 2.5,
+            None => pos.y - self.height(pos.x, pos.z) < 4.0,
+        }
     }
 
     /// Worauf ein Gegenstand liegen bleibt: wie `floor_at`, dazu der Kanzelboden der Wachtürme.
@@ -1284,7 +1309,7 @@ impl Level {
             if self.blocked(px, pz, y, BODY_HALF) {
                 return None;
             }
-            let floor = self.floor_at(px, pz, y);
+            let floor = self.floor_among(near.iter().copied(), px, pz, y);
             if y - floor > STEP_UP || self.blocked(px, pz, floor, BODY_HALF) || self.too_deep_at(px, pz, floor)
                 || near.iter().any(|b| stops(b, floor) && overlaps(b, px, pz, BODY_HALF))
             {
@@ -1941,7 +1966,7 @@ mod tests {
             for v in &l.vehicles {
                 // In der MG-Stellung muss der Schütze rundum Platz haben.
                 let room = if v.kind == crate::sim::vehicles::KIND_MG { 0.9 } else { 2.4 };
-                assert!((v.kind == crate::sim::vehicles::KIND_FLAK) == l.overlaps_block(v.x, v.z, room), "{}: Fahrzeug in Quader: {} {}", m.id, v.x, v.z);
+                assert!((v.kind == crate::sim::vehicles::KIND_FLAK) == l.overlaps_at(v.x, v.z, v.floor.unwrap_or(l.height(v.x, v.z)), room), "{}: Fahrzeug in Quader: {} {}", m.id, v.x, v.z);
             }
         }
         assert_eq!(Level::builtin().objectives.len(), 3);

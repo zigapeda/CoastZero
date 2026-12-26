@@ -273,7 +273,7 @@ impl World {
             self.devices.remove(old);
         }
         let low = self.level.height(pos.x, pos.z);
-        let ground = v3(pos.x, if pos.y > low + 2.0 && !self.level.lookouts.is_empty() { self.level.rest_at(pos.x, pos.z, pos.y) } else { low }, pos.z);
+        let ground = v3(pos.x, if !self.level.solids.boxes.is_empty() || pos.y > low + 2.0 && !self.level.lookouts.is_empty() { self.level.rest_at(pos.x, pos.z, pos.y) } else { low }, pos.z);
         self.spawn_device(DEV_WEAPON + class as u8, 0, ground, v3(0.0, 0.0, 0.0));
         let d = self.devices.last_mut().unwrap();
         (d.rounds, d.spare, d.owner, d.team) = (rounds, spare, owner, TEAM_PLAYERS);

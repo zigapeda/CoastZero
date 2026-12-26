@@ -151,6 +151,12 @@ func _ready() -> void:
 			if scenario != map:
 				order.reverse()
 			for k: int in order:
+				if scenario == "hafen" and k == 4:
+					# Landgang West, vordere Außentreppe, durchs Kabinendeck und das nördliche Treppenhaus auf die Brücke
+					_steps.append(["walk", -42.0, -57.0])
+					for at: Array in [[-43.5, -58.75, 3.0], [-50.0, -58.75, 6.0], [-50.0, -65.0, 6.0], [-64.75, -65.0, 6.0], [-64.75, -81.0, 9.25], [-70.25, -81.0, 9.25],
+							[-70.25, -71.0, 9.25], [-68.0, -71.0, 9.25], [-68.0, -77.25, 12.5], [-73.0, -77.0, 12.5]]:
+						_steps.append(["climb"] + at)
 				_steps.append_array([["assault", k], ["shot", "9%d_%s" % [k + 1, scenario]]])
 			_steps.append_array([["phase", 1], ["restart"]])
 		"frei":
@@ -467,6 +473,17 @@ func _run_step(step: Array) -> bool:
 				return true
 			if way.length() >= 0.4:
 				_game.yaw = atan2(-way.x, -way.y)
+				_game.pitch = 0.0
+				_data.buttons = FWD
+			return false
+		"climb":
+			# Wie "go", aber mit der Standhöhe statt der Etage: x, z, Höhe
+			var leg := Vector2(step[1], step[2]) - _game._pred
+			if leg.length() < 0.4 and _game._vy == 0.0:
+				_check(absf(_game._feet - float(step[3])) < 0.05, "Höhe %.2f bei %.1f/%.1f erreicht (%.2f)" % [step[3], step[1], step[2], _game._feet])
+				return true
+			if leg.length() >= 0.4:
+				_game.yaw = atan2(-leg.x, -leg.y)
 				_game.pitch = 0.0
 				_data.buttons = FWD
 			return false

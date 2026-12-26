@@ -84,7 +84,7 @@ impl World {
         let o = &self.level.objectives[k];
         self.soldiers.iter().filter(|s| {
             s.team == TEAM_PLAYERS && s.alive && (s.pos.x - o.x).hypot(s.pos.z - o.z) < o.radius + 5.0
-                && s.pos.y - self.level.height(s.pos.x, s.pos.z) < 4.0
+                && self.level.at_goal_height(o, s.pos)
         }).count()
     }
 
@@ -129,7 +129,7 @@ impl World {
         let all: Vec<usize> = (0..self.level.guards.len()).filter(|g| self.level.guards[*g].stage == k).collect();
         let inside: Vec<usize> = all.iter().copied().filter(|g| {
             let p = &self.level.guards[*g];
-            far(g) < o.radius - 1.0 && p.y - self.level.height(p.x, p.z) < 4.0
+            far(g) < o.radius - 1.0 && self.level.at_goal_height(o, v3(p.x, p.y, p.z))
         }).collect();
         if inside.is_empty() {
             return all.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))).into_iter().collect();

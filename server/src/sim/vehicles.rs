@@ -290,7 +290,7 @@ impl Vehicle {
         let y = match deck {
             Some(n) => level.decks[n].y,
             None if home.kind == KIND_BOAT => level.boat_height(home.x, home.z),
-            None => level.height(home.x, home.z) + if home.kind == KIND_FLAK { FLAK_BASE } else { 0.0 },
+            None => home.floor.unwrap_or(level.height(home.x, home.z)) + if home.kind == KIND_FLAK { FLAK_BASE } else { 0.0 },
         };
         Vehicle {
             kind: home.kind,
@@ -996,7 +996,7 @@ impl World {
                 let berth_y = if home.kind == KIND_BOAT {
                     self.level.boat_height(home.x, home.z)
                 } else {
-                    self.level.height(home.x, home.z)
+                    home.floor.unwrap_or(self.level.height(home.x, home.z))
                 };
                 // Ein Kreuzer braucht seinen Liegeplatz: Kein anderes Fahrzeug darf in Rumpf oder Aufbauten stecken.
                 // Feste Geschütze zählen nicht: Sie bewegen sich nie, und die an Deck gehören zum Schiff.
