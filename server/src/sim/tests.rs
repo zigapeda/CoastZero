@@ -4859,7 +4859,7 @@ fn towers_and_hangars_can_be_blown_up() {
             seen[kind] += 1;
             let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame).collect();
             let mut shells = 0;
-            for p in fields {
+            for p in (0..5).flat_map(|_| fields.clone()) {
                 if w.level.houses[h].fallen {
                     break;
                 }
@@ -4871,7 +4871,7 @@ fn towers_and_hangars_can_be_blown_up() {
                 shells += 1;
             }
             println!("{}: {} nach {shells} Panzergranaten", m.id, ["Turm", "Hangar", "Kontrollturm"][kind]);
-            assert!(w.level.houses[h].fallen && shells <= [2, 20, 5][kind], "{}: {shells}", m.id);
+            assert!(w.level.houses[h].fallen && shells <= [2, 20, 12][kind] && (kind != 2 || shells == 12), "{}: {shells}", m.id);
             assert!(house.parts.iter().all(|p| w.level.walls[*p].felled));
         }
         w.restart_round();
@@ -5008,5 +5008,155 @@ fn island_bunkers_fall_but_the_headquarters_stands() {
             }
         }
         assert_eq!(w.level.fallen().filter(|f| *f).count(), before, "{x} {z}");
+    }
+}
+
+/// Flugzeugbomben zünden auf dem Hangardach und auf der Kanzel des Kontrollturms; erst nach dem Einsturz ist der Weg frei.
+#[test]
+fn hangar_and_control_tower_roofs_stop_bombs() {
+    let (mut hangars, mut towers) = (0, 0);
+    for map in ["insel", "flugplatz"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let me = Pilot::join(&mut w, "A", Class::Rifle);
+        for h in 0..w.level.houses.len() {
+            let house = w.level.houses[h].clone();
+            let (width, depth) = (house.roof.max.x - house.roof.min.x, house.roof.max.z - house.roof.min.z);
+            let hangar = (width - 43.0).abs() < 0.01;
+            if !hangar && (width - 12.4).abs() > 0.01 {
+                continue;
+            }
+            *(if hangar { &mut hangars } else { &mut towers }) += 1;
+            let (cx, cz) = ((house.roof.min.x + house.roof.max.x) / 2.0, (house.roof.min.z + house.roof.max.z) / 2.0);
+            let ground = w.level.height(cx, cz);
+            let (low, cols) = if hangar { (ground + 9.0, 12) } else { (ground + 19.0, 6) };
+            let foe = add_bot_at(&mut w, cx + 3.0, cz);
+            let hp = w.soldiers[foe].hp;
+            // Senkrecht und schräg abgeworfen, dicht nebeneinander über das ganze Dach.
+            for (i, j) in (0..=cols).flat_map(|i| (0..=cols).map(move |j| (i, j))) {
+                let (x, z) = (house.roof.min.x + 0.3 + (width - 0.6) * i as f32 / cols as f32, house.roof.min.z + 0.6 + (depth - 1.2) * j as f32 / cols as f32);
+                for vel in [v3(0.0, -20.0, 0.0), v3(0.0, -30.0, if j * 2 < cols { 12.0 } else { -12.0 })] {
+                    w.events.clear();
+                    let from = v3(x, ground + 32.0, z).sub(vel.scale(0.2));
+                    w.spawn_device(gear::DEV_BOMB, me.id, v3(from.x, ground + 32.0, from.z), vel);
+                    let mut hit = None;
+                    for _ in 0..90 {
+                        w.step_devices();
+                        hit = w.events.iter().find(|e| e.kind == EV_EXPLOSION).map(|e| e.from);
+                        if hit.is_some() {
+                            break;
+                        }
+                    }
+                    let hit = hit.expect("Bombe zündet");
+                    assert!(hit.y > low, "{map}: Bombe bei {x} {z} erst auf {} über dem Boden", hit.y - ground);
+                    w.level.rebuild(); // jede Bombe trifft ein heiles Dach
+                }
+            }
+            // Treffer von oben sammeln sich, dann stürzt alles ein; bis dahin ist man darunter sicher.
+            let top = v3(cx, ground + if hangar { 12.95 } else { 23.4 }, cz);
+            for (radius, damage, needed) in [(6.0, 140.0, 12), (gear::BOMB_RADIUS, 220.0, 3)] {
+                (w.soldiers[foe].hp, w.soldiers[foe].alive) = (hp, true);
+                for n in 1..=needed {
+                    if hangar {
+                        assert_eq!(w.soldiers[foe].hp, hp, "{map}: unter dem Dach geschützt");
+                    }
+                    w.explode(top, radius, damage, TEAM_PLAYERS, me.id, None);
+                    assert_eq!(w.level.houses[h].fallen, n == needed, "{map}: Treffer {n} von {needed}");
+                }
+                assert!(house.parts.iter().all(|p| w.level.walls[*p].felled));
+                w.level.rebuild();
+            }
+            if !hangar {
+                // Drei Bomben, egal ob an Fuß, Schaft oder Kanzel und auch gemischt; ebenso zwölf Granaten.
+                let (foot, middle) = (v3(cx + 5.0, ground + 0.3, cz), v3(cx, ground + 11.0, cz - 4.6));
+                for spots in [[foot; 3], [middle; 3], [top, middle, foot], [foot, top, top]] {
+                    for (n, at) in spots.into_iter().enumerate() {
+                        w.explode(at, gear::BOMB_RADIUS, 220.0, TEAM_PLAYERS, me.id, None);
+                        assert_eq!(w.level.houses[h].fallen, n == 2, "{map}: Bombe {} auf {at:?}", n + 1);
+                    }
+                    w.level.rebuild();
+                }
+                for n in 1..=12 {
+                    w.explode([foot, middle, top][n % 3], 6.0, 140.0, TEAM_PLAYERS, me.id, None);
+                    assert_eq!(w.level.houses[h].fallen, n == 12, "{map}: Granate {n}");
+                }
+                w.level.rebuild();
+            }
+            for p in (0..5).flat_map(|_| house.parts.clone()).filter(|p| !w.level.walls[*p].frame).collect::<Vec<_>>() {
+                let b = w.level.walls[p].standing;
+                w.explode(v3((b.min.x + b.max.x) / 2.0, b.min.y + 1.5, (b.min.z + b.max.z) / 2.0), 6.0, 140.0, TEAM_PLAYERS, me.id, None);
+            }
+            assert!(w.level.houses[h].fallen);
+            let down = |w: &World| w.level.raycast(v3(cx + 4.0, ground + 40.0, cz + 4.0), v3(0.0, -1.0, 0.0), 60.0);
+            assert!(down(&w) > 38.0, "{map}: Dach eingestürzt, trotzdem versperrt");
+            w.level.rebuild();
+            assert!(down(&w) < 31.0, "{map}: neue Runde, Dach wieder da");
+        }
+    }
+    assert_eq!((hangars, towers), (3, 2));
+}
+
+/// Jäger, die unter einem Hangardach stehen, rollen weiter heil hinaus.
+#[test]
+fn planes_taxi_out_from_under_the_hangar_roof() {
+    let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+    let mut tried = 0;
+    for k in 0..w.vehicles.len() {
+        let p = w.vehicles[k].pos;
+        let inside = w.level.houses.iter().any(|h| h.roof.max.x - h.roof.min.x > 42.0 && p.x > h.roof.min.x && p.x < h.roof.max.x && p.z > h.roof.min.z && p.z < h.roof.max.z);
+        if w.vehicles[k].kind != vehicles::KIND_PLANE || !inside {
+            continue;
+        }
+        tried += 1;
+        let mut pilot = Pilot::join(&mut w, &format!("P{k}"), Class::Rifle);
+        w.round.owner.fill(TEAM_PLAYERS);
+        pilot.place(&mut w, p.x + 3.0, p.z);
+        let i = pilot.i(&w);
+        assert!(w.board_vehicle(i, k));
+        pilot.cmd.buttons = BTN_FWD;
+        pilot.cmd.yaw = w.vehicles[k].yaw;
+        for _ in 0..200 {
+            if !w.vehicles[k].alive || w.vehicles[k].pos.sub(p).len_xz() > 40.0 {
+                break;
+            }
+            pilot.run(&mut w, 1);
+        }
+        let v = &w.vehicles[k];
+        assert!(v.alive && v.pos.sub(p).len_xz() > 40.0, "Jäger {k}: {} m, heil {}", v.pos.sub(p).len_xz(), v.alive);
+    }
+    assert_eq!(tried, 2);
+}
+
+/// Die Bordkanone holt einen Jäger in wenigen Sekunden herunter, Handwaffen und das Stand-MG kratzen ihn nur.
+#[test]
+fn wing_guns_hurt_planes_but_ground_fire_still_barely_does() {
+    let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    w.round.owner.fill(TEAM_PLAYERS);
+    let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+    w.round.owner.fill(TEAM_BOTS);
+    let target = (0..w.vehicles.len()).find(|n| *n != k && w.vehicles[*n].kind == vehicles::KIND_PLANE && w.vehicle_side(*n) == TEAM_BOTS).unwrap();
+    let at = w.vehicles[target].pos;
+    let foe = add_bot_at(&mut w, at.x + 3.0, at.z);
+    assert!(w.board_vehicle(foe, target), "Gegner am Steuer");
+    w.vehicles[k].pos = v3(0.0, 90.0, 0.0);
+    (w.vehicles[k].yaw, w.vehicles[k].pitch) = (0.0, 0.0);
+    w.vehicles[target].pos = v3(0.0, 90.0, -60.0);
+    w.vehicles[k].buttons = BTN_FIRE;
+    let mut shots = 0;
+    while w.vehicles[target].alive && shots < 400 {
+        w.vehicles[k].cooldown = 0.0;
+        let before = w.vehicles[target].hp;
+        w.vehicle_weapon(k);
+        let lost = before - w.vehicles[target].hp;
+        assert!(lost == 0.0 || (11.0..=13.0).contains(&lost) || !w.vehicles[target].alive, "{lost} je Treffer");
+        shots += 1;
+    }
+    let seconds = shots as f32 * vehicles::spec(vehicles::KIND_PLANE).interval;
+    println!("Jäger abgeschossen nach {shots} Schüssen, {seconds:.1} s");
+    assert!((4.0..=9.0).contains(&seconds), "{seconds}");
+    use combat::{pierce, Damage, BULLET_BASE};
+    assert!(26.0 * BULLET_BASE * pierce(Damage::Bullet, vehicles::KIND_PLANE) < 2.0);
+    for kind in [vehicles::KIND_TANK, vehicles::KIND_HELI, vehicles::KIND_BOAT, vehicles::KIND_MG, vehicles::KIND_CRUISER] {
+        assert_eq!(pierce(Damage::Wing, kind), pierce(Damage::Bullet, kind), "nur gegen Jäger stärker");
     }
 }

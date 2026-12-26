@@ -631,7 +631,14 @@ func _wall_stands(at: Vector3) -> bool:
 ## Zeichnet die Kacheln der geänderten Wandstücke neu.
 func refresh_walls(changed: PackedInt32Array) -> void:
 	var keys := {}
+	var all := changed.duplicate()
 	for n in changed:
+		# Fällt das Dach, verlieren auch Löcher aus früheren Paketen und Treffern ihren Rand.
+		if level.walls[n].roof == n:
+			for k in level.walls.size():
+				if level.walls[k].roof == n:
+					all.append(k)
+	for n in all:
 		if _tops.has(n):
 			_tops[n].visible = not level.walls[n].felled
 		# Der Rand eines Lochs hängt vom Nachbarn ab, und der kann in der nächsten Kachel liegen.
@@ -1632,8 +1639,94 @@ func _station_module(scenery: Node3D, c: Vector3, size: Vector3) -> void:
 
 ## Bogendach und Giebel der Halle, 42 x 44 m, Wände 9,5 m hoch, bis unter den äußersten Dachstreifen; Kollision haben nur die Wände.
 ## Höhe des Bogendachs; `u` läuft quer von -1 bis 1.
+## Einschlag auf einem festen Dach: ein verkohltes Loch mit hochgebogenen Blechen. Nur Optik; wann es bricht, sagt der Server.
+func scar_roof(at: Vector3, reach: float) -> void:
+	for shell in level.shells:
+		if level.walls[shell.roof].felled or not _tops.has(shell.roof):
+			continue
+		var top: Node3D = _tops[shell.roof]
+		if not shell.shaft.is_empty():
+			# Der Turm zeigt jeden Treffer an der Seite, damit man ihn auch von unten sieht.
+			var cab: Dictionary = shell.cover[0]
+			var foot: Vector3 = shell.shaft[0]
+			foot.y = level.height(top.position.x, top.position.z)
+			var far_cab := at.distance_to(at.clamp(cab.lo, cab.hi))
+			var far_shaft := at.distance_to(at.clamp(foot, shell.shaft[1]))
+			if minf(far_cab, far_shaft) <= reach:
+				if far_cab < far_shaft:
+					_scar_side(top, cab.lo, cab.hi, at, reach * 0.5)
+				else:
+					_scar_side(top, foot, shell.shaft[1], at, reach * 0.5)
+		var hole: Node3D = null
+		for b: Dictionary in shell.cover:
+			var size: Vector3 = b.hi - b.lo
+			if size.x < 2.0 or size.z < 2.0 or at.y < b.hi.y - 0.6 or at.distance_to(at.clamp(b.lo, b.hi)) > reach:
+				continue
+			# Der Fleck folgt den Stufen des Bogens: je getroffenem Dachstreifen ein Stück.
+			var wide := reach * 0.55
+			var lo := Vector2(maxf(at.x - wide, b.lo.x), maxf(at.z - wide, b.lo.z))
+			var hi := Vector2(minf(at.x + wide, b.hi.x), minf(at.z + wide, b.hi.z))
+			if hi.x - lo.x < 0.3 or hi.y - lo.y < 0.3:
+				continue
+			if hole == null:
+				hole = Node3D.new()
+				hole.add_to_group("roof_scars")
+				top.add_child(hole)
+				hole.global_position = Vector3.ZERO
+			var middle := Vector3((lo.x + hi.x) / 2.0, b.hi.y + 0.03, (lo.y + hi.y) / 2.0)
+			Models.box(hole, Vector3(hi.x - lo.x, 0.08, hi.y - lo.y), middle, "dark")
+			for k in 4:
+				var sheet := Models.box(hole, Vector3(randf_range(0.5, 1.1), 0.1, randf_range(0.4, 0.9)) * minf(wide, 1.6), Vector3(lo.x if k % 2 == 0 else hi.x, b.hi.y + 0.2, randf_range(lo.y, hi.y)), "steel" if k < 2 else "rubble")
+				sheet.rotation = Vector3(randf_range(-0.5, 0.5), randf() * TAU, randf_range(-0.7, 0.7))
+		if hole == null and shell.shaft.is_empty():
+			# Giebel und Stufen der Halle: das Loch sitzt in der Seite.
+			var nearest := reach
+			var side: Dictionary = {}
+			for b: Dictionary in shell.cover:
+				var far: float = at.distance_to(at.clamp(b.lo, b.hi)) - 0.01 * (b.hi.y - b.lo.y)
+				if far <= nearest:
+					nearest = far
+					side = b
+			if not side.is_empty():
+				_scar_side(top, side.lo, side.hi, at, reach * 0.5)
+
+
+## Ausgebrochenes Loch in der nächstgelegenen Seite eines Quaders, mit Brocken am Rand und Bewehrung, die herausragt.
+func _scar_side(top: Node3D, lo: Vector3, hi: Vector3, at: Vector3, wide: float) -> void:
+	var gaps := [at.x - hi.x, lo.x - at.x, at.z - hi.z, lo.z - at.z]
+	var face := gaps.find(gaps.max())
+	var out: Vector3 = [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD][face]
+	var along := Vector3(absf(out.z), 0, absf(out.x))
+	var tall := minf(wide, (hi.y - lo.y) / 2.0)
+	var middle := at.clamp(lo + along * wide + Vector3.UP * tall, hi - along * wide - Vector3.UP * tall)
+	middle += out * (hi if face % 2 == 0 else lo).dot(out.abs()) * (1.0 if face % 2 == 0 else -1.0) - out.abs() * middle.dot(out.abs())
+	var hole := Node3D.new()
+	hole.add_to_group("roof_scars")
+	top.add_child(hole)
+	hole.global_position = middle
+	# Drei versetzte Flächen statt eines Rechtecks, jede etwas weiter vorn, damit nichts flimmert.
+	for k in 3:
+		var size: Vector2 = [Vector2(1.5, 1.2), Vector2(0.9, 1.9), Vector2(2.0, 0.6)][k] * Vector2(wide, tall)
+		var shift := along * randf_range(-0.15, 0.15) * wide + Vector3.UP * randf_range(-0.04, 0.04) * tall
+		Models.box(hole, along * size.x + Vector3.UP * size.y + out.abs() * (0.16 + k * 0.04), shift, "dark")
+	for k in 9:
+		var turn := k * TAU / 9.0 + randf_range(-0.2, 0.2)
+		var rim := along * cos(turn) * wide * 0.9 + Vector3.UP * sin(turn) * tall * 0.85
+		var lump := Models.box(hole, Vector3.ONE * wide * randf_range(0.18, 0.36), rim + out * 0.08, "rubble" if k % 3 else "concrete")
+		lump.rotation = Vector3(randf(), randf(), randf()) * TAU
+	for k in 4:
+		var bar := Models.box(hole, Vector3(0.09, 0.09, wide * 0.55), along * randf_range(-0.6, 0.6) * wide + Vector3.UP * randf_range(-0.5, 0.5) * tall + out * wide * 0.22, "steel")
+		bar.basis = Basis.looking_at((out + Vector3(randf_range(-0.4, 0.4), randf_range(-0.5, 0.3), randf_range(-0.4, 0.4))).normalized())
+
+
+## Neue Runde: Die Dächer sind wieder heil.
+func clear_scars() -> void:
+	for hole in get_tree().get_nodes_in_group("roof_scars"):
+		hole.queue_free()
+
+
 static func _hangar_arch(u: float) -> float:
-	return 7.0 + 5.5 * sqrt(1.0 - u * u * 0.92)
+	return LevelData.hangar_arch(u)
 
 
 func _hangar_roof(at: Node3D) -> void:

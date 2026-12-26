@@ -160,6 +160,7 @@ run() {
 		"$GODOT" --headless --path client --script res://tests/minimap_test.gd >"$OUT/minimap.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/barrel_test.gd >"$OUT/barrel.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/collapse_test.gd >"$OUT/collapse.log" 2>&1 || status=1
+		"$GODOT" --headless --path client --script res://tests/plane_test.gd >"$OUT/plane.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/admin_probe.gd >"$OUT/verwaltung.log" 2>&1 || status=1
 		grep -E "^CHECK|SCRIPT ERROR" "$OUT/verwaltung.log" ;;
 	defeat)

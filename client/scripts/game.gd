@@ -375,6 +375,19 @@ func vehicle_livery(id: int) -> String:
 	return "ally"
 
 
+## Anstrich eines Flugzeugs: mit Pilot die Farbe seiner Seite, auch wenn der Stützpunkt inzwischen fällt. Leer in der
+## Luft oder als Wrack bleibt es, wie es war; nur am Boden abgestellte zeigen den Besitzer.
+func plane_livery(id: int, v: Dictionary, painted: String) -> String:
+	if v.driver != 0:
+		if me.get("in_vehicle", false) and me.vehicle == id:
+			return "ally"
+		if latest.entities.has(v.driver):
+			return "enemy" if enemy_vehicle(v) else "ally"
+		return painted if painted != "" else vehicle_livery(id)
+	var parked: bool = v.alive and v.pos.y < maxf(level.height(v.pos.x, v.pos.z), 0.0) + 0.4  # wie `airborne` im Server
+	return vehicle_livery(id) if parked or painted == "" else painted
+
+
 ## Wird um das Ziel gerade gekämpft? Beide Seiten können es einnehmen; frühere Abschnitte sind entschieden,
 ## spätere noch gesperrt.
 func goal_open(i: int) -> bool:
@@ -675,6 +688,7 @@ func _capture_banner(i: int, ours: bool) -> void:
 ## Der Server stellt zur neuen Runde alles wieder hin, ohne es einzeln zu melden.
 func _rebuild() -> void:
 	var walls := PackedInt32Array()
+	view.clear_scars()
 	for n in level.rebuild():
 		if n < level.trees.size():
 			view.raise_tree(n)
@@ -1461,16 +1475,19 @@ func _update_vehicles(delta: float) -> void:
 		var a: Dictionary = pair[0]
 		var b: Dictionary = pair[1]
 		var t: float = pair[2]
+		var paint := vehicle_livery(id)
+		if b.type == 3:
+			paint = plane_livery(id, now, _vehicles[id].get_meta("livery", "") if _vehicles.has(id) else "")
 		if not _vehicles.has(id):
-			var node := Models.vehicle(b.type, vehicle_livery(id))
-			node.set_meta("livery", vehicle_livery(id))
+			var node := Models.vehicle(b.type, paint)
+			node.set_meta("livery", paint)
 			add_child(node)
 			_vehicles[id] = node
-		elif b.type == 3 and _vehicles[id].get_meta("livery", "") != vehicle_livery(id):
-			# Stützpunkt hat den Besitzer gewechselt: Flugzeug neu anstreichen.
+		elif b.type == 3 and _vehicles[id].get_meta("livery", "") != paint:
+			# Stützpunkt hat den Besitzer gewechselt: abgestelltes Flugzeug neu anstreichen.
 			var old: Node3D = _vehicles[id]
-			var node := Models.vehicle(b.type, vehicle_livery(id))
-			node.set_meta("livery", vehicle_livery(id))
+			var node := Models.vehicle(b.type, paint)
+			node.set_meta("livery", paint)
 			add_child(node)
 			node.transform = old.transform
 			old.queue_free()
@@ -2042,6 +2059,8 @@ func _on_event(e: Dictionary) -> void:
 		EV_EXPLOSION:
 			# `value` ist der Radius; über dem der Handgranate (5 m) wächst der Feuerball mit, bis gut doppelt so groß (Bombe, 15 m).
 			var big := clampf(float(e.value) / 5.0, 1.0, 2.3)
+			if e.value > 0:  # Ohne Radius ist es nur Schein, etwa ein Wrack oder eine Rakete in der Übung.
+				view.scar_roof(e.to, clampf(float(e.value) * 0.27, 1.2, 4.0))
 			_burst(e.to, 3.2 * big, "fire", 0.45 * sqrt(big))
 			_burst(e.to + Vector3(0, 1.0 * big, 0), 2.0 * big, "smoke", 0.8 * sqrt(big))
 		EV_HEAL:

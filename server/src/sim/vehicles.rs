@@ -427,7 +427,7 @@ impl Vehicle {
         }
         if !fixed_gun(self.kind) || kind == Damage::Shell {
             let (min, max) = self.hit_box();
-            let hull = if kind == Damage::Bullet { self.hull_hit(origin, dir) } else { None };
+            let hull = if kind.is_bullet() { self.hull_hit(origin, dir) } else { None };
             return ray_aabb(origin, dir, min, max).into_iter().chain(hull).min_by(f32::total_cmp);
         }
         // In Lafettenkoordinaten drehen: -z zeigt das Rohr entlang, der Schütze steht bei +z.
@@ -1774,6 +1774,7 @@ impl World {
         let (ammo, damage, vehicle_damage) = match kind {
             KIND_TANK | KIND_CANNON => (Damage::Shell, damage, damage * SHELL_BASE),
             KIND_FLAK | KIND_AA => (Damage::Flak, damage * FLAK_VS_SOLDIER, damage),
+            KIND_PLANE => (Damage::Wing, damage, damage * BULLET_BASE),
             _ => (Damage::Bullet, damage, damage * BULLET_BASE),
         };
         let shot = Shot { shooter: driver, team, origin, dir, range, damage, rewind: 0.0, vehicle_damage, kind: ammo };
