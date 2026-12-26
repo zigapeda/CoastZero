@@ -493,6 +493,9 @@ pub struct Wall {
     hollow: bool,
     /// Platz in `Level::houses`
     pub house: Option<usize>,
+    /// So viele Treffer braucht es, und so viele hat es schon.
+    pub tough: u8,
+    hits: u8,
 }
 
 /// Haus unter einem Dach (`roof`), das einstürzt, sobald die Hälfte seiner Wandfelder fehlt, bei großen Hallen `HOUSE_BREAKS`.
@@ -511,11 +514,17 @@ const HOUSE_BREAKS: usize = 40;
 const STURDY_ROOFS: [u8; 2] = [27, 30];
 
 /// Materialien dünner Hauswände (`box`): Haus, Bruchstein, Baracke, Lehm
-const MAT_WALLS: [u8; 5] = [2, 7, 8, 10, 23];
+const MAT_WALLS: [u8; 6] = [0, 2, 7, 8, 10, 23];
 /// Dasselbe für Maps mit Etagen (`solid`): Putz, Ziegel, Naturstein
 const SOLID_WALLS: [u8; 3] = [0, 8, 9];
 const SOLID_SLAB: u8 = 1;
 /// Breite eines Wandfelds, Pfosten an beiden Enden und Höhe eines Lochs; darüber bleibt ein Sturz stehen.
+/// Bunker: Betonwände dieser Dicke haben ab `SLIT_WALL` Länge eine Schießscharte auf Augenhöhe und brechen erst
+/// nach mehreren Treffern (`BUNKER_HITS`; eine Bombe zählt doppelt).
+const BUNKER_THICK: std::ops::Range<f32> = 0.7..0.9;
+const BUNKER_HITS: u8 = 3;
+const SLIT_WALL: f32 = 5.0;
+const SLIT: (f32, f32) = (1.3, 1.85);
 const WALL_BAY: f32 = 1.0;
 const WALL_POST: f32 = 0.4;
 const WALL_HOLE: f32 = 2.6;
@@ -631,13 +640,18 @@ fn cut(b: &Block, along_x: bool, from: f32, to: f32) -> Block {
 
 /// Teilt eine Hauswand in zwei Pfosten, den Sturz und die Felder dazwischen: (Quader, herausreißbar).
 /// `building`: gehört zu einem Turm oder Hangar und bricht unabhängig von Material und Dicke.
+fn is_bunker(b: &Block, mat: u8) -> bool {
+    mat == 0 && !b.overhead && BUNKER_THICK.contains(&(b.max.x - b.min.x).min(b.max.z - b.min.z))
+}
+
 fn split_box(b: Block, mat: u8, base: f32, h: f32, building: bool) -> Vec<(Block, bool)> {
     let (sx, sz) = (b.max.x - b.min.x, b.max.z - b.min.z);
     let (along_x, length) = (sx >= sz, sx.max(sz));
     if building && length < 1.93 {
         return vec![(b, true)];
     }
-    if !building && (b.overhead || !MAT_WALLS.contains(&mat) || sx.min(sz) > 0.62 || length < 1.93 || h < 2.23) {
+    let bunker = is_bunker(&b, mat);
+    if !building && (b.overhead || !MAT_WALLS.contains(&mat) || sx.min(sz) > 0.62 && !bunker || length < 1.93 || h < 2.23) {
         return vec![(b, false)];
     }
     let mut out = vec![(cut(&b, along_x, 0.0, WALL_POST), false), (cut(&b, along_x, length - WALL_POST, length), false)];
@@ -664,6 +678,19 @@ fn split_box(b: Block, mat: u8, base: f32, h: f32, building: bool) -> Vec<(Block
     }
     let n = bays(length - 2.0 * WALL_POST);
     let w = (length - 2.0 * WALL_POST) / n as f32;
+    if bunker && length > SLIT_WALL {
+        let mut lintel = cut(&b, along_x, WALL_POST + w, length - WALL_POST - w);
+        (lintel.min.y, lintel.overhead) = (base + SLIT.1, true);
+        out.push((lintel, false));
+        for k in 0..n {
+            let mut c = cut(&b, along_x, WALL_POST + k as f32 * w, WALL_POST + (k + 1) as f32 * w);
+            if k > 0 && k + 1 < n {
+                c.max.y = base + SLIT.0;
+            }
+            out.push((c, true));
+        }
+        return out;
+    }
     out.extend((0..n).map(|k| (cut(&field, along_x, WALL_POST + k as f32 * w, WALL_POST + (k + 1) as f32 * w), true)));
     out
 }
@@ -915,7 +942,7 @@ impl Level {
                     let b = Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false };
                     for (standing, wall) in split_solid(b, num(7)? as u8, p.get(8).unwrap_or(&"")) {
                         if wall {
-                            l.walls.push(Wall { solid: true, index: solids.len(), standing, felled: false, frame: false, hollow: false, house: None });
+                            l.walls.push(Wall { solid: true, index: solids.len(), standing, felled: false, frame: false, hollow: false, house: None, tough: 1, hits: 0 });
                         }
                         solids.push(standing);
                     }
@@ -1016,7 +1043,7 @@ impl Level {
                     frames.push(l.blocks.len());
                 }
                 if wall {
-                    l.walls.push(Wall { solid: false, index: l.blocks.len(), standing, felled: false, frame: false, hollow: false, house: None });
+                    l.walls.push(Wall { solid: false, index: l.blocks.len(), standing, felled: false, frame: false, hollow: false, house: None, tough: if is_bunker(&whole, mat) { BUNKER_HITS } else { 1 }, hits: 0 });
                 }
                 l.blocks.push(standing);
             }
@@ -1115,7 +1142,7 @@ impl Level {
                     continue; // gehört schon zum Nachbarhaus
                 }
                 parts.push(self.walls.len());
-                self.walls.push(Wall { solid: false, index, standing: if index == r { roof } else { self.blocks[index] }, felled: false, frame: true, hollow: hollow && index == r, house: Some(id) });
+                self.walls.push(Wall { solid: false, index, standing: if index == r { roof } else { self.blocks[index] }, felled: false, frame: true, hollow: hollow && index == r, house: Some(id), tough: 1, hits: 0 });
             }
             for &n in &parts {
                 self.walls[n].house = Some(id);
@@ -1154,7 +1181,14 @@ impl Level {
             let near = v3(center.x.clamp(a.x, b.x), center.y.clamp(a.y, b.y), center.z.clamp(a.z, b.z));
             near.sub(center).len() <= reach
         };
-        let gone: Vec<usize> = self.walls.iter().enumerate().filter(|(_, w)| !w.felled && !w.frame && hit(w)).map(|(n, _)| n).collect();
+        let force = if reach > 3.0 { 2 } else { 1 };
+        let mut gone = vec![];
+        for (n, w) in self.walls.iter_mut().enumerate().filter(|(_, w)| !w.felled && !w.frame && hit(w)) {
+            w.hits = w.hits.saturating_add(force);
+            if w.hits >= w.tough {
+                gone.push(n);
+            }
+        }
         gone.iter().for_each(|n| self.fell_wall(*n));
         gone
     }
@@ -1176,6 +1210,7 @@ impl Level {
         for t in &self.lookouts {
             self.blocks[t.first..t.first + t.cover.len()].copy_from_slice(&t.cover);
         }
+        self.walls.iter_mut().for_each(|w| w.hits = 0);
         for w in self.walls.iter_mut().filter(|w| w.felled) {
             w.felled = false;
             *(if w.solid { &mut self.solids.boxes[w.index] } else { &mut self.blocks[w.index] }) = if w.hollow { GONE } else { w.standing };

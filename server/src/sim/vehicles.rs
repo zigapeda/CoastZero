@@ -108,6 +108,9 @@ const FLAK_RANGE: f32 = 130.0;
 const FLAK_CREW_REACH: f32 = 5.0;
 const FLAK_BOT_INTERVAL: f32 = 0.25;
 const FLAK_SPREAD: f32 = 0.03;
+/// Streuung der übrigen Bordwaffen und der MG-Stellung mit einem Menschen dahinter; Bots streuen dort wie bisher.
+const GUN_SPREAD: f32 = 0.012;
+const NEST_SPREAD: f32 = 0.008;
 /// Flak ist für Luftziele gebaut; Soldaten trifft nur dieser Anteil.
 const FLAK_VS_SOLDIER: f32 = 0.65;
 /// Panzerbrechende Einschläge wirken auf Soldaten nur aus der Nähe.
@@ -1742,7 +1745,7 @@ impl World {
         }
     }
 
-    fn vehicle_weapon(&mut self, k: usize) {
+    pub(super) fn vehicle_weapon(&mut self, k: usize) {
         let v = &mut self.vehicles[k];
         let request = v.fire_request > 0.0;
         v.fire_request = (v.fire_request - DT).max(0.0);
@@ -1786,7 +1789,7 @@ impl World {
             let center = origin.add(dir.scale((dist - 0.3).max(0.0)));
             self.explode(center, SHELL_SPLASH, damage, team, driver, direct);
         } else {
-            let spread = 0.012;
+            let spread = if kind == KIND_MG && team == TEAM_PLAYERS { NEST_SPREAD } else { GUN_SPREAD };
             let dir = dir_from(yaw + self.rng.range(-spread, spread), pitch + self.rng.range(-spread, spread));
             self.fire_as(Shot { dir, ..shot }, if kind == KIND_FLAK { SHOT_FLAK } else { 0 });
         }

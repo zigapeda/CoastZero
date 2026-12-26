@@ -264,9 +264,21 @@ def aa(px, py, goal, rank=0):
     FLAKS.append((px, py, goal, rank))
 
 
-def bunker(px, py, size=6.0, h=2.3, doors="n"):
-    """Begehbarer Bunker; der Eingang liegt auf der Rückseite (Nordosten, weg vom Angriff)."""
-    building(px, py, size, size, h, CONCRETE, CONCRETE, doors)
+def bunker(px, py):
+    """Begehbarer Bunker, 6,8 m breit, Eingang im Norden (weg vom Angriff), Sandsäcke im Süden.
+    An Beton in dieser Dicke erkennt split_box im Server den Bunker: Schießscharten in den langen Wänden, zäher als ein Haus."""
+    x, z = W(px, py)
+    size, thick, h = 6.0, 0.8, 2.6
+    FOOTPRINTS.append((x, z, size + thick, size + thick))
+    long = size + thick
+    boxes.append((x, z + size / 2, long, thick, h, CONCRETE))
+    for side in (-1, 1):
+        boxes.append((x + side * size / 2, z, thick, size - thick, h, CONCRETE))
+        boxes.append((x + side * (long + DOOR) / 4, z - size / 2, (long - DOOR) / 2, thick, h, CONCRETE))
+    ROOFS.append((x, z, long + 0.8, long + 0.8, 0.6, CONCRETE, h))
+    reach = 3.0 / S
+    front = py + (long / 2 + 1.4) / S
+    wall((px - reach, front), (px + reach, front), 1.1, SANDBAG, 1.2, 3.0)
 
 
 prop = props.append
@@ -371,10 +383,11 @@ for p in [(300, 225), (318, 212), (285, 253), (250, 335), (250, 358), (250, 382)
           (560, 285), (585, 305), (590, 332), (590, 356), (585, 378), (482, 300), (345, 280)]:
     bunker(*p)
 
-# Rotes Hauptquartier
-building(438, 160, 26, 20, 4.0, WALL, CONCRETE, "sw")
-building(458, 130, 18, 18, 3.6, WALL, CONCRETE, "sw")
-building(418, 190, 14, 14, 3.4, WALL, CONCRETE, "se")
+# Rotes Hauptquartier: über 0,62 m dicke Wände reißt keine Explosion auf (split_box im Server), es bleibt stehen.
+HQ_WALL = 0.8
+building(438, 160, 26, 20, 4.0, WALL, CONCRETE, "sw", thick=HQ_WALL)
+building(458, 130, 18, 18, 3.6, WALL, CONCRETE, "sw", thick=HQ_WALL)
+building(418, 190, 14, 14, 3.4, WALL, CONCRETE, "se", thick=HQ_WALL)
 prop(("mast", *W(470, 145), 1))
 tower(470, 200, 1)
 tower(508, 172, 1)
