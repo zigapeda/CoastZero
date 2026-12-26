@@ -475,11 +475,13 @@ pub struct Wall {
     pub felled: bool,
     /// Pfosten, Sturz oder Dach: hält Explosionen stand und fällt nur mit dem ganzen Haus.
     pub frame: bool,
+    /// Dach, das nur zu sehen ist (Turm, Hangar): hält weder Schüsse noch Fahrzeuge auf.
+    hollow: bool,
     /// Platz in `Level::houses`
     pub house: Option<usize>,
 }
 
-/// Haus unter einem Dach (`roof`), das einstürzt, sobald die Hälfte seiner Wandfelder fehlt.
+/// Haus unter einem Dach (`roof`), das einstürzt, sobald die Hälfte seiner Wandfelder fehlt, bei großen Hallen `HOUSE_BREAKS`.
 #[derive(Clone, Debug)]
 pub struct House {
     pub roof: Block,
@@ -490,6 +492,7 @@ pub struct House {
 
 /// Weniger Wandfelder tragen kein Dach, das einstürzen könnte.
 const HOUSE_FIELDS: usize = 4;
+const HOUSE_BREAKS: usize = 40;
 /// Dächer aus Containern (`MODULE`, `ORANGE`) stürzen nicht ein.
 const STURDY_ROOFS: [u8; 2] = [27, 30];
 
@@ -502,6 +505,99 @@ const SOLID_SLAB: u8 = 1;
 const WALL_BAY: f32 = 1.0;
 const WALL_POST: f32 = 0.4;
 const WALL_HOLE: f32 = 2.6;
+/// Löcher in den hohen Wänden eines Hangars
+const HANGAR_HOLE: f32 = 6.0;
+
+/// Bauten, die in der Map aus einem `prop` und Quadern darunter bestehen; Gegenstück: `BUILDINGS` in level_data.gd.
+/// (Name, halbe Breite x und z, Höhe der zugehörigen Quader, Dach: Breite, Tiefe, Höhe, Unterkante, Material)
+const BUILDINGS: [(&str, f32, f32, f32, [f32; 4], u8); 3] = [
+    ("tower", 2.0, 2.0, 5.0, [4.4, 4.4, 1.25, 4.85], 1),
+    ("hangar", 21.1, 22.1, 9.5, [43.0, 44.0, 0.5, 10.5], 11),
+    ("control", 1.0, 1.0, 20.0, [12.4, 12.4, 4.0, 19.2], 0),
+];
+/// Der Schaft eines Kontrollturms bricht unten in 3 x 3 Blöcken dieser Höhe.
+const SHAFT_FOOT: f32 = 4.0;
+
+/// Wachturm zum Hinaufklettern: Kanzelboden, Brüstung und an der Seite -z eine Leiter; Gegenstück in level_data.gd.
+#[derive(Clone, Debug)]
+pub struct Lookout {
+    pub x: f32,
+    pub z: f32,
+    /// Oberkante des Kanzelbodens
+    pub deck: f32,
+    house: usize,
+    /// Boden und Brüstung als Deckung gegen Schüsse: erste Nummer in `blocks` und wie sie stehen
+    first: usize,
+    cover: [Block; 6],
+}
+const LOOKOUT_DECK: f32 = 5.15;
+const LOOKOUT_HALF: f32 = 2.3;
+/// So weit kommt man oben mit der Körpermitte an die Brüstung.
+const LOOKOUT_RAIL: f32 = 1.62;
+const LOOKOUT_HEADROOM: f32 = 2.27;
+const LADDER_HALF: f32 = 0.7;
+const LADDER_NEAR: f32 = 2.2;
+const LADDER_FAR: f32 = 3.0;
+const LADDER_Z: f32 = 2.6;
+const LADDER_SPEED: f32 = 2.4;
+
+impl Lookout {
+    fn new(x: f32, z: f32, base: f32, house: usize, first: usize) -> Lookout {
+        let part = |cx: f32, y: f32, cz: f32, sx: f32, h: f32, sz: f32| Block {
+            min: v3(x + cx - sx / 2.0, base + y, z + cz - sz / 2.0),
+            max: v3(x + cx + sx / 2.0, base + y + h, z + cz + sz / 2.0),
+            overhead: true,
+            vault: false,
+        };
+        let cover = [
+            part(0.0, 4.85, 0.0, 4.4, 0.3, 4.4),
+            part(0.0, 5.1, 2.1, 4.4, 1.0, 0.15),
+            part(-2.1, 5.1, 0.0, 0.15, 1.0, 4.4),
+            part(2.1, 5.1, 0.0, 0.15, 1.0, 4.4),
+            part(-1.45, 5.1, -2.1, 1.5, 1.0, 0.15),
+            part(1.45, 5.1, -2.1, 1.5, 1.0, 0.15),
+        ];
+        Lookout { x, z, deck: base + LOOKOUT_DECK, house, first, cover }
+    }
+
+    /// Über dem Boden der Kanzel oder oben an der Leiter.
+    fn over(&self, x: f32, z: f32) -> bool {
+        let (dx, dz) = (x - self.x, z - self.z);
+        dx.abs() <= LOOKOUT_HALF && dz <= LOOKOUT_HALF && (dz >= -LOOKOUT_HALF || dz >= -LADDER_FAR && dx.abs() <= LADDER_HALF)
+    }
+
+    /// Wer auf der Brüstung landet, rutscht nach innen; an der Leiter bleibt es offen.
+    fn landed(&self, x: f32, z: f32) -> (f32, f32) {
+        let (dx, dz) = (x - self.x, z - self.z);
+        let front = if dx.abs() <= LADDER_HALF { LADDER_FAR } else { LOOKOUT_RAIL };
+        (self.x + dx.clamp(-LOOKOUT_RAIL, LOOKOUT_RAIL), self.z + dz.clamp(-front, LOOKOUT_RAIL))
+    }
+
+    fn at_ladder(&self, x: f32, z: f32) -> bool {
+        (x - self.x).abs() <= LADDER_HALF && (LADDER_NEAR..=LADDER_FAR).contains(&(self.z - z))
+    }
+
+    /// Die Brüstung hält auf, wer in der Kanzel steht; nur zur Leiter ist sie offen.
+    fn rail(&self, from: V3, x: f32, z: f32) -> (f32, f32) {
+        let (ox, oz) = (from.x - self.x, from.z - self.z);
+        let (mut dx, mut dz) = (x - self.x, z - self.z);
+        if from.y > self.deck + 0.5 || ox.abs() > LOOKOUT_RAIL + 0.01 || oz > LOOKOUT_RAIL + 0.01 {
+            return (x, z);
+        }
+        if oz < -LOOKOUT_RAIL - 0.01 {
+            if ox.abs() <= LADDER_HALF {
+                dx = dx.clamp(-LADDER_HALF, LADDER_HALF);
+            }
+            return (self.x + dx, z);
+        }
+        dx = dx.clamp(-LOOKOUT_RAIL, LOOKOUT_RAIL);
+        dz = dz.min(LOOKOUT_RAIL);
+        if dx.abs() > LADDER_HALF {
+            dz = dz.max(-LOOKOUT_RAIL);
+        }
+        (self.x + dx, self.z + dz)
+    }
+}
 
 fn bays(length: f32) -> usize {
     // Die 0,01 halten runde Maße von der Rundungsgrenze fern: Der Client rechnet in f64.
@@ -520,16 +616,34 @@ fn cut(b: &Block, along_x: bool, from: f32, to: f32) -> Block {
 }
 
 /// Teilt eine Hauswand in zwei Pfosten, den Sturz und die Felder dazwischen: (Quader, herausreißbar).
-fn split_box(b: Block, mat: u8, base: f32, h: f32) -> Vec<(Block, bool)> {
+/// `building`: gehört zu einem Turm oder Hangar und bricht unabhängig von Material und Dicke.
+fn split_box(b: Block, mat: u8, base: f32, h: f32, building: bool) -> Vec<(Block, bool)> {
     let (sx, sz) = (b.max.x - b.min.x, b.max.z - b.min.z);
     let (along_x, length) = (sx >= sz, sx.max(sz));
-    if b.overhead || !MAT_WALLS.contains(&mat) || sx.min(sz) > 0.62 || length < 1.93 || h < 2.23 {
+    if building && length < 1.93 {
+        return vec![(b, true)];
+    }
+    if !building && (b.overhead || !MAT_WALLS.contains(&mat) || sx.min(sz) > 0.62 || length < 1.93 || h < 2.23) {
         return vec![(b, false)];
     }
     let mut out = vec![(cut(&b, along_x, 0.0, WALL_POST), false), (cut(&b, along_x, length - WALL_POST, length), false)];
     let mut field = b;
-    if b.max.y - (base + WALL_HOLE) > 0.29 {
-        field.max.y = base + WALL_HOLE;
+    if building && sx.min(sz) > 2.0 {
+        let mut out = vec![];
+        for k in 0..9 {
+            let (i, j) = ((k % 3) as f32, (k / 3) as f32);
+            let mut c = cut(&cut(&b, true, i * sx / 3.0, (i + 1.0) * sx / 3.0), false, j * sz / 3.0, (j + 1.0) * sz / 3.0);
+            c.max.y = base + SHAFT_FOOT;
+            out.push((c, true));
+        }
+        let mut shaft = b;
+        (shaft.min.y, shaft.overhead) = (base + SHAFT_FOOT, true);
+        out.push((shaft, false));
+        return out;
+    }
+    let hole = if building { HANGAR_HOLE } else { WALL_HOLE };
+    if b.max.y - (base + hole) > 0.29 {
+        field.max.y = base + hole;
         let mut lintel = cut(&b, along_x, WALL_POST, length - WALL_POST);
         (lintel.min.y, lintel.overhead) = (field.max.y, true);
         out.push((lintel, false));
@@ -624,6 +738,7 @@ pub struct Level {
     /// Wandstücke, die Explosionen herausreißen
     pub walls: Vec<Wall>,
     pub houses: Vec<House>,
+    pub lookouts: Vec<Lookout>,
     pub solids: Solids,
     pub objectives: Vec<Objective>,
     pub spawns: Vec<Spot>,
@@ -684,6 +799,7 @@ impl Level {
             trees: vec![],
             walls: vec![],
             houses: vec![],
+            lookouts: vec![],
             solids: Solids::default(),
             objectives: vec![],
             spawns: vec![],
@@ -701,6 +817,7 @@ impl Level {
             hash: text_hash(text),
         };
         let mut boxes = vec![];
+        let mut buildings = vec![];
         let mut solids = vec![];
         for (n, line) in text.lines().enumerate() {
             let line = line.trim();
@@ -761,12 +878,17 @@ impl Level {
                     let a = num(5)?.to_radians();
                     l.decks.push(Deck { x: num(1)?, z: num(2)?, half_len: num(3)? / 2.0, half_width: num(4)? / 2.0, cos: a.cos(), sin: a.sin(), y: num(6)?, hull: matches!(p.get(7), Some(&"carrier" | &"warship")), bow: if p.get(7) == Some(&"warship") { num(3)? * BOW_SHARE } else { 0.0 }, active: true });
                 }
+                "prop" => {
+                    if let Some(kind) = BUILDINGS.iter().find(|k| Some(&k.0) == p.get(1)) {
+                        buildings.push((kind, num(2)?, num(3)?));
+                    }
+                }
                 "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, num(6)? as u8)),
                 "solid" => {
                     let b = Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false };
                     for (standing, wall) in split_solid(b, num(7)? as u8, p.get(8).unwrap_or(&"")) {
                         if wall {
-                            l.walls.push(Wall { solid: true, index: solids.len(), standing, felled: false, frame: false, house: None });
+                            l.walls.push(Wall { solid: true, index: solids.len(), standing, felled: false, frame: false, hollow: false, house: None });
                         }
                         solids.push(standing);
                     }
@@ -798,7 +920,7 @@ impl Level {
                     needs: if p[0] == "vehicle" && p.len() > 5 { Some(num(5)? as usize) } else { None },
                 }),
                 // Nur Optik bzw. Anzeige im Client
-                "sky" | "deco" | "strip" | "labels" | "paint" | "p" | "prop" => {}
+                "sky" | "deco" | "strip" | "labels" | "paint" | "p" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
             }
         }
@@ -836,6 +958,7 @@ impl Level {
             return Err("spawn für eine Startseite fehlt".into());
         }
         let (mut frames, mut roofs) = (vec![], vec![]);
+        let part_of = |k: &(&str, f32, f32, f32, [f32; 4], u8), x: f32, z: f32, b: &(f32, f32, f32, f32, f32, Option<f32>, u8)| b.5.is_none() && (b.4 - k.3).abs() < 0.01 && b.6 == k.5 && (b.0 - x).abs() < k.1 && (b.1 - z).abs() < k.2;
         for (cx, cz, sx, sz, h, clearance, mat) in boxes {
             let base = l.height(cx, cz);
             let mut low = f32::MAX;
@@ -849,16 +972,17 @@ impl Level {
                 vault: clearance.is_none() && h <= VAULT_HEIGHT,
             };
             if whole.overhead && !STURDY_ROOFS.contains(&mat) {
-                roofs.push(l.blocks.len());
+                roofs.push((l.blocks.len(), whole, false));
             }
-            let pieces = split_box(whole, mat, base, h);
+            let this = (cx, cz, sx, sz, h, clearance, mat);
+            let pieces = split_box(whole, mat, base, h, buildings.iter().any(|(k, x, z)| part_of(k, *x, *z, &this)));
             let split = pieces.len() > 1;
             for (standing, wall) in pieces {
                 if split && !wall {
                     frames.push(l.blocks.len());
                 }
                 if wall {
-                    l.walls.push(Wall { solid: false, index: l.blocks.len(), standing, felled: false, frame: false, house: None });
+                    l.walls.push(Wall { solid: false, index: l.blocks.len(), standing, felled: false, frame: false, hollow: false, house: None });
                 }
                 l.blocks.push(standing);
             }
@@ -866,10 +990,22 @@ impl Level {
                 l.trees.push(Tree { block: l.blocks.len() - 1, standing: l.blocks[l.blocks.len() - 1], felled: false });
             }
         }
+        for (&(_, _, _, _, [sx, sz, h, y], _), x, z) in &buildings {
+            let y = l.height(*x, *z) + y;
+            roofs.push((l.blocks.len(), Block { min: v3(x - sx / 2.0, y, z - sz / 2.0), max: v3(x + sx / 2.0, y + h, z + sz / 2.0), overhead: true, vault: false }, true));
+            l.blocks.push(GONE);
+        }
         if !solids.is_empty() && l.vehicles.iter().any(|v| v.kind != crate::sim::vehicles::KIND_MG) {
             return Err("Fahrzeuge kennen keine Etagen: neben solid geht nur die MG-Stellung".into());
         }
         l.found_houses(&frames, &roofs);
+        for (_, x, z) in buildings.iter().filter(|(k, ..)| k.0 == "tower") {
+            if let Some(house) = l.houses.iter().position(|h| (h.roof.min.x + h.roof.max.x - 2.0 * x).abs() < 0.01 && (h.roof.min.z + h.roof.max.z - 2.0 * z).abs() < 0.01) {
+                let tower = Lookout::new(*x, *z, l.height(*x, *z), house, l.blocks.len());
+                l.blocks.extend(tower.cover);
+                l.lookouts.push(tower);
+            }
+        }
         l.solids = Solids::new(solids);
         // Der Snapshot zählt die Fenster zu je 64 Stück in einem Byte.
         if l.trees.len() + l.walls.len() > 256 * 64 {
@@ -928,9 +1064,8 @@ impl Level {
     }
 
     /// Ordnet Wandfelder, Pfosten und Stürze dem Dach zu, unter dem sie stehen; Gegenstück im Client: `_found_houses`.
-    fn found_houses(&mut self, frames: &[usize], roofs: &[usize]) {
-        for &r in roofs {
-            let roof = self.blocks[r];
+    fn found_houses(&mut self, frames: &[usize], roofs: &[(usize, Block, bool)]) {
+        for &(r, roof, hollow) in roofs {
             let under = |b: &Block| {
                 let (x, z) = ((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0);
                 x > roof.min.x - 0.6 && x < roof.max.x + 0.6 && z > roof.min.z - 0.6 && z < roof.max.z + 0.6
@@ -945,7 +1080,7 @@ impl Level {
                     continue; // gehört schon zum Nachbarhaus
                 }
                 parts.push(self.walls.len());
-                self.walls.push(Wall { solid: false, index, standing: self.blocks[index], felled: false, frame: true, house: Some(id) });
+                self.walls.push(Wall { solid: false, index, standing: if index == r { roof } else { self.blocks[index] }, felled: false, frame: true, hollow: hollow && index == r, house: Some(id) });
             }
             for &n in &parts {
                 self.walls[n].house = Some(id);
@@ -965,12 +1100,15 @@ impl Level {
         let h = self.walls[n].house?;
         let fields = self.houses[h].parts.iter().filter(|p| !self.walls[**p].frame);
         let (all, down) = fields.fold((0, 0), |(a, d), p| (a + 1, d + self.walls[*p].felled as usize));
-        if self.houses[h].fallen || down * 2 < all {
+        if self.houses[h].fallen || down * 2 < all && down < HOUSE_BREAKS {
             return None;
         }
         self.houses[h].fallen = true;
         let rest: Vec<usize> = self.houses[h].parts.iter().copied().filter(|p| !self.walls[*p].felled).collect();
         rest.iter().for_each(|p| self.fell_wall(*p));
+        for t in self.lookouts.iter().filter(|t| t.house == h) {
+            self.blocks[t.first..t.first + t.cover.len()].fill(GONE);
+        }
         Some((self.houses[h].roof, rest))
     }
 
@@ -1000,9 +1138,12 @@ impl Level {
         for h in &mut self.houses {
             h.fallen = false;
         }
+        for t in &self.lookouts {
+            self.blocks[t.first..t.first + t.cover.len()].copy_from_slice(&t.cover);
+        }
         for w in self.walls.iter_mut().filter(|w| w.felled) {
             w.felled = false;
-            *(if w.solid { &mut self.solids.boxes[w.index] } else { &mut self.blocks[w.index] }) = w.standing;
+            *(if w.solid { &mut self.solids.boxes[w.index] } else { &mut self.blocks[w.index] }) = if w.hollow { GONE } else { w.standing };
         }
     }
 
@@ -1038,6 +1179,12 @@ impl Level {
             }
         }
         y
+    }
+
+    /// Worauf ein Gegenstand liegen bleibt: wie `floor_at`, dazu der Kanzelboden der Wachtürme.
+    pub fn rest_at(&self, x: f32, z: f32, y: f32) -> f32 {
+        let inside = |t: &&Lookout| (x - t.x).abs() < 2.0 && (z - t.z).abs() < 2.0 && y > t.deck - 0.5 && !self.houses[t.house].fallen;
+        self.lookouts.iter().find(inside).map_or_else(|| self.floor_at(x, z, y), |t| t.deck)
     }
 
     /// Kein Platz zum Stehen auf Höhe `feet`.
@@ -1271,6 +1418,9 @@ impl Level {
     /// `pace` ist das Tempo (geduckt 0,5). In der Luft und in engen Öffnungen zieht man die Beine an.
     #[allow(clippy::too_many_arguments)]
     pub fn step_foot(&self, pos: V3, mut vy: f32, yaw: f32, buttons: u8, dt: f32, pace: f32, jump: bool) -> (V3, f32) {
+        if let Some(done) = self.lookouts.iter().filter(|t| !self.houses[t.house].fallen).find_map(|t| self.step_lookout(t, pos, vy, yaw, buttons, dt, pace, jump)) {
+            return done;
+        }
         let height = if vy != 0.0 || self.cramped(pos) { TUCK_HEIGHT } else { BODY_HEIGHT };
         let grounded = vy == 0.0 && pos.y <= self.floor_at(pos.x, pos.z, pos.y) + 0.001;
         let (mut x, mut z) = self.move_sized(pos.x, pos.z, pos.y, height, yaw, buttons, dt * pace);
@@ -1308,14 +1458,72 @@ impl Level {
         self.move_sized(x, z, feet, BODY_HEIGHT, yaw, buttons, dt)
     }
 
+    /// Klettern an der Leiter und Gehen in der Kanzel; None, wenn der Turm gerade keine Rolle spielt.
+    #[allow(clippy::too_many_arguments)]
+    fn step_lookout(&self, t: &Lookout, pos: V3, mut vy: f32, yaw: f32, buttons: u8, dt: f32, pace: f32, jump: bool) -> Option<(V3, f32)> {
+        if !t.over(pos.x, pos.z) || pos.y > t.deck + LOOKOUT_HEADROOM {
+            return None;
+        }
+        let up = pos.y >= t.deck - 0.02;
+        let (dx, dz) = self.stride(pos.x, pos.z, pos.y, yaw, buttons, dt * pace);
+        let toward = dz / dx.hypot(dz).max(1e-6);
+        if t.at_ladder(pos.x, pos.z) && !jump {
+            let ground = self.floor_at(pos.x, pos.z, pos.y);
+            let climbs = toward > 0.3 && !up;
+            let sinks = toward < -0.3 && vy == 0.0 && pos.y > ground + 0.001 && pos.y <= t.deck + 0.02;
+            let hangs = vy == 0.0 && !up && pos.y > ground + 0.001;
+            if climbs || sinks || hangs {
+                let step = LADDER_SPEED * pace * dt;
+                let y = if climbs { (pos.y + step).min(t.deck) } else if sinks { (pos.y - step).max(ground) } else { pos.y };
+                let pull = if climbs || sinks { step } else { 0.0 };
+                let x = pos.x + (t.x - pos.x).clamp(-pull, pull);
+                let z = pos.z + (t.z - LADDER_Z - pos.z).clamp(-pull, pull);
+                return Some((v3(x, y, z), 0.0));
+            }
+        }
+        if !up {
+            return None;
+        }
+        let (x, z) = t.rail(pos, pos.x + dx, pos.z + dz);
+        let floor = if t.over(x, z) { t.deck } else { f32::MIN };
+        if vy == 0.0 && pos.y <= t.deck + 0.02 {
+            if jump {
+                vy = JUMP_SPEED;
+            } else if floor == t.deck {
+                return Some((v3(x, t.deck, z), 0.0));
+            }
+        }
+        vy -= GRAVITY * dt;
+        let mut y = pos.y + vy * dt;
+        let ceiling = t.deck + LOOKOUT_HEADROOM - BODY_HEIGHT;
+        if vy > 0.0 && y > ceiling {
+            y = ceiling.max(pos.y);
+            vy = -SKIN;
+        }
+        if y <= floor {
+            let (x, z) = t.landed(x, z);
+            return Some((v3(x, t.deck, z), 0.0));
+        }
+        Some((v3(x, y, z), vy))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn move_sized(&self, x: f32, z: f32, feet: f32, height: f32, yaw: f32, buttons: u8, dt: f32) -> (f32, f32) {
+        let (dx, dz) = self.stride(x, z, feet, yaw, buttons, dt);
+        if dx == 0.0 && dz == 0.0 {
+            return (x, z);
+        }
+        self.shift_infantry(x, z, feet, height, dx, dz)
+    }
+
+    /// Was die Tasten in `dt` an Weg ergeben, ohne Hindernisse.
+    fn stride(&self, x: f32, z: f32, feet: f32, yaw: f32, buttons: u8, dt: f32) -> (f32, f32) {
         let bit = |m: u8| if buttons & m != 0 { 1.0f32 } else { 0.0 };
         let mx = bit(BTN_RIGHT) - bit(BTN_LEFT);
         let mz = bit(BTN_FWD) - bit(BTN_BACK);
         let len = (mx * mx + mz * mz).sqrt();
         if len == 0.0 {
-            return (x, z);
+            return (0.0, 0.0);
         }
         let mut speed = if buttons & BTN_UP != 0 { WALK_SPEED * 0.55 } else if buttons & BTN_SPRINT != 0 && mz > 0.0 { SPRINT_SPEED } else { WALK_SPEED };
         if feet < DEEP {
@@ -1325,9 +1533,7 @@ impl Level {
         }
         let (s, c) = (yaw.sin(), yaw.cos());
         let step = speed * dt / len;
-        let dx = (-s * mz + c * mx) * step;
-        let dz = (-c * mz - s * mx) * step;
-        self.shift_infantry(x, z, feet, height, dx, dz)
+        ((-s * mz + c * mx) * step, (-c * mz - s * mx) * step)
     }
 
     fn shift_infantry(&self, x: f32, z: f32, feet: f32, height: f32, dx: f32, dz: f32) -> (f32, f32) {
@@ -1487,6 +1693,22 @@ impl Level {
                 let jump = i % 40 == 20;
                 (pos, vy) = l.step_foot(pos, vy, yaw, buttons, dt, 1.0, jump);
                 pos = l.push_from_boats(&boats, pos);
+                let _ = writeln!(out, "step {yaw} {buttons} {} {} {} {vy} {}", pos.x, pos.z, pos.y, jump as u8);
+            }
+        }
+        // Wachtürme: hinauf, oben umher und springen, wieder hinunter.
+        for t in &l.lookouts {
+            let (mut pos, mut vy) = (v3(t.x + 0.3, l.height(t.x + 0.3, t.z - 2.9), t.z - 2.9), 0.0f32);
+            let _ = writeln!(out, "start {} {} {}", pos.x, pos.z, pos.y);
+            for i in 0..420 {
+                let (yaw, buttons) = match i {
+                    0..=110 => (3.0, BTN_FWD),
+                    111..=299 => ((i / 9) as f32 * 1.7, if i / 9 % 3 == 0 { BTN_FWD | BTN_SPRINT } else { BTN_FWD }),
+                    300..=330 => ((pos.x - t.x).atan2(pos.z - t.z), BTN_FWD),
+                    _ => (0.1, if i % 50 < 10 { 0 } else { BTN_FWD }),
+                };
+                let jump = (130..290).contains(&i) && i % 37 == 0;
+                (pos, vy) = l.step_foot(pos, vy, yaw, buttons, dt, 1.0, jump);
                 let _ = writeln!(out, "step {yaw} {buttons} {} {} {} {vy} {}", pos.x, pos.z, pos.y, jump as u8);
             }
         }

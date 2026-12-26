@@ -375,6 +375,10 @@ impl World {
             for n in self.level.breach(center, (radius * BREACH_SHARE).clamp(1.2, 4.0)) {
                 self.mark_fallen(trees + n);
                 if let Some((roof, parts)) = self.level.collapse(n) {
+                    // Was in der Kanzel eines Wachturms lag, liegt danach darunter.
+                    for d in self.devices.iter_mut().filter(|d| d.pos.y > roof.min.y && d.pos.x > roof.min.x && d.pos.x < roof.max.x && d.pos.z > roof.min.z && d.pos.z < roof.max.z) {
+                        d.pos.y = self.level.height(d.pos.x, d.pos.z);
+                    }
                     parts.iter().for_each(|p| self.mark_fallen(trees + p));
                     self.bury(roof, team, attacker);
                 }
