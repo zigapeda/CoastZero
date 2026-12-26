@@ -451,7 +451,7 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 	if v.type == Game.CRUISER:
 		state += "  ·  %s" % ("lädt nach %.0f s" % me.cooldown if me.cooldown > 0.05 else "Türme feuerbereit")
 	elif v.type != 4:
-		state += "  ·  Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.height(v.pos.x, v.pos.z)))
+		state += "  ·  Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.surface(v.pos.x, v.pos.z)))
 	if v.type == 3 and me.seat == 0:
 		state += "  ·  Bomben %d/5" % me.get("bombs", 0)
 	_text(c, Vector2(size.x - 16, y - 26), state, 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
