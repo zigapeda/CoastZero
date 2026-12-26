@@ -15,6 +15,7 @@ pub const INPUT: u8 = 2;
 pub const BYE: u8 = 3;
 pub const DISCOVER: u8 = 4;
 pub const ADMIN: u8 = 5;
+pub const REPORT: u8 = 6;
 pub const WELCOME: u8 = 10;
 pub const REJECT: u8 = 11;
 pub const SNAPSHOT: u8 = 12;
@@ -22,6 +23,7 @@ pub const ROSTER: u8 = 13;
 pub const SERVER_INFO: u8 = 14;
 pub const ADMIN_STATE: u8 = 15;
 pub const CHALLENGE: u8 = 16;
+pub const REPORT_ACK: u8 = 17;
 pub const DISCOVER_BYTES: usize = 32;
 
 pub const REJECT_VERSION: u8 = 1;
@@ -158,6 +160,12 @@ impl<'a> Reader<'a> {
         let y = self.i16()? as f32 / 50.0;
         let z = self.i16()? as f32 / 50.0;
         Some(V3 { x, y, z })
+    }
+    /// Alles bis zum Paketende.
+    pub fn rest(&mut self) -> &'a [u8] {
+        let out = &self.buf[self.at..];
+        self.at = self.buf.len();
+        out
     }
     /// (Typ, Version) nach geprüfter Kennung.
     pub fn header(&mut self) -> Option<(u8, u8)> {

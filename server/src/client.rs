@@ -211,6 +211,8 @@ pub struct Client {
     pub level_hash: u32,
     pub admin_available: bool,
     pub admin: AdminState,
+    /// Letzte Antwort auf einen Fehlerbericht: Nummer, angekommene Stücke, Stand
+    pub report: (u32, u32, u8),
     /// Grund, falls der Server die Sitzung beendet hat.
     pub rejected: Option<u8>,
     /// Wird mit fortlaufender Nummer bei jedem `send` übertragen.
@@ -272,6 +274,7 @@ impl Client {
                     level_hash,
                     admin_available: flags & 1 != 0,
                     admin: AdminState::default(),
+                    report: (0, 0, 0),
                     rejected: None,
                     cmd: Cmd { class: class as u8, ..Cmd::default() },
                     history: vec![],
@@ -299,6 +302,7 @@ impl Client {
             let mut r = Reader::new(&buf[..n]);
             match r.header() {
                 Some((ADMIN_STATE, _)) => self.admin = parse_admin(&mut r).unwrap_or(self.admin),
+                Some((REPORT_ACK, _)) => self.report = (r.u32().unwrap_or(0), r.u32().unwrap_or(0), r.u8().unwrap_or(0)),
                 Some((REJECT, _)) => self.rejected = buf[..n].get(8).copied(),
                 _ => {}
             }
@@ -327,6 +331,16 @@ impl Client {
         let proof = auth::proof(&self.admin_seal, self.nonce, &self.challenge, &w.0[8..]);
         w.0.extend_from_slice(&proof);
         w.0
+    }
+
+    /// Ein Stück eines Fehlerberichts mit zusammen `total` Bytes.
+    pub fn report_chunk(&self, id: u32, total: u32, index: u32, chunk: &[u8]) {
+        let mut w = Writer::packet(REPORT);
+        for v in [self.session, id, total, index] {
+            w.u32(v);
+        }
+        w.0.extend_from_slice(chunk);
+        self.send_raw(&w.0);
     }
 
     pub fn id(&self) -> &Id {

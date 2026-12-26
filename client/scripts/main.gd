@@ -7,6 +7,7 @@ const HostedServer = preload("res://scripts/hosted_server.gd")
 const HostMenu = preload("res://scripts/host_menu.gd")
 const Music = preload("res://scripts/music.gd")
 const LicenseDialog = preload("res://scripts/license_dialog.gd")
+const PrivacyDialog = preload("res://scripts/privacy_dialog.gd")
 const KeepBox = preload("res://scripts/keep_box.gd")
 const Seal = preload("res://scripts/seal.gd")
 const SETTINGS := "user://settings.cfg"
@@ -53,6 +54,12 @@ func _ready() -> void:
 		_menu_shot.call_deferred(_options["menu-shot"])
 	elif _options.has("connect"):
 		_connect_to(_options.connect)
+	elif _options.has("replay-check"):
+		var report := Game.Replay.new(_options["replay-check"])
+		print("\n".join(report.analyse()) if report.error.is_empty() else report.error)
+		get_tree().quit(int(not report.error.is_empty()))
+	elif _options.has("replay"):
+		_start_replay(_options.replay)
 
 
 func _scripted() -> bool:
@@ -61,7 +68,12 @@ func _scripted() -> bool:
 
 func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
-	if key == null or not key.pressed or key.echo:
+	if key == null or not key.pressed:
+		return
+	if _game != null and _game.replay != null and _steer_replay(key.physical_keycode):
+		get_viewport().set_input_as_handled()
+		return
+	if key.echo:
 		return
 	if key.keycode == KEY_F11 or (key.alt_pressed and key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
 		get_viewport().set_input_as_handled()
@@ -156,6 +168,13 @@ func _build_menu() -> void:
 	license_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	license_button.pressed.connect(func() -> void: licenses.popup_centered_clamped(Vector2i(850, 580)))
 	actions.add_child(license_button)
+	var privacy := PrivacyDialog.new()
+	_menu.add_child(privacy)
+	var privacy_button := Button.new()
+	privacy_button.text = "Datenschutz"
+	privacy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	privacy_button.pressed.connect(func() -> void: privacy.popup_centered_clamped(Vector2i(850, 580)))
+	actions.add_child(privacy_button)
 	_forget.text = "Gemerkte Passwörter löschen"
 	_forget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_forget.disabled = not Seal.any_stored()
@@ -396,14 +415,53 @@ func _connect_to(address: String, remember_address := true) -> void:
 	add_child(_game)
 	if _options.has("input-test"):
 		_game.force_captured = true
-		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
+		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
 		probe.set("game", _game)
 		_game.add_child(probe)
 	if not scripted:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+const REPLAY_SPEEDS := [0.1, 0.25, 0.5, 1.0, 2.0, 4.0]
+
+
+## Fehlerbericht ansehen (tools/bugreport.sh --play)
+func _start_replay(path: String) -> void:
+	var replay := Game.Replay.new(path)
+	if not replay.error.is_empty():
+		_message.text = replay.error
+		return
+	print("\n".join(replay.analyse()))
+	_game = Game.new()
+	_game.replay = replay
+	_game.force_captured = true
+	_game.left.connect(_on_left)
+	_browser.set_active(false)
+	_music.fade_out()
+	_menu.visible = false
+	add_child(_game)
+
+
+func _steer_replay(key: Key) -> bool:
+	var replay := _game.replay
+	match key:
+		KEY_SPACE:
+			replay.paused = not replay.paused
+		KEY_LEFT, KEY_RIGHT:
+			_game.seek_replay(replay.clock + (5000.0 if key == KEY_RIGHT else -5000.0))
+		KEY_UP, KEY_DOWN:
+			replay.speed = REPLAY_SPEEDS[clampi(REPLAY_SPEEDS.find(replay.speed) + (1 if key == KEY_UP else -1), 0, REPLAY_SPEEDS.size() - 1)]
+		KEY_ESCAPE:
+			_game.disconnect_now()
+			return true
+		_:
+			return false
+	Engine.time_scale = 0.0 if replay.paused else replay.speed
+	return true
+
+
 func _on_left(reason: String) -> void:
+	Engine.time_scale = 1.0
 	var address := _game.address
 	var password_needed := _game.password_needed
 	var key := _game.seal_address

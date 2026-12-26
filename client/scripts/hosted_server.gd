@@ -18,7 +18,8 @@ func start(rotation: String, settings: Dictionary, port: int, password: String, 
 	# Über die Umgebung, damit die Passwörter nicht in der Prozessliste stehen.
 	OS.set_environment("COASTZERO_PASSWORD", password)
 	OS.set_environment("COASTZERO_ADMIN_PASSWORD", admin_password)
-	var args := ["--map", rotation, "--port", str(port), "--hosted-ready", ProjectSettings.globalize_path(_ready_file)]
+	var args := ["--map", rotation, "--port", str(port), "--hosted-ready", ProjectSettings.globalize_path(_ready_file),
+			"--bug-reports", ProjectSettings.globalize_path("user://bugreports")]
 	for key: String in OPTIONS:
 		if settings.has(key):
 			args.append_array([OPTIONS[key], str(settings[key])])

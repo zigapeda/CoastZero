@@ -10,6 +10,7 @@ use coastzero_server::auth::{self, Proof};
 use coastzero_server::client::Client;
 use coastzero_server::level::{Level, BTN_FWD};
 use coastzero_server::proto::*;
+use coastzero_server::report;
 use coastzero_server::server::{Access, NetSim, Server};
 use coastzero_server::sim::{Class, Config, DUMMY};
 
@@ -335,4 +336,66 @@ fn humans_play_on_both_sides() {
     let ids: Vec<u8> = all.iter().map(|c| c.player).collect();
     assert_eq!(ids.iter().map(|id| foe(&all[0], *id)).collect::<Vec<_>>(), [false, true, false, true]);
     assert_eq!(ids.iter().map(|id| foe(&all[1], *id)).collect::<Vec<_>>(), [true, false, true, false]);
+}
+
+fn a_report_reaches_the_server(name: &str, netsim: NetSim) {
+    let dir = std::env::temp_dir().join(format!("coastzero-{name}-{}", std::process::id()));
+    let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, ..Config::default() }, netsim).unwrap();
+    server.verbose = false;
+    server.reports = Some(dir.clone());
+    let server = run(server);
+    let mut c = [Client::connect(server.addr, "Melder", Class::Rifle).unwrap()];
+    let data: Vec<u8> = (0..60_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    let chunks: Vec<&[u8]> = data.chunks(1200).collect();
+    let done = drive(&mut c, 20.0, |c| {
+        let (id, have, state) = c[0].report;
+        for (k, chunk) in chunks.iter().enumerate().skip(if id == 9 { have as usize } else { 0 }).take(8) {
+            c[0].report_chunk(9, data.len() as u32, k as u32, chunk);
+        }
+        state == report::SAVED
+    });
+    assert!(done, "Bericht bestätigt");
+    let files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+    assert_eq!(files.len(), 1, "Wiederholungen legen nichts doppelt ab");
+    assert_eq!(std::fs::read(files[0].path()).unwrap(), data);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_running_server_deletes_expired_reports() {
+    let dir = std::env::temp_dir().join(format!("coastzero-alt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (old, other) = (dir.join("bugreport-20200101-000000-spieler0.zip"), dir.join("eigenes.zip"));
+    std::fs::write(&old, b"x").unwrap();
+    std::fs::write(&other, b"x").unwrap();
+    let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, ..Config::default() }, NetSim::default()).unwrap();
+    server.verbose = false;
+    server.reports = Some(dir.clone());
+    let _server = run(server);
+    let started = Instant::now();
+    while old.exists() && started.elapsed().as_secs() < 5 {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!old.exists() && other.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_report_reaches_the_server_over_udp() {
+    a_report_reaches_the_server("bericht", NetSim::default());
+}
+
+#[test]
+fn a_report_reaches_the_server_with_loss_and_jitter() {
+    a_report_reaches_the_server("bericht-verlust", NetSim { loss: 10.0, jitter_ms: 40.0 });
+}
+
+#[test]
+fn a_server_without_a_folder_refuses_reports() {
+    let server = start(Config { bots: 0, ..Config::default() }, NetSim::default());
+    let mut c = [Client::connect(server.addr, "Melder", Class::Rifle).unwrap()];
+    assert!(drive(&mut c, 3.0, |c| {
+        c[0].report_chunk(1, 3, 0, b"abc");
+        c[0].report == (1, 0, report::REFUSED)
+    }));
 }
