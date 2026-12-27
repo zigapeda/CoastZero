@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|verwaltung|bericht|all]
+# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|verwaltung|bericht|datenschutz|all]
 #         sowie [hafen|oelfeld|polar|staudamm|dschungel], jeweils auch mit angehängtem "back"
 #            Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
@@ -163,6 +163,13 @@ run() {
 		"$GODOT" --headless --path client --script res://tests/plane_test.gd >"$OUT/plane.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/admin_probe.gd >"$OUT/verwaltung.log" 2>&1 || status=1
 		grep -E "^CHECK|SCRIPT ERROR" "$OUT/verwaltung.log" ;;
+	datenschutz)
+		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
+		# Mehrere Pakete lang, damit auch das Zusammensetzen mit Verlust geprüft ist.
+		{ echo "Betreiber: Testserver, [b]kein BBCode[/b]"; for i in $(seq 1 80); do echo "Absatz $i: Der Server speichert Prüfgrößen für die Übertragung."; done; } >"$OUT/datenschutz.txt"
+		start_server datenschutz --map flusstal --bots 0 --sim-loss 5 --privacy "$OUT/datenschutz.txt"
+		"$GODOT" --headless --path client --script res://tests/privacy_probe.gd -- "--port=$PORT" "--text=$OUT/datenschutz.txt" >"$OUT/datenschutz.log" 2>&1 || status=1
+		stop_server; show "$OUT/datenschutz.log" ;;
 	bericht)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		rm -rf "$OUT/bugreports"
@@ -201,7 +208,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run verwaltung; run bericht ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run verwaltung; run bericht; run datenschutz ;;
 *) for name in "$@"; do run "$name"; done ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

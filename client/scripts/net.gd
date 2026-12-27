@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 20
+const VERSION := 21
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -23,7 +23,13 @@ const SERVER_INFO := 14
 const ADMIN_STATE := 15
 const CHALLENGE := 16
 const REPORT_ACK := 17
+const PRIVACY := 18
 const DISCOVER_BYTES := 32
+## Statt der Klasse im HELLO: erst nach der Datenschutzerklärung fragen (server/src/proto.rs).
+const ASK_PRIVACY := 0xFF
+const PRIVACY_CHUNK := 1200
+const PRIVACY_BYTES := 12 + PRIVACY_CHUNK
+const MAX_PRIVACY := 32 * 1024
 const CHALLENGE_BYTES := 16
 
 ## Ein Kommando im INPUT-Paket (CMD_BYTES im Server)
@@ -118,6 +124,17 @@ static func _proof(key: PackedByteArray, nonce: int, challenge: PackedByteArray,
 	message.append_array(challenge)
 	message.append_array(command)
 	return Seal.hmac(key, message)
+
+
+## Fragt nach Stück `index` der Datenschutzerklärung, noch ohne Namen. Die Frage ist so groß wie die Antwort.
+func ask_privacy(nonce: int, index: int) -> void:
+	var b := _packet(HELLO)
+	b.put_u32(nonce)
+	b.put_u8(ASK_PRIVACY)
+	b.put_u16(index)
+	var data := b.data_array
+	data.resize(PRIVACY_BYTES)
+	peer.put_packet(data)
 
 
 ## Weder Passwort noch Siegel gehen über die Leitung; ohne Challenge oder fertiges Siegel fragt der Server danach.
@@ -255,6 +272,16 @@ static func parse(data: PackedByteArray) -> Dictionary:
 			if _left(b) < 4 + CHALLENGE_BYTES:
 				return {}
 			return {"kind": kind, "nonce": b.get_u32(), "challenge": b.get_data(CHALLENGE_BYTES)[1]}
+		PRIVACY:
+			if _left(b) < 8:
+				return {}
+			var ask_nonce := b.get_u32()
+			var total := b.get_u16()
+			var index := b.get_u16()
+			# Jedes Stück hat genau die Länge, die aus der Gesamtgröße folgt.
+			if total > MAX_PRIVACY or _left(b) != clampi(total - index * PRIVACY_CHUNK, 0, PRIVACY_CHUNK):
+				return {}
+			return {"kind": kind, "nonce": ask_nonce, "total": total, "index": index, "chunk": data.slice(12)}
 		REJECT:
 			if _left(b) < 5:
 				return {}
