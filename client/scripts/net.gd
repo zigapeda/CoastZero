@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 21
+const VERSION := 22
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -23,12 +23,15 @@ const SERVER_INFO := 14
 const ADMIN_STATE := 15
 const CHALLENGE := 16
 const REPORT_ACK := 17
+const LOBBY := 18
 const DISCOVER_BYTES := 32
 const CHALLENGE_BYTES := 16
 
 ## Ein Kommando im INPUT-Paket (CMD_BYTES im Server)
-const COMMAND_BYTES := 27
-const COUNTERS := ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn"]
+const COMMAND_BYTES := 28
+const COUNTERS := ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn", "team"]
+## Einstiegspunkt nach Wahl des Servers, für Testläufe (SPAWN_ANY im Server)
+const SPAWN_ANY := 255
 const REPORT_SAVED := 1
 const REPORT_REFUSED := 2
 
@@ -48,12 +51,10 @@ const ADMIN_MAP := 5
 const ADMIN_NEXT := 6
 const ADMIN_RESTART := 7
 const ADMIN_DIFFICULTY := 8
-## Bots je Spieler; beendet feste Seiten.
-const ADMIN_BOTS := 9
-## Nachschub der Menschen und je Bot, Minuten für Angriff, Verteidigung und Gefecht; gilt ab der nächsten Runde.
+## Plätze, Bots an oder aus, davon Plätze von Team 1
+const ADMIN_CREW := 9
+## Nachschub je Kopf, Minuten für Angriff, Verteidigung und Gefecht; gilt ab der nächsten Runde.
 const ADMIN_RULES := 10
-## Größen von Team 1 und Team 2, Bots füllen beide auf.
-const ADMIN_SIDES := 11
 ## Nachschub ohne Grenze im Snapshot
 const UNLIMITED := 0xFFFF
 const ADMIN_OK := 0
@@ -123,13 +124,10 @@ static func _proof(key: PackedByteArray, nonce: int, challenge: PackedByteArray,
 	return Seal.hmac(key, message)
 
 
-## side: gewünschte Seite, 0 = Team 1, 1 = Team 2; ist dort kein Platz, wählt der Server die andere.
 ## Weder Passwort noch Siegel gehen über die Leitung; ohne Challenge oder fertiges Siegel fragt der Server danach.
-func send_hello(nonce: int, cls: int, side: int, player_name: String, seal: Seal = null, challenge := PackedByteArray()) -> void:
+func send_hello(nonce: int, player_name: String, seal: Seal = null, challenge := PackedByteArray()) -> void:
 	var b := _packet(HELLO)
 	b.put_u32(nonce)
-	b.put_u8(cls)
-	b.put_u8(side)
 	b.put_data(text_bytes(player_name.substr(0, 16)))
 	if seal != null and not seal.key().is_empty() and not challenge.is_empty():
 		b.put_data(challenge)
@@ -253,9 +251,14 @@ static func parse(data: PackedByteArray) -> Dictionary:
 		return {}
 	match kind:
 		WELCOME:
-			if _left(b) < 17 + CHALLENGE_BYTES:
+			if _left(b) < 15 + CHALLENGE_BYTES:
 				return {}
-			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "player": b.get_u8(), "level_hash": b.get_u32(), "tick_rate": b.get_u8(), "reversed": b.get_u8() != 0, "admin_available": b.get_u8() != 0, "team": b.get_u8() & 1, "challenge": b.get_data(CHALLENGE_BYTES)[1]}
+			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "level_hash": b.get_u32(), "tick_rate": b.get_u8(), "reversed": b.get_u8() != 0, "admin_available": b.get_u8() != 0, "challenge": b.get_data(CHALLENGE_BYTES)[1]}
+		LOBBY:
+			if _left(b) < 9:
+				return {}
+			return {"kind": kind, "level_hash": b.get_u32(), "reversed": b.get_u8() != 0,
+				"teams": [{"humans": b.get_u8(), "bots": b.get_u8()}, {"humans": b.get_u8(), "bots": b.get_u8()}]}
 		CHALLENGE:
 			if _left(b) < 4 + CHALLENGE_BYTES:
 				return {}
@@ -269,27 +272,27 @@ static func parse(data: PackedByteArray) -> Dictionary:
 				return {}
 			return {"kind": kind, "id": b.get_u32(), "chunks": b.get_u32(), "state": b.get_u8()}
 		ADMIN_STATE:
-			if _left(b) < 16:
+			if _left(b) < 15:
 				return {}
-			return {"kind": kind, "ack": b.get_u32(), "result": b.get_u8(), "admin": b.get_u8() != 0, "difficulty": b.get_u8(), "bots_per_player": b.get_u8(), "bans": b.get_u8(),
-				"rules": [b.get_u8(), b.get_u8(), b.get_u8(), b.get_u8(), b.get_u8()],
-				"sides": [b.get_u8(), b.get_u8()]}  # 0, 0 = Koop
+			return {"kind": kind, "ack": b.get_u32(), "result": b.get_u8(), "admin": b.get_u8() != 0, "difficulty": b.get_u8(), "bans": b.get_u8(),
+				"players": b.get_u8(), "bots": b.get_u8() != 0, "team_one": b.get_u8(),
+				"rules": [b.get_u8(), b.get_u8(), b.get_u8(), b.get_u8()]}
 		SERVER_INFO:
 			if data.size() < 15 or data.size() > DISCOVER_BYTES:
 				return {}
 			var nonce := b.get_u32()
-			# Menschen und Plätze je Seite; im Koop hat Team 2 keine Plätze.
-			var sides := [[b.get_u8(), b.get_u8()], [b.get_u8(), b.get_u8()]]
-			var players: int = sides[0][0] + sides[1][0]
-			var capacity: int = sides[0][1] + sides[1][1]
+			var players := b.get_u8()
+			var capacity := b.get_u8()
+			var bots := b.get_u8() != 0
+			var team_one := b.get_u8()
 			var mode := b.get_u8()
 			var length := b.get_u8()
-			if length != _left(b) or capacity < players or capacity < 1 or capacity > 64 or mode > 7 or (mode & 3) >= LevelData.MODE_TITLES.size():
+			if length != _left(b) or capacity < players or capacity < 1 or capacity > 64 or team_one > capacity or mode > 7 or (mode & 3) >= LevelData.MODE_TITLES.size():
 				return {}
 			var map: String = b.get_data(length)[1].get_string_from_ascii()
 			if not map.is_valid_identifier():
 				return {}
-			return {"kind": kind, "nonce": nonce, "players": players, "capacity": capacity, "sides": sides, "mode": mode & 3, "password": (mode & 4) != 0, "map": map}
+			return {"kind": kind, "nonce": nonce, "players": players, "capacity": capacity, "bots": bots, "team_one": team_one, "mode": mode & 3, "password": (mode & 4) != 0, "map": map}
 		ROSTER:
 			return _parse_roster(b)
 		SNAPSHOT:
@@ -315,9 +318,9 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (32 + Fortschritt) + Eigenzustand (36) + vier Zähler; Fahrzeuge und Geräte sind
+	# Kopf (32 + Fortschritt) + Eigenzustand (38) + vier Zähler; Fahrzeuge und Geräte sind
 	# unvollständig, _complete_snapshot in game.gd ergänzt sie.
-	if _left(b) < 72 + MAX_OBJECTIVES:
+	if _left(b) < 74 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
@@ -345,6 +348,8 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	s.tree_mask = b.get_u32()
 	s.tree_mask |= b.get_u32() << 32
 
+	s.id = b.get_u8()  # eigene Nummer und eigenes Team, 0 = Team 1
+	s.team = b.get_u8() & 1
 	var me := {}
 	me.ack = b.get_u32()
 	var x := b.get_float()

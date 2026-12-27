@@ -27,10 +27,10 @@ pub struct Limits {
 
 pub fn limits(difficulty: u8) -> Limits {
     match difficulty {
-        DUMMY | PRACTICE | EASY => Limits { total: 12, frag: 2, smoke: 2, claymore: 4, sensor: 2, ammo: 1 },
-        NORMAL => Limits { total: 18, frag: 3, smoke: 3, claymore: 5, sensor: 3, ammo: 2 },
-        HARD => Limits { total: 26, frag: 4, smoke: 4, claymore: 7, sensor: 4, ammo: 3 },
-        _ => Limits { total: 32, frag: 6, smoke: 6, claymore: 8, sensor: 5, ammo: 3 },
+        DUMMY | PRACTICE | EASY => Limits { total: 6, frag: 1, smoke: 1, claymore: 2, sensor: 1, ammo: 1 },
+        NORMAL => Limits { total: 9, frag: 2, smoke: 2, claymore: 2, sensor: 2, ammo: 1 },
+        HARD => Limits { total: 13, frag: 2, smoke: 2, claymore: 3, sensor: 2, ammo: 2 },
+        _ => Limits { total: 16, frag: 3, smoke: 3, claymore: 4, sensor: 3, ammo: 2 },
     }
 }
 
@@ -101,15 +101,6 @@ pub enum Use {
 }
 
 impl World {
-    fn limits(&self) -> Limits {
-        let max = limits(self.cfg.difficulty);
-        if self.cfg.sides.is_none() {
-            return max;
-        }
-        let half = |n: usize| n.div_ceil(2);
-        Limits { total: max.total / 2, frag: half(max.frag), smoke: half(max.smoke), claymore: max.claymore / 2, sensor: half(max.sensor), ammo: half(max.ammo) }
-    }
-
     pub fn role(k: usize) -> Class {
         ROLES[k % ROLES.len()]
     }
@@ -138,7 +129,7 @@ impl World {
             b.job_t = 0.0;
         }
         let b = self.soldiers[i].bot.as_ref().unwrap();
-        if busy || b.gadget_cd > 0.0 || b.job.is_some() || self.bot_devices(self.soldiers[i].team, &[DEV_FRAG, DEV_SMOKE, DEV_CLOUD, DEV_ROCKET, DEV_AMMO, DEV_CLAYMORE, DEV_SENSOR]) >= self.limits().total {
+        if busy || b.gadget_cd > 0.0 || b.job.is_some() || self.bot_devices(self.soldiers[i].team, &[DEV_FRAG, DEV_SMOKE, DEV_CLOUD, DEV_ROCKET, DEV_AMMO, DEV_CLAYMORE, DEV_SENSOR]) >= limits(self.cfg.difficulty).total {
             return;
         }
         let plan = match mode {
@@ -171,7 +162,7 @@ impl World {
     }
 
     fn plan_combat(&mut self, i: usize) -> Option<(u8, Use)> {
-        let max = self.limits();
+        let max = limits(self.cfg.difficulty);
         let s = &self.soldiers[i];
         let b = s.bot.as_ref().unwrap();
         let (class, charges, pos, hp, team) = (s.class, s.charges, s.pos, s.hp, s.team);
@@ -219,7 +210,7 @@ impl World {
 
     /// Am Posten: Sensor und Claymore legen, Munitionskiste für Kameraden hinstellen.
     fn plan_guard(&self, i: usize) -> Option<(u8, Use)> {
-        let max = self.limits();
+        let max = limits(self.cfg.difficulty);
         let s = &self.soldiers[i];
         match s.class {
             Class::Sniper if s.charges[1] > 0 && self.bot_devices(s.team, &[DEV_SENSOR]) < max.sensor => Some((3, Use::Place)),

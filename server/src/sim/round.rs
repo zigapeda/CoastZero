@@ -14,14 +14,13 @@ pub enum Phase {
 
 const AUTO_RESTART: f32 = 30.0;
 const RESTART_LOCK: f32 = 3.0;
-const EXTRA_TICKETS_PER_PLAYER: u32 = 10;
+/// Kleine Teams bekommen Nachschub, als wären sie so viele: Allein wären es sonst nur eine Handvoll Einstiege.
+pub const MIN_HEADS: u32 = 6;
 /// So lange nach einer Einnahme schicken die Bots noch keinen Trupp zurück.
 const COUNTERATTACK_DELAY: f32 = 8.0;
-/// Einnahmedauer für einen einzelnen Bot, von einem Ende der Leiste zum anderen.
-const RECAPTURE_SECS: f32 = 18.0;
-/// So viel länger dauert das Einnehmen bei festen Seiten.
-const SIDES_CAPTURE: f32 = 2.0;
-/// So lange muss eine Seite im Gefecht bei festen Seiten alle Ziele halten; im Koop gewinnt sie sofort.
+/// Mehr als so viele Köpfe Überzahl nehmen ein Ziel nicht schneller ein.
+const MOST_CAPTURERS: i32 = 3;
+/// So lange muss eine Seite im Gefecht alle Ziele halten.
 pub const SWEEP_SECS: f32 = 30.0;
 /// So lange braucht eine verlassene Leiste für den ganzen Weg zurück zum Besitzer.
 const SETTLE_SECS: f32 = 40.0;
@@ -50,16 +49,13 @@ pub struct Round {
     pub grace: [f32; MAX_OBJECTIVES],
     /// So lange hält eine Seite im Gefecht schon alle Ziele.
     pub swept: f32,
-    /// Kopfzahl beider Seiten bei fester Größe; None im Koop. Dann zählt der Nachschub je Kopf.
-    pub heads: Option<[u32; 2]>,
-    pub used_tickets: u32,
-    pub base_tickets: u32,
-    pub bonus_tickets: u32,
-    pub peak_humans: u32,
-    /// Nachschub der Bots je Bot, verbrauchter und durch Abschnitte verdienter.
-    pub bot_tickets: u32,
-    pub used_bot_tickets: u32,
-    pub peak_bots: u32,
+    /// Größte Kopfzahl beider Seiten in dieser Runde, Menschen und Bots.
+    pub heads: [u32; 2],
+    /// Nachschub je Kopf und der durch Abschnitte verdiente der Angreifer.
+    pub per_head: u32,
+    pub bonus: u32,
+    /// Verbrauchter Nachschub je Seite.
+    pub used: [u32; 2],
     pub time_left: f32,
     time_bonus: f32,
     /// Die Zeit ist um, aber Angreifer stehen noch in einem offenen Ziel.
@@ -94,14 +90,10 @@ impl Round {
             contested: [0; 2],
             grace: [0.0; MAX_OBJECTIVES],
             swept: 0.0,
-            heads: cfg.sides.map(|s| s.map(|n| n as u32)),
-            used_tickets: 0,
-            base_tickets: cfg.tickets,
-            bonus_tickets: 0,
-            peak_humans: 0,
-            bot_tickets: cfg.bot_tickets,
-            used_bot_tickets: 0,
-            peak_bots: 0,
+            heads: [0; 2],
+            per_head: cfg.supply,
+            bonus: 0,
+            used: [0; 2],
             time_left: time,
             time_bonus: time * 0.4,
             overtime: false,
@@ -114,17 +106,14 @@ impl Round {
         self.phase == Phase::Play
     }
 
-    /// Nachschub von Team 1 (im Koop der Menschen); None = unbegrenzt.
-    pub fn supply(&self) -> Option<u32> {
-        if let Some(heads) = self.heads {
-            return (self.mode == Mode::Attack).then(|| (self.bot_tickets * heads[0] + self.bonus_tickets).saturating_sub(self.used_tickets));
-        }
-        let extra = if self.base_tickets == 0 { 0 } else { self.peak_humans.saturating_sub(1) * EXTRA_TICKETS_PER_PLAYER + self.bonus_tickets };
-        (self.mode == Mode::Attack).then(|| (self.base_tickets + extra).saturating_sub(self.used_tickets))
+    /// Nachschub, mit dem ein Team in die Runde geht.
+    fn issue(&self, team: u8) -> u32 {
+        self.per_head * self.heads[team as usize].max(MIN_HEADS)
     }
 
+    /// Restlicher Nachschub; None = unbegrenzt, das gilt für alle außer den Angreifern.
     pub fn supply_of(&self, team: u8) -> Option<u32> {
-        if team == TEAM_BOTS { self.bot_supply() } else { self.supply() }
+        (self.mode_of(team) == Mode::Attack).then(|| (self.issue(team) + self.bonus).saturating_sub(self.used[team as usize]))
     }
 
     pub fn tickets_left(&self, team: u8) -> u32 {
@@ -133,13 +122,7 @@ impl Round {
 
     /// Ein Wiedereinstieg kostet die Seite einen Nachschub.
     pub fn spend(&mut self, team: u8) {
-        *if team == TEAM_BOTS { &mut self.used_bot_tickets } else { &mut self.used_tickets } += 1;
-    }
-
-    /// Nachschub von Team 2 (im Koop der Bots); None = unbegrenzt.
-    pub fn bot_supply(&self) -> Option<u32> {
-        let heads = self.heads.map_or(self.peak_bots, |h| h[1]);
-        (self.mode == Mode::Defend).then(|| (self.bot_tickets * heads + self.bonus_tickets).saturating_sub(self.used_bot_tickets))
+        self.used[team as usize] += 1;
     }
 
     pub fn attacker(&self) -> u8 {
@@ -188,8 +171,7 @@ impl World {
     pub fn restart_round(&mut self) {
         let id = self.round.id.wrapping_add(1);
         self.round = round::Round::new(&self.cfg, id, &self.level);
-        self.round.peak_humans = self.humans() as u32;
-        self.round.peak_bots = self.target_bots(TEAM_BOTS) as u32;
+        self.count_heads();
         self.events.clear();
         self.devices.clear();
         self.level.rebuild();
@@ -208,12 +190,24 @@ impl World {
         self.raid_cd = [TEAM_PLAYERS, TEAM_BOTS].map(|team| if self.round.mode_of(team) == Mode::Attack { goals::FIRST_WAVE } else { 0.0 });
         self.spawn_all_bots();
         for i in 0..self.soldiers.len() {
-            if self.soldiers[i].human.is_some() {
-                self.spawn_human(i);
+            if let Some(h) = &self.soldiers[i].human {
+                // Wer noch auf der Karte wählt, tut das weiter.
+                if !h.fresh {
+                    self.spawn_human(i);
+                }
                 let s = &mut self.soldiers[i];
                 s.kills = 0;
                 s.deaths = 0;
             }
+        }
+    }
+
+    /// Der Nachschub richtet sich nach der größten Kopfzahl der Runde: Wer geht, nimmt ihn nicht mit.
+    pub fn count_heads(&mut self) {
+        for team in [TEAM_PLAYERS, TEAM_BOTS] {
+            let n = (self.humans_in(team) + self.target_bots(team)) as u32;
+            let heads = &mut self.round.heads[team as usize];
+            *heads = (*heads).max(n);
         }
     }
 
@@ -297,14 +291,8 @@ impl World {
             }
             return;
         }
-        if self.humans() == 0 {
-            return;
-        }
         self.round.time_left = (self.round.time_left - DT).max(0.0);
-        self.round.peak_bots = self.round.peak_bots.max(self.target_bots(TEAM_BOTS) as u32);
-        if let (Some(heads), Some(sides)) = (&mut self.round.heads, self.cfg.sides) {
-            (0..2).for_each(|t| heads[t] = heads[t].max(sides[t] as u32));
-        }
+        self.count_heads();
         self.round.contested = [0; 2];
         let mut moved = false;
         for k in 0..self.round.stages {
@@ -313,7 +301,7 @@ impl World {
                 moved |= self.step_objective(k);
             }
         }
-        if self.step_sweep(moved) {
+        if self.step_sweep() {
             return;
         }
         if moved {
@@ -329,8 +317,9 @@ impl World {
                 continue;
             }
             let team = s.team;
+            let fresh = s.human.as_ref().unwrap().fresh;
             // Ohne Nachschub steht die Zeit: Es bleibt nur die Wiederbelebung.
-            if self.round.tickets_left(team) == 0 {
+            if self.round.tickets_left(team) == 0 && !fresh {
                 continue;
             }
             if s.down_t > 0.0 {
@@ -343,9 +332,15 @@ impl World {
                 continue;
             }
             // Erst einsteigen, wenn ein vorhandener Punkt gewählt ist.
-            if let Some((_, spots)) = self.rally_groups(team).into_iter().find(|g| g.0 == wanted) {
-                self.round.spend(team);
-                let spots = self.facing_front(team, spots);
+            let spots = if wanted == SPAWN_ANY {
+                Some(self.rally_for(i))
+            } else {
+                self.rally_groups(team).into_iter().find(|g| g.0 == wanted).map(|g| self.facing_front(team, g.1))
+            };
+            if let Some(spots) = spots {
+                if !fresh {
+                    self.round.spend(team);
+                }
                 self.spawn_at(i, spots);
             } else {
                 self.soldiers[i].human.as_mut().unwrap().wanted_spawn = 0;
@@ -355,15 +350,15 @@ impl World {
         self.judge_round();
     }
 
-    /// Hält eine Seite im Gefecht alle Ziele, gewinnt sie: im Koop sofort, bei festen Seiten nach `SWEEP_SECS`.
-    fn step_sweep(&mut self, moved: bool) -> bool {
+    /// Hält eine Seite im Gefecht alle Ziele, gewinnt sie nach `SWEEP_SECS`.
+    fn step_sweep(&mut self) -> bool {
         let sweeper = [TEAM_PLAYERS, TEAM_BOTS].into_iter().find(|t| self.round.count(*t) == self.round.stages);
         let Some(team) = sweeper.filter(|_| self.round.mode == Mode::Battle) else {
             self.round.swept = 0.0;
             return false;
         };
         self.round.swept += DT;
-        let won = if self.cfg.sides.is_some() { self.round.swept >= SWEEP_SECS } else { moved };
+        let won = self.round.swept >= SWEEP_SECS;
         if won {
             self.finish(if team == TEAM_PLAYERS { Phase::Won } else { Phase::Lost });
         }
@@ -387,20 +382,15 @@ impl World {
         // Lohn für den Abschnitt: mehr Zeit und Nachschub.
         self.round.time_left += self.round.time_bonus;
         self.round.overtime = false;
-        self.round.bonus_tickets += if attacker == TEAM_PLAYERS {
-            self.round.heads.map_or(self.round.base_tickets / 6, |h| self.round.bot_tickets * h[0] / 5)
-        } else if let Some(heads) = self.round.heads {
-            self.round.bot_tickets * heads[1] / 5
-        } else {
-            self.round.bot_tickets * self.round.peak_bots / 5
-        };
+        self.round.bonus += self.round.issue(attacker) / 5;
         false
     }
 
     /// Prüft Zeit und Nachschub.
     fn judge_round(&mut self) {
         let time_up = self.round.time_left <= 0.0;
-        let standing = |team: u8| self.soldiers.iter().any(|s| s.team == team && s.alive);
+        // Wer noch seinen ersten Einstieg wählt, zählt mit, sonst wäre die Runde ohne Nachschub vorher verloren.
+        let standing = |team: u8| self.soldiers.iter().any(|s| s.team == team && (s.alive || s.human.as_ref().is_some_and(|h| h.fresh)));
         if self.round.mode == Mode::Battle {
             let held = [self.round.count(TEAM_PLAYERS), self.round.count(TEAM_BOTS)];
             for (n, ahead) in [held[0] > held[1], held[1] > held[0]].into_iter().enumerate() {
@@ -416,8 +406,8 @@ impl World {
             return;
         }
         let attacker = self.round.attacker();
-        let anyone = attacker == TEAM_PLAYERS || self.round.heads.is_some() || self.round.peak_bots > 0;
-        let spent = anyone && self.round.supply_of(attacker) == Some(0) && !standing(attacker);
+        // Ein leeres Team hat nichts verloren, dann entscheidet die Zeit.
+        let spent = self.round.heads[attacker as usize] > 0 && self.round.supply_of(attacker) == Some(0) && !standing(attacker);
         self.round.overtime = time_up && (0..self.round.stages).any(|k| {
             let (players, bots, _) = self.presence(k);
             self.round.is_open(k) && !self.round.owns(attacker, k) && if attacker == TEAM_PLAYERS { players > 0 } else { bots > 0 }
@@ -445,16 +435,12 @@ impl World {
         // Attrappen halten ein Ziel, erobern aber keins.
         let obj = &self.level.objectives[k];
         let capable = |team: u8| self.cfg.difficulty > DUMMY || self.soldiers.iter().any(|s| s.team == team && s.human.is_some() && self.on_objective(s, obj));
-        // Bei festen Seiten nehmen beide gleich schnell ein, und langsamer: Sonst fiele jedes Ziel dem ersten Ansturm.
-        let (capture, recapture, most) = match self.cfg.sides {
-            Some(_) => (self.cfg.capture_secs * SIDES_CAPTURE, self.cfg.capture_secs * SIDES_CAPTURE, 3),
-            None => (self.cfg.capture_secs, RECAPTURE_SECS, 2),
-        };
+        let push = DT / self.cfg.capture_secs * (players - bots).clamp(-MOST_CAPTURERS, MOST_CAPTURERS) as f32;
         let p = self.round.progress[k];
         let p = if players > bots && capable(TEAM_PLAYERS) {
-            (p + DT / capture * (players - bots).min(3) as f32).min(1.0)
+            (p + push).min(1.0)
         } else if bots > players && capable(TEAM_BOTS) {
-            (p - DT / recapture * (bots - players).min(most) as f32).max(0.0)
+            (p + push).max(0.0)
         } else if players == 0 || bots == 0 {
             // Verlassen läuft die Leiste zurück zu dem, dem das Ziel gehört.
             let home = match owner { TEAM_PLAYERS => 1.0, TEAM_BOTS => 0.0, _ => NEUTRAL };

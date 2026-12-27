@@ -178,6 +178,9 @@ impl World {
         w.u32(down as u32);
         w.u32((down >> 32) as u32);
 
+        // Wer man ist: Nummer und Team; bis zur Teamwahl schickt der Server stattdessen LOBBY.
+        w.u8(id);
+        w.u8(team);
         // Eigenzustand unquantisiert, damit der Client sauber nachrechnen kann.
         w.u32(h.ack_seq);
         w.f32(me.pos.x);

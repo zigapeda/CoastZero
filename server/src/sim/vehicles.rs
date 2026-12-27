@@ -1637,13 +1637,11 @@ impl World {
         }
     }
 
-    /// Nächster freier Bot, der die Flak bemannen kann.
+    /// Nächster freier Bot, der die Flak bemannen kann, egal aus welchem Team: Sie steht an keinem festen Ziel.
     fn flak_gunner(&self, k: usize) -> Option<usize> {
         let p = self.vehicles[k].pos;
-        // Mit festen Seiten bemannt sie nur die Seite, der sie gehört.
-        let owner = self.cfg.sides.map(|_| self.home_side(k));
         self.soldiers.iter().enumerate()
-            .filter(|(_, s)| owner.is_none_or(|team| s.team == team) && s.alive && s.bot.is_some() && s.vehicle.is_none() && (s.pos.y - p.y).abs() < 3.5)
+            .filter(|(_, s)| s.alive && s.bot.is_some() && s.vehicle.is_none() && (s.pos.y - p.y).abs() < 3.5)
             .map(|(i, s)| (s.pos.sub(p).len_xz(), i))
             .filter(|(distance, _)| *distance < FLAK_CREW_REACH)
             .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, i)| i)

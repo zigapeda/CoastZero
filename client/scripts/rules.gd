@@ -5,8 +5,7 @@ signal changed
 
 ## Name, Standard wie im Server, Höchstwert, Beschriftung davor und dahinter, Erklärung.
 const FIELDS := [
-	["tickets", 30, 255, "Ihr:", "", "Euer Nachschub beim Angreifen: Jeder Wiedereinstieg kostet 1.\n+10 je weiterer Person, dazu mehr für jeden eroberten Abschnitt.\nVerteidiger und beide Seiten im Gefecht haben unbegrenzt Nachschub.\nBei festen Seiten zählt stattdessen der Wert je Kopf rechts daneben."],
-	["bot_tickets", 5, 50, "Bots:", "je Kopf", "Nachschub der Bots, wenn sie angreifen: so oft kommt jeder im Schnitt zurück.\nBei festen Seiten gilt das für die Angreifer, egal welche Seite und ob Mensch oder Bot.\nDazu kommt mehr für jeden eroberten Abschnitt."],
+	["supply", 5, 50, "", "je Kopf", "Nachschub der Angreifer: so oft kommt jeder im Schnitt zurück, Menschen und Bots gemeinsam.\nGerechnet wird mit der Größe ihres Teams, mindestens mit 6. Jeder eroberte Abschnitt bringt mehr.\nVerteidiger und beide Teams im Gefecht haben unbegrenzt Nachschub."],
 	["attack", 10, 240, "Angriff:", "min", "So lange hat Team 1 beim Angreifen, um alle Ziele zu nehmen; +40 % je Abschnitt"],
 	["defend", 8, 240, "Vert.:", "min", "So lange muss Team 1 beim Verteidigen standhalten; +40 % je Abschnitt, den die Gegner nehmen"],
 	["battle", 15, 240, "Gefecht:", "min", "Danach gewinnt, wer mehr Ziele hält"],
@@ -16,7 +15,7 @@ var _boxes := {}
 
 
 func _init(saved := {}) -> void:
-	for row: Array in [["Nachschub", FIELDS.slice(0, 2)], ["Zeit", FIELDS.slice(2)]]:
+	for row: Array in [["Nachschub", FIELDS.slice(0, 1)], ["Zeit", FIELDS.slice(1)]]:
 		var line := HBoxContainer.new()
 		add_child(line)
 		var label := Label.new()
@@ -25,7 +24,7 @@ func _init(saved := {}) -> void:
 		line.add_child(label)
 		for field: Array in row[1]:
 			var box := SpinBox.new()
-			box.min_value = 0 if field[0].ends_with("tickets") else 1
+			box.min_value = 0 if field[0] == "supply" else 1
 			box.max_value = field[2]
 			box.prefix = field[3]
 			box.suffix = field[4]

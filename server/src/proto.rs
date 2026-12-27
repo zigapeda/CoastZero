@@ -6,7 +6,7 @@ use crate::math::V3;
 use crate::sim::Cmd;
 
 pub const MAGIC: u16 = 0x5A43; // "CZ"
-pub const VERSION: u8 = 21;
+pub const VERSION: u8 = 22;
 /// Obergrenze je Datagramm, damit nichts fragmentiert.
 pub const MAX_PACKET: usize = 1400;
 
@@ -24,6 +24,7 @@ pub const SERVER_INFO: u8 = 14;
 pub const ADMIN_STATE: u8 = 15;
 pub const CHALLENGE: u8 = 16;
 pub const REPORT_ACK: u8 = 17;
+pub const LOBBY: u8 = 18;
 pub const DISCOVER_BYTES: usize = 32;
 
 pub const REJECT_VERSION: u8 = 1;
@@ -49,12 +50,10 @@ pub const ADMIN_NEXT: u8 = 6;
 pub const ADMIN_RESTART: u8 = 7;
 /// Schwierigkeit u8
 pub const ADMIN_DIFFICULTY: u8 = 8;
-/// Bots je Mensch u8
-pub const ADMIN_BOTS: u8 = 9;
-/// Nachschub der Menschen und je Bot, Minuten für Angriff, Verteidigung und Gefecht (je u8); gilt ab der nächsten Runde.
+/// Plätze, Bots an oder aus, davon Plätze von Team 1 (je u8)
+pub const ADMIN_CREW: u8 = 9;
+/// Nachschub je Kopf, Minuten für Angriff, Verteidigung und Gefecht (je u8); gilt ab der nächsten Runde.
 pub const ADMIN_RULES: u8 = 10;
-/// Feste Größe von Team 1 und Team 2 (je u8, zusammen höchstens 64); `ADMIN_BOTS` führt zurück zum Koop.
-pub const ADMIN_SIDES: u8 = 11;
 
 pub const ADMIN_OK: u8 = 0;
 pub const ADMIN_WRONG_PASSWORD: u8 = 1;
@@ -63,7 +62,7 @@ pub const ADMIN_DENIED: u8 = 2;
 /// Unbekannter Spieler, ungültiger Wert oder gegen sich selbst gerichtet
 pub const ADMIN_INVALID: u8 = 3;
 
-pub const CMD_BYTES: usize = 27;
+pub const CMD_BYTES: usize = 28;
 pub const MAX_CMDS: usize = 4;
 
 pub struct Writer(pub Vec<u8>);
@@ -179,11 +178,9 @@ impl<'a> Reader<'a> {
 }
 
 /// `proof` erst, wenn der Server mit CHALLENGE nach dem Passwort gefragt hat.
-pub fn hello(nonce: u32, class: u8, side: u8, name: &str, proof: Option<(Challenge, Id, Proof)>) -> Vec<u8> {
+pub fn hello(nonce: u32, name: &str, proof: Option<(Challenge, Id, Proof)>) -> Vec<u8> {
     let mut w = Writer::packet(HELLO);
     w.u32(nonce);
-    w.u8(class);
-    w.u8(side);
     w.str(name);
     if let Some((challenge, id, proof)) = proof {
         w.0.extend_from_slice(&challenge);
@@ -204,7 +201,7 @@ pub fn input(session: u32, cmds: &[Cmd]) -> Vec<u8> {
         w.f32(c.yaw);
         w.f32(c.pitch);
         w.f32(c.view_tick);
-        for v in [c.shot, c.use_, c.ability, c.reload, c.restart, c.class, c.stance, c.slot, c.confirm, c.spawn] {
+        for v in [c.shot, c.use_, c.ability, c.reload, c.restart, c.class, c.stance, c.slot, c.confirm, c.spawn, c.team] {
             w.u8(v);
         }
     }
@@ -228,6 +225,7 @@ pub fn read_cmd(r: &mut Reader) -> Option<Cmd> {
         slot: r.u8()?,
         confirm: r.u8()?,
         spawn: r.u8()?,
+        team: r.u8()?,
     })
 }
 
@@ -250,7 +248,7 @@ mod tests {
 
     #[test]
     fn truncated_packets_are_rejected() {
-        let p = hello(1, 0, 0, "Test", None);
+        let p = hello(1, "Test", None);
         for n in 0..4 {
             assert!(Reader::new(&p[..n]).header().is_none());
         }

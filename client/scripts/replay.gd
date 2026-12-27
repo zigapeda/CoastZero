@@ -92,7 +92,7 @@ func open(_host: String, _port: int) -> bool:
 	return error.is_empty()
 
 
-func send_hello(nonce: int, _cls: int, _side: int, _player_name: String, _seal: Seal = null, _challenge := PackedByteArray()) -> void:
+func send_hello(nonce: int, _player_name: String, _seal: Seal = null, _challenge := PackedByteArray()) -> void:
 	_nonce = nonce
 
 
@@ -129,7 +129,7 @@ func receive() -> Array:
 			var first := parse(p.data)
 			if first.get("kind", 0) == SNAPSHOT:
 				_greeted = true
-				return [{"kind": WELCOME, "nonce": _nonce, "session": 0, "player": int(info.player), "level_hash": first.level_hash, "tick_rate": 30, "reversed": first.reversed, "admin_available": false, "team": int(info.get("team", 0)), "challenge": PackedByteArray()}]
+				return [{"kind": WELCOME, "nonce": _nonce, "session": 0, "level_hash": first.level_hash, "tick_rate": 30, "reversed": first.reversed, "admin_available": false, "challenge": PackedByteArray()}]
 		return []
 	var out: Array = []
 	while _next_packet < packets.size() and packets[_next_packet].at <= clock:

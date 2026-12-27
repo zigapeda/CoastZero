@@ -1,11 +1,11 @@
-//! Feste Seitengrößen: Bots auf beiden Seiten, Menschen auf beiden Seiten.
+//! Plätze, Verhältnis und Teamwahl: Bots und Menschen auf beiden Seiten.
 
 use super::super::round::Phase;
 use super::*;
 use crate::level::{Mode, MAPS};
 
 fn sided(map: &str, back: bool, one: usize, two: usize) -> Config {
-    Config { sides: Some([one, two]), difficulty: NORMAL, rotation: on(map, back), ..Config::default() }
+    Config { players: one + two, team_one: one, difficulty: NORMAL, rotation: on(map, back), ..Config::default() }
 }
 
 fn heads(w: &World, team: u8) -> usize {
@@ -54,23 +54,109 @@ fn long_names_split_the_roster() {
 }
 
 #[test]
-fn a_full_side_sends_the_next_human_to_the_other() {
-    let mut w = world(sided("stadt", false, 1, 3));
-    let team = |w: &World, id: u8| w.soldiers[w.index_of(id).unwrap()].team;
-    let a = w.add_human_to("A", Class::Rifle, TEAM_PLAYERS).unwrap();
-    let b = w.add_human_to("B", Class::Rifle, TEAM_PLAYERS).unwrap();
-    assert_eq!((team(&w, a), team(&w, b)), (TEAM_PLAYERS, TEAM_BOTS));
-    // Im Koop gibt es nur eine Seite für Menschen.
-    let mut w = world(Config::default());
-    let c = w.add_human_to("C", Class::Rifle, TEAM_BOTS).unwrap();
-    assert_eq!(team(&w, c), TEAM_PLAYERS);
+fn bots_keep_the_ratio_and_humans_need_not() {
+    let mut w = world(sided("stadt", false, 2, 6));
+    let counts = |w: &World| (w.target_bots(TEAM_PLAYERS), w.target_bots(TEAM_BOTS));
+    assert_eq!(counts(&w), (2, 6));
+    let mut ids = vec![];
+    // Über den eigenen Anteil hinaus nehmen Menschen dem anderen Team die Plätze.
+    for want in [(1, 6), (0, 6), (0, 5), (0, 4)] {
+        ids.push(w.add_human_to("A", Class::Rifle, TEAM_PLAYERS).unwrap());
+        assert_eq!(counts(&w), want);
+    }
+    assert!(ids.iter().all(|id| w.soldiers[w.index_of(*id).unwrap()].team == TEAM_PLAYERS));
+    for _ in 0..4 {
+        w.add_human_to("B", Class::Rifle, TEAM_PLAYERS).unwrap();
+    }
+    assert_eq!(counts(&w), (0, 0));
+    assert!(w.add_human_to("C", Class::Rifle, TEAM_BOTS).is_none(), "alle Plätze haben Menschen");
+    // Ohne Bots spielen nur Menschen, und zwar wo sie wollen.
+    let mut w = world(Config { bots: false, ..sided("stadt", false, 2, 6) });
+    w.add_human_to("A", Class::Rifle, TEAM_BOTS).unwrap();
+    assert_eq!((counts(&w), w.soldiers.len()), ((0, 0), 1));
+}
+
+#[test]
+fn an_empty_server_rests_and_the_first_human_starts_afresh() {
+    let mut w = world(sided("flusstal", false, 16, 16));
+    let still = |w: &World| (w.soldiers.iter().map(|s| (s.id, s.pos.x, s.pos.z, s.hp)).collect::<Vec<_>>(), w.round.time_left, w.round.id);
+    let before = still(&w);
+    (0..TICK_RATE * 20).for_each(|_| w.step());
+    assert_eq!(still(&w), before);
+    let a = w.add_human("A", Class::Rifle).unwrap();
+    let round = w.round.id;
+    (0..TICK_RATE * 20).for_each(|_| w.step());
+    assert_ne!(still(&w).0, before.0, "mit einem Menschen geht es los");
+    w.remove_human(a);
+    let left = still(&w);
+    (0..TICK_RATE * 20).for_each(|_| w.step());
+    assert_eq!(still(&w), left);
+    w.add_human("B", Class::Rifle).unwrap();
+    assert_eq!(w.round.id, round + 1);
+}
+
+#[test]
+fn a_newcomer_chooses_where_to_start_and_pays_nothing() {
+    let mut w = world(Config { difficulty: DUMMY, supply: 0, ..sided("coast", false, 1, 1) });
+    let id = w.enlist("A", Class::Medic, TEAM_PLAYERS).unwrap();
+    let mut p = Pilot { id, cmd: Cmd { class: Class::Medic as u8, team: 1, ..Cmd::default() } };
+    p.run(&mut w, 60);
+    assert!(!p.me(&w).alive && w.round.playing(), "wartet auf die Wahl");
+    w.restart_round();
+    assert!(!p.me(&w).alive);
+    p.cmd.class = Class::Sniper as u8;
+    p.cmd.spawn = SPAWN_SECOND_BASE;
+    p.run(&mut w, 1);
+    assert!(p.me(&w).alive && p.me(&w).class == Class::Sniper);
+    assert_eq!(w.round.used, [0, 0]);
+    let spot = w.level.base(TEAM_PLAYERS).iter().find(|s| s.second_base).unwrap();
+    assert!((p.me(&w).pos.x - spot.x).hypot(p.me(&w).pos.z - spot.z) < 40.0);
+}
+
+#[test]
+fn changing_teams_costs_the_new_team_like_changing_class() {
+    let mut w = world(Config { difficulty: DUMMY, ..sided("coast", false, 4, 4) });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    p.cmd.team = 1;
+    p.run(&mut w, 30);
+    assert!(p.me(&w).alive, "das eigene Team ist kein Wechsel");
+    p.cmd.team = 2;
+    p.run(&mut w, 1);
+    assert!(!p.me(&w).alive && p.me(&w).team == TEAM_BOTS && p.me(&w).deaths == 0);
+    assert_eq!((w.target_bots(TEAM_PLAYERS), w.target_bots(TEAM_BOTS)), (4, 3));
+    p.cmd.spawn = SPAWN_BASE;
+    p.run(&mut w, 30 * 5);
+    assert!(!p.me(&w).alive);
+    p.run(&mut w, 30 * 2);
+    assert!(p.me(&w).alive);
+    assert_eq!(w.round.used[1], 1);
+    // Den Angreifern fehlt der Nachschub: Der Wechsel zurück wird abgelehnt.
+    w.round.used[0] += w.round.tickets_left(TEAM_PLAYERS);
+    p.cmd.team = 1;
+    p.run(&mut w, 1);
+    assert!(p.me(&w).alive && p.me(&w).team == TEAM_BOTS);
+}
+
+#[test]
+fn small_teams_get_supply_for_six() {
+    for (one, supply) in [(1, 30), (6, 30), (16, 80)] {
+        let mut w = world(sided("coast", false, one, 16));
+        w.add_human("A", Class::Rifle).unwrap();
+        assert_eq!((w.round.supply_of(TEAM_PLAYERS), w.round.supply_of(TEAM_BOTS)), (Some(supply), None));
+    }
+    // Ohne Bots zählen die Menschen, und wer geht, nimmt nichts mit.
+    let mut w = world(quiet());
+    let ids: Vec<u8> = (0..8).map(|_| w.add_human("A", Class::Rifle).unwrap()).collect();
+    w.remove_human(ids[0]);
+    w.step();
+    assert_eq!(w.round.supply_of(TEAM_PLAYERS), Some(40));
 }
 
 #[test]
 fn sizes_change_while_playing_and_never_exceed_the_snapshot() {
     let mut w = world(sided("flusstal", false, 8, 56));
-    let a = w.add_human_to("A", Class::Rifle, TEAM_BOTS).unwrap();
-    assert!(w.set_sides(Some([56, 8])));
+    w.add_human_to("A", Class::Rifle, TEAM_BOTS).unwrap();
+    assert!(w.set_crew(64, true, 56));
     for _ in 0..TICK_RATE * 5 {
         w.step();
         assert!(w.soldiers.len() <= MAX_SOLDIERS);
@@ -83,12 +169,12 @@ fn sizes_change_while_playing_and_never_exceed_the_snapshot() {
     }
     w.sync_bots();
     assert_eq!((heads(&w, TEAM_PLAYERS), heads(&w, TEAM_BOTS)), (56, 8));
-    // Zurück zum Koop geht es nicht, solange jemand gegen die anderen spielt.
-    assert!(!w.set_sides(None) && w.cfg.sides == Some([56, 8]));
-    w.remove_human(a);
     w.add_human("B", Class::Rifle).unwrap();
-    assert!(w.set_sides(None));
-    assert!(w.soldiers.iter().all(|s| s.bot.is_none() || s.team == TEAM_BOTS));
+    w.add_human("C", Class::Rifle).unwrap();
+    for (players, one) in [(1, 0), (65, 1), (8, 9), (2, 1)] {
+        assert!(!w.set_crew(players, true, one), "{players} {one}");
+    }
+    assert!(w.set_crew(3, false, 1));
 }
 
 #[test]
@@ -100,8 +186,8 @@ fn both_sides_see_the_round_from_their_own_view() {
     let seen = |w: &mut World, id: u8| crate::client::parse_snapshot(&w.snapshot_for(id).unwrap()).unwrap();
     let (one, two) = (seen(&mut w, a), seen(&mut w, b));
     // Team 1 greift an: begrenzter Nachschub, je Kopf seiner Seite.
-    assert_eq!((one.tickets, one.bot_tickets), (20, u16::MAX));
-    assert_eq!((two.tickets, two.bot_tickets), (u16::MAX, 20));
+    assert_eq!((one.tickets, one.bot_tickets), (30, u16::MAX));
+    assert_eq!((two.tickets, two.bot_tickets), (u16::MAX, 30));
     assert_eq!((one.progress[0], two.progress[0]), (0, 255));
     let foe = |s: &crate::client::Snapshot, id: u8| s.entities.iter().find(|e| e.id == id).unwrap().flags & 2 != 0;
     assert!(!foe(&one, a) && foe(&one, b) && foe(&two, a) && !foe(&two, b));
@@ -200,7 +286,7 @@ fn balance_of_full_rounds() {
                 let mode = match w.round.mode { Mode::Attack => "Team 1 greift an", Mode::Defend => "Team 2 greift an", Mode::Battle => "Gefecht" };
                 println!("{map:10} {mode:17} {seed}: {:?} nach {:4.0} s, Abschnitt {}/{}, Ziele {}:{}, Nachschub verbraucht {}/{}, Takt {} us, max {slowest} us, Figuren {peak}",
                     w.round.phase, ticks as f32 / TICK_RATE as f32, w.round.section, w.level.section_count(), w.round.count(TEAM_PLAYERS), w.round.count(TEAM_BOTS),
-                    w.round.used_tickets, w.round.used_bot_tickets, sum / ticks.max(1));
+                    w.round.used[0], w.round.used[1], sum / ticks.max(1));
             });
         }
     });

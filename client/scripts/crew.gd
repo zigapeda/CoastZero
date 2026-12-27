@@ -1,82 +1,99 @@
-extends VBoxContainer
-## Wer mitspielt: Bots je Spieler im Koop oder zwei feste Seiten, die Bots auffüllen.
+extends HBoxContainer
+## Wer mitspielt: Plätze für alle, Bots ja oder nein und das Verhältnis der Teams, an das sich nur die Bots halten.
 
-## bots_per_player im Koop, sonst 0; sides leer im Koop, sonst die Größen von Team 1 und Team 2.
-signal changed(bots_per_player: int, sides: Array)
+signal changed
 
-## Wie BOTS_PER_PLAYER im Server.
-const DEFAULT_BOTS := 3
-const MAX_BOTS_PER_PLAYER := 12
-## Wie MAX_SOLDIERS im Server.
-const MAX_SOLDIERS := 64
+## Wie `Config` und MIN_PLAYERS bis MAX_SOLDIERS im Server.
+const DEFAULT_PLAYERS := 32
+const MIN_PLAYERS := 2
+const MAX_PLAYERS := 64
 
-var _choice := OptionButton.new()
-var _row := HBoxContainer.new()
-var _boxes: Array[SpinBox] = []
-
-
-func _init(bots_per_player := DEFAULT_BOTS, saved_sides := "") -> void:
-	for n in range(1, MAX_BOTS_PER_PLAYER + 1):
-		_choice.add_item("%d %s je Spieler" % [n, "Bot" if n == 1 else "Bots"])
-	_choice.add_item("Feste Seiten")
-	_choice.tooltip_text = "Koop: Mit jedem Spieler kommen so viele Bots dazu (höchstens 48 insgesamt).\nFeste Seiten: Beide Seiten sind immer voll, Bots füllen sie auf. Menschen können auf beiden Seiten spielen."
-	_choice.clip_text = true
-	_choice.item_selected.connect(func(_index: int) -> void:
-		_row.visible = fixed()
-		_report())
-	add_child(_choice)
-	add_child(_row)
-	for team in 2:
-		var box := SpinBox.new()
-		box.min_value = 1
-		box.max_value = MAX_SOLDIERS - 1
-		box.value = MAX_SOLDIERS / 2
-		box.prefix = "Team %d:" % (team + 1)
-		box.tooltip_text = "Menschen und Bots zusammen, beide Seiten höchstens %d.\nTeam 1 beginnt auf der Startseite der Map, Team 2 gegenüber." % MAX_SOLDIERS
-		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		box.value_changed.connect(func(value: float) -> void:
-			# Was über die Obergrenze geht, fehlt der anderen Seite.
-			var other := _boxes[1 - team]
-			other.set_value_no_signal(minf(other.value, MAX_SOLDIERS - value))
-			_report())
-		_boxes.append(box)
-		_row.add_child(box)
-	var parts := saved_sides.split(":")
-	take(bots_per_player, [parts[0].to_int(), parts[1].to_int()] if parts.size() == 2 else [])
+var _players := SpinBox.new()
+var _bots := CheckBox.new()
+var _ratio := HSlider.new()
+var _split := Label.new()
+## Anteil von Team 1; bleibt beim Ändern der Plätze erhalten.
+var _share := 0.5
+var _dragging := false
 
 
-func fixed() -> bool:
-	return _choice.selected == MAX_BOTS_PER_PLAYER
+func _init(saved := {}) -> void:
+	_players.min_value = MIN_PLAYERS
+	_players.max_value = MAX_PLAYERS
+	_players.prefix = "Plätze:"
+	_players.custom_minimum_size.x = 124
+	_players.tooltip_text = "Menschen und Bots zusammen. Voll ist der Server erst, wenn so viele Menschen mitspielen."
+	_players.value_changed.connect(func(_value: float) -> void:
+		_fit()
+		changed.emit())
+	add_child(_players)
+	_bots.text = "Bots"
+	_bots.tooltip_text = "Bots füllen freie Plätze und machen Menschen Platz.\nIst kein Mensch auf dem Server, ruht das Gefecht."
+	_bots.toggled.connect(func(_on: bool) -> void:
+		_fit()
+		changed.emit())
+	add_child(_bots)
+	_ratio.tooltip_text = "Verhältnis von Team 1 zu Team 2. Daran halten sich nur die Bots, Menschen wählen ihr Team frei.\nGanz links spielt Team 1 ohne Bots: ihr gemeinsam gegen alle."
+	_ratio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ratio.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ratio.value_changed.connect(func(value: float) -> void:
+		_share = value / _players.value
+		_label()
+		changed.emit())
+	_ratio.drag_started.connect(func() -> void: _dragging = true)
+	_ratio.drag_ended.connect(func(_moved: bool) -> void: _dragging = false)
+	add_child(_ratio)
+	_split.custom_minimum_size.x = 64
+	_split.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(_split)
+	var players := clampi(saved.get("players", DEFAULT_PLAYERS), MIN_PLAYERS, MAX_PLAYERS)
+	var parts: PackedStringArray = str(saved.get("ratio", "")).split(":")
+	var one := players / 2
+	if parts.size() == 2 and parts[0].to_int() + parts[1].to_int() > 0:
+		one = roundi(float(players) * parts[0].to_int() / (parts[0].to_int() + parts[1].to_int()))
+	take(players, saved.get("bots", "on") != "off", one)
 
 
-func sides() -> Array:
-	return [int(_boxes[0].value), int(_boxes[1].value)] if fixed() else []
+func players() -> int:
+	return int(_players.value)
 
 
-## Für den Serverstart: entweder Bots je Spieler oder feste Seiten.
+func bots() -> bool:
+	return _bots.button_pressed
+
+
+## Plätze von Team 1.
+func team_one() -> int:
+	return int(_ratio.value)
+
+
+## Für den Serverstart.
 func settings() -> Dictionary:
-	return {"sides": "%d:%d" % sides()} if fixed() else {"bots_per_player": _choice.selected + 1}
+	return {"players": players(), "bots": "on" if bots() else "off", "ratio": "%d:%d" % [team_one(), players() - team_one()]}
 
 
 ## Übernimmt einen Stand, ohne ihn als Änderung zu melden.
-func take(bots_per_player: int, wanted: Array) -> void:
-	if wanted.size() == 2:
-		_choice.select(MAX_BOTS_PER_PLAYER)
-		var one := clampi(wanted[0], 1, MAX_SOLDIERS - 1)
-		_boxes[0].set_value_no_signal(one)
-		_boxes[1].set_value_no_signal(clampi(wanted[1], 1, MAX_SOLDIERS - one))
-	elif bots_per_player >= 1 and bots_per_player <= MAX_BOTS_PER_PLAYER:
-		_choice.select(bots_per_player - 1)
-	else:
-		_choice.select(-1)
-		_choice.text = "Feste Zahl Bots" if bots_per_player < 1 else "%d Bots je Spieler" % bots_per_player
-	_row.visible = fixed()
+func take(count: int, with_bots: bool, one: int) -> void:
+	_players.set_value_no_signal(count)
+	_bots.set_pressed_no_signal(with_bots)
+	_share = float(one) / count
+	_fit()
 
 
-## Wählt oder tippt gerade jemand?
+## Tippt oder zieht gerade jemand?
 func editing() -> bool:
-	return _choice.get_popup().visible or _boxes.any(func(box: SpinBox) -> bool: return box.get_line_edit().has_focus())
+	return _dragging or _players.get_line_edit().has_focus()
 
 
-func _report() -> void:
-	changed.emit(0 if fixed() else _choice.selected + 1, sides())
+func _fit() -> void:
+	_ratio.set_block_signals(true)
+	_ratio.max_value = _players.value
+	_ratio.value = roundf(_share * _players.value)
+	_ratio.set_block_signals(false)
+	_ratio.visible = bots()
+	_split.visible = bots()
+	_label()
+
+
+func _label() -> void:
+	_split.text = "%d : %d" % [team_one(), players() - team_one()]

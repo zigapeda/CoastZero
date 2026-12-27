@@ -42,10 +42,10 @@ func _run() -> void:
 	var address := "127.0.0.1:%d" % Browser.DEFAULT_PORT
 	while Time.get_ticks_msec() < deadline:
 		var listing: Dictionary = browser._found.get(address, {})
-		if menu._game.connected and listing.get("line", "").contains("Flusstal   Gefecht   1/8"):
+		if menu._game.connected and listing.get("line", "").contains("Flusstal   Gefecht   1/32   Bots 16:16"):
 			break
 		await create_timer(0.05).timeout
-	if not menu._game.connected or not browser._found.get(address, {}).get("line", "").contains("Flusstal   Gefecht   1/8"):
+	if not menu._game.connected or not browser._found.get(address, {}).get("line", "").contains("Flusstal   Gefecht   1/32   Bots 16:16"):
 		_fail("Host oder LAN-Eintrag fehlt")
 		return
 
@@ -56,7 +56,7 @@ func _run() -> void:
 	deadline = Time.get_ticks_msec() + 4000
 	var joined := false
 	while Time.get_ticks_msec() < deadline and not joined:
-		guest.send_hello(123, 0, 0, "Gast")
+		guest.send_hello(123, "Gast")
 		await create_timer(0.1).timeout
 		for msg: Dictionary in guest.receive():
 			if msg.kind == Net.WELCOME and msg.nonce == 123:

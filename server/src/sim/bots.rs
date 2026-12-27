@@ -238,21 +238,16 @@ impl World {
 
     /// So viele Bots soll eine Seite gerade haben.
     pub fn target_bots(&self, team: u8) -> usize {
-        if let Some(sides) = self.cfg.sides {
-            return sides[team as usize].saturating_sub(self.humans_in(team));
-        }
-        if team != TEAM_BOTS {
+        if !self.cfg.bots {
             return 0;
         }
-        match self.cfg.bots_per_player {
-            Some(ratio) => (ratio * self.humans().max(1)).min(self.cfg.bots),
-            None => self.cfg.bots,
-        }
+        // Drängen sich in einem Team mehr Menschen als vorgesehen, bleibt dem anderen nur, was insgesamt noch frei ist.
+        self.share(team).saturating_sub(self.humans_in(team)).min(self.cfg.players.saturating_sub(self.humans()))
     }
 
-    /// Wie schnell eine Seite nachrückt: Das Tempo wächst mit den Menschen, bei festen Seiten mit der Kopfzahl.
+    /// Wie schnell eine Seite nachrückt: Das Tempo wächst mit ihrer Größe.
     fn pace(&self, team: u8) -> f32 {
-        self.cfg.sides.map_or(self.humans(), |s| s[team as usize] / BOTS_PER_PLAYER).max(1) as f32
+        (self.share(team) / 3).max(1) as f32
     }
 
     fn new_bot(&self, team: u8, k: usize) -> Soldier {
@@ -412,7 +407,7 @@ impl World {
     }
 
     /// Bringt einen Bot zurück, höchstens einen pro Wartezeit und Ziel. Verteidiger kommen nur, solange
-    /// niemand in der Nähe des Spawns und im Koop auch keiner am Ziel ist. Angreifer kostet es Nachschub, wenn der begrenzt ist.
+    /// kein Gegner in der Nähe des Spawns ist. Angreifer kostet es Nachschub, wenn der begrenzt ist.
     fn try_respawn_bot(&mut self, i: usize) {
         let team = self.soldiers[i].team;
         let attack = self.round.attacks(team);
@@ -424,13 +419,9 @@ impl World {
             let pick = self.rng.next_u64() as usize;
             self.attack_spots(team, pick)
         } else {
-            let obj = &self.level.objectives[stage];
             let near = |x: f32, z: f32, r: f32| {
                 self.soldiers.iter().any(|s| s.team != team && s.alive && (s.pos.x - x).hypot(s.pos.z - z) < r)
             };
-            if self.cfg.sides.is_none() && near(obj.x, obj.z, 32.0) {
-                return;
-            }
             self.level.reinforcements(team).iter().copied().filter(|p| p.stage == stage && !near(p.x, p.z, 25.0)).collect()
         };
         if spots.is_empty() {

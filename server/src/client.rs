@@ -8,7 +8,7 @@ use crate::auth::{self, Challenge, Id, Proof};
 use crate::level::MAX_OBJECTIVES;
 use crate::math::V3;
 use crate::proto::*;
-use crate::sim::{Class, Cmd};
+use crate::sim::{Class, Cmd, SPAWN_ANY};
 
 #[derive(Clone, Debug, Default)]
 pub struct Entity {
@@ -52,6 +52,9 @@ pub struct Snapshot {
     pub level_hash: u32,
     /// Fenster und Bitmaske der umgefallenen Bäume
     pub trees: (u8, u64),
+    /// Eigene Nummer und eigenes Team (0 = Team 1)
+    pub player: u8,
+    pub team: u8,
     pub ack: u32,
     pub pos: V3,
     pub hp: u8,
@@ -94,6 +97,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     s.level_hash = r.u32()?;
     r.u8()?; // nächste Runde
     s.trees = (r.u8()?, r.u32()? as u64 | (r.u32()? as u64) << 32);
+    (s.player, s.team) = (r.u8()?, r.u8()?);
     s.ack = r.u32()?;
     s.pos = V3 { x: r.f32()?, y: r.f32()?, z: r.f32()? };
     s.hp = r.u8()?;
@@ -187,15 +191,31 @@ pub struct AdminState {
     pub result: u8,
     pub admin: bool,
     pub difficulty: u8,
-    /// Bots je Mensch, 0 = feste Zahl
-    pub bots_per_player: u8,
     pub bans: u8,
-    /// Größe von Team 1 und Team 2, 0 = Koop
-    pub sides: [u8; 2],
+    pub players: u8,
+    pub bots: bool,
+    /// Plätze von Team 1
+    pub team_one: u8,
+}
+
+/// Was der Server vor der Teamwahl schickt.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lobby {
+    pub level_hash: u32,
+    pub reversed: bool,
+    /// Menschen und Bots je Team
+    pub humans: [u8; 2],
+    pub bots: [u8; 2],
+}
+
+fn parse_lobby(r: &mut Reader) -> Option<Lobby> {
+    let (level_hash, reversed) = (r.u32()?, r.u8()? != 0);
+    let [one, two] = [(r.u8()?, r.u8()?), (r.u8()?, r.u8()?)];
+    Some(Lobby { level_hash, reversed, humans: [one.0, two.0], bots: [one.1, two.1] })
 }
 
 fn parse_admin(r: &mut Reader) -> Option<AdminState> {
-    Some(AdminState { ack: r.u32()?, result: r.u8()?, admin: r.u8()? != 0, difficulty: r.u8()?, bots_per_player: r.u8()?, bans: r.u8()?, sides: { r.bytes::<5>()?; [r.u8()?, r.u8()?] } })
+    Some(AdminState { ack: r.u32()?, result: r.u8()?, admin: r.u8()? != 0, difficulty: r.u8()?, bans: r.u8()?, players: r.u8()?, bots: r.u8()? != 0, team_one: r.u8()? })
 }
 
 pub struct Client {
@@ -205,9 +225,9 @@ pub struct Client {
     id: Id,
     admin_seal: Proof,
     pub session: u32,
+    /// Nummer der eigenen Figur; 0 bis zur Teamwahl
     pub player: u8,
-    /// 0 = Team 1, 1 = Team 2
-    pub team: u8,
+    pub lobby: Lobby,
     pub level_hash: u32,
     pub admin_available: bool,
     pub admin: AdminState,
@@ -230,11 +250,31 @@ impl Client {
 
     /// `base`: Grundschlüssel des Serverpassworts
     pub fn connect_with(server: SocketAddr, name: &str, class: Class, base: Option<&Proof>) -> io::Result<Client> {
-        Self::connect_to(server, name, class, 0, base)
+        let mut c = Self::connect_to(server, name, class, base)?;
+        c.choose(1)?;
+        Ok(c)
     }
 
-    /// `side`: gewünschte Seite, 0 = Team 1, 1 = Team 2
-    pub fn connect_to(server: SocketAddr, name: &str, class: Class, side: u8, base: Option<&Proof>) -> io::Result<Client> {
+    /// Wählt ein Team (1 oder 2), steigt am besten Platz ein und wartet auf die eigene Figur.
+    pub fn choose(&mut self, team: u8) -> io::Result<()> {
+        (self.cmd.team, self.cmd.spawn) = (team, SPAWN_ANY);
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(5) {
+            self.send();
+            std::thread::sleep(Duration::from_millis(33));
+            self.poll();
+            if self.last.alive {
+                return Ok(());
+            }
+            if let Some(reason) = self.rejected {
+                return Err(io::Error::other(format!("vom Server abgelehnt: {reason}")));
+            }
+        }
+        Err(io::Error::new(io::ErrorKind::TimedOut, "keine Figur vom Server"))
+    }
+
+    /// Tritt bei, ohne schon ein Team zu wählen.
+    pub fn connect_to(server: SocketAddr, name: &str, class: Class, base: Option<&Proof>) -> io::Result<Client> {
         let socket = UdpSocket::bind(if server.ip().is_loopback() { "127.0.0.1:0" } else { "0.0.0.0:0" })?;
         socket.connect(server)?;
         socket.set_read_timeout(Some(Duration::from_millis(200)))?;
@@ -244,7 +284,7 @@ impl Client {
         let mut proof = None;
         let id = auth::challenge();
         while started.elapsed() < Duration::from_secs(5) {
-            socket.send(&hello(nonce, class as u8, side, name, proof))?;
+            socket.send(&hello(nonce, name, proof))?;
             let Ok(n) = socket.recv(&mut buf) else { continue };
             let mut r = Reader::new(&buf[..n]);
             let Some((kind, _)) = r.header() else { continue };
@@ -259,8 +299,8 @@ impl Client {
                 continue;
             }
             if kind == WELCOME && r.u32() == Some(nonce) {
-                let (Some(session), Some(player), Some(level_hash)) = (r.u32(), r.u8(), r.u32()) else { continue };
-                let (_, _, Some(flags), Some(team), Some(challenge)) = (r.u8(), r.u8(), r.u8(), r.u8(), r.bytes()) else { continue };
+                let (Some(session), Some(level_hash)) = (r.u32(), r.u32()) else { continue };
+                let (_, _, Some(flags), Some(challenge)) = (r.u8(), r.u8(), r.u8(), r.bytes()) else { continue };
                 socket.set_nonblocking(true)?;
                 return Ok(Client {
                     socket,
@@ -269,8 +309,8 @@ impl Client {
                     id,
                     admin_seal: Proof::default(),
                     session,
-                    player,
-                    team,
+                    player: 0,
+                    lobby: Lobby::default(),
                     level_hash,
                     admin_available: flags & 1 != 0,
                     admin: AdminState::default(),
@@ -302,6 +342,7 @@ impl Client {
             let mut r = Reader::new(&buf[..n]);
             match r.header() {
                 Some((ADMIN_STATE, _)) => self.admin = parse_admin(&mut r).unwrap_or(self.admin),
+                Some((LOBBY, _)) => self.lobby = parse_lobby(&mut r).unwrap_or(self.lobby),
                 Some((REPORT_ACK, _)) => self.report = (r.u32().unwrap_or(0), r.u32().unwrap_or(0), r.u8().unwrap_or(0)),
                 Some((REJECT, _)) => self.rejected = buf[..n].get(8).copied(),
                 _ => {}
@@ -311,6 +352,7 @@ impl Client {
                     self.largest = self.largest.max(n);
                     self.snapshots += 1;
                     s.absorb(&self.last);
+                    self.player = s.player;
                     self.last = s;
                 }
             }

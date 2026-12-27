@@ -14,6 +14,7 @@ const BOARD_WIDTH := 520.0
 const CLASS_CARD := Vector2(276, 120)
 ## Breite des Streifens mit den Klassenkarten rechts neben den Karten.
 const CLASS_PANEL := 300.0
+const TEAM_CARD := Vector2(340, 184)
 
 var game: Game
 var menu_open := false
@@ -130,6 +131,9 @@ func _screen(c: Control, world: Vector3) -> Vector2:
 func paint(c: Control) -> void:
 	var size := c.size
 	var mid := size / 2.0
+	if game.team_screen():
+		_teams(c, size)
+		return
 	if not game.connected or game.latest.is_empty():
 		_text(c, mid, "Verbinde mit %s:%d …" % [game.host, game.port], 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		return
@@ -441,7 +445,7 @@ func _supply(c: Control, s: Dictionary) -> void:
 		var held := [0, 0, 0]
 		for i in game.level.objectives.size():
 			held[game.goal_owner(i) + 1] += 1
-		# Nur bei festen Seiten geht es dann noch weiter; Gegenstück: SWEEP_SECS im Server.
+		# Gegenstück: SWEEP_SECS im Server.
 		if held[2] == game.level.objectives.size():
 			_text(c, Vector2(16, 26), "Alle Ziele gehören euch – 30 s halten!", 20, Color(1.0, 0.92, 0.6))
 		elif held[0] == game.level.objectives.size():
@@ -625,6 +629,7 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 	_text(c, Vector2((size.x - CLASS_PANEL) / 2.0, size.y - 22), "%s · M schließt die Karte" % game.level.title(), 18, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 	_class_panel(c, size, game.picked_class)
 	_redeploy_button(c, size, s)
+	_team_button(c, size)
 
 
 ## Einstiegskarte: Verbündete, offene Ziele und wählbare Punkte.
@@ -651,6 +656,7 @@ func _deploy(c: Control, size: Vector2, s: Dictionary, me: Dictionary) -> void:
 		line = "Wiedereinstieg in %.0f s – %s" % [ceilf(me.respawn), "Einstiegspunkt wählen" if game.spawn_choice == 0 else "Punkt gewählt"]
 	_text(c, Vector2((size.x - CLASS_PANEL) / 2.0, size.y - 32), line, 26, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 	_class_panel(c, size, game.wanted_class)
+	_team_button(c, size)
 
 
 ## Streifen rechts neben beiden Karten.
@@ -698,6 +704,62 @@ func _redeploy_button(c: Control, size: Vector2, s: Dictionary) -> void:
 	if game.picked_class == game.me.cls:
 		note = "erst eine andere Klasse wählen"
 	_text(c, Vector2(rect.get_center().x, rect.end.y + 20), note, 14, Color(0.85, 0.85, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Knopf links unten auf beiden Karten.
+func team_button(size: Vector2) -> Rect2:
+	return Rect2(16, size.y - 124, 210, 44)
+
+
+func _team_button(c: Control, size: Vector2) -> void:
+	var rect := team_button(size)
+	var hover := rect.has_point(c.get_local_mouse_position())
+	c.draw_rect(rect, Color(0.2, 0.27, 0.34, 0.92) if hover else Color(0.1, 0.13, 0.16, 0.92))
+	c.draw_rect(rect, Color(1, 1, 1, 0.8 if hover else 0.3), false, 2.0)
+	_text(c, rect.get_center() + Vector2(0, 6), "T – Team wechseln", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func team_rect(size: Vector2, t: int) -> Rect2:
+	return Rect2(size / 2.0 + Vector2((t - 1) * TEAM_CARD.x + (t - 0.5) * 32.0, -TEAM_CARD.y / 2.0), TEAM_CARD)
+
+
+## Teamkarte unter dem Zeiger, sonst -1.
+func team_at(at: Vector2) -> int:
+	for t in 2:
+		if team_rect(_canvas.size, t).has_point(at):
+			return t
+	return -1
+
+
+## Teamwahl: nach dem Beitritt und später über die Karte. Die Farben sind die der Startseiten auf den Übersichtskarten.
+func _teams(c: Control, size: Vector2) -> void:
+	c.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
+	var top := size.y / 2.0 - TEAM_CARD.y / 2.0
+	_text(c, Vector2(size.x / 2.0, top - 64), "Team wählen", 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2(size.x / 2.0, top - 28), game.level.title(), 20, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	var hover := team_at(c.get_local_mouse_position())
+	var joined := not game.latest.is_empty()
+	for t in 2:
+		var rect := team_rect(size, t)
+		var info := game.team_info(t)
+		var open := game.can_join(t)
+		var tone := Color("2f7fd0") if t == 0 else Color("d08a2f")
+		var chosen := game.wanted_team == t + 1
+		c.draw_rect(rect, Color(0.2, 0.27, 0.34, 0.95) if t == hover and open else Color(0.1, 0.13, 0.16, 0.95))
+		c.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 8)), tone)
+		c.draw_rect(rect, Color(1.0, 0.85, 0.3) if chosen else Color(1, 1, 1, 0.8 if t == hover and open else 0.3), false, 2.0)
+		var mid := Vector2(rect.get_center().x, rect.position.y)
+		_text(c, mid + Vector2(0, 56), "Team %d" % (t + 1), 34, Color.WHITE if open else Color(0.6, 0.6, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, mid + Vector2(0, 92), info.task, 18, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, mid + Vector2(0, 128), "%d %s · %d %s" % [info.humans, "Mensch" if info.humans == 1 else "Menschen", info.bots, "Bot" if info.bots == 1 else "Bots"], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		var note := "Taste %d" % (t + 1)
+		if joined and t == game.team:
+			note = "dein Team"
+		elif not open:
+			note = "kein Nachschub mehr"
+		elif joined and game.alive():
+			note = "Wechsel kostet einen Wiedereinstieg"
+		_text(c, mid + Vector2(0, 164), note, 15, Color(0.75, 0.85, 0.9), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## Kennung des Einstiegspunkts unter dem Zeiger, sonst 0.

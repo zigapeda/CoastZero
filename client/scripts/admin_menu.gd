@@ -17,8 +17,7 @@ const DONE := {
 	Net.ADMIN_NEXT: "Weiter in der Mapreihenfolge.",
 	Net.ADMIN_RESTART: "Runde neu gestartet.",
 	Net.ADMIN_DIFFICULTY: "Schwierigkeit geändert.",
-	Net.ADMIN_BOTS: "Zahl der Bots geändert.",
-	Net.ADMIN_SIDES: "Größe der Seiten geändert.",
+	Net.ADMIN_CREW: "Plätze und Bots geändert.",
 	Net.ADMIN_RULES: "Gilt ab der nächsten Runde.",
 }
 
@@ -98,7 +97,7 @@ func _build_controls() -> void:
 	_controls.add_child(choice)
 	for title: String in LevelData.TITLES.values():
 		_map.add_item(title)
-	_start.tooltip_text = "Hier startet Team 1; im Koop sind das alle Menschen"
+	_start.tooltip_text = "Hier startet Team 1, gegenüber Team 2"
 	for option: OptionButton in [_map, _start]:
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.add_child(option)
@@ -110,18 +109,14 @@ func _build_controls() -> void:
 	round_row.add_child(_button(_restart, "Runde neu starten", func() -> void: game.admin_command(Net.ADMIN_RESTART)))
 	round_row.add_child(_button(_next, "Nächste der Reihenfolge", func() -> void: game.admin_command(Net.ADMIN_NEXT)))
 
-	_controls.add_child(_heading("Bots"))
-	var bots := HBoxContainer.new()
-	_controls.add_child(bots)
+	_controls.add_child(_heading("Plätze und Bots"))
+	_controls.add_child(_crew)
 	for level: String in HostMenu.DIFFICULTIES:
 		_difficulty.add_item(level)
 	_difficulty.item_selected.connect(func(index: int) -> void: game.admin_command(Net.ADMIN_DIFFICULTY, PackedByteArray([index])))
-	_crew.tooltip_text = "Überzählige Bots verschwinden erst, wenn sie gefallen sind.\nDer Wechsel zwischen Koop und festen Seiten beginnt die Runde neu."
-	_crew.changed.connect(func(_bots: int, _sides: Array) -> void: _crew_t = 0.6)
-	_difficulty.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	for option: Control in [_difficulty, _crew]:
-		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bots.add_child(option)
+	_crew.tooltip_text = "Überzählige Bots verschwinden erst, wenn sie gefallen sind."
+	_crew.changed.connect(func() -> void: _crew_t = 0.6)
+	_controls.add_child(_difficulty)
 
 	_controls.add_child(_heading("Regeln ab der nächsten Runde"))
 	_controls.add_child(_rules)
@@ -170,7 +165,7 @@ func _on_answer(action: int, result: int) -> void:
 			_status.text = "Bitte zuerst anmelden."
 		_:
 			_status.text = "Nicht möglich: Der Spieler ist weg oder teilt deine Adresse." if action in [Net.ADMIN_KICK, Net.ADMIN_BAN] \
-					else "Nicht möglich: Auf einer Seite spielen schon mehr Menschen." if action in [Net.ADMIN_BOTS, Net.ADMIN_SIDES] \
+					else "Nicht möglich: Es spielen schon mehr Menschen mit." if action == Net.ADMIN_CREW \
 					else "Der Server hat das abgelehnt."
 
 
@@ -191,11 +186,7 @@ func _process(delta: float) -> void:
 	if _crew_t > 0.0:
 		_crew_t -= delta
 		if _crew_t <= 0.0:
-			var sides := _crew.sides()
-			if sides.is_empty():
-				game.admin_command(Net.ADMIN_BOTS, PackedByteArray([_crew.settings().bots_per_player]))
-			else:
-				game.admin_command(Net.ADMIN_SIDES, PackedByteArray(sides))
+			game.admin_command(Net.ADMIN_CREW, PackedByteArray([_crew.players(), int(_crew.bots()), _crew.team_one()]))
 	if not visible:
 		return
 	var admin: bool = game.admin.get("admin", false)
@@ -213,13 +204,14 @@ func _process(delta: float) -> void:
 		if not _difficulty.get_popup().visible and _difficulty.selected != game.admin.difficulty:
 			_difficulty.select(game.admin.difficulty)
 		if _crew_t <= 0.0 and not _crew.editing():
-			_crew.take(game.admin.bots_per_player, [] if game.admin.sides[0] == 0 else game.admin.sides)
+			_crew.take(game.admin.players, game.admin.bots, game.admin.team_one)
+		_difficulty.disabled = not _crew.bots()
 
 
 func _list_players() -> void:
 	var names := {}
 	for id: int in game.roster:
-		names[id] = game.roster[id].name + ("" if game.rivals().is_empty() else " · Team %d" % (game.roster[id].team + 1))
+		names[id] = "%s · Team %d" % [game.roster[id].name, game.roster[id].team + 1]
 	if names == _listed:
 		return
 	_listed = names

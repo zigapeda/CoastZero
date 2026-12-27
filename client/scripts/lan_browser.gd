@@ -109,11 +109,10 @@ func _process(_delta: float) -> void:
 		_next_query = now + QUERY_INTERVAL_MS
 
 
-## Menschen und Plätze; bei festen Seiten je Team.
+## Menschen und Plätze, dazu das Verhältnis der Bots.
 static func places(info: Dictionary) -> String:
-	if info.sides[1][1] == 0:
-		return "%d/%d" % [info.players, info.capacity]
-	return "Team 1: %d/%d, Team 2: %d/%d" % (info.sides[0] + info.sides[1])
+	var out := "%d/%d" % [info.players, info.capacity]
+	return out + ("   Bots %d:%d" % [info.team_one, info.capacity - info.team_one] if info.bots else "   ohne Bots")
 
 
 func _render() -> void:

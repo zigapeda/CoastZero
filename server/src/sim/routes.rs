@@ -279,7 +279,7 @@ mod tests {
 
     fn world(map: &str, bots: usize) -> World {
         let map = crate::level::MAPS.iter().position(|m| m.id == map).unwrap();
-        World::new(Config { bots, rotation: vec![Stop { map, back: false, both: false }], ..Config::default() })
+        World::new(Config { players: bots, team_one: 0, rotation: vec![Stop { map, back: false, both: false }], ..Config::default() })
     }
 
     /// Ein Wandstück, hinter dem es ohne Loch weit herum geht: (Mitte, nahe Seite, ferne Seite).
@@ -420,7 +420,7 @@ mod tests {
         let mut w = world("flusstal", 48);
         w.add_human("A", Class::Rifle).unwrap();
         for t in 0..TICK_RATE * 240 {
-            if t % (TICK_RATE * 40) == 0 {
+            if t % (TICK_RATE * 120) == 0 {
                 // Die Menschen halten wieder alles, die Bots müssen von vorn angreifen.
                 for k in 0..w.round.stages {
                     (w.round.owner[k], w.round.progress[k]) = (TEAM_PLAYERS, 1.0);

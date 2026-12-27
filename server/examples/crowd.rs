@@ -239,10 +239,9 @@ fn main() {
             let (mut pulk, mut pulk_max, mut jam, mut taken) = (0, 0, 0, 0);
             for seed in 0..SEEDS {
                 let mut w = World::new(Config {
-                    bots,
-                    max_players: humans,
-                    tickets: 5000,
-                    bot_tickets: 500,
+                    players: humans + bots,
+                    team_one: humans,
+                    supply: 500,
                     seed: 1944 + seed,
                     rotation: vec![Stop { map, back: false, both: false }],
                     ..Config::default()

@@ -11,7 +11,7 @@ use coastzero_server::level::{Level, MAPS};
 use coastzero_server::rotation::{self, Stop};
 use coastzero_server::proto::MAX_PASSWORD;
 use coastzero_server::server::{Access, NetSim, Server};
-use coastzero_server::sim::{Config, BOTS_PER_PLAYER, MAX_BOTS, MAX_DIFFICULTY, MAX_HUMANS, MAX_SOLDIERS};
+use coastzero_server::sim::{Config, MAX_DIFFICULTY, MAX_SOLDIERS, MIN_PLAYERS};
 
 const HELP: &str = "Coast Zero – LAN-Server
 
@@ -19,22 +19,19 @@ const HELP: &str = "Coast Zero – LAN-Server
                      silo, stadt, insel, hafen, oelfeld, polar, staudamm, dschungel
                      (ohne Angabe fragt der Server im Terminal nach, sonst coast).
                      Zusätze je Map, mit Doppelpunkt angehängt:
-                       front | back  Startseite der Menschen (Standard front)
+                       front | back  Startseite von Team 1 (Standard front)
                        both | once   danach auch die andere Seite (Standard) oder nicht
-                     Küste, Insel, Hafen, Staudamm und Silo: front greift an, back verteidigt.
+                     Küste, Insel, Hafen, Staudamm und Silo: front: Team 1 greift an, back: es verteidigt.
                      Alle anderen sind Gefechte, dort beginnen beide Seiten ohne Ziele.
                      Beispiel: --map coast:back,flusstal:once,flugplatz:back:once
   --port N           UDP-Port (Standard 47800)
   --bind IP          Lausch-Adresse (Standard 0.0.0.0)
-  --bots-per-player N  Bots je Mensch, 1..48 (Standard 3). Die Zahl wächst
-                     und sinkt mit den Spielern, höchstens 48 insgesamt
-  --bots N           stattdessen eine feste Zahl 0..48, egal wie viele mitspielen
-  --max-players N    1..16 (Standard 8)
-  --sides A:B        feste Größe von Team 1 und Team 2 statt Koop, zusammen höchstens
-                     64, etwa 16:48 oder 32:32. Menschen dürfen auf beide Seiten, Bots
-                     füllen auf und machen Platz. Team 1 startet auf der Startseite der
-                     Map. Die drei Werte darüber zählen dann nicht, und der Nachschub
-                     der Angreifer ist --bot-tickets je Kopf ihrer Seite
+  --players N        Plätze für Menschen und Bots zusammen, 2..64 (Standard 32)
+  --bots on|off      Bots füllen freie Plätze und machen Menschen Platz (Standard on).
+                     Ohne Menschen auf dem Server ruht das Gefecht
+  --ratio A:B        Verhältnis von Team 1 zu Team 2 (Standard 1:1), etwa 1:3 oder 0:1.
+                     Daran halten sich nur die Bots, Menschen wählen ihr Team frei.
+                     Team 1 startet auf der Startseite der Map
   --password TEXT    Passwort zum Beitreten (Standard: keins)
   --admin-password TEXT  Passwort für die Verwaltung im Spiel (Esc → Serververwaltung):
                      Spieler hinauswerfen, Map wechseln, Bots einstellen.
@@ -45,13 +42,12 @@ const HELP: &str = "Coast Zero – LAN-Server
   --difficulty N     0 = Dummys (stehen, kein Schaden), 1 = Übung (volle KI, kein Schaden),
                      2 = einfach, 3 = normal, 4 = schwer, 5 = extrem
                      (Standard 3)
-  --tickets N        gemeinsamer Nachschub beim Angreifen; +10 je weiterer Person,
-                     mehr mit jedem eroberten Abschnitt (Standard 30)
-  --bot-tickets N    Nachschub angreifender Bots, je Bot (Standard 5)
-  --time-attack M    Minuten zum Angreifen, 1..240; +40 % je Abschnitt (Standard 10)
-  --time-defend M    Minuten, die ihr standhalten müsst, 1..240; +40 % je Abschnitt (Standard 8)
+  --supply N         Nachschub der Angreifer je Kopf ihres Teams, mindestens für 6;
+                     mehr mit jedem eroberten Abschnitt (Standard 5)
+  --time-attack M    Minuten, wenn Team 1 angreift, 1..240; +40 % je Abschnitt (Standard 10)
+  --time-defend M    Minuten, wenn Team 1 verteidigt, 1..240; +40 % je Abschnitt (Standard 8)
   --time-battle M    Minuten je Gefecht, 1..240 (Standard 15)
-  --capture-secs S   Einnahmedauer für eine Person (Standard 12)
+  --capture-secs S   Einnahmedauer für eine Person (Standard 24)
   --bug-reports ORDNER  hierhin kommen Fehlerberichte der Spieler (F12 im Spiel) als ZIP,
                      höchstens 100, je 30 Tage lang (Standard bugreports, leerer Wert = keine)
   --stats S          alle S Sekunden Messwerte ausgeben (Standard 10, 0 = aus)
@@ -90,7 +86,7 @@ fn ask_rotation() -> Vec<Stop> {
         let id = ask(if stops.is_empty() { "Welche Map?" } else { "Noch eine Map danach?" }, &maps);
         let Some(map) = MAPS.iter().position(|m| m.id == id) else { return stops };
         let sides = MAPS[map].sides;
-        let back = ask("Wo starten die Menschen?", &[("front", sides[0]), ("back", sides[1])]) == "back";
+        let back = ask("Wo startet Team 1?", &[("front", sides[0]), ("back", sides[1])]) == "back";
         let both = ask("Danach auch die andere Seite spielen?", &[("both", "Ja"), ("once", "Nein")]) == "both";
         if stops.is_empty() {
             maps.insert(0, ("fertig", "Nein, fertig"));
@@ -120,12 +116,13 @@ fn main() {
         }
         return;
     }
-    let mut cfg = Config { bots_per_player: Some(BOTS_PER_PLAYER), bots: MAX_BOTS, ..Config::default() };
+    let mut cfg = Config::default();
     let mut netsim = NetSim::default();
     let secret = |name: &str| std::env::var(name).unwrap_or_default();
     let (mut password, mut admin_password) = (secret("COASTZERO_PASSWORD"), secret("COASTZERO_ADMIN_PASSWORD"));
     let (mut bind, mut port, mut stats) = ("0.0.0.0".to_string(), 47800u16, 10u64);
     let (mut map, mut vectors) = (None, false);
+    let mut ratio = [1usize, 1];
     let mut hosted_ready = None;
     let mut reports = "bugreports".to_string();
     let mut args = std::env::args().skip(1);
@@ -155,17 +152,22 @@ fn main() {
             "--hosted-ready" => hosted_ready = Some(value),
             "--port" => port = num(&a, &value),
             "--bind" => bind = value,
-            "--bots" if value == "auto" => (cfg.bots_per_player, cfg.bots) = (Some(BOTS_PER_PLAYER), MAX_BOTS),
-            "--bots" => (cfg.bots_per_player, cfg.bots) = (None, num::<usize>(&a, &value).min(MAX_BOTS)),
-            "--bots-per-player" => (cfg.bots_per_player, cfg.bots) = (Some(num::<usize>(&a, &value).clamp(1, MAX_BOTS)), MAX_BOTS),
-            "--sides" => match value.split_once([':', '/', 'x']).map(|(one, two)| (one.trim().parse::<usize>(), two.trim().parse::<usize>())) {
-                Some((Ok(one), Ok(two))) if one > 0 && two > 0 && one + two <= MAX_SOLDIERS => cfg.sides = Some([one, two]),
+            "--players" => cfg.players = num::<usize>(&a, &value).clamp(MIN_PLAYERS, MAX_SOLDIERS),
+            "--bots" => cfg.bots = match value.as_str() {
+                "on" => true,
+                "off" => false,
                 _ => {
-                    eprintln!("{a}: zwei Zahlen ab 1 wie 32:32, zusammen höchstens {MAX_SOLDIERS}");
+                    eprintln!("{a}: on oder off; die Zahl folgt aus --players und --ratio");
                     exit(2);
                 }
             },
-            "--max-players" => cfg.max_players = num::<usize>(&a, &value).clamp(1, MAX_HUMANS),
+            "--ratio" => match value.split_once(':').map(|(one, two)| (one.trim().parse::<u16>(), two.trim().parse::<u16>())) {
+                Some((Ok(one), Ok(two))) if one > 0 || two > 0 => ratio = [one as usize, two as usize],
+                _ => {
+                    eprintln!("{a}: zwei Zahlen wie 1:1, 8:24 oder 0:1");
+                    exit(2);
+                }
+            },
             // Eine leere Shellvariable soll den Server nicht unbemerkt öffnen.
             "--password" | "--admin-password" if value.is_empty() => {
                 eprintln!("{a}: Passwort fehlt");
@@ -174,8 +176,7 @@ fn main() {
             "--password" => password = value,
             "--admin-password" => admin_password = value,
             "--difficulty" => cfg.difficulty = num::<u8>(&a, &value).min(MAX_DIFFICULTY),
-            "--tickets" => cfg.tickets = num::<u32>(&a, &value).min(10_000),
-            "--bot-tickets" => cfg.bot_tickets = num::<u32>(&a, &value).min(1000),
+            "--supply" => cfg.supply = num::<u32>(&a, &value).min(1000),
             "--time-attack" | "--time-defend" | "--time-battle" => {
                 let mode = ["--time-attack", "--time-defend", "--time-battle"].iter().position(|f| *f == a).unwrap();
                 cfg.time_s[mode] = num::<u32>(&a, &value).clamp(1, 240) * 60;
@@ -191,6 +192,7 @@ fn main() {
             }
         }
     }
+    cfg.team_one = (cfg.players * ratio[0] * 2 + ratio[0] + ratio[1]) / (2 * (ratio[0] + ratio[1]));
     if vectors {
         print!("{}", Level::load(map.map_or(0, |stops| stops[0].map), false).movement_vectors());
         return;
@@ -212,11 +214,9 @@ fn main() {
     } else {
         format!("{bind}:{port}")
     };
-    let bots = cfg.bots_per_player.map_or(cfg.bots.to_string(), |n| format!("{n} je Spieler"));
-    let players = cfg.sides.map_or(format!("Bots {bots} · max. Spieler {}", cfg.max_players), |[one, two]| format!("Team 1 mit {one} gegen Team 2 mit {two}, Bots füllen auf"));
     let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}", l.id(), l.side())).collect();
     let yes = |text: &str| if text.is_empty() { "nein" } else { "ja" };
-    let summary = format!("Maps {} · {players} · Schwierigkeit {} · Nachschub {} und {} je Bot · Zeit {} min · Passwort {} · Verwaltung im Client {}", rounds.join(" → "), cfg.difficulty, cfg.tickets, cfg.bot_tickets, cfg.time_s.map(|s| (s / 60).to_string()).join("/"), yes(&password), yes(&admin_password));
+    let summary = format!("Maps {} · {} · Schwierigkeit {} · Nachschub {} je Kopf · Zeit {} min · Passwort {} · Verwaltung im Client {}", rounds.join(" → "), cfg.crew_text(), cfg.difficulty, cfg.supply, cfg.time_s.map(|s| (s / 60).to_string()).join("/"), yes(&password), yes(&admin_password));
     let mut server = match Server::bind(&addr, cfg, netsim) {
         Ok(s) => s,
         Err(e) => {

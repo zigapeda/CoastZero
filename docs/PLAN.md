@@ -1,7 +1,7 @@
 # Coast Zero – Architekturentwurf (Stand VOR Review 1; Abweichungen siehe REPORT.md)
 
 ## Ziel
-LAN-Koop-FPS-Prototyp: alle Menschen in einem Team gegen Server-Bots. Godot-4.8-Client
+LAN-FPS-Prototyp: zwei Teams aus Menschen und Server-Bots. Godot-4.8-Client
 (GDScript, Compatibility-Renderer, macOS + Windows), headless Rust-Server (autoritativ) auf
 einem Mac (M-Serie, 12 Kerne, 16 GB). Eigene Blockmodelle, eigenes Küsten-Level, fiktives Szenario.
 Kein Account, keine Cloud, Beitritt per LAN-IP.
@@ -48,7 +48,7 @@ Kein Account, keine Cloud, Beitritt per LAN-IP.
 - Navigation: A* auf 2-m-Gitter, Pfade gecacht, höchstens wenige A*-Läufe pro Tick.
   Wahrnehmung gestaffelt mit ca. 5 Hz.
 - Verständlichkeit: sichtbares „!“ bei Alarm, Tracer, Richtungsanzeige bei Treffern.
-- `--bots 0..48`, `--difficulty 0..5`: 0 Dummys (stehen, kein Schaden, für Tests), 1 Übung
+- `--players 2..64`, `--bots on|off`, `--ratio A:B`, `--difficulty 0..5`: 0 Dummys (stehen, kein Schaden, für Tests), 1 Übung
   (volle KI samt Gegenangriffen, kein Schaden), 2 einfach, 3 normal, 4 schwer, 5 extrem.
 
 ## Runde

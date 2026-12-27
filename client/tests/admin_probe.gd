@@ -31,6 +31,17 @@ func _until(done: Callable, secs := 5.0) -> bool:
 	return true
 
 
+func _click(at: Vector2) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		event.position = at
+		event.global_position = at
+		root.push_input(event)
+	await process_frame
+
+
 func _shot(name: String) -> void:
 	if not _shots.is_empty():
 		await create_timer(0.3).timeout
@@ -45,7 +56,7 @@ func _join(nonce: int, password: String) -> Dictionary:
 	while seal != null and seal.key().is_empty():
 		await create_timer(0.05).timeout
 	for i in 30:
-		_guest.send_hello(nonce, 0, 0, "Gast", seal, challenge)
+		_guest.send_hello(nonce, "Gast", seal, challenge)
 		await create_timer(0.1).timeout
 		for msg: Dictionary in _guest.receive():
 			if msg.get("nonce") != nonce:
@@ -55,6 +66,14 @@ func _join(nonce: int, password: String) -> Dictionary:
 			elif msg.kind in [Net.WELCOME, Net.REJECT, Net.CHALLENGE]:
 				return msg
 	return {}
+
+
+## Befehl des Gastes, der nur Team 2 wählt.
+func _choice() -> Dictionary:
+	var cmd := {"seq": Time.get_ticks_msec(), "stance": 0, "buttons": 0, "yaw": 0.0, "pitch": 0.0, "view_tick": 0.0, "cls": 0, "slot": 0, "spawn": 0, "team": 2}
+	for key: String in Net.COUNTERS:
+		cmd[key] = cmd.get(key, 0)
+	return cmd
 
 
 func _run() -> void:
@@ -69,13 +88,36 @@ func _run() -> void:
 	_menu = load("res://menu.tscn").instantiate()
 	root.add_child(_menu)
 	await _shot("menue")
-	await _menu._start_host("coast:once,flusstal:once", {"bots_per_player": 3, "difficulty": 0, "tickets": 44, "attack": 12}, "geheim")
+	await _menu._start_host("coast:once,flusstal:once", {"players": 8, "ratio": "0:8", "difficulty": 0, "supply": 44, "attack": 12}, "geheim")
 	var game: Game = _menu._game
 	if not _check(game != null, "Host gestartet"):
 		quit(1)
 		return
-	_check(await _until(func() -> bool: return game.admin.get("admin", false) and not game.latest.is_empty()), "Host ist sofort Admin")
+	_check(await _until(func() -> bool: return game.admin.get("admin", false) and not game.lobby.is_empty()), "Host ist sofort Admin")
 	var hud := game.hud
+	_check(game.team_screen() and game.latest.is_empty() and game.team_info(1).bots == 8 and game.team_info(0).bots == 0, "erst die Teamwahl, mit den Bots beider Teams")
+	await _shot("team")
+	await _click(hud.team_rect(hud._canvas.size, 0).get_center())
+	_check(await _until(func() -> bool: return not game.latest.is_empty() and game.deploying()) and game.team == 0 and not game.alive(), "Team 1 gewählt, jetzt Klasse und Einstiegspunkt")
+	await _shot("einstieg")
+	await _click(hud.class_rect(hud._canvas.size, 2).get_center())
+	game.choose_spawn(game.spawn_points()[-1].id)
+	_check(await _until(func() -> bool: return game.alive()) and game.me.cls == 2, "als Sanitäter im Einsatz")
+	game.toggle_overview()
+	await _until(func() -> bool: return game._map_open)
+	await _shot("karte")
+	await _click(hud.team_button(hud._canvas.size).get_center())
+	_check(game.team_screen(), "Teamwechsel über die Karte")
+	await _shot("teamwechsel")
+	var supply: int = game.latest.tickets
+	await _click(hud.team_rect(hud._canvas.size, 1).get_center())
+	_check(await _until(func() -> bool: return game.team == 1) and game.deploying() and game.level.team == 1, "in Team 2, wieder auf der Einstiegskarte")
+	_check(game.latest.bot_tickets <= supply, "Wechsel kostet das alte Team höchstens Nachschub")
+	game.open_teams()
+	game.choose_team(0)
+	_check(await _until(func() -> bool: return game.team == 0), "zurück in Team 1")
+	game.choose_spawn(game.spawn_points()[-1].id)
+	await _until(func() -> bool: return game.alive(), 15.0)
 	hud.toggle_menu()
 	_check(hud._admin_button.visible, "Verwaltung im Menü")
 	await _shot("esc")
@@ -88,7 +130,14 @@ func _run() -> void:
 	var welcome := await _join(3, "geheim")
 	if _check(welcome.get("kind") == Net.WELCOME, "mit Passwort beigetreten"):
 		_check(not welcome.admin_available, "Gast im gehosteten Spiel ohne Verwaltung")
-		var path := "Player%d" % welcome.player
+		var guest_id := [0]
+		await _until(func() -> bool:
+			_guest.send_input(welcome.session, [_choice()])
+			for m: Dictionary in _guest.receive():
+				if m.kind == Net.SNAPSHOT:
+					guest_id[0] = m.id
+			return guest_id[0] != 0)
+		var path := "Player%d" % guest_id[0]
 		_check(await _until(func() -> bool: return panel._players.has_node(path)), "Gast steht in der Liste")
 		await _shot("verwaltung")
 		(panel._players.get_node(path + "/Kick") as Button).pressed.emit()
@@ -104,23 +153,21 @@ func _run() -> void:
 	panel._change.pressed.emit()
 	_check(await _until(func() -> bool: return game.level.id == "silo" and game.level.reversed), "Map gewechselt")
 	panel._difficulty.item_selected.emit(2)
-	panel._crew._choice.select(4)
-	panel._crew._choice.item_selected.emit(4)
-	_check(await _until(func() -> bool: return game.admin.difficulty == 2 and game.admin.bots_per_player == 5), "Bots eingestellt")
+	panel._crew._players.value = 10
+	_check(await _until(func() -> bool: return game.admin.difficulty == 2 and game.admin.players == 10 and game.admin.team_one == 0), "Bots eingestellt")
 	_check(game.latest.tickets == Net.UNLIMITED and game.latest.bot_tickets < Net.UNLIMITED, "als Verteidiger unbegrenzter Nachschub")
-	_check(panel._rules.values() == {"tickets": 44, "bot_tickets": 5, "attack": 12, "defend": 8, "battle": 15}, "Regeln vom Hoststart")
+	_check(panel._rules.values() == {"supply": 44, "attack": 12, "defend": 8, "battle": 15}, "Regeln vom Hoststart")
 	panel._rules._boxes.battle.value = 7
-	_check(await _until(func() -> bool: return game.admin.rules == [44, 5, 12, 8, 7]), "Regeln geändert")
-	panel._crew._choice.select(12)
-	panel._crew._choice.item_selected.emit(12)
-	panel._crew._boxes[0].value = 40
-	_check(panel._crew.sides() == [40, 24], "zusammen höchstens 64")
-	_check(await _until(func() -> bool: return game.admin.sides == [40, 24] and game.latest.entities.size() == 64), "feste Seiten: 64 Figuren")
+	_check(await _until(func() -> bool: return game.admin.rules == [44, 12, 8, 7]), "Regeln geändert")
+	panel._crew._players.value = 64
+	panel._crew._ratio.value = 40
+	_check(await _until(func() -> bool: return game.admin.players == 64 and game.admin.team_one == 40 and game.latest.entities.size() == 64), "40 : 24 mit 64 Figuren")
 	_check(game.latest.entities.values().filter(func(e: Dictionary) -> bool: return e.foe).size() == 24, "24 Gegner")
 	await _shot("seiten")
-	panel._crew._choice.select(4)
-	panel._crew._choice.item_selected.emit(4)
-	_check(await _until(func() -> bool: return game.admin.sides == [0, 0] and game.latest.entities.values().all(func(e: Dictionary) -> bool: return e.foe == e.bot)), "zurück zum Koop")
+	panel._crew._bots.button_pressed = false
+	_check(await _until(func() -> bool: return not game.admin.bots and not panel._crew._ratio.visible), "Bots aus")
+	panel._crew._bots.button_pressed = true
+	_check(await _until(func() -> bool: return game.admin.bots), "Bots wieder an")
 	panel._next.pressed.emit()
 	_check(await _until(func() -> bool: return game.level.id == "flusstal" and game.latest.time_left in [419, 420]), "nächste Map der Reihenfolge, mit neuer Zeit")
 	var before: int = game.latest.round

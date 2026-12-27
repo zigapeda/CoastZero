@@ -83,7 +83,7 @@ func _ready() -> void:
 		"heal_rifle":
 			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 7.0, 34.0], ["walk", 8.0, 55.0], ["be_healed"]]
 		"revive_medic":
-			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["revive"], ["idle", 2.0]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 78.0], ["revive"], ["idle", 2.0]]
 		"revive_down":
 			_steps = [["join", 2], ["board", 0], ["land"], ["fall", 7.0, 26.0], ["be_revived"], ["idle", 1.0]]
 		"defeat":
@@ -777,6 +777,9 @@ func _run_step(step: Array) -> bool:
 			if p.alive or not me.alive:
 				return false
 			_data.went = true
+			# Der Weg führt durchs Feuer des Panzers.
+			if me.hp < 60 and me.ability <= 0.0:
+				_game.press("ability")
 			var bot := _nearest_bot(40.0)
 			if bot >= 0:
 				_game.select_slot(0)

@@ -1,6 +1,6 @@
 # Coast Zero
 
-Coast Zero ist ein LAN-Koop-Egoshooter im Prototypstadium. Erkämpft euch als Team die Ziele auf elf Karten, vom Flugzeugträger vor der Küste bis zum Tempel im Dschungel. Bots verteidigen die Stellungen und versuchen, verlorene Ziele zurückzuerobern. Im selbst gehosteten Spiel ist Platz für 8 Personen, auf einem Dedicated Server für bis zu 16. Ihr könnt auch allein gegen Bots spielen oder mit [festen Seiten](#koop-und-feste-seiten) in zwei Teams gegeneinander.
+Coast Zero ist ein LAN-Egoshooter im Prototypstadium. Erkämpft euch als Team die Ziele auf elf Karten, vom Flugzeugträger vor der Küste bis zum Tempel im Dschungel. Auf einem Server ist Platz für bis zu 64, und Bots füllen auf, was frei ist. Ihr könnt [gemeinsam gegen Bots oder in zwei Teams](#teams-und-bots) gegeneinander spielen, auch allein.
 
 ![Jäger im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)
 
@@ -11,9 +11,9 @@ Coast Zero ist ein LAN-Koop-Egoshooter im Prototypstadium. Erkämpft euch als Te
 Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Archiv für macOS, Windows x64 oder Linux x64 herunter. Entpacke es vollständig und starte das Spiel. Alle verwenden dieselbe Version.
 
 - **Hosten.** Wähle im Hauptmenü Karten, Startseite, Schwierigkeit, Nachschub und Zeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt. Fragt die Windows-Firewall nach `coastzero-server.exe`, wähle **Zugriff zulassen**. Wenn du bereits `cz-server.exe` freigegeben hast, kann die Abfrage beim Namenswechsel erneut erscheinen. Die Freigabe für den neuen Pfad gilt auch nach Updates.
-- **Passwort und Verwaltung.** Das Serverpasswort beim Hosten ist freiwillig. Damit kommt nur herein, wer es kennt. Wer selbst hostet, ist immer und als Einziger Admin. Als Admin hast du im Spiel unter **Esc → Serververwaltung** Knöpfe zum Hinauswerfen und Sperren von Spielern, für Mapwechsel und Rundenneustart sowie für Zahl und Schwierigkeit der Bots und die Größe der Seiten; Nachschub und Zeit gelten ab der nächsten Runde. Bei einem Dedicated Server meldest du dich dort mit dessen Adminpasswort an. Hat er keins, fehlt die Verwaltung. Mit **Auf diesem Gerät merken** musst du ein Passwort je Server-IP nur einmal eingeben. Gespeichert wird nicht das Passwort, sondern ein daraus berechnetes Siegel nur für diesen Server; **Gemerkte Passwörter löschen** im Startmenü entfernt alle.
-- **Seite.** Hat der Server feste Seiten, wählst du im Hauptmenü zwischen Team 1 und Team 2. Ist dort kein Platz, spielst du auf der anderen Seite. Im Koop sind alle Menschen in Team 1.
+- **Passwort und Verwaltung.** Das Serverpasswort beim Hosten ist freiwillig. Damit kommt nur herein, wer es kennt. Wer selbst hostet, ist immer und als Einziger Admin. Als Admin hast du im Spiel unter **Esc → Serververwaltung** Knöpfe zum Hinauswerfen und Sperren von Spielern, für Mapwechsel und Rundenneustart sowie für Plätze, Verhältnis und Schwierigkeit der Bots; Nachschub und Zeit gelten ab der nächsten Runde. Bei einem Dedicated Server meldest du dich dort mit dessen Adminpasswort an. Hat er keins, fehlt die Verwaltung. Mit **Auf diesem Gerät merken** musst du ein Passwort je Server-IP nur einmal eingeben. Gespeichert wird nicht das Passwort, sondern ein daraus berechnetes Siegel nur für diesen Server; **Gemerkte Passwörter löschen** im Startmenü entfernt alle.
 - **Beitreten.** Wähle den Server in der LAN-Liste oder gib unter **Direkt beitreten** seine IP-Adresse oder seinen Hostnamen ein, zum Beispiel `192.168.1.20:47800`.
+- **Einsteigen.** Nach dem Beitritt wählst du dein Team, dann auf der Karte Klasse und Einstiegspunkt. Die zuletzt gespielte Klasse ist vorausgewählt. Beides kannst du später über die Karte (**M**) ändern, das Team mit **T**; wer schon im Einsatz ist, steigt dafür gegen einen Nachschub neu ein.
 - **Updates.** Im Hauptmenü sucht **Update suchen** auf GitHub nach einer neuen Version, lädt sie herunter und bereitet sie vor. Stellst du **Updates** auf **Beim Start automatisch suchen**, geschieht das bei jedem Start; ab Werk ist das aus. Bei der Suche erfährt GitHub deine IP-Adresse.
 - **Datenschutz.** Im Hauptmenü zeigt **Datenschutz**, was das Spiel speichert und wohin es etwas sendet.
 
@@ -38,15 +38,19 @@ Jede Map lässt sich von beiden Seiten spielen. Auf den Karten ist die erste Sta
 - **Verteidiger** haben unbegrenzt Nachschub, egal ob Menschen oder Bots. Sie gewinnen, wenn die Zeit um ist oder der letzte Angreifer ohne Nachschub fällt.
 - Steht bei Zeitablauf noch ein Angreifer in einem offenen Ziel, gibt es Verlängerung, bis es genommen oder geräumt ist.
 
-**Gefecht** (Flusstal, Flugplatz, Stadt, Ölfeld, Polarstation, Dschungel): Beide Seiten starten gleichzeitig an ihrer Basis, alle Ziele sind neutral und offen. Wer alle hält, gewinnt sofort, bei festen Seiten nach 30 Sekunden. Sonst gewinnt nach Ablauf der Zeit, wer mehr Ziele hält, bei Gleichstand wer länger vorn lag. Nachschub ist unbegrenzt.
+**Gefecht** (Flusstal, Flugplatz, Stadt, Ölfeld, Polarstation, Dschungel): Beide Seiten starten gleichzeitig an ihrer Basis, alle Ziele sind neutral und offen. Wer alle 30 Sekunden lang hält, gewinnt sofort. Sonst gewinnt nach Ablauf der Zeit, wer mehr Ziele hält, bei Gleichstand wer länger vorn lag. Nachschub ist unbegrenzt.
 
-### Koop und feste Seiten
+### Teams und Bots
 
-**Koop** ist der Standard: Alle Menschen spielen zusammen gegen Bots, und mit jeder Person kommen Bots dazu, höchstens 48.
+Ein Server hat drei Einstellungen dafür:
 
-**Feste Seiten** geben jedem Team eine Größe, zum Beispiel 32 gegen 32, 16 gegen 48 oder 8 gegen 8, zusammen höchstens 64. Bots füllen beide Teams auf, so ist die Map auch allein voll. Menschen können auf beiden Seiten spielen. Kommt jemand dazu, geht dafür ein Bot dieses Teams, spätestens wenn er das nächste Mal fällt. Team 1 beginnt auf der gewählten Startseite, Team 2 gegenüber.
+- **Plätze**, 2 bis 64 (Standard 32): Menschen und Bots zusammen. Voll ist er erst, wenn so viele Menschen mitspielen.
+- **Bots** an oder aus.
+- **Verhältnis**, etwa 16 : 16 oder 8 : 24: So groß werden die beiden Teams mit Bots. Menschen halten sich nicht daran, sie wählen ihr Team frei.
 
-Bei festen Seiten gelten drei Regeln anders: Der Nachschub der Angreifer richtet sich nach der Kopfzahl ihres Teams (**Nachschub je Kopf**), Ziele einzunehmen dauert für beide gleich lang und länger als im Koop, und ein Gefecht ist erst gewonnen, wenn ein Team alle Ziele 30 Sekunden hält.
+Kommt jemand dazu, geht dafür ein Bot, spätestens wenn er das nächste Mal fällt. Mit 0 : 32 spielt Team 1 ohne Bots, also ihr gemeinsam gegen alle. Team 1 beginnt auf der gewählten Startseite, Team 2 gegenüber. Ist kein Mensch auf dem Server, ruht das Gefecht, und wer als Erster kommt, beginnt eine neue Runde.
+
+Der **Nachschub** der Angreifer richtet sich nach der Kopfzahl ihres Teams, gerechnet wird mindestens mit 6.
 
 ### Küste
 
@@ -299,7 +303,7 @@ Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
 
 Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das passende **CoastZero-Server**-Archiv und entpacke es. Die Serverpakete gibt es für Linux und macOS (jeweils x64 und ARM64) sowie Windows x64. Auf dem Raspberry Pi brauchst du 64-Bit-Linux. Der Server läuft eigenständig ohne Spielclient.
 
-Öffne im entpackten Ordner ein Terminal. Das Beispiel startet eine Rotation mit zwei Karten für bis zu acht Personen.
+Öffne im entpackten Ordner ein Terminal. Das Beispiel startet eine Rotation mit zwei Karten und 32 Plätzen, halb und halb mit Bots aufgefüllt.
 
 ```sh
 ./coastzero-server --map coast:once,flusstal:once
@@ -308,11 +312,12 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das passen
 Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.exe` aus. Ohne `--map` fragt der Server im Terminal nach der Kartenrotation. Mit **Strg+C** beendest du ihn.
 
 - **Karten.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. Standard ist `front:both`. Auf Karten mit Angriff und Verteidigung heißt `front` angreifen und `back` verteidigen.
-- **Nachschub und Zeit.** Beides gilt für den ganzen Server, nicht je Karte. `--tickets` ist der gemeinsame Nachschub beim Angreifen (Standard 30, dazu 10 je weiterer Person), `--bot-tickets` der Nachschub angreifender Bots je Bot, bei festen Seiten der Angreifer je Kopf (Standard 5). `--time-attack`, `--time-defend` und `--time-battle` setzen die Minuten für Angriff (10), Verteidigung (8) und Gefecht (15).
+- **Nachschub und Zeit.** Beides gilt für den ganzen Server, nicht je Karte. `--supply` ist der Nachschub der Angreifer je Kopf ihres Teams (Standard 5). `--time-attack`, `--time-defend` und `--time-battle` setzen die Minuten für Angriff (10), Verteidigung (8) und Gefecht (15).
 - **Fehlerberichte.** Was Spieler mit F12 melden, landet als ZIP im Ordner `bugreports` im Startverzeichnis des Servers, höchstens 100 Dateien. Nach 30 Tagen löscht der laufende Server sie. `--bug-reports` wählt einen anderen Ordner. Wer selbst hostet, findet sie im Datenordner des Spiels unter `bugreports`. Im Projekt zeigt `tools/bugreport.sh DATEI.zip` zu jedem Schuss, was ihn aufhielt, und `tools/bugreport.sh --play DATEI.zip` spielt die Szene ab.
 - **Datenschutz.** Der Server verarbeitet IP-Adressen und Spielernamen im Arbeitsspeicher und gibt sie nicht aus. Betreibst du ihn öffentlich, bist du dafür verantwortlich und brauchst in der Regel eine eigene Datenschutzerklärung.
 - **Verbindung.** Gib eingehenden UDP-Verkehr für Port 47800 in der Server-Firewall frei. Die Gäste treten über die LAN-Liste oder die im Terminal ausgegebene Verbindungsadresse bei. Bei einem abweichenden `--port` geben sie den Port beim Direktbeitritt mit an oder stellen den LAN-Suchport darauf ein.
-- **Einstellungen.** `--difficulty` geht von `0` bis `5`: `0` Dummys (Bots bleiben auf ihren Posten, kein Schaden), `1` Übung (volle Bot-KI, kein Schaden), `2` Einfach, `3` Normal (Standard), `4` Schwer und `5` Extrem. Mit `--bots-per-player` stellst du die Zahl der Bots pro Person ein (Standard 3). `--max-players` erlaubt im Koop bis zu 16 Personen. `--sides 32:32` stellt stattdessen feste Seiten für Team 1 und Team 2 ein, zusammen höchstens 64. `--help` listet alle Karten-IDs und Optionen.
+- **Plätze und Bots.** `--players 32` setzt die Plätze für Menschen und Bots zusammen (2 bis 64), `--bots off` schaltet die Bots ab, und `--ratio 1:3` teilt sie auf Team 1 und Team 2 auf (Standard 1:1). `--ratio 0:1` heißt alle Menschen gemeinsam gegen Bots. Ist niemand da, braucht der Server kaum Rechenzeit.
+- **Einstellungen.** `--difficulty` geht von `0` bis `5`: `0` Dummys (Bots bleiben auf ihren Posten, kein Schaden), `1` Übung (volle Bot-KI, kein Schaden), `2` Einfach, `3` Normal (Standard), `4` Schwer und `5` Extrem. `--help` listet alle Karten-IDs und Optionen.
 - **Passwörter.** `--password` verlangt ein Passwort zum Beitreten, `--admin-password` schaltet die Serververwaltung im Client frei. Damit sie nicht in der Prozessliste stehen, kannst du sie stattdessen als `COASTZERO_PASSWORD` und `COASTZERO_ADMIN_PASSWORD` in die Umgebung setzen. Übertragen werden sie nie, nur ein einmaliger Nachweis (HMAC-SHA256). Wer im Netz mitliest, kann kurze Passwörter damit trotzdem durchprobieren, nimm also lange und keine, die du anderswo benutzt.
 - **Updates.** Lade das neue Server-Archiv separat herunter und starte daraus dieselbe Version, die die Gäste verwenden.
 

@@ -16,8 +16,6 @@ var _options := {}
 var _menu: CanvasLayer
 var _ip: LineEdit
 var _name: LineEdit
-var _class: OptionButton
-var _side := OptionButton.new()
 var _sensitivity: HSlider
 var _message: Label
 var _music: Music
@@ -131,20 +129,6 @@ func _build_menu() -> void:
 	_name = _field(column, "Name", config.get_value("player", "name", "Rekrut"))
 	_name.max_length = 16
 
-	column.add_child(_label("Klasse"))
-	_class = OptionButton.new()
-	for entry: String in ["Schütze – Sturmgewehr, Granaten, Munitionskiste", "Scharfschütze – Zielfernrohr, Claymore, Sensor",
-			"Sanitäter – Teamheilung, Defibrillator, Rauch", "Mechaniker – Karabiner, Schweißgerät, Panzerfaust"]:
-		_class.add_item(entry)
-	_class.select(config.get_value("player", "class", 0))
-	column.add_child(_class)
-
-	column.add_child(_label("Seite"))
-	for entry: String in ["Team 1 – im Koop alle Menschen", "Team 2 – nur bei Servern mit festen Seiten"]:
-		_side.add_item(entry)
-	_side.tooltip_text = "Bei festen Seiten füllen Bots beide Teams auf. Ist auf der gewählten Seite kein Platz, spielst du auf der anderen."
-	column.add_child(_side)
-
 	column.add_child(_label("Mausempfindlichkeit"))
 	_sensitivity = HSlider.new()
 	_sensitivity.min_value = 0.0008
@@ -199,7 +183,7 @@ func _build_menu() -> void:
 	_outline(_message, 6)
 	layout.add_child(_message)
 
-	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · Strg ducken · C hinlegen\nLinksklick schießen · Rechts halten zum Zielen\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · M Karte und Klassenwahl\nE ein-/aussteigen · F1–F8 Sitzplatz · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
+	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · Strg ducken · C hinlegen\nLinksklick schießen · Rechts halten zum Zielen\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · M Karte mit Klasse und Team\nE ein-/aussteigen · F1–F8 Sitzplatz · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
 	help.add_theme_font_size_override("font_size", 13)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(help, 6)
@@ -272,8 +256,6 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 		saved.set_value("host", "rotation", rotation)
 		for key: String in settings:
 			saved.set_value("host", "level" if key == "difficulty" else key, settings[key])
-		if not settings.has("sides") and saved.has_section_key("host", "sides"):
-			saved.erase_section_key("host", "sides")
 		saved.save(SETTINGS)
 		host.set_busy(true)
 		await _start_host(rotation, settings, password)
@@ -321,6 +303,7 @@ func _start_host(rotation: String, settings := {}, password := "") -> void:
 
 
 func _exit_tree() -> void:
+	_save_class()
 	_hosted.stop()
 
 
@@ -382,7 +365,6 @@ func _connect_to(address: String, remember_address := true) -> void:
 		if remember_address:
 			config.set_value("net", "server", address)
 		config.set_value("player", "name", _name.text)
-		config.set_value("player", "class", _class.selected)
 		config.set_value("player", "sensitivity", _sensitivity.value)
 		config.save(SETTINGS)
 
@@ -401,8 +383,10 @@ func _connect_to(address: String, remember_address := true) -> void:
 		_game.admin_seal = Seal.recall(key, Seal.ADMIN)
 	_game.player_name = _options.get("name", _name.text)
 	var classes := {"rifle": 0, "sniper": 1, "medic": 2, "engineer": 3}
-	_game.wanted_class = classes.get(_options.get("class", ""), _class.selected)
-	_game.wanted_side = int(_options.side == "2") if _options.has("side") else _side.selected
+	_game.wanted_class = classes.get(_options.get("class", ""), _saved_class())
+	if _scripted():
+		_game.wanted_team = int(_options.get("side", "1"))
+		_game.quick_start = true
 	_game.sensitivity = _sensitivity.value
 	if scripted:
 		_game.autopilot = Autopilot.new()
@@ -418,8 +402,22 @@ func _connect_to(address: String, remember_address := true) -> void:
 		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
 		probe.set("game", _game)
 		_game.add_child(probe)
-	if not scripted:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Die zuletzt gespielte Klasse ist auf der Einstiegskarte vorausgewählt.
+func _saved_class() -> int:
+	var config := ConfigFile.new()
+	config.load(SETTINGS)
+	return clampi(config.get_value("player", "class", 0), 0, 3)
+
+
+func _save_class() -> void:
+	if _game == null or _game.replay != null or _scripted():
+		return
+	var config := ConfigFile.new()
+	config.load(SETTINGS)
+	config.set_value("player", "class", _game.wanted_class)
+	config.save(SETTINGS)
 
 
 const REPLAY_SPEEDS := [0.1, 0.25, 0.5, 1.0, 2.0, 4.0]
@@ -462,6 +460,7 @@ func _steer_replay(key: Key) -> bool:
 
 func _on_left(reason: String) -> void:
 	Engine.time_scale = 1.0
+	_save_class()
 	var address := _game.address
 	var password_needed := _game.password_needed
 	var key := _game.seal_address
