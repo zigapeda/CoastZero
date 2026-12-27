@@ -4,7 +4,13 @@ Coast Zero ist ein LAN-Koop-Egoshooter im Prototypstadium. Erkämpft euch als Te
 
 ![Jäger im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)
 
-**[Herunterladen](https://github.com/zigapeda/CoastZero/releases)** · [Spielen](#spielen) · [Maps](#maps) · [Fahrzeuge](#fahrzeuge) · [Klassen](#klassen) · [Im Gefecht](#im-gefecht) · [Steuerung](#steuerung) · [Dedicated Server](#dedicated-server)
+**[Herunterladen](https://github.com/zigapeda/CoastZero/releases)** · [Trailer](#trailer) · [Spielen](#spielen) · [Maps](#maps) · [Fahrzeuge](#fahrzeuge) · [Klassen](#klassen) · [Im Gefecht](#im-gefecht) · [Steuerung](#steuerung) · [Dedicated Server](#dedicated-server)
+
+## Trailer
+
+[![Trailer zur Map Insel: Landung, Luftkampf und einstürzende Gebäude](docs/trailer/insel-vorschau.webp)](docs/trailer/insel.mp4)
+
+48 Sekunden auf der Map Insel, gestellt mit den Modellen und Effekten aus dem Spiel. Klicke auf das Bild, um das [Video mit Ton](docs/trailer/insel.mp4) zu öffnen.
 
 ## Spielen
 
