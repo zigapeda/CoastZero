@@ -1,4 +1,4 @@
-# Protokoll (Version 20)
+# Protokoll (Version 21)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
@@ -8,6 +8,8 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | Typ | Richtung | Inhalt |
 |---|---|---|
 | 1 HELLO | C→S | nonce u32, Klasse u8, Name (u8 Länge + UTF-8, höchstens 64 Byte); nach CHALLENGE zusätzlich Challenge (16 Byte), Kennung des Siegels (16 Byte) und Nachweis (32 Byte) |
+| 1 HELLO als Frage | C→S | nonce u32, 0xFF statt der Klasse, Stück u16, Auffüllung auf 1212 Byte: fragt nach der Datenschutzerklärung |
+| 18 PRIVACY | S→C | nonce, Gesamtgröße in Byte u16 (0 = keine Erklärung), Stück u16, bis zu 1200 Byte UTF-8 |
 | 16 CHALLENGE | S→C | nonce, Challenge (16 Byte): Der Server verlangt ein Passwort |
 | 10 WELCOME | S→C | nonce, Sitzung u32, Spieler-ID u8, Level-Hash u32, Tickrate u8, Gegenrichtung u8, Verwaltung möglich u8, Challenge der Sitzung (16 Byte) |
 | 11 REJECT | S→C | nonce, Grund u8 (1 Version, 2 voll, 3 Passwort, 4 hinausgeworfen, 5 gesperrt) |
@@ -91,6 +93,11 @@ Nachweis. Eine Challenge gilt für Adresse und nonce, einen gewerteten Versuch u
 eine neue. Stimmt der Nachweis nicht, folgt REJECT 3.
 Nach einem falschen Passwort überhört er weitere Versuche dieser IP-Adresse eine Sekunde lang; weil der Client HELLO und
 ADMIN wiederholt, kommt der nächste richtige Versuch von selbst durch.
+
+**Datenschutzerklärung:** Vor jedem Beitritt fragt der Client nach der Erklärung des Betreibers (`--privacy`), noch ohne Namen. Kennt
+er den Text nicht, trennt er sich, zeigt ihn an und beginnt erst nach der Bestätigung von vorn; gemerkt wird nur die
+SHA-256-Prüfsumme des Textes. Die Frage ist ein HELLO, damit auch Server anderer Versionen mit REJECT 1 antworten. Der Server
+merkt sich dazu nichts, beantwortet nur Fragen mit voller Auffüllung und erzwingt das Lesen nicht. Längstens 32 KiB.
 
 **Verwaltung:** Nur wenn der Server ein Adminpasswort hat (Verwaltungsbyte in WELCOME). Startet der Client den Server selbst
 (`--hosted-ready`), würfelt er das Adminpasswort aus; das Byte bleibt dann 0, damit nur dem Host die Verwaltung offensteht. Der Client zählt seine Befehle ab 1

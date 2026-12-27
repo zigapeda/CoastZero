@@ -99,6 +99,8 @@ pub struct Server {
     pub access: Access,
     /// Ordner für Fehlerberichte der Spieler; None nimmt keine an.
     pub reports: Option<PathBuf>,
+    /// Datenschutzerklärung des Betreibers, die Clients vor dem Beitritt zeigen; leer: keine.
+    pub privacy: String,
     sessions: Vec<Session>,
     removed: Vec<Removed>,
     banned: Vec<IpAddr>,
@@ -123,6 +125,7 @@ impl Server {
             world: World::new(cfg),
             access: Access::default(),
             reports: None,
+            privacy: String::new(),
             sessions: vec![],
             removed: vec![],
             banned: vec![],
@@ -226,7 +229,14 @@ impl Server {
                 }
             }
             HELLO => {
-                let (Some(nonce), Some(class), Some(name)) = (r.u32(), r.u8(), r.str()) else { return };
+                let (Some(nonce), Some(class)) = (r.u32(), r.u8()) else { return };
+                if class == ASK_PRIVACY {
+                    if let (Some(index), true) = (r.u16(), data.len() >= PRIVACY_BYTES) {
+                        self.send_privacy(addr, nonce, index);
+                    }
+                    return;
+                }
+                let Some(name) = r.str() else { return };
                 if let Some(s) = self.sessions.iter().find(|s| s.addr == addr) {
                     if s.nonce == nonce {
                         let (token, player) = (s.token, s.player);
@@ -342,6 +352,17 @@ impl Server {
             }
             _ => {}
         }
+    }
+
+    /// Ein Stück der Datenschutzerklärung; ohne Erklärung ist die Gesamtgröße 0. Merkt sich nichts über den Fragenden.
+    fn send_privacy(&mut self, addr: SocketAddr, nonce: u32, index: u16) {
+        let text = self.privacy.as_bytes();
+        let mut w = Writer::packet(PRIVACY);
+        w.u32(nonce);
+        w.u16(text.len() as u16);
+        w.u16(index);
+        w.0.extend_from_slice(text.chunks(PRIVACY_CHUNK).nth(index as usize).unwrap_or_default());
+        self.send(addr, &w.0);
     }
 
     /// Prüft den Nachweis eines Beitritts und antwortet selbst, wenn er fehlt oder nicht stimmt.

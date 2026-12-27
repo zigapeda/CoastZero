@@ -21,6 +21,7 @@ var _canvas: Canvas
 var _menu: PanelContainer
 var _admin: PanelContainer
 var _admin_button := Button.new()
+var _privacy_button := Button.new()
 var report: PanelContainer
 
 
@@ -52,6 +53,11 @@ func _ready() -> void:
 	fault.text = "Fehler melden (F12)"
 	fault.pressed.connect(open_report)
 	column.add_child(fault)
+	var privacy := Game.ServerPrivacy.new()
+	add_child(privacy)
+	_privacy_button.text = "Datenschutz dieses Servers"
+	_privacy_button.pressed.connect(func() -> void: privacy.show_again(game.privacy_text))
+	column.add_child(_privacy_button)
 	var leave := Button.new()
 	leave.text = "Verbindung trennen"
 	leave.pressed.connect(func() -> void: game.disconnect_now())
@@ -95,6 +101,7 @@ func toggle_menu() -> void:
 	_menu.visible = menu_open
 	_admin.visible = false
 	_admin_button.visible = game.admin_available
+	_privacy_button.visible = not game.privacy_text.is_empty()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open or game._map_open else Input.MOUSE_MODE_CAPTURED
 
 

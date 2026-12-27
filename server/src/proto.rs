@@ -6,7 +6,7 @@ use crate::math::V3;
 use crate::sim::Cmd;
 
 pub const MAGIC: u16 = 0x5A43; // "CZ"
-pub const VERSION: u8 = 20;
+pub const VERSION: u8 = 21;
 /// Obergrenze je Datagramm, damit nichts fragmentiert.
 pub const MAX_PACKET: usize = 1400;
 
@@ -24,7 +24,18 @@ pub const SERVER_INFO: u8 = 14;
 pub const ADMIN_STATE: u8 = 15;
 pub const CHALLENGE: u8 = 16;
 pub const REPORT_ACK: u8 = 17;
+pub const PRIVACY: u8 = 18;
 pub const DISCOVER_BYTES: usize = 32;
+
+/// Steht im HELLO statt der Klasse: Der Client fragt erst nach der Datenschutzerklärung und nennt noch keinen Namen.
+/// Es bleibt ein HELLO, damit auch Server anderer Versionen mit REJECT antworten.
+pub const ASK_PRIVACY: u8 = 0xFF;
+/// Bytes der Erklärung je Paket.
+pub const PRIVACY_CHUNK: usize = 1200;
+/// So groß ist die Frage mindestens; die Antwort ist nie größer, taugt also nicht zum Verstärken von Angriffen.
+pub const PRIVACY_BYTES: usize = 12 + PRIVACY_CHUNK;
+/// Längste Datenschutzerklärung in Bytes.
+pub const MAX_PRIVACY: usize = 32 * 1024;
 
 pub const REJECT_VERSION: u8 = 1;
 pub const REJECT_FULL: u8 = 2;
@@ -187,6 +198,16 @@ pub fn hello(nonce: u32, class: u8, name: &str, proof: Option<(Challenge, Id, Pr
         w.0.extend_from_slice(&id);
         w.0.extend_from_slice(&proof);
     }
+    w.0
+}
+
+/// Fragt nach Stück `index` der Datenschutzerklärung.
+pub fn ask_privacy(nonce: u32, index: u16) -> Vec<u8> {
+    let mut w = Writer::packet(HELLO);
+    w.u32(nonce);
+    w.u8(ASK_PRIVACY);
+    w.u16(index);
+    w.0.resize(PRIVACY_BYTES, 0);
     w.0
 }
 
