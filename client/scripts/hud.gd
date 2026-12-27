@@ -201,6 +201,9 @@ func paint(c: Control) -> void:
 	var me := game.me
 	if game.replay != null:
 		_replay_bar(c, size)
+	if game.highlights.showing():
+		_highlight(c, size, s)
+		return
 	if game._map_open:
 		if game.overview:
 			_overview(c, size, s)
@@ -280,6 +283,29 @@ func paint(c: Control) -> void:
 		_scoreboard(c, Vector2(mid.x - BOARD_WIDTH / 2.0 + 16, size.y * 0.25))
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.autopilot == null and game.replay == null and not menu_open and s.phase == 0:
 		_text(c, Vector2(mid.x, size.y * 0.6), "Klicken, um zu steuern · Esc öffnet das Menü", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Szene vom Rundenende: schwarze Balken, oben das Ergebnis, unten was zu sehen ist.
+func _highlight(c: Control, size: Vector2, s: Dictionary) -> void:
+	var show := game.highlights
+	var scene := show.current()
+	var bar := size.y * 0.11
+	c.draw_rect(Rect2(0, 0, size.x, bar), Color(0, 0, 0, 0.85))
+	c.draw_rect(Rect2(0, size.y - bar, size.x, bar), Color(0, 0, 0, 0.85))
+	var result: int = clampi(s.phase, 1, 3) - 1
+	_text(c, Vector2(28, bar * 0.62), ["SIEG", "NIEDERLAGE", "UNENTSCHIEDEN"][result], 28, [Color(0.6, 0.9, 1.0), Color(1.0, 0.45, 0.4), Color(1.0, 0.92, 0.6)][result], HORIZONTAL_ALIGNMENT_LEFT, true)
+	_text(c, Vector2(size.x / 2.0, bar * 0.6), "HIGHLIGHT %d VON %d" % [show.index + 1, show.scenes.size()], 20, Color(1.0, 0.85, 0.3), HORIZONTAL_ALIGNMENT_CENTER, true)
+	_text(c, Vector2(size.x - 28, bar * 0.6), "Nächste Runde in %d s" % s.restart_in, 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	var line := " · ".join([scene.actor_name, scene.line].filter(func(t: String) -> bool: return t != ""))
+	_text(c, Vector2(28, size.y - bar * 0.54), scene.title.to_upper(), 26, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_text(c, Vector2(28, size.y - bar * 0.18), line, 18, Color(1.0, 0.92, 0.6))
+	_text(c, Vector2(size.x - 28, size.y - bar * 0.4), "Leertaste – überspringen", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	var body := game.soldier_position(scene.actor)
+	# Von Weitem stünde der Name scheinbar über jemand anderem.
+	if scene.actor != 0 and body != Vector3.INF and body.distance_to(game.camera.position) < 40.0:
+		var at := _screen(c, body + Vector3(0, 2.3, 0))
+		if at != Vector2.INF:
+			_text(c, at, scene.actor_name, 16, Color(0.6, 0.9, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _replay_bar(c: Control, size: Vector2) -> void:

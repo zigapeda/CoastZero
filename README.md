@@ -287,6 +287,8 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 
 Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
 
+Am Rundenende laufen bis zu drei kurze Szenen: der weiteste Treffer, ein zerstörtes Fahrzeug und die entscheidende Eroberung. Die Leertaste überspringt eine Szene, Enter startet gleich die nächste Runde.
+
 ## Dedicated Server
 
 Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das passende **CoastZero-Server**-Archiv und entpacke es. Die Serverpakete gibt es für Linux und macOS (jeweils x64 und ARM64) sowie Windows x64. Auf dem Raspberry Pi brauchst du 64-Bit-Linux. Der Server läuft eigenständig ohne Spielclient.
