@@ -93,7 +93,8 @@ fn ask_rotation() -> Vec<Stop> {
         if stops.is_empty() {
             maps.insert(0, ("fertig", "Nein, fertig"));
         }
-        stops.push(Stop { map, back, both });
+        let night = rotation::has_night(map) && ask("Bei Tag oder Nacht?", &[("day", "Tag"), ("night", "Nacht")]) == "night";
+        stops.push(Stop { map, back, both, night });
     }
 }
 
@@ -222,7 +223,7 @@ fn main() {
         format!("{bind}:{port}")
     };
     let bots = cfg.bots_per_player.map_or(cfg.bots.to_string(), |n| format!("{n} je Spieler"));
-    let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}", l.id(), l.side())).collect();
+    let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}{}", l.id(), l.side(), if l.night { " bei Nacht" } else { "" })).collect();
     let yes = |text: &str| if text.is_empty() { "nein" } else { "ja" };
     let summary = format!("Maps {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Nachschub {} und {} je Bot · Zeit {} min · Passwort {} · Verwaltung im Client {} · Datenschutzerklärung {}", rounds.join(" → "), cfg.max_players, cfg.difficulty, cfg.tickets, cfg.bot_tickets, cfg.time_s.map(|s| (s / 60).to_string()).join("/"), yes(&password), yes(&admin_password), yes(&privacy));
     let mut server = match Server::bind(&addr, cfg, netsim) {

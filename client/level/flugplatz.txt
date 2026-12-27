@@ -1710,6 +1710,23 @@ prop mast -117.37 -43.91 0
 prop mast_roof 152.45 -168.92 1
 prop tower 85.48 -177.9 1
 prop tower 108.44 -114.43 1
+prop lamp 133.32 113.15 0
+prop lamp 117.37 145.2 0
+prop lamp 75.58 -8.35 0
+prop lamp 99.51 18.91 0
+prop lamp -17.55 -9.2 0
+prop lamp -15.39 24.48 0
+prop lamp -112.6 -152.59 0
+prop lamp -128.21 129.18 0
+prop lamp -147.99 154.82 0
+prop lamp -47.2 158.02 0
+prop lamp 95.04 -168.92 0
+prop lamp -88.54 -64.47 0
+prop lamp 21.99 110.97 0
+prop lamp 142.88 -140.07 0
+prop lamp 183.37 -124.11 0
+prop lamp -85.48 -26.6 1
+prop lamp -88.03 40.07 1
 obj 0 128.21 127.89 13 Flakstellung
 obj 1 87.39 5.45 14 Lager
 obj 2 -25.51 5.45 15 Rollfeld

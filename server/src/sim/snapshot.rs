@@ -151,14 +151,14 @@ impl World {
             w.u8((p * 255.0) as u8);
         }
         w.u8(r.contested);
-        // Bit 0..4: Ziele der Menschen, Bit 6: Gegenrichtung, Bit 7: Verlängerung; danach die Ziele der Bots
+        // Bit 0..4: Ziele der Menschen, Bit 6: Gegenrichtung, Bit 7: Verlängerung; danach die Ziele der Bots, Bit 7: Nacht
         let held = |team: u8| (0..r.stages).map(|k| (r.owns(team, k) as u8) << k).sum::<u8>();
         w.u8(held(TEAM_PLAYERS) | (self.leg().reversed as u8) << 6 | (r.overtime as u8) << 7);
-        w.u8(held(TEAM_BOTS));
+        w.u8(held(TEAM_BOTS) | (self.leg().night as u8) << 7);
         w.u32(self.level.hash);
-        // Nächste Runde: Bit 0 Gegenrichtung, darüber der Index in `MAPS`.
+        // Nächste Runde: Bit 0 Gegenrichtung, Bit 1..6 der Index in `MAPS`, Bit 7 Nacht.
         let next = self.next_leg();
-        w.u8((next.map as u8) << 1 | next.reversed as u8);
+        w.u8((next.map as u8) << 1 | next.reversed as u8 | (next.night as u8) << 7);
 
         // Umgefallene Bäume und herausgerissene Wände: Nummer des Fensters und ein Bit je Stück darin.
         let window = self.fallen_window();
@@ -189,7 +189,8 @@ impl World {
         w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
 
         w.f32(me.vy);
-        w.u8(me.slot);
+        // Bit 0..1: Slot, darüber die übrigen Leuchtraketen
+        w.u8(me.slot | me.flares << 4);
         for k in 0..2 {
             w.u8(me.charges[k]);
             w.u8(me.recharge[k].ceil().clamp(0.0, 255.0) as u8);
@@ -224,8 +225,8 @@ impl World {
             }
             w.angle(s.yaw);
             w.tilt(s.pitch);
-            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm, Bit 6: liegt
-            w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3 | ((!s.alive && s.human.is_some() && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5 | (s.prone as u8) << 6);
+            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm, Bit 6: liegt, Bit 7: Taschenlampe an
+            w.u8(s.crouching as u8 | s.slot << 1 | (s.spotted as u8) << 3 | ((!s.alive && s.human.is_some() && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5 | (s.prone as u8) << 6 | (self.lamp_on(s) as u8) << 7);
         }
 
         let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;

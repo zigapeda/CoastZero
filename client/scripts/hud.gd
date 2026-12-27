@@ -10,7 +10,16 @@ class Canvas:
 		hud.paint(self)
 
 
+const Icons := preload("res://scripts/hud_icons.gd")
 const BOARD_WIDTH := 520.0
+const EDGE := 20.0
+const OURS := Color(0.33, 0.69, 0.96)
+const THEIRS := Color(0.96, 0.33, 0.28)
+const NEUTRAL := Color(0.8, 0.8, 0.76)
+const GOLD := Color(1.0, 0.92, 0.6)
+const DIM := Color(0.7, 0.73, 0.75)
+const GOOD := Color(0.55, 0.88, 0.42)
+const PANEL := Color(0.05, 0.065, 0.075, 0.68)
 const CLASS_CARD := Vector2(276, 120)
 ## Breite des Streifens mit den Klassenkarten rechts neben den Karten.
 const CLASS_PANEL := 300.0
@@ -23,6 +32,24 @@ var _admin: PanelContainer
 var _admin_button := Button.new()
 var _privacy_button := Button.new()
 var report: PanelContainer
+var _font := _narrow(0.0)
+var _bold := _narrow(0.7)
+## Schon belegte Plätze für Zielmarker am Bildrand
+var _edge_marks: Array[Vector2] = []
+## Oberkante des Team-Kastens
+var _team_top := INF
+## Höchststand des Nachschubs beider Seiten in dieser Runde, für die Balken oben.
+var _peak := {"round": -1, "ours": 1, "theirs": 1}
+
+
+## Schmale Schrift aus der eingebauten, ohne eigene Datei.
+static func _narrow(weight: float) -> FontVariation:
+	var font := FontVariation.new()
+	font.base_font = ThemeDB.fallback_font
+	font.variation_transform = Transform2D(Vector2(0.88, 0), Vector2(0, 1), Vector2.ZERO)
+	font.variation_embolden = weight
+	font.spacing_glyph = -1  # Die Breite der Zeichen schrumpft, ihr Abstand nicht.
+	return font
 
 
 func _ready() -> void:
@@ -109,16 +136,46 @@ func _process(_delta: float) -> void:
 	_canvas.queue_redraw()
 
 
-func _text(c: Control, at: Vector2, text: String, size := 18, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	var font := ThemeDB.fallback_font
-	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+func _text(c: Control, at: Vector2, text: String, size := 18, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_LEFT, bold := false) -> void:
+	var font := _bold if bold else _font
+	var width := _width(text, size, bold)
 	var x := at.x
 	if align == HORIZONTAL_ALIGNMENT_CENTER:
 		x -= width / 2.0
 	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
 		x -= width
-	c.draw_string_outline(font, Vector2(x, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0, 0, 0, 0.75))
+	c.draw_string_outline(font, Vector2(x, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 3, Color(0, 0, 0, 0.6 * color.a))
 	c.draw_string(font, Vector2(x, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+func _width(text: String, size: int, bold := false) -> float:
+	return (_bold if bold else _font).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
+
+func _panel(c: Control, rect: Rect2, fill := PANEL, frame := Color(1, 1, 1, 0.14)) -> void:
+	c.draw_rect(rect, fill)
+	c.draw_rect(rect, frame, false, 1.0)
+
+
+func _diamond(c: Control, at: Vector2, r: float, fill: Color, frame := Color(0, 0, 0, 0)) -> void:
+	var points := PackedVector2Array([at + Vector2(0, -r), at + Vector2(r, 0), at + Vector2(0, r), at + Vector2(-r, 0)])
+	c.draw_colored_polygon(points, fill)
+	if frame.a > 0.0:
+		points.append(points[0])
+		c.draw_polyline(points, frame, 2.0, true)
+
+
+## Hinweis mit Taste, mittig um `at`.
+func _prompt(c: Control, at: Vector2, key: String, text: String, color := Color.WHITE) -> void:
+	var cap := maxf(26.0, _width(key, 17, true) + 12.0) if key != "" else 0.0
+	var width := cap + 10.0 + _width(text, 18) + 12.0
+	var rect := Rect2(at.x - width / 2.0, at.y - 23.0, width, 32)
+	_panel(c, rect)
+	if key != "":
+		c.draw_rect(Rect2(rect.position + Vector2(3, 3), Vector2(cap, 26)), Color(0.92, 0.93, 0.93))
+		var w := _width(key, 17, true)
+		c.draw_string(_bold, rect.position + Vector2(3.0 + (cap - w) / 2.0, 22), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.08, 0.09, 0.1))
+	_text(c, rect.position + Vector2(cap + 11.0, 22), text, 18, color)
 
 
 func _bar(c: Control, rect: Rect2, value: float, color: Color) -> void:
@@ -150,7 +207,7 @@ func paint(c: Control) -> void:
 		else:
 			_deploy(c, size, s, me)
 		_objectives(c, size, s)
-		_team(c)
+		_team(c, EDGE)
 		return
 	if game.scoped:
 		_scope(c, size)
@@ -159,11 +216,12 @@ func paint(c: Control) -> void:
 	_markers(c, size)
 	_repair_bars(c)
 	_objectives(c, size, s)
-	_team(c)
+	_team(c, INF)
 	if me.alive and not game.scoped and not game.tank_optic():
-		game.minimap.draw(c, self, Vector2(size.x - 20.0 - game.minimap.RADIUS, 68.0 + game.minimap.RADIUS), get_process_delta_time())
-	for i in game.feed.size():
-		_text(c, Vector2(size.x - 16, 98.0 + 2.0 * game.minimap.RADIUS + i * 22), game.feed[i].text, 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		game.minimap.draw(c, self, Vector2.ONE * (EDGE + game.minimap.RADIUS), get_process_delta_time())
+		_order(c, Vector2(EDGE, EDGE + 2.0 * game.minimap.RADIUS + 10.0))
+	_feed(c, size)
+	_notices(c, Vector2(mid.x, size.y * 0.6))
 	_status(c, size, me)
 	if me.alive and me.in_vehicle and not game.scoped:
 		_seat_plan(c, Vector2(mid.x, size.y - 88.0), me)
@@ -174,7 +232,7 @@ func paint(c: Control) -> void:
 	if game.hit_t > 0.0 or game.kill_t > 0.0:
 		var tone := Color(1.0, 0.25, 0.2) if game.kill_t > 0.0 else Color.WHITE
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			c.draw_line(mid + d * 6, mid + d * (16 if game.kill_t > 0.0 else 13), tone, 2.5)
+			c.draw_line(mid + d * 7, mid + d * (18 if game.kill_t > 0.0 else 14), tone, 2.5)
 	if game.damage_t > 0.0 and me.alive:
 		var to := game.damage_from - game.camera.position
 		var angle := wrapf(atan2(-to.x, -to.z) - game.yaw, -PI, PI)
@@ -182,23 +240,23 @@ func paint(c: Control) -> void:
 		c.draw_arc(mid, 90.0, screen_angle - 0.35, screen_angle + 0.35, 12, Color(1.0, 0.15, 0.1, minf(1.0, game.damage_t)), 9.0)
 
 	if game.banner_t > 0.0 and s.phase == 0:
-		_text(c, Vector2(mid.x, size.y * 0.24), game.banner, 26, game.banner_color, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(mid.x, size.y * 0.25), game.banner, 26, game.banner_color, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_revive_hint(c, size, me)
 	_battle_area(c, size, me)
 	if game.gliding():
-		_text(c, Vector2(mid.x, size.y * 0.66), "Fallschirm – mit WASD lenken", 20, Color(0.7, 0.9, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
+		_prompt(c, Vector2(mid.x, size.y * 0.7), "WASD", "Fallschirm lenken", Color(0.7, 0.9, 1.0))
 	var pickup := game.weapon_in_reach() if game.vehicle_in_reach() < 0 else -1
 	if pickup >= 0:
 		var kind: int = s.devices[pickup].type - Game.DEV_WEAPON
-		_text(c, Vector2(mid.x, size.y * 0.76), "E – %s aufheben (tauscht deine Hauptwaffe)" % Game.GUN_NAMES[kind], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		_prompt(c, Vector2(mid.x, size.y * 0.76), "E", "%s aufheben (tauscht deine Hauptwaffe)" % Game.GUN_NAMES[kind])
 	var reach := game.vehicle_in_reach()
 	if reach >= 0:
 		var label: String = Game.VEHICLE_NAMES[s.vehicles[reach].type]
 		var needs := game.vehicle_locked(reach)
 		if needs >= 0:
-			_text(c, Vector2(mid.x, size.y * 0.72), "%s gesperrt – erst %s %s erobern" % [label, game.level.labels[needs], game.level.objectives[needs].name], 22, Color(1.0, 0.75, 0.65), HORIZONTAL_ALIGNMENT_CENTER)
+			_prompt(c, Vector2(mid.x, size.y * 0.76), "", "%s gesperrt – erst %s %s erobern" % [label, game.level.labels[needs], game.level.objectives[needs].name], Color(1.0, 0.75, 0.65))
 		else:
-			_text(c, Vector2(mid.x, size.y * 0.72), ("E – %s bemannen" if not Game.mobile(s.vehicles[reach].type) else "E – %s besteigen") % label, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+			_prompt(c, Vector2(mid.x, size.y * 0.76), "E", ("%s bemannen" if not Game.mobile(s.vehicles[reach].type) else "%s besteigen") % label)
 	if not me.alive and s.phase == 0:
 		var line := "Warte auf einen Sanitäter – noch %.0f s" % ceilf(me.down)
 		if s.tickets == 0:
@@ -280,7 +338,9 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 			return
 		c.draw_arc(at, 10.0, 0, TAU, 24, Color(1, 1, 1, 0.8), 1.5)
 	for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
-		c.draw_line(at + d * 4, at + d * 10, Color(1, 1, 1, 0.9 * opacity), 2.0)
+		c.draw_line(at + d * 6, at + d * 18, Color(0, 0, 0, 0.45 * opacity), 4.0)
+		c.draw_line(at + d * 7, at + d * 17, Color(1, 1, 1, 0.95 * opacity), 2.0)
+	c.draw_rect(Rect2(at - Vector2.ONE, Vector2(2, 2)), Color(1, 1, 1, 0.9 * opacity))
 
 
 ## Kurzer Balken, solange Scharfschützengewehr oder Kanone noch nicht schussbereit sind.
@@ -314,8 +374,8 @@ func _tank_optic(c: Control, size: Vector2, me: Dictionary) -> void:
 	_text(c, mid + Vector2(half.x + 14.0, -half.y + 14.0), "%d°" % roundi(rad_to_deg(game.pitch)), 20, OPTIC_COLOR)
 	if me.seat == 0:
 		var loading: bool = me.cooldown > 0.05
-		_text(c, mid + Vector2(half.x + 14.0, half.y - 22.0), "KANONE LÄDT %.1f" % me.cooldown if loading else "KANONE BEREIT", 18, Color(1.0, 0.45, 0.35) if loading else OPTIC_COLOR)
-		_text(c, mid + Vector2(half.x + 14.0, half.y), "MG BEREIT", 18, OPTIC_COLOR)
+		_text(c, mid + Vector2(-half.x - 14.0, half.y - 22.0), "KANONE LÄDT %.1f" % me.cooldown if loading else "KANONE BEREIT", 18, Color(1.0, 0.45, 0.35) if loading else OPTIC_COLOR, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, mid + Vector2(-half.x - 14.0, half.y), "MG BEREIT", 18, OPTIC_COLOR, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## Dunkler Rand um die runde Linse, nach innen weich.
@@ -384,7 +444,7 @@ func _seat_plan(c: Control, at: Vector2, me: Dictionary) -> void:
 		var spot: Vector2 = hull * (places[k] as Vector2)
 		var own: bool = me.seat == k
 		c.draw_circle(spot, 8.0, Color(0.7, 1.0, 0.65) if own else Color(0.3, 0.72, 0.3) if game.seat_owner(k) != 0 else Color(0.3, 0.33, 0.33, 0.9), true, -1.0, true)
-		var font := ThemeDB.fallback_font
+		var font := _bold
 		var width := font.get_string_size(str(k + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		c.draw_string(font, spot + Vector2(-width / 2.0, 4.5), str(k + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.BLACK if own else Color.WHITE)
 
@@ -399,113 +459,388 @@ func _scope(c: Control, size: Vector2) -> void:
 	c.draw_circle(mid, 2.0, Color(0.9, 0.1, 0.1))
 
 
+## Oben in der Mitte: Stand beider Seiten, Restzeit und die Ziele als Rauten. Blau gehört uns, Rot dem Gegner.
 func _objectives(c: Control, size: Vector2, s: Dictionary) -> void:
-	var w := 190.0 if game.level.objectives.size() <= 3 else 150.0
-	var x := size.x / 2.0 - (w + 10) * game.level.objectives.size() / 2.0 + 5
+	var mid := size.x / 2.0
+	_score(c, mid, s)
+	var count := game.level.objectives.size()
+	var focus := _focus_goal()
+	for i in count:
+		_goal_diamond(c, Vector2(mid + (i - (count - 1) / 2.0) * 46.0, 66), i, i == focus)
+	_text(c, Vector2(size.x - EDGE, 16), "%d FPS" % Engine.get_frames_per_second(), 11, Color(0.8, 0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+	if game._map_open:
+		return
+	if focus < 0:
+		var line: String = "LETZTE WELLE DER GEGNER" if game.last_wave() else LevelData.MODE_TITLES[game.level.mode].to_upper()
+		_text(c, Vector2(mid, 106), line, 15, GOLD if game.last_wave() else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		return
+	var name := "%s · %s" % [game.level.labels[focus], game.level.objectives[focus].name.to_upper()]
+	var attacked := game.goal_attacked(focus)
+	var state := "GEGNER GREIFT AN" if attacked else "UMKÄMPFT" if game.goal_contested(focus) else "GESICHERT" if game.goal_done(focus) and s.progress[focus] >= 0.99 else "WIRD EROBERT"
+	_text(c, Vector2(mid, 106), "%s  –  %s" % [name, state], 15, THEIRS.lightened(0.25) if attacked else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	# Rot leert sich bis zur Mitte auf Grau, danach füllt sich Blau.
+	var p: float = s.progress[focus]
+	var bar := Rect2(mid - 90, 113, 180, 6)
+	c.draw_rect(bar.grow(1.0), Color(0, 0, 0, 0.55))
+	c.draw_rect(bar, Color(0.5, 0.5, 0.48))
+	c.draw_rect(Rect2(bar.position, Vector2(bar.size.x * absf(1.0 - 2.0 * p), bar.size.y)), THEIRS if p < 0.5 else OURS)
+
+
+## Ziel, um das es für den Spieler gerade geht: in dessen Zone er steht, sonst eines unter Angriff; -1 keines.
+func _focus_goal() -> int:
+	var me := game.me
+	var found := -1
 	for i in game.level.objectives.size():
-		var done := game.goal_done(i)
-		var active := game.goal_open(i)
-		var attacked := game.goal_attacked(i)
-		# Blau gehört uns, Rot dem Gegner; noch gesperrte Ziele sind blasser.
-		var owner := game.goal_owner(i)
-		var color := Color(0.78, 0.78, 0.74) if owner == 0 else Color(0.55, 0.8, 1.0) if done else Color(1.0, 0.55, 0.48)
-		if not active:
-			color = color.darkened(0.25)
-		_text(c, Vector2(x + w / 2.0, 22), "%s  %s" % [game.level.labels[i], game.level.objectives[i].name], 16, color, HORIZONTAL_ALIGNMENT_CENTER)
-		var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.012) if attacked else 1.0
-		# Leiste: Rot leert sich bis zur Mitte auf Grau, danach füllt sich Blau.
-		var p: float = s.progress[i]
-		c.draw_rect(Rect2(x, 30, w, 8), Color(0.5 * pulse, 0.5 * pulse, 0.48 * pulse))
-		if p < 0.5:
-			c.draw_rect(Rect2(x, 30, w * (1.0 - 2.0 * p), 8), Color(0.82 * pulse, 0.2 * pulse, 0.16 * pulse) if active else Color(0.5, 0.2, 0.18))
-		else:
-			c.draw_rect(Rect2(x, 30, w * (2.0 * p - 1.0), 8), Color(0.25, 0.55, 0.85) if active else Color(0.2, 0.36, 0.52))
-		if attacked:
-			_text(c, Vector2(x + w / 2.0, 54), "Gegner greift an", 14, Color(1.0, 0.4, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
-		elif active and game.goal_contested(i):
-			_text(c, Vector2(x + w / 2.0, 54), "umkämpft", 14, Color(1.0, 0.6, 0.3), HORIZONTAL_ALIGNMENT_CENTER)
-		elif s.phase == 0 and game.level.section_of(i) > int(s.section):
-			_text(c, Vector2(x + w / 2.0, 54), "noch gesperrt", 14, Color(0.7, 0.7, 0.7), HORIZONTAL_ALIGNMENT_CENTER)
-		x += w + 10
-	_supply(c, s)
-	if s.overtime:
-		_text(c, Vector2(size.x - 16, 26), "Verlängerung", 20, Color(1.0, 0.6, 0.3), HORIZONTAL_ALIGNMENT_RIGHT)
-	else:
-		_text(c, Vector2(size.x - 16, 26), "%d:%02d" % [s.time_left / 60, s.time_left % 60], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(c, Vector2(size.x - 16, 50), "%d FPS" % Engine.get_frames_per_second(), 12, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+		if not game.goal_open(i):
+			continue
+		var o: Dictionary = game.level.objectives[i]
+		if me.alive and Vector2(o.x - me.pos.x, o.z - me.pos.z).length() < o.radius:
+			return i
+		if game.goal_attacked(i):
+			found = i
+	return found
 
 
-## Links oben: der begrenzte Nachschub der Angreifer, im Gefecht der Zielstand.
-func _supply(c: Control, s: Dictionary) -> void:
-	var alarm := Color(1.0, 0.55, 0.45)
+func _goal_diamond(c: Control, at: Vector2, i: int, focused: bool) -> void:
+	var s := game.latest
+	var open := game.goal_open(i)
+	var owner := game.goal_owner(i)
+	var tone := NEUTRAL if owner == 0 else OURS if owner == 1 else THEIRS
+	if not open and s.phase == 0:
+		tone = tone.darkened(0.4)
+	if game.goal_attacked(i):
+		tone = tone.lerp(THEIRS, 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012))
+	_diamond(c, at, 17.0, Color(0.05, 0.065, 0.075, 0.85), tone)
+	# Füllstand von unten: wie weit das Ziel schon an eine Seite gefallen ist
+	var p: float = s.progress[i]
+	var fill := absf(1.0 - 2.0 * p)
+	if fill > 0.02:
+		var r := 14.0
+		var top := r - 2.0 * r * fill
+		var half := r - absf(top)
+		var points := PackedVector2Array([at + Vector2(0, r)])
+		if top < 0.0:
+			points.append(at + Vector2(-r, 0))
+		points.append(at + Vector2(-half, top))
+		if half > 0.1:
+			points.append(at + Vector2(half, top))
+		if top < 0.0:
+			points.append(at + Vector2(r, 0))
+		var paint := (THEIRS if p < 0.5 else OURS).darkened(0.35 if open else 0.6)
+		if points.size() >= 3:
+			c.draw_colored_polygon(points, paint)
+	_text(c, at + Vector2(0, 6), game.level.labels[i], 17, Color.WHITE if open else DIM, HORIZONTAL_ALIGNMENT_CENTER, true)
+	if focused:
+		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			var corner := at + d * 20.0
+			c.draw_line(corner, corner - Vector2(d.x * 7.0, 0), tone.lightened(0.3), 2.0)
+			c.draw_line(corner, corner - Vector2(0, d.y * 7.0), tone.lightened(0.3), 2.0)
+
+
+## Nachschub beider Seiten, im Gefecht die gehaltenen Ziele; dazwischen die Restzeit.
+func _score(c: Control, mid: float, s: Dictionary) -> void:
+	const BAR := 140.0
+	const BOX := 62.0
+	if _peak.round != s.round:
+		_peak = {"round": s.round, "ours": 1, "theirs": 1}
+	var ours := ["∞", 1.0]
+	var theirs := ["∞", 1.0]
 	if game.limited_supply():
-		_text(c, Vector2(16, 26), "Nachschub %d" % s.tickets, 20, Color.WHITE if s.tickets > 0 else alarm)
-	elif game.last_wave():
-		_text(c, Vector2(16, 26), "Letzte Welle der Gegner!", 20, Color(1.0, 0.92, 0.6))
-	elif s.bot_tickets < Net.UNLIMITED:
-		_text(c, Vector2(16, 26), "Gegnerischer Nachschub %d" % s.bot_tickets, 20)
-	else:
+		_peak.ours = maxi(_peak.ours, s.tickets)
+		ours = [str(s.tickets), float(s.tickets) / _peak.ours]
+	if s.bot_tickets < Net.UNLIMITED:
+		_peak.theirs = maxi(_peak.theirs, s.bot_tickets)
+		theirs = [str(s.bot_tickets), float(s.bot_tickets) / _peak.theirs]
+	var goals := game.level.mode == LevelData.Mode.BATTLE and not game.limited_supply()
+	if goals:
 		var held := [0, 0, 0]
 		for i in game.level.objectives.size():
 			held[game.goal_owner(i) + 1] += 1
-		_text(c, Vector2(16, 26), "Ziele %d : %d" % [held[2], held[0]], 20)
+		var total := float(game.level.objectives.size())
+		ours = [str(held[2]), held[2] / total]
+		theirs = [str(held[0]), held[0] / total]
+	_panel(c, Rect2(mid - 36, 18, 72, 28), Color(0.05, 0.065, 0.075, 0.85), Color(1, 1, 1, 0.3))
+	var time := "VERL." if s.overtime else "%d:%02d" % [s.time_left / 60, s.time_left % 60]
+	_text(c, Vector2(mid, 39), time, 20, Color(1.0, 0.65, 0.35) if s.overtime else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	for side: int in [-1, 1]:
+		var data: Array = ours if side < 0 else theirs
+		var tone := OURS if side < 0 else THEIRS
+		var x := mid + side * 40.0
+		var bar := Rect2(minf(x, x + side * BAR), 27, BAR, 9)
+		c.draw_rect(bar.grow(1.0), Color(0, 0, 0, 0.5))
+		c.draw_rect(bar, tone.darkened(0.65))
+		var length: float = BAR * clampf(data[1], 0.0, 1.0)
+		# Beide Balken wachsen von außen zur Mitte.
+		c.draw_rect(Rect2(bar.position.x if side < 0 else bar.end.x - length, bar.position.y, length, bar.size.y), tone)
+		var box := Rect2(minf(x + side * (BAR + 4.0), x + side * (BAR + 4.0 + BOX)), 18, BOX, 28)
+		_panel(c, box, tone.darkened(0.6), tone)
+		var symbol := box.position.x + (15.0 if side < 0 else BOX - 15.0)
+		if goals:
+			_diamond(c, Vector2(symbol, 32), 7.0, tone.lightened(0.4))
+		else:
+			Icons.draw(c, "rifleman", Vector2(symbol, 32), 16.0, tone.lightened(0.4))
+		_text(c, Vector2(box.get_center().x - side * 9.0, 39), data[0], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
 
 
-func _team(c: Control) -> void:
-	var y := 56.0
-	for id: int in game.roster:
+## Ziel für den eigenen Auftrag: das nächste angegriffene, sonst das nächste, das noch zu holen ist; -1 keines.
+func _order_goal() -> int:
+	var best := -1
+	var near := INF
+	for i in game.level.objectives.size():
+		var held := game.goal_done(i) and not game.goal_attacked(i)
+		if not game.goal_open(i) or held and game.level.mode != LevelData.Mode.DEFEND:
+			continue
+		var o: Dictionary = game.level.objectives[i]
+		var far := Vector2(o.x - game.camera.position.x, o.z - game.camera.position.z).length() - (1000.0 if game.goal_attacked(i) else 0.0)
+		if far < near:
+			near = far
+			best = i
+	return best
+
+
+## Auftrag unter der Minimap.
+func _order(c: Control, at: Vector2) -> void:
+	var goal := _order_goal()
+	if goal < 0 and game.latest.phase != 0:
+		return
+	var tone := OURS if goal < 0 or game.goal_done(goal) else THEIRS if game.goal_owner(goal) < 0 else GOLD
+	var text := "ALLE ZIELE HALTEN"
+	if goal >= 0:
+		text = "%s %s – %s" % [game.level.labels[goal], "VERTEIDIGEN" if game.goal_done(goal) else "EROBERN", game.level.objectives[goal].name.to_upper()]
+	var width := maxf(2.0 * game.minimap.RADIUS, _width(text, 16, true) + 42.0)
+	_panel(c, Rect2(at, Vector2(width, 28)))
+	_diamond(c, at + Vector2(17, 14), 8.0, tone.darkened(0.5), tone)
+	_text(c, at + Vector2(32, 20), text, 16, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
+
+
+## Abschüsse rechts oben: wer, womit, wen.
+func _feed(c: Control, size: Vector2) -> void:
+	for i in game.feed.size():
+		var entry: Dictionary = game.feed[i]
+		var y := 44.0 + i * 25.0
+		var x := size.x - EDGE
+		if entry.has("text"):  # Meldung ohne Beteiligte, etwa zum Fehlerbericht
+			_text(c, Vector2(x, y), entry.text, 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+			continue
+		_text(c, Vector2(x, y), entry.whom, 16, _side_color(entry.whom_id), HORIZONTAL_ALIGNMENT_RIGHT, true)
+		x -= _width(entry.whom, 16, true) + 10.0
+		var wide := Icons.width(entry.icon, 13.0)
+		Icons.draw(c, entry.icon, Vector2(x - wide / 2.0 + 1.0, y - 5.0), 13.0, Color(0, 0, 0, 0.6))
+		Icons.draw(c, entry.icon, Vector2(x - wide / 2.0, y - 6.0), 13.0, Color.WHITE)
+		if entry.who_id != 0:
+			_text(c, Vector2(x - wide - 10.0, y), entry.who, 16, _side_color(entry.who_id), HORIZONTAL_ALIGNMENT_RIGHT, true)
+
+
+func _side_color(id: int) -> Color:
+	return GOLD if id == game.my_id else OURS.lightened(0.2) if game.roster.has(id) else THEIRS.lightened(0.15)
+
+
+## Eigene Erfolge kurz unter dem Fadenkreuz.
+func _notices(c: Control, at: Vector2) -> void:
+	if game.notices.is_empty():
+		return
+	var width := 0.0
+	for n: Dictionary in game.notices:
+		width = maxf(width, _width(n.text, 17) + 52.0)
+	_panel(c, Rect2(at.x - width / 2.0, at.y, width, 8.0 + game.notices.size() * 23.0), Color(PANEL, 0.6))
+	for i in game.notices.size():
+		var n: Dictionary = game.notices[i]
+		var y := at.y + 21.0 + i * 23.0
+		Icons.draw(c, n.icon, Vector2(at.x - width / 2.0 + 22.0, y - 6.0), 12.0, GOOD)
+		_text(c, Vector2(at.x - width / 2.0 + 42.0, y), n.text, 17)
+
+
+## Mitspieler mit Klasse und Leben: unten links, auf den Karten oben links (`top`).
+func _team(c: Control, top: float) -> void:
+	const ROW := 21.0
+	const WIDTH := 232.0
+	const MOST := 8
+	var ids := game.roster.keys()
+	ids.erase(game.my_id)
+	if game.roster.has(game.my_id):
+		ids.push_front(game.my_id)
+	var shown := mini(ids.size(), MOST)
+	var more := ids.size() - shown
+	var height := 32.0 + (shown + int(more > 0)) * ROW
+	var at := Vector2(EDGE, top if top < INF else c.size.y - EDGE - height)
+	_team_top = at.y
+	c.draw_rect(Rect2(at, Vector2(WIDTH, height)), PANEL)
+	c.draw_rect(Rect2(at, Vector2(3, height)), GOOD)
+	_text(c, at + Vector2(13, 20), "TEAM", 16, GOOD, HORIZONTAL_ALIGNMENT_LEFT, true)
+	for i in shown:
+		var id: int = ids[i]
 		var p: Dictionary = game.roster[id]
 		var e: Dictionary = game.latest.entities.get(id, {})
-		var color := Color(1.0, 0.92, 0.6) if id == game.my_id else Color.WHITE
-		_text(c, Vector2(16, y), "%s · %s" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 3)]], 15, color)
-		if not e.is_empty():
-			_bar(c, Rect2(16, y + 4, 120, 4), e.hp / 100.0 if e.alive else 0.0, Color(0.35, 0.8, 0.4))
-		y += 28
+		var y := at.y + 41.0 + i * ROW
+		var alive: bool = not e.is_empty() and e.alive
+		var color := Color(DIM, 0.8) if not alive else GOLD if id == game.my_id else Color.WHITE
+		Icons.draw(c, Icons.CLASSES[clampi(p.cls, 0, 3)], Vector2(at.x + 21.0, y - 5.0), 13.0, color)
+		_text(c, Vector2(at.x + 36.0, y), p.name, 16, color)
+		var hp := "–" if e.is_empty() else str(e.hp) if alive else "am Boden" if e.down else "tot"
+		_text(c, Vector2(at.x + WIDTH - 10.0, y), hp, 16, color if alive and e.hp > 35 else THEIRS.lightened(0.2), HORIZONTAL_ALIGNMENT_RIGHT, alive)
+	if more > 0:
+		_text(c, Vector2(at.x + 36.0, at.y + 41.0 + shown * ROW), "und %d weitere (Tab)" % more, 14, DIM)
 
 
+## Unten rechts, von unten nach oben: Leben, Ausrüstung, Waffe; im Fahrzeug dazu dessen Zustand.
 func _status(c: Control, size: Vector2, me: Dictionary) -> void:
-	var y := size.y - 24
-	_text(c, Vector2(16, y - 26), "%s · LP %d" % [Game.CLASS_NAMES[clampi(me.cls, 0, 3)], me.hp], 22)
-	_bar(c, Rect2(16, y - 16, 240, 12), me.hp / 100.0, Color(0.35, 0.8, 0.4) if me.hp > 35 else Color(0.9, 0.3, 0.25))
-	if me.cls == 2:
-		var ready: bool = me.ability <= 0.0
-		_text(c, Vector2(16, y + 14), "F – Teamheilung bereit" if ready else "Teamheilung in %.0f s" % ceilf(me.ability), 16, Color(0.5, 1.0, 0.6) if ready else Color(0.7, 0.7, 0.7))
+	var right := size.x - EDGE
+	var y := _health(c, Vector2(right, size.y - EDGE), me)
 	var v := game.my_vehicle()
 	if v.is_empty():
 		if game.swimming():
-			_text(c, Vector2(size.x - 16, y), "Schwimmen – keine Waffen · Umschalt schneller", 17, Color(0.7, 0.9, 1.0), HORIZONTAL_ALIGNMENT_RIGHT)
+			_strip(c, Vector2(right, y), "Schwimmen – keine Waffen · Umschalt schneller", Color(0.7, 0.9, 1.0))
 		elif me.alive:
-			_loadout(c, size, me)
+			y = _loadout(c, Vector2(right, y), me)
+			_weapon(c, Vector2(right, y), me)
 		return
-	if v.type >= Game.CANNON and v.type != Game.CRUISER and not Game.mobile(v.type):
-		_text(c, Vector2(size.x - 16, y - 26), "%s · Zustand %d %%" % [Game.VEHICLE_NAMES[v.type], v.hp], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(c, Vector2(size.x - 16, y), "Maus zielen · Links feuern · V Ansicht · Rad Zoom · E verlassen", 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-		return
-	var seat := "Mitfahrer"
-	if me.seat == 0:
-		seat = "Pilot" if v.type in [2, 3] else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
-	elif me.seat == Game.gunner_seat(v.type):
-		seat = "Bordschütze"
-	var title := "%s · %s · %d an Bord" % [Game.VEHICLE_NAMES[v.type], seat, v.crew] if v.type != 4 else "Flak · Richtschütze"
-	_text(c, Vector2(size.x - 16, y - 50), title, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-	var state := "Zustand %d %%" % v.hp
+	if game.rides_ego():
+		y = _loadout(c, Vector2(right, y), me)
+		y = _weapon(c, Vector2(right, y), me)
+	_vehicle(c, Vector2(right, y), size, me, v)
+
+
+## Einzeiler am rechten Rand; `at` ist die untere rechte Ecke. Liefert die Oberkante mit Abstand.
+func _strip(c: Control, at: Vector2, text: String, color := Color.WHITE) -> float:
+	var width := _width(text, 15) + 20.0
+	_panel(c, Rect2(at.x - width, at.y - 26.0, width, 26))
+	_text(c, at + Vector2(-10, -8), text, 15, color, HORIZONTAL_ALIGNMENT_RIGHT)
+	return at.y - 32.0
+
+
+func _health(c: Control, at: Vector2, me: Dictionary) -> float:
+	const PARTS := 10
+	const PART := 15.0
+	var rect := Rect2(at.x - 262.0, at.y - 36.0, 262, 36)
+	_panel(c, rect)
+	var low: bool = me.hp <= 35
+	var tone := THEIRS if low else Color.WHITE
+	for i in PARTS:
+		var part := Rect2(rect.position + Vector2(8.0 + i * PART, 12), Vector2(PART - 2.0, 12))
+		c.draw_rect(part, Color(1, 1, 1, 0.16))
+		var fill := clampf(me.hp / 100.0 * PARTS - i, 0.0, 1.0)
+		if fill > 0.0:
+			c.draw_rect(Rect2(part.position, Vector2(part.size.x * fill, part.size.y)), tone)
+	_text(c, Vector2(rect.end.x - 44.0, rect.position.y + 24.0), "%d LP" % me.hp, 17, tone, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	var badge := Rect2(rect.end.x - 36.0, rect.position.y, 36, 36)
+	c.draw_rect(badge, Color(1, 1, 1, 0.1))
+	Icons.draw(c, Icons.CLASSES[clampi(me.cls, 0, 3)], badge.get_center(), 19.0, Color.WHITE)
+	return rect.position.y - 6.0
+
+
+## Feld mit Taste, Symbol und Vorrat; der gewählte Slot ist hell gerahmt.
+func _slot(c: Control, at: Vector2, key: String, icon: String, info: String, active: bool, usable: bool) -> void:
+	var rect := Rect2(at, Vector2(58, 40))
+	_panel(c, rect, Color(0.34, 0.31, 0.16, 0.8) if active else PANEL, GOLD if active else Color(1, 1, 1, 0.14))
+	var color := GOLD if active else Color.WHITE
+	if not usable:
+		color = Color(1.0, 0.5, 0.42) if active else Color(0.5, 0.5, 0.5)
+	var tall := minf(20.0, 30.0 * 20.0 / Icons.width(icon, 20.0))
+	Icons.draw(c, icon, rect.position + Vector2(29.0 if info == "" else 23.0, 24), tall, color)
+	_text(c, rect.position + Vector2(4, 12), key, 11, DIM)
+	if info != "":
+		_text(c, rect.position + Vector2(54, 35), info, 14, color, HORIZONTAL_ALIGNMENT_RIGHT, true)
+
+
+## Waffen und Ausrüstung 1 bis 4, links daneben Teamheilung und bei Nacht die Lichter.
+func _loadout(c: Control, at: Vector2, me: Dictionary) -> float:
+	var cls := clampi(me.cls, 0, 3)
+	var x := at.x - 4.0 * 62.0 + 4.0
+	var y := at.y - 40.0
+	for i in 4:
+		var icon: String = Icons.GUNS[clampi(me.gun, 0, 3)] if i == 0 else "pistol" if i == 1 else Icons.GADGETS[cls][i - 2]
+		var info := ""
+		var usable := true
+		if i >= 2 and Game.GADGET_MAX[cls][i - 2] > 0:
+			usable = me.charges[i - 2] > 0
+			info = "×%d" % me.charges[i - 2] if usable else "%d s" % me.recharge[i - 2]
+		_slot(c, Vector2(x + i * 62.0, y), str(i + 1), icon, info, i == game.slot, usable)
+	x -= 70.0
+	if me.cls == 2:
+		var ready: bool = me.ability <= 0.0
+		_slot(c, Vector2(x, y), "F", "cross", "" if ready else "%d s" % ceili(me.ability), false, ready)
+		x -= 62.0
+	if game.level.night:
+		_slot(c, Vector2(x, y), "N", "flare", "×%d" % me.flares, false, me.flares > 0)
+		_slot(c, Vector2(x - 62.0, y), "L", "lamp", "", game.lamp, true)
+	return y - 6.0
+
+
+## Munition groß, darunter Name und beste Entfernung der Waffe in der Hand.
+func _weapon(c: Control, at: Vector2, me: Dictionary) -> float:
+	var cls := clampi(me.cls, 0, 3)
+	var held := clampi(me.gun, 0, 3)  # Hauptwaffe in der Hand, auch eine aufgehobene
+	var rect := Rect2(at.x - 184.0, at.y - 90.0, 184, 90)
+	_panel(c, rect)
+	var foot := rect.end - Vector2(10, 0)
+	if game.slot >= 2:
+		var k: int = game.slot - 2
+		var most: int = Game.GADGET_MAX[cls][k]
+		var icon: String = Icons.GADGETS[cls][k]
+		Icons.draw(c, icon, rect.position + Vector2(48, 30), 28.0, Color.WHITE)
+		if most > 0:
+			_text(c, Vector2(foot.x, rect.position.y + 42.0), "×%d" % me.charges[k], 34, Color.WHITE if me.charges[k] > 0 else THEIRS, HORIZONTAL_ALIGNMENT_RIGHT, true)
+		_text(c, foot + Vector2(0, -26), Game.GADGET_NAMES[cls][k].to_upper(), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
+		var note := "unbegrenzt" if most == 0 else "voll" if me.charges[k] >= most else "+1 in %d s" % me.recharge[k]
+		_text(c, foot + Vector2(0, -9), note, 13, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+		return rect.position.y - 6.0
+	var spare: String = "∞" if me.reserve == 255 else str(me.reserve)
+	var loading: bool = me.reload > 0.0
+	var dry: bool = me.ammo == 0 and me.reserve == 0 and not loading
+	if loading:
+		_text(c, Vector2(foot.x, rect.position.y + 38.0), "LÄDT NACH", 24, GOLD, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	elif me.slot == game.slot:
+		var rest := " / " + spare
+		_text(c, Vector2(foot.x, rect.position.y + 42.0), rest, 22, Color(0.88, 0.88, 0.88), HORIZONTAL_ALIGNMENT_RIGHT, true)
+		_text(c, Vector2(foot.x - _width(rest, 22, true), rect.position.y + 42.0), str(me.ammo), 42, THEIRS if me.ammo == 0 else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	_text(c, foot + Vector2(0, -26), ("Pistole" if game.slot == 1 else Game.GUN_NAMES[held]).to_upper(), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	_text(c, foot + Vector2(0, -9), "am besten " + Game.GUN_SWEET[held if game.slot == 0 else 4], 13, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	var top := rect.position.y - 6.0
+	if dry:
+		top = _strip(c, Vector2(at.x, top), "Leer – Waffe eines Gefallenen aufheben (E) oder Munitionskiste" if game.slot == 0 else "Pistole leer", Color(1.0, 0.6, 0.5))
+	return top
+
+
+func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Dictionary) -> void:
+	var fixed: bool = v.type >= Game.CANNON and v.type != Game.CRUISER and not Game.mobile(v.type)
+	var help := "Maus zielen · Links feuern · V Ansicht · Rad Zoom · E verlassen"
+	var seat := "Richtschütze"
+	if not fixed:
+		help = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
+			"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · Rechts Bombe · E abspringen",
+			"Maus richten · Klick halten feuert · E aussteigen"][v.type] if v.type <= 4 else \
+			"W/S Fahrt · A/D Ruder · Maus zielen · Links Salve (beide Türme) · E verlassen"
+		if me.seat != 0:
+			help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Klick schießen · Rechts zielen · R nachladen · 1/2 Waffe · E aussteigen" if game.rides_ego() else "Maus zielen · Klick schießen · E aussteigen"
+			seat = "Bordschütze" if me.seat == Game.gunner_seat(v.type) else "Mitfahrer"
+		elif v.type != 4:
+			seat = "Pilot" if v.type in [2, 3] else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
+		if not game.rides_ego():
+			help += " · V Ansicht · Rad Zoom"
+	var y := _strip(c, at, help, Color(0.88, 0.88, 0.88))
+	var facts := PackedStringArray()
 	if v.type == Game.CRUISER:
-		state += "  ·  %s" % ("lädt nach %.0f s" % me.cooldown if me.cooldown > 0.05 else "Türme feuerbereit")
-	elif v.type != 4:
-		state += "  ·  Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.surface(v.pos.x, v.pos.z)))
+		facts.append("lädt nach %.0f s" % me.cooldown if me.cooldown > 0.05 else "Türme feuerbereit")
+	elif v.type in [2, 3]:
+		facts.append("Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.surface(v.pos.x, v.pos.z))))
 	if v.type == 3 and me.seat == 0:
-		state += "  ·  Bomben %d/5" % me.get("bombs", 0)
-	_text(c, Vector2(size.x - 16, y - 26), state, 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-	var help: String = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
-		"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · Rechts Bombe · E abspringen",
-		"Maus richten · Klick halten feuert · E aussteigen"][v.type] if v.type <= 4 else \
-		"W/S Fahrt · A/D Ruder · Maus zielen · Links Salve (beide Türme) · E verlassen"
-	if me.seat != 0:
-		help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Klick schießen · Rechts zielen · R nachladen · 1/2 Waffe · E aussteigen" if game.rides_ego() else "Maus zielen · Klick schießen · E aussteigen"
-	if not game.rides_ego():
-		help += " · V Ansicht · Rad Zoom"
-	_text(c, Vector2(size.x - 16, y), help, 15, Color(0.9, 0.9, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
+		facts.append("Bomben %d/5" % me.get("bombs", 0))
 	var seats: int = Game.SEAT_COUNT.get(v.type, 0)
+	var height := 64.0 + (20.0 if not facts.is_empty() else 0.0) + (seats * 19.0 + 6.0 if seats > 0 else 0.0)
+	var rect := Rect2(at.x - 262.0, y - height, 262, height)
+	_panel(c, rect)
+	var icon := Icons.VEHICLES[clampi(v.type, 0, Icons.VEHICLES.size() - 1)]
+	Icons.draw(c, icon, rect.position + Vector2(28, 20), 16.0, Color.WHITE)
+	_text(c, rect.position + Vector2(54, 26), Game.VEHICLE_NAMES[v.type].to_upper(), 18, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
+	if seats == 0:  # sonst zeigt die Sitzliste den eigenen Platz
+		_text(c, rect.position + Vector2(252, 26), seat, 15, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	var tone := GOOD if v.hp > 50 else Color(1.0, 0.75, 0.25) if v.hp > 25 else THEIRS
+	_bar(c, Rect2(rect.position + Vector2(10, 42), Vector2(190, 9)), v.hp / 100.0, tone)
+	_text(c, rect.position + Vector2(252, 52), "%d %%" % v.hp, 17, tone, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	var line := rect.position.y + 72.0
+	if not facts.is_empty():
+		_text(c, Vector2(rect.position.x + 10.0, line), "  ·  ".join(facts), 15)
+		line += 20.0
 	for k in seats:
 		var owner := game.seat_owner(k)
 		var role := "Mitfahrer"
@@ -513,14 +848,11 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 			role = "Pilot" if v.type == 2 else "Fahrer"
 		elif k == Game.gunner_seat(v.type):
 			role = "Bordschütze"
-		var who := "frei" if owner == 0 else game.display_name(owner)
-		_text(c, Vector2(size.x - 16, y - 80 - (seats - 1 - k) * 18), "%s: %s  F%d" % [role, who, k + 1], 14, Color(1.0, 0.92, 0.6) if owner == game.my_id else Color(0.6, 0.9, 0.65) if owner == 0 else Color(0.7, 0.7, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
-	if game.rides_ego():
-		var spare: String = "∞" if me.reserve == 255 else str(me.reserve)
-		var ammo := "lädt nach …" if me.reload > 0.0 else "Munition %d / %s" % [me.ammo, spare]
-		_text(c, Vector2(size.x - 16, y - 88 - seats * 18), "%s · %s" % [Game.GUN_NAMES[clampi(me.gun, 0, 3)] if game.slot == 0 else "Pistole", ammo], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		var color := GOLD if owner == game.my_id else Color(0.6, 0.9, 0.65) if owner == 0 else DIM
+		_text(c, Vector2(rect.position.x + 10.0, line + 4.0 + k * 19.0), "F%d  %s" % [k + 1, role], 14, color)
+		_text(c, Vector2(rect.end.x - 10.0, line + 4.0 + k * 19.0), "frei" if owner == 0 else game.display_name(owner), 14, color, HORIZONTAL_ALIGNMENT_RIGHT)
 	if game.pilotless():
-		_text(c, Vector2(size.x / 2.0, size.y * 0.3), "Kein Pilot! F1 übernehmen · E abspringen", 28, Color(1.0, 0.45, 0.35), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, Vector2(size.x / 2.0, size.y * 0.3), "Kein Pilot! F1 übernehmen · E abspringen", 28, Color(1.0, 0.45, 0.35), HORIZONTAL_ALIGNMENT_CENTER, true)
 
 
 func _revive_hint(c: Control, size: Vector2, me: Dictionary) -> void:
@@ -530,7 +862,7 @@ func _revive_hint(c: Control, size: Vector2, me: Dictionary) -> void:
 		var e: Dictionary = game.latest.entities.get(id, {})
 		if e.is_empty() or e.alive or not (e.down or game.latest.tickets == 0) or e.pos.distance_to(me.pos) > 2.6:
 			continue
-		_text(c, Vector2(size.x / 2.0, size.y * 0.66), ("Klick – %s wiederbeleben" if game.slot == 2 else "3 – Defibrillator für %s ziehen") % game.roster[id].name, 22, Color(0.5, 1.0, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+		_prompt(c, Vector2(size.x / 2.0, size.y * 0.7), "Klick" if game.slot == 2 else "3", ("%s wiederbeleben" if game.slot == 2 else "Defibrillator für %s ziehen") % game.roster[id].name, Color(0.6, 1.0, 0.65))
 		return
 
 
@@ -607,7 +939,8 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 		var color := Color(0.75, 0.75, 0.72) if owner == 0 else Color(0.3, 0.6, 1.0) if game.goal_done(i) else Color(1.0, 0.4, 0.32)
 		# Der Kreis zeigt die Einnahmezone.
 		c.draw_arc(p, p.distance_to(_screen(c, Vector3(o.x + o.radius, 0, o.z))), 0, TAU, 48, color, 3.0 if game.goal_open(i) else 1.5, true)
-		_text(c, p + Vector2(0, 7), game.level.labels[i], 20, color.lightened(0.5), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, p + Vector2(0, 7), game.level.labels[i], 20, color.lightened(0.5), HORIZONTAL_ALIGNMENT_CENTER, true)
+		_text(c, p + Vector2(0, 24), o.name, 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_map_allies(c, s)
 	for e: Dictionary in s.entities.values():
 		if e.bot and e.alive and e.spotted:
@@ -703,35 +1036,6 @@ func spawn_at(at: Vector2) -> int:
 	return 0
 
 
-## Die vier Slots rechts unten; der gewählte ist hervorgehoben.
-func _loadout(c: Control, size: Vector2, me: Dictionary) -> void:
-	var cls := clampi(me.cls, 0, 3)
-	var held := clampi(me.gun, 0, 3)  # Hauptwaffe in der Hand, auch eine aufgehobene
-	var names := [Game.GUN_NAMES[held], "Pistole", Game.GADGET_NAMES[cls][0], Game.GADGET_NAMES[cls][1]]
-	for i in 4:
-		var active := i == game.slot
-		var info := ""
-		var usable := true
-		if i >= 2 and Game.GADGET_MAX[cls][i - 2] > 0:
-			var left: int = me.charges[i - 2]
-			usable = left > 0
-			info = " ×%d" % left
-			if left < Game.GADGET_MAX[cls][i - 2]:
-				info += " (+1 in %d s)" % me.recharge[i - 2]
-		var color := Color(1.0, 0.92, 0.6) if active else Color(0.8, 0.8, 0.8)
-		if not usable:
-			color = Color(1.0, 0.55, 0.45) if active else Color(0.55, 0.55, 0.55)
-		_text(c, Vector2(size.x - 16, size.y - 96 + i * 21), "%s%s  %d" % [names[i], info, i + 1], 18 if active else 15, color, HORIZONTAL_ALIGNMENT_RIGHT)
-	if game.slot < 2 and me.slot == game.slot:
-		var spare: String = "∞" if me.reserve == 255 else str(me.reserve)
-		var text := "lädt nach …" if me.reload > 0.0 else "Munition %d / %s" % [me.ammo, spare]
-		var dry: bool = me.ammo == 0 and me.reserve == 0 and me.reload <= 0.0
-		if dry:
-			text = "Leer – Waffe eines Gefallenen aufheben (E) oder Munitionskiste" if game.slot == 0 else "Pistole leer"
-		_text(c, Vector2(size.x - 16, size.y - 126), text, 20 if dry else 24, Color(1.0, 0.55, 0.45) if dry else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(c, Vector2(size.x - 16, size.y - 154), "am besten " + Game.GUN_SWEET[held if game.slot == 0 else 4], 14, Color(0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
-
-
 ## Mit gezogenem Schweißgerät: Zustand aller Fahrzeuge in der Nähe.
 func _repair_bars(c: Control) -> void:
 	if not game.alive() or game.me.in_vehicle or game.me.cls != 3 or game.slot != 2:
@@ -774,7 +1078,13 @@ func _markers(c: Control, size: Vector2) -> void:
 		_text(c, p, "%s %s" % [letter, game.roster[id].name], 14, color, HORIZONTAL_ALIGNMENT_CENTER)
 		if not e.alive:
 			_text(c, p + Vector2(0, 16), ("wiederbeleben" if game.me.cls == 2 else "am Boden") if e.down else "ausgefallen", 15 if e.down else 12, Color(0.5, 1.0, 0.6) if e.down and game.me.cls == 2 else Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
-	for i in game.level.objectives.size():
+	_edge_marks.clear()
+	var order := range(game.level.objectives.size())
+	var first := _order_goal()
+	if first >= 0:  # Der Auftrag bekommt seinen Platz zuerst.
+		order.erase(first)
+		order.push_front(first)
+	for i: int in order:
 		# Eigene Ziele zählen nur, wo man sie verteidigen muss.
 		if game.goal_open(i) and (not game.goal_done(i) or game.goal_attacked(i) or game.level.mode == LevelData.Mode.DEFEND):
 			_goal_marker(c, size, i)
@@ -791,12 +1101,34 @@ func _goal_marker(c: Control, size: Vector2, i: int) -> void:
 		# Hinter der Kamera: am unteren Rand auf der richtigen Seite anzeigen.
 		var local := game.camera.global_transform.affine_inverse() * world
 		p = Vector2(size.x * (0.8 if local.x > 0.0 else 0.2), size.y - 90)
-	p = p.clamp(Vector2(40, 80), size - Vector2(40, 90))
+	p = p.clamp(Vector2(50, 140), size - Vector2(50, 90))
+	var corner := EDGE + 2.0 * game.minimap.RADIUS + 60.0
+	if p.x < corner and p.y < corner:  # nicht hinter Minimap und Auftrag
+		p.y = corner
+	# ebenso unten: Team links, Waffen und Fahrzeug rechts
+	if p.x < EDGE + 270.0:
+		p.y = minf(p.y, _team_top - 60.0)
+	elif p.x > size.x - 300.0:
+		p.y = minf(p.y, size.y - (290.0 if game.my_vehicle().is_empty() else 390.0))
+	if p.x < 51.0 or p.x > size.x - 51.0:  # am Rand übereinander statt aufeinander
+		for other in _edge_marks:
+			if absf(p.x - other.x) < 2.0 and absf(p.y - other.y) < 64.0:
+				p.y = other.y - 64.0
+		_edge_marks.append(p)
 	if (game.scoped or game.ads_blend > 0.5) and p.distance_to(size * 0.5) < 70.0:
 		return
 	var meters := Vector2(o.x - game.camera.position.x, o.z - game.camera.position.z).length()
-	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -9), p + Vector2(8, 0), p + Vector2(0, 9), p + Vector2(-8, 0)]), Color(1.0, 0.3, 0.25) if game.goal_attacked(i) else Color(0.45, 0.75, 1.0, 0.9) if game.goal_done(i) else Color(1.0, 0.85, 0.3, 0.9))
-	_text(c, p + Vector2(0, 26), "%s · %d m" % [game.level.labels[i], meters], 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	var attacked := game.goal_attacked(i)
+	var ours := game.goal_done(i)
+	var tone := THEIRS if attacked or game.goal_owner(i) < 0 else OURS if ours else GOLD
+	var main := i == _order_goal()
+	_diamond(c, p, 17.0 if main else 13.0, Color(tone.darkened(0.6), 0.8), tone)
+	_text(c, p + Vector2(0, 6 if main else 5), game.level.labels[i], 18 if main else 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	var below := 32.0
+	if main:
+		_text(c, p + Vector2(0, 34), "VERTEIDIGEN" if ours else "EROBERN", 15, tone.lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER, true)
+		below = 50.0
+	_text(c, p + Vector2(0, below), "%d m" % meters, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## Meiste Abschüsse zuerst, bei Gleichstand weniger Ausfälle.
