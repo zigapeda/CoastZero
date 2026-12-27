@@ -11,14 +11,30 @@ const WHEEL := 0.5
 const AXLES := [-1.95, 1.1, 2.2]
 const TRACK := 0.98
 
-static var _proto: Node3D
+## Netze und ihre Lage. Keine Knoten: Die überleben das Beenden und lassen das fertige Spiel dabei abstürzen.
+static var _parts: Array[Array] = []
 
 
 ## Fertiger Lastwagen; alle teilen sich dieselben Netze.
 static func build() -> Node3D:
-	if _proto == null:
-		_proto = _make()
-	return _proto.duplicate()
+	if _parts.is_empty():
+		var made := _make()
+		for part: MeshInstance3D in made.find_children("*", "MeshInstance3D", true, false):
+			var at := part.transform
+			var up := part.get_parent() as Node3D
+			while up != made:
+				at = up.transform * at
+				up = up.get_parent() as Node3D
+			_parts.append([part.mesh, part.material_override, at])
+		made.free()
+	var root := Node3D.new()
+	for p in _parts:
+		var part := MeshInstance3D.new()
+		part.mesh = p[0]
+		part.material_override = p[1]
+		part.transform = p[2]
+		root.add_child(part)
+	return root
 
 
 static func _make() -> Node3D:
