@@ -506,7 +506,7 @@ impl World {
     }
 
     /// Nächstes sichtbares Ziel; außerhalb des Gefechts nur im Sichtfeld oder ganz nah.
-    fn sense(&self, i: usize) -> Option<Foe> {
+    pub(super) fn sense(&self, i: usize) -> Option<Foe> {
         let s = &self.soldiers[i];
         let eye = s.pos.add(v3(0.0, EYE, 0.0));
         let b = s.bot.as_ref().unwrap();
@@ -522,7 +522,7 @@ impl World {
             }
             let p = o.chest();
             let d = p.sub(eye).len();
-            if d > view {
+            if d > self.seen_at_night(view, p, self.lamp_on(o), o.fired_t) {
                 continue;
             }
             let off = wrap_angle(yaw_pitch_to(eye, p).0 - s.yaw).abs();
@@ -537,7 +537,7 @@ impl World {
             }
             let p = v.aim_point();
             let d = p.sub(eye).len();
-            if d <= sneaks.unwrap_or(VEHICLE_VIEW_RANGE) {
+            if d <= self.vehicle_seen_at_night(k, sneaks.unwrap_or(VEHICLE_VIEW_RANGE)) {
                 // Raketenschützen bevorzugen Fahrzeuge; ohne geladene Granate
                 // lohnt ein Panzer für die anderen kaum.
                 let weight = if rocket {

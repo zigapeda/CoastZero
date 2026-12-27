@@ -1673,7 +1673,8 @@ impl World {
             .vehicles
             .iter()
             .enumerate()
-            .filter(|(i, a)| matches!(a.kind, KIND_PLANE | KIND_HELI) && a.alive && self.vehicle_team(*i) == Some(TEAM_PLAYERS))
+            .filter(|(i, a)| matches!(a.kind, KIND_PLANE | KIND_HELI) && a.alive && self.vehicle_team(*i) == Some(TEAM_PLAYERS)
+                && a.aim_point().sub(muzzle).len() <= self.vehicle_seen_at_night(*i, FLAK_RANGE))
             .map(|(_, a)| a)
             .filter(|a| a.pos.y - self.level.height(a.pos.x, a.pos.z).max(0.0) > 3.0)
             .map(|a| (a.aim_point().sub(muzzle).len(), a.aim_point(), a.kind))

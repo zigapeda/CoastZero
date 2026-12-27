@@ -27,11 +27,11 @@ func _run() -> void:
 	(rows.get_child(1).get_node("Start") as OptionButton).select(1)
 	(rows.get_child(1).get_node("Both") as CheckBox).button_pressed = false
 	_expect(menu.rotation_text(), "coast:front:both,flusstal:back:once")
-	(rows.get_child(1).get_child(3) as Button).pressed.emit()  # nach oben
+	(rows.get_child(1).get_child(-3) as Button).pressed.emit()  # nach oben
 	_expect(menu.rotation_text(), "flusstal:back:once,coast:front:both")
-	(rows.get_child(1).get_child(5) as Button).pressed.emit()  # entfernen
+	(rows.get_child(1).get_child(-1) as Button).pressed.emit()  # entfernen
 	_expect(menu.rotation_text(), "flusstal:back:once")
-	if not (rows.get_child(0).get_child(5) as Button).disabled:
+	if not (rows.get_child(0).get_child(-1) as Button).disabled:
 		_expect("letzte Map entfernbar", "gesperrt")
 	# Gespeicherte Listen kommen unverändert zurück, unbekannte Maps fallen weg.
 	var saved: Node = script.new("flugplatz:back:both,mond:front:both,coast:front:once", {"bots_per_player": 5, "difficulty": 2, "tickets": 40, "battle": 20})
@@ -42,6 +42,14 @@ func _run() -> void:
 	saved._password.text = "geheim"
 	saved._host.pressed.emit()
 	_expect(str(sent), str(["flugplatz:back:both,coast:front:once", {"tickets": 40, "bot_tickets": 5, "attack": 10, "defend": 8, "battle": 20, "bots_per_player": 5, "difficulty": 2}, "geheim"]))
+	# Nacht nur auf dem Flugplatz; beim Wechsel der Map fällt sie weg.
+	var dark: Node = script.new("flugplatz:front:once:night,coast:front:once:night", {})
+	root.add_child(dark)
+	_expect(dark.rotation_text(), "flugplatz:front:once:night,coast:front:once")
+	var map: OptionButton = dark._rows.get_child(0).get_node("Map")
+	map.select(0)
+	map.item_selected.emit(0)
+	_expect(dark.rotation_text(), "coast:front:once,coast:front:once")
 	# Dummys gibt es nur, wenn die Menschen in jeder Runde angreifen.
 	for entry: Array in [["coast:front:once,silo:front:once", 0], ["coast:front:both", 1], ["coast:back:once", 1], ["stadt:front:once", 1]]:
 		var dummies: Node = script.new(entry[0], {"difficulty": 0})

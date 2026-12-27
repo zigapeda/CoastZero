@@ -5,16 +5,16 @@ use crate::proto::MAX_PACKET;
 mod goals;
 mod modes;
 
-fn world(cfg: Config) -> World {
+pub(super) fn world(cfg: Config) -> World {
     World::new(cfg)
 }
 
 /// Nur diese Map, immer aus derselben Richtung.
-fn on(map: &str, back: bool) -> Vec<Stop> {
-    vec![Stop { map: MAPS.iter().position(|m| m.id == map).unwrap(), back, both: false }]
+pub(super) fn on(map: &str, back: bool) -> Vec<Stop> {
+    vec![Stop { map: MAPS.iter().position(|m| m.id == map).unwrap(), back, both: false, night: false }]
 }
 
-fn quiet() -> Config {
+pub(super) fn quiet() -> Config {
     Config { bots: 0, ..Config::default() }
 }
 
@@ -35,42 +35,42 @@ fn garrison(w: &mut World, k: usize) {
 }
 
 /// Steuert einen Spieler wie ein Client: fortlaufende Kommandos mit Zählern.
-struct Pilot {
-    id: u8,
-    cmd: Cmd,
+pub(super) struct Pilot {
+    pub(super) id: u8,
+    pub(super) cmd: Cmd,
 }
 
 impl Pilot {
-    fn join(w: &mut World, name: &str, class: Class) -> Pilot {
+    pub(super) fn join(w: &mut World, name: &str, class: Class) -> Pilot {
         let id = w.add_human(name, class).expect("Platz frei");
         let mut p = Pilot { id, cmd: Cmd { class: class as u8, yaw: 0.0, ..Cmd::default() } };
         p.run(w, 1); // erstes Kommando legt die Zählerbasis fest
         p
     }
-    fn send(&mut self, w: &mut World) {
+    pub(super) fn send(&mut self, w: &mut World) {
         self.cmd.seq += 1;
         self.cmd.view_tick = w.tick as f32;
         w.push_cmd(self.id, self.cmd);
     }
-    fn run(&mut self, w: &mut World, ticks: usize) {
+    pub(super) fn run(&mut self, w: &mut World, ticks: usize) {
         for _ in 0..ticks {
             self.send(w);
             w.step();
         }
     }
-    fn i(&self, w: &World) -> usize {
+    pub(super) fn i(&self, w: &World) -> usize {
         w.index_of(self.id).unwrap()
     }
-    fn me<'a>(&self, w: &'a World) -> &'a Soldier {
+    pub(super) fn me<'a>(&self, w: &'a World) -> &'a Soldier {
         &w.soldiers[self.i(w)]
     }
-    fn place(&mut self, w: &mut World, x: f32, z: f32) {
+    pub(super) fn place(&mut self, w: &mut World, x: f32, z: f32) {
         let i = self.i(w);
         let y = w.level.height(x, z);
         w.soldiers[i].pos = v3(x, y, z);
         w.soldiers[i].history = [v3(x, y, z); HISTORY];
     }
-    fn aim(&mut self, w: &World, target: V3) {
+    pub(super) fn aim(&mut self, w: &World, target: V3) {
         let eye = self.me(w).pos.add(v3(0.0, EYE, 0.0));
         let (yaw, pitch) = yaw_pitch_to(eye, target);
         self.cmd.yaw = yaw;
@@ -78,7 +78,7 @@ impl Pilot {
     }
 }
 
-fn add_bot_at(w: &mut World, x: f32, z: f32) -> usize {
+pub(super) fn add_bot_at(w: &mut World, x: f32, z: f32) -> usize {
     w.cfg.bots = 1;
     w.spawn_all_bots();
     let i = w.soldiers.iter().position(|s| s.bot.is_some()).unwrap();
@@ -4519,7 +4519,7 @@ fn an_admin_changes_the_map_at_any_time() {
     let round = w.round.id;
 
     // Ein Abstecher auf eine Map außerhalb der Reihenfolge; im Silo verteidigen die Menschen dann.
-    w.change_map(Leg { map: index("silo"), reversed: true });
+    w.change_map(Leg { map: index("silo"), reversed: true, night: false });
     p.run(&mut w, 30);
     assert_eq!((w.leg().id(), w.leg().reversed), ("silo", true));
     assert_ne!(w.round.id, round);
@@ -4530,7 +4530,7 @@ fn an_admin_changes_the_map_at_any_time() {
     assert_eq!(w.round.mode, Mode::Battle);
 
     // Eine Map der Reihenfolge: Es geht von dort weiter.
-    w.change_map(Leg { map: index("stadt"), reversed: false });
+    w.change_map(Leg { map: index("stadt"), reversed: false, night: false });
     assert_eq!((w.leg().id(), w.next_leg().id()), ("stadt", "coast"));
     p.run(&mut w, 30);
 }

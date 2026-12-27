@@ -839,6 +839,8 @@ pub struct Level {
     pub houses: Vec<House>,
     pub lookouts: Vec<Lookout>,
     pub shells: Vec<RoofShell>,
+    /// Lampen (x, z), die in der Nacht brennen.
+    pub lamps: Vec<(f32, f32)>,
     pub solids: Solids,
     pub objectives: Vec<Objective>,
     pub spawns: Vec<Spot>,
@@ -902,6 +904,7 @@ impl Level {
             houses: vec![],
             lookouts: vec![],
             shells: vec![],
+            lamps: vec![],
             solids: Solids::default(),
             objectives: vec![],
             spawns: vec![],
@@ -984,6 +987,9 @@ impl Level {
                 "prop" => {
                     if let Some(kind) = BUILDINGS.iter().find(|k| Some(&k.0) == p.get(1)) {
                         buildings.push((kind, num(2)?, num(3)?));
+                    }
+                    if p.get(1) == Some(&"lamp") {
+                        l.lamps.push((num(2)?, num(3)?));
                     }
                 }
                 "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, num(6)? as u8)),

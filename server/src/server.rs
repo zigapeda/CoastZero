@@ -10,7 +10,7 @@ use crate::level::MAPS;
 use crate::math::Rng;
 use crate::proto::*;
 use crate::report::{self, Upload};
-use crate::rotation::Leg;
+use crate::rotation::{has_night, Leg};
 use crate::sim::{Class, Config, World, DT, MAX_BOTS, MAX_DIFFICULTY, TICK_RATE};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -436,8 +436,8 @@ impl Server {
                 Some("hebt alle Sperren auf".to_string())
             }
             ADMIN_MAP => match (r.u8(), r.u8()) {
-                (Some(map), Some(reversed)) if (map as usize) < MAPS.len() => {
-                    let leg = Leg { map: map as usize, reversed: reversed != 0 };
+                (Some(map), Some(how)) if (map as usize) < MAPS.len() && (how & 2 == 0 || has_night(map as usize)) => {
+                    let leg = Leg { map: map as usize, reversed: how & 1 != 0, night: how & 2 != 0 };
                     self.world.change_map(leg);
                     Some(format!("wechselt zu {} · Start {}", leg.id(), leg.side()))
                 }
@@ -540,7 +540,7 @@ impl Server {
         w.u8(player);
         w.u32(self.world.level.hash);
         w.u8(TICK_RATE as u8);
-        w.u8(self.world.leg().reversed as u8);
+        w.u8(self.world.leg().reversed as u8 | (self.world.leg().night as u8) << 1);
         w.u8((self.access.admin.is_some() && !self.access.host_only) as u8);
         let Some(s) = self.sessions.iter().find(|s| s.token == token) else { return };
         w.0.extend_from_slice(&s.challenge);

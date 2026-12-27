@@ -512,6 +512,13 @@ for p, a in [((512, 596), 90), ((482, 462), 180), ((324, 440), -90), ((177, 197)
     busy.append((*NESTS[-1][:2], 6))
 # Roter Panzer am Lager, je Richtung auf der Seite, von der die Angreifer nicht kommen
 BOT_TANKS = [(way, *settle(*W(*p), 3.4, solid, busy, off_tarmac, 0.5), a) for way, p, a in [("fwd", (544, 402), 180), ("rev", (396, 424), 90)]]
+# Lampen an Zielen, Basen, Hangars und Heliports; sie brennen nur in der Nacht (Reichweite: LAMP_RADIUS im Server)
+for p in [(545, 575), (520, 625), (455, 385), (492, 428), (310, 382), (310, 436), (160, 160), (135, 600), (104, 640), (262, 645), (485, 135),
+          (200, 305), (350, 572), (560, 180), (612, 206)]:
+    props.append(("lamp", *settle(*W(*p), 1.0, solid, busy, off_tarmac, 0.5), 0))
+    busy.append((*props[-1][1:3], 1.5))
+# In den Hangars hängt je eine unter dem Dach (letzter Wert 1).
+props += [("lamp", W(px, py)[0], W(px, py)[1], 1) for px, py in [(202, 357), (198, 461)]]
 rows = [b for b in rows if b[5] != TREE or all(math.dist(b[:2], s[:2]) > 4.5 for s in NESTS + [t[1:] for t in BOT_TANKS])]
 rows += [b for s in NESTS for b in nest(*s)]
 

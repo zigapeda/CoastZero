@@ -1,4 +1,4 @@
-# Protokoll (Version 21)
+# Protokoll (Version 22)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
@@ -11,7 +11,7 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | 1 HELLO als Frage | C→S | nonce u32, 0xFF statt der Klasse, Stück u16, Auffüllung auf 1212 Byte: fragt nach der Datenschutzerklärung |
 | 18 PRIVACY | S→C | nonce, Gesamtgröße in Byte u16 (0 = keine Erklärung), Stück u16, bis zu 1200 Byte UTF-8 |
 | 16 CHALLENGE | S→C | nonce, Challenge (16 Byte): Der Server verlangt ein Passwort |
-| 10 WELCOME | S→C | nonce, Sitzung u32, Spieler-ID u8, Level-Hash u32, Tickrate u8, Gegenrichtung u8, Verwaltung möglich u8, Challenge der Sitzung (16 Byte) |
+| 10 WELCOME | S→C | nonce, Sitzung u32, Spieler-ID u8, Level-Hash u32, Tickrate u8, Richtung u8 (Bit 0 Gegenrichtung, Bit 1 Nacht), Verwaltung möglich u8, Challenge der Sitzung (16 Byte) |
 | 11 REJECT | S→C | nonce, Grund u8 (1 Version, 2 voll, 3 Passwort, 4 hinausgeworfen, 5 gesperrt) |
 | 2 INPUT | C→S | Sitzung, Anzahl u8, bis zu 4 Kommandos (älteste zuerst) |
 | 3 BYE | C→S | Sitzung |
@@ -22,9 +22,9 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | 12 SNAPSHOT | S→C | 30×/s, siehe unten |
 | 13 ROSTER | S→C | 1×/s: ID, Klasse, Abschüsse, Ausfälle, Name |
 
-**Kommando** (27 Byte, eines je 30-Hz-Schritt): Nummer u32, Tasten u8, yaw f32, pitch f32,
+**Kommando** (29 Byte, eines je 30-Hz-Schritt): Nummer u32, Tasten u8, yaw f32, pitch f32,
 dargestellter Server-Tick f32, dann Zähler für Schuss, Einsteigen, Fähigkeit, Nachladen,
-Neustart, gewünschte Klasse, Haltung und Slot (je u8; 0 Hauptwaffe, 1 Pistole, 2/3 Ausrüstung), dann ein Zähler zum Bestätigen des Ausfalls und der gewünschte Einstiegspunkt (0 keiner, 1 Basis, k+2 erobertes Ziel k; mit zweiter Basis ist diese 2 und Ziel k k+3). Haltung enthält den Sprungimpuls (Bit 0)
+Neustart, gewünschte Klasse, Haltung und Slot (je u8; 0 Hauptwaffe, 1 Pistole, 2/3 Ausrüstung), dann ein Zähler zum Bestätigen des Ausfalls und der gewünschte Einstiegspunkt (0 keiner, 1 Basis, k+2 erobertes Ziel k; mit zweiter Basis ist diese 2 und Ziel k k+3), Taschenlampe (0 aus, 1 an) und ein Zähler für Leuchtraketen; beides wirkt nur bei Nacht. Haltung enthält den Sprungimpuls (Bit 0)
 und Ducken (Bit 1); im Fahrzeug steht in den oberen vier Bits der gewünschte Platz (1 bis 8, 0 keiner). Tastenbit 6 bedeutet zu Fuß Zielen, im Hubschrauber Steigen, im Panzer das Turm-MG.
 
 Ändert sich die gewünschte Klasse bei einem lebenden Spieler, nimmt der Server ihn aus dem Einsatz; er wartet
@@ -48,8 +48,8 @@ von der geladenen Map ab, lädt er die neue; ein eigenes Paket für den Wechsel 
 **Snapshot:** Rundenkopf (Tick u32, Runde u16, Ausgang u8 mit 0 läuft, 1 Sieg, 2 Niederlage, 3 Unentschieden; laufender Abschnitt u8,
 Neustart in s u8, Restzeit in s u16, Nachschub der Menschen u16 und der Bots u16, je 0xFFFF = unbegrenzt; immer 5 Fortschrittswerte,
 auch bei weniger Zielen, von 0 = Bots über die Mitte = neutral bis 255 = Menschen; dann Bitmaske der umkämpften
-Ziele, Bitmaske der Ziele der Menschen, deren Bit 6 die Gegenrichtung und Bit 7 die Verlängerung anzeigt, und Bitmaske der Ziele der Bots; Level-Hash u32; nächste Runde u8 mit Bit 0 Gegenrichtung und darüber dem Index in `MAPS`; umgefallene Bäume und zerstörte Wandstücke als u8 Fenster und Bitmaske u64, Nummer = Fenster × 64 + Bit; zuerst die Bäume in der Reihenfolge der `box`-Zeilen mit einem Baum-Material (5, 17, 18, 19, 29), dahinter die Wandstücke, in die `split_box`, `split_solid` und `found_houses` in `server/src/level.rs` die Wände, Türme und Hangars (`BUILDINGS`) beim Laden zerlegen; frisch geänderte Fenster bevorzugt, sonst reihum; mit einer neuen Rundennummer steht alles wieder, ohne dass es gemeldet wird; ist ein erobertes Ziel zugleich umkämpft, läuft ein Gegenangriff) → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
-Ladezeiten, Fahrzeug/Sitz, vertikale Geschwindigkeit f32, Ducken in Flag-Bit 2, Fallschirm in Flag-Bit 3, Liegen in Flag-Bit 4, Slot, dann je Ausrüstung Vorrat und Sekunden bis zum nächsten Stück, restliche Liegezeit, Bomben im eigenen Flugzeug, Zehntelsekunden des eigenen Fahrzeugs außerhalb des Kampfgebiets, Ersatzmunition der Waffe in der Hand (255 = unbegrenzt), Klasse der Hauptwaffe in der Hand) → Figuren (13 Byte, Position in 2-cm-Schritten; Insassen, Flag-Bit 6, nur 8 Byte mit u8 aus Fahrzeug (Bit 3–7) und Sitz (Bit 0–2, 0 fährt) statt der Position; abschließendes u8: Bit 0 Ducken, Bit 1–2 Slot, Bit 3 vom Sensor erfasst, Bit 4 kann wiederbelebt werden, Bit 5 Fallschirm, Bit 6 liegt) → Fahrzeuge (16 Byte, höchstens 32 je Map samt Ersatz) → belegte Geräteplätze als Bitmaske u64 (fehlt ein Bit, ist das Gerät weg) → Geräte
+Ziele, Bitmaske der Ziele der Menschen, deren Bit 6 die Gegenrichtung und Bit 7 die Verlängerung anzeigt, und Bitmaske der Ziele der Bots, deren Bit 7 Nacht anzeigt; Level-Hash u32; nächste Runde u8 mit Bit 0 Gegenrichtung Bit 1–6 dem Index in `MAPS` und Bit 7 Nacht; umgefallene Bäume und zerstörte Wandstücke als u8 Fenster und Bitmaske u64, Nummer = Fenster × 64 + Bit; zuerst die Bäume in der Reihenfolge der `box`-Zeilen mit einem Baum-Material (5, 17, 18, 19, 29), dahinter die Wandstücke, in die `split_box`, `split_solid` und `found_houses` in `server/src/level.rs` die Wände, Türme und Hangars (`BUILDINGS`) beim Laden zerlegen; frisch geänderte Fenster bevorzugt, sonst reihum; mit einer neuen Rundennummer steht alles wieder, ohne dass es gemeldet wird; ist ein erobertes Ziel zugleich umkämpft, läuft ein Gegenangriff) → Eigenzustand (bestätigte Kommandonummer, Position als f32, LP, Munition,
+Ladezeiten, Fahrzeug/Sitz, vertikale Geschwindigkeit f32, Ducken in Flag-Bit 2, Fallschirm in Flag-Bit 3, Liegen in Flag-Bit 4, Slot (Bit 0–2) samt übrigen Leuchtraketen (Bit 4–7), dann je Ausrüstung Vorrat und Sekunden bis zum nächsten Stück, restliche Liegezeit, Bomben im eigenen Flugzeug, Zehntelsekunden des eigenen Fahrzeugs außerhalb des Kampfgebiets, Ersatzmunition der Waffe in der Hand (255 = unbegrenzt), Klasse der Hauptwaffe in der Hand) → Figuren (13 Byte, Position in 2-cm-Schritten; Insassen, Flag-Bit 6, nur 8 Byte mit u8 aus Fahrzeug (Bit 3–7) und Sitz (Bit 0–2, 0 fährt) statt der Position; abschließendes u8: Bit 0 Ducken, Bit 1–2 Slot, Bit 3 vom Sensor erfasst, Bit 4 kann wiederbelebt werden, Bit 5 Fallschirm, Bit 6 liegt, Bit 7 Taschenlampe an) → Fahrzeuge (16 Byte, höchstens 32 je Map samt Ersatz) → belegte Geräteplätze als Bitmaske u64 (fehlt ein Bit, ist das Gerät weg) → Geräte
 (8 Byte: Platz, Typ mit Bit 7 für Geräte der Bots, Position; höchstens 64, Typen in `server/src/sim/gear.rs`) → Ereignisse (18 Byte; bei Schüssen, Typ 1, sagt b die Waffe: 1 Kanone, 2 Flak, 3 Schiffsgeschütz; bei Treffern mit dem Schaden, Bit 7 für Kopftreffer; bei Fahrzeugtreffern, Typ 10, der volle Bytewert, 0 = prallt ab).
 Den Modus schickt der Server nicht mit: Er folgt aus der Map (Zeile `sections`) und der Richtung. Im Zielereignis
 ist `a` der Zielindex und `b` die einnehmende Fraktion (0 Spieler, 1 Bots).
@@ -105,7 +105,7 @@ und wiederholt jeden, bis ADMIN_STATE seine Nummer bestätigt; der Server führt
 Jeder Befehl trägt einen Nachweis mit der Challenge aus WELCOME und gilt deshalb nur in dieser Sitzung. Abgelehnte Befehle
 verbrauchen ihre Nummer nicht; stimmt der Nachweis eines angemeldeten Admins nicht, verwirft der Server das Paket stumm.
 Aktionen: 1 Anmelden (Kennung des Siegels, 16 Byte), 2 Kick (Spieler), 3 Sperren (Spieler; gilt für die IP-Adresse, bis der Server endet),
-4 alle Sperren aufheben, 5 Map (Index in `MAPS`, Gegenrichtung), 6 nächste Runde der Reihenfolge,
+4 alle Sperren aufheben, 5 Map (Index in `MAPS`, Richtung wie im WELCOME), 6 nächste Runde der Reihenfolge,
 7 Runde neu starten, 8 Schwierigkeit, 9 Bots je Mensch,
 10 Regeln ab der nächsten Runde (je u8: Nachschub der Menschen, Nachschub je Bot, Minuten für Angriff, Verteidigung und Gefecht). Ergebnisse: 0 ausgeführt, 1 falsches Passwort, 2 nicht angemeldet,
 3 ungültig (auch Kick und Sperre gegen sich selbst). Angemeldete bekommen ADMIN_STATE zusätzlich mit jedem ROSTER.

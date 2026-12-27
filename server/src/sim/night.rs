@@ -1,0 +1,184 @@
+//! Nacht: Taschenlampen, Leuchtraketen und wie weit jemand im Dunkeln auffällt.
+
+use super::*;
+
+/// Leuchtraketen je Einsatz; eine Munitionskiste füllt sie wieder auf.
+pub const FLARES: u8 = 2;
+const FLARE_WAIT: f32 = 1.5;
+const FLARE_SECS: f32 = 26.0;
+/// Ab dann brennt sie hell (FLARE_LIT in game.gd).
+const FLARE_LIT: f32 = 1.0;
+/// So weit reicht ihr Licht am Boden, waagerecht (FLARE_RADIUS in game.gd).
+pub const FLARE_RADIUS: f32 = 40.0;
+const FLARE_SINK: f32 = -1.1;
+/// Lichtkreis einer Lampe der Map (LAMP_RADIUS in level_view.gd)
+pub const LAMP_RADIUS: f32 = 14.0;
+/// Im Dunkeln fällt jemand nur auf diesen Teil der üblichen Entfernung auf, mit Lampe und im Fahrzeug weiter.
+const DARK: f32 = 0.4;
+const WITH_LAMP: f32 = 0.8;
+const ENGINE: f32 = 0.55;
+/// So lange verrät das Mündungsfeuer den Schützen.
+const FLASH_SECS: f32 = 1.5;
+
+impl World {
+    /// Bots leuchten nur auf dem Posten und unterwegs, und auch da nur jeder zweite.
+    pub(super) fn lamp_on(&self, s: &Soldier) -> bool {
+        self.leg().night && s.alive
+            && s.bot.as_ref().map_or(s.lamp, |b| s.vehicle.is_none() && s.id % 2 == 0 && matches!(b.mode, bots::Mode::Guard | bots::Mode::Move))
+    }
+
+    /// Liegt die Stelle im Licht einer Lampe oder Leuchtrakete?
+    pub(super) fn lit(&self, at: V3) -> bool {
+        self.level.lamps.iter().any(|(x, z)| (x - at.x).hypot(z - at.z) < LAMP_RADIUS)
+            || self.devices.iter().any(|d| d.kind == gear::DEV_FLARE && d.age > FLARE_LIT && d.pos.sub(at).len_xz() < FLARE_RADIUS)
+    }
+
+    /// Auf welche Entfernung ein Bot jemanden bemerkt, den er bei Tag auf `full` Meter sieht.
+    pub(super) fn seen_at_night(&self, full: f32, at: V3, lamp: bool, fired_t: f32) -> f32 {
+        if !self.leg().night || fired_t < FLASH_SECS || self.lit(at) {
+            full
+        } else {
+            full * if lamp { WITH_LAMP } else { DARK }
+        }
+    }
+
+    pub(super) fn vehicle_seen_at_night(&self, k: usize, full: f32) -> f32 {
+        let v = &self.vehicles[k];
+        let crew = || v.seats.iter().flatten().filter_map(|id| self.index_of(*id)).map(|i| &self.soldiers[i]);
+        let fired = crew().any(|s| s.fired_t < FLASH_SECS);
+        let dark = if crew().any(|s| self.lamp_on(s)) { WITH_LAMP } else { ENGINE };
+        // In der Luft leuchten Lampen am Boden nicht hinauf.
+        let low = v.pos.y - self.level.height(v.pos.x, v.pos.z) < 6.0;
+        if !self.leg().night || fired || low && self.lit(v.pos) { full } else { full * dark }
+    }
+
+    pub(super) fn fire_flare(&mut self, i: usize) {
+        let s = &self.soldiers[i];
+        if !self.leg().night || s.vehicle.is_some() || s.flares == 0 || s.flare_cd > 0.0 {
+            return;
+        }
+        let hand = s.pos.add(v3(0.0, EYE - s.stance_drop(), 0.0));
+        let (id, ahead) = (s.id, dir_from(s.yaw, 0.0).scale(8.0));
+        self.spawn_device(gear::DEV_FLARE, id, hand, v3(ahead.x, 25.0, ahead.z));
+        let s = &mut self.soldiers[i];
+        s.flares -= 1;
+        s.flare_cd = FLARE_WAIT;
+    }
+
+    /// false, wenn sie ausgebrannt ist. Unter einem Dach bleibt sie hängen und brennt dort weiter.
+    pub(super) fn step_flare(&mut self, n: usize) -> bool {
+        let (pos, vel) = (self.devices[n].pos, self.devices[n].vel);
+        let (len, dir) = (vel.len() * DT, vel.norm());
+        let free = len < 0.0001 || self.level.raycast(pos, dir, len + 0.2) >= len + 0.2;
+        let d = &mut self.devices[n];
+        if free {
+            d.pos = pos.add(vel.scale(DT));
+            let drag = if vel.y > 0.0 { 1.0 } else { 0.97 };
+            d.vel = v3(vel.x * drag, (vel.y - 13.0 * DT).max(FLARE_SINK), vel.z * drag);
+        } else {
+            d.vel = V3::default();
+        }
+        d.age < FLARE_SECS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{add_bot_at, on, quiet, world, Pilot};
+    use super::*;
+
+    fn night(bots: usize) -> World {
+        let mut rotation = on("flugplatz", false);
+        rotation[0].night = true;
+        world(Config { rotation, bots: bots as _, ..quiet() })
+    }
+
+    /// Ein Bot und ein Mensch auf dem freien Rollfeld; meldet, ob der Bot ihn auf `d` Meter bemerkt.
+    fn noticed(w: &mut World, p: &mut Pilot, bot: usize, d: f32) -> bool {
+        // Rollbahn: eben, ohne Deckung und ohne Lampe in der Nähe
+        let (x, z) = (25.0, -10.0);
+        let y = w.level.height(x, z);
+        w.soldiers[bot].pos = v3(x, y, z);
+        p.place(w, x, z + d);
+        let (i, me) = (p.i(w), p.me(w).pos);
+        w.soldiers[bot].yaw = yaw_pitch_to(v3(x, y, z), me).0;
+        assert!(w.level.line_of_sight(v3(x, y + EYE, z), w.soldiers[i].chest()), "freie Sicht auf {d} m");
+        w.sense(bot).is_some()
+    }
+
+    #[test]
+    fn bots_see_less_in_the_dark_but_notice_light_and_shots() {
+        for dark in [false, true] {
+            let mut w = night(0);
+            w.current.night = dark;
+            let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            let bot = add_bot_at(&mut w, 25.0, -10.0);
+            w.soldiers[bot].class = Class::Rifle;
+            let i = p.i(&w);
+            w.soldiers[i].fired_t = 10.0;
+            assert!(noticed(&mut w, &mut p, bot, 20.0));
+            assert_eq!(noticed(&mut w, &mut p, bot, 45.0), !dark, "dunkel: {dark}");
+            w.soldiers[i].lamp = true;
+            assert!(noticed(&mut w, &mut p, bot, 45.0), "Lampe verrät");
+            w.soldiers[i].lamp = false;
+            w.soldiers[i].fired_t = 0.2;
+            assert!(noticed(&mut w, &mut p, bot, 60.0), "Mündungsfeuer verrät");
+            w.soldiers[i].fired_t = 10.0;
+            w.spawn_device(gear::DEV_FLARE, p.id, v3(25.0, 30.0, 50.0), V3::default());
+            w.devices[0].age = 2.0;
+            assert!(noticed(&mut w, &mut p, bot, 60.0), "Leuchtrakete verrät");
+        }
+    }
+
+    #[test]
+    fn flares_rise_light_up_and_run_out() {
+        let mut w = night(0);
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        p.place(&mut w, 25.0, 20.0);
+        let at = p.me(&w).pos;
+        assert!(!w.lit(at) && p.me(&w).flares == FLARES);
+        let (mut top, mut ticks) = (0.0f32, 0);
+        p.cmd.flare = 1;
+        p.run(&mut w, 1);
+        assert_eq!((w.devices.len(), p.me(&w).flares), (1, 1));
+        p.cmd.flare = 2; // zu schnell hintereinander
+        p.run(&mut w, 2);
+        assert_eq!(w.devices.len(), 1);
+        while let Some(d) = w.devices.first() {
+            top = top.max(d.pos.y - at.y);
+            assert_eq!(w.lit(at), d.age > FLARE_LIT);
+            p.run(&mut w, 1);
+            ticks += 1;
+        }
+        assert!((18.0..40.0).contains(&top), "{top} m hoch");
+        assert!((24.0..28.0).contains(&(ticks as f32 * DT)), "{} s", ticks as f32 * DT);
+        for k in 3..6 {
+            p.cmd.flare = k;
+            p.run(&mut w, 60);
+        }
+        assert_eq!((w.devices.len(), p.me(&w).flares), (1, 0), "Vorrat leer");
+    }
+
+    #[test]
+    fn by_day_there_is_neither_lamp_nor_flare() {
+        let mut w = night(0);
+        w.current.night = false;
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        (p.cmd.lamp, p.cmd.flare) = (1, 1);
+        p.run(&mut w, 2);
+        assert!(w.devices.is_empty() && !w.lamp_on(p.me(&w)));
+        w.current.night = true;
+        assert!(w.lamp_on(p.me(&w)));
+    }
+
+    #[test]
+    fn lamps_stand_free_and_light_every_goal() {
+        let w = night(0);
+        for (x, z) in &w.level.lamps {
+            assert!(!w.level.overlaps_block(*x, *z, 0.3), "Lampe {x} {z} steckt in einer Wand");
+        }
+        for o in &w.level.objectives {
+            assert!(w.level.lamps.iter().any(|(x, z)| (x - o.x).hypot(z - o.z) < LAMP_RADIUS + o.radius), "Ziel {} {} ist dunkel", o.x, o.z);
+        }
+    }
+}

@@ -162,6 +162,7 @@ var hash_value := 0
 var id := ""
 ## Die Menschen beginnen auf der Gegenseite.
 var reversed := false
+var night := false
 var mode := Mode.BATTLE
 ## Abschnitt je Ziel, ab 0; leer im Gefecht.
 var sections := PackedInt32Array()
@@ -209,7 +210,11 @@ static func side_title(map: String, from_back: bool) -> String:
 	return "%s: %s" % [["Angreifen", "Verteidigen", "Gefecht"][mode_of(map, from_back)], side]
 
 
-static func load_map(map: String, from_back := false) -> LevelData:
+## Maps mit Lampen, auf denen es eine Nacht gibt (NIGHT_MAPS in server/src/rotation.rs).
+const NIGHT_MAPS: Array[String] = ["flugplatz"]
+
+
+static func load_map(map: String, from_back := false, at_night := false) -> LevelData:
 	var path := DIR.path_join(map + ".txt")
 	var text := FileAccess.get_file_as_string(path)
 	if text.is_empty():
@@ -218,15 +223,16 @@ static func load_map(map: String, from_back := false) -> LevelData:
 	var level := LevelData.new()
 	level.id = map
 	level.reversed = from_back
+	level.night = at_night
 	level.parse(text)
 	return level
 
 
 ## Die Map, die der Server gerade spielt; null, wenn sie hier fehlt oder abweicht.
-static func load_by_hash(wanted: int, from_back := false) -> LevelData:
+static func load_by_hash(wanted: int, from_back := false, at_night := false) -> LevelData:
 	for file in DirAccess.get_files_at(DIR):
 		if file.ends_with(".txt") and text_hash(FileAccess.get_file_as_string(DIR.path_join(file))) == wanted:
-			return load_map(file.get_basename(), from_back)
+			return load_map(file.get_basename(), from_back, at_night)
 	return null
 
 

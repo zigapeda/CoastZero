@@ -4,6 +4,7 @@ pub mod bots;
 pub mod combat;
 pub mod cover;
 pub mod gear;
+mod night;
 pub mod goals;
 pub mod round;
 pub mod routes;
@@ -108,7 +109,7 @@ impl Default for Config {
             time_s: [10 * 60, 8 * 60, 15 * 60],
             capture_secs: 12.0,
             seed: 1944,
-            rotation: vec![Stop { map: 0, back: false, both: true }],
+            rotation: vec![Stop { map: 0, back: false, both: true, night: false }],
         }
     }
 }
@@ -154,6 +155,10 @@ pub struct Cmd {
     pub confirm: u8,
     /// Gewünschter Einstiegspunkt, siehe `SPAWN_BASE`.
     pub spawn: u8,
+    /// Taschenlampe an (1) oder aus.
+    pub lamp: u8,
+    /// Zähler: Leuchtrakete abschießen.
+    pub flare: u8,
 }
 
 #[derive(Default)]
@@ -163,7 +168,7 @@ pub struct Human {
     pub ack_seq: u32,
     pub credit: f32,
     /// Zählerstände (shot, use, ability, reload, restart, confirm); None bis zum ersten Kommando.
-    pub counters: Option<[u8; 6]>,
+    pub counters: Option<[u8; 7]>,
     pub wanted_class: u8,
     pub wanted_spawn: u8,
     /// Ticks in Folge mit mehr als einem wartenden Kommando.
@@ -204,6 +209,10 @@ pub struct Soldier {
     /// Vorrat der Ausrüstung und Sekunden bis zum nächsten Stück.
     pub charges: [u8; 2],
     pub recharge: [f32; 2],
+    /// Übrige Leuchtraketen und die Zeit bis zur nächsten.
+    pub flares: u8,
+    pub flare_cd: f32,
+    pub lamp: bool,
     /// Restliche Kadenzzeit der weggesteckten Hauptwaffe.
     pub stowed_cd: f32,
     /// Von einem Bewegungssensor erfasst.
@@ -519,6 +528,9 @@ impl World {
             dropped: false,
             charges: [0; 2],
             recharge: [0.0; 2],
+            flares: 0,
+            flare_cd: 0.0,
+            lamp: false,
             stowed_cd: 0.0,
             spotted: false,
             exposed: false,
@@ -589,6 +601,7 @@ impl World {
             s.cooldown -= DT;
             s.ability_cd = (s.ability_cd - DT).max(0.0);
             s.fired_t += DT;
+            s.flare_cd = (s.flare_cd - DT).max(0.0);
             s.queued_shot = (s.queued_shot - DT).max(0.0);
             if s.reload_t > 0.0 {
                 s.reload_t -= DT;
@@ -670,7 +683,7 @@ impl World {
     }
 
     fn apply_cmd(&mut self, i: usize, cmd: Cmd) {
-        let now = [cmd.shot, cmd.use_, cmd.ability, cmd.reload, cmd.restart, cmd.confirm];
+        let now = [cmd.shot, cmd.use_, cmd.ability, cmd.reload, cmd.restart, cmd.confirm, cmd.flare];
         let h = self.soldiers[i].human.as_mut().unwrap();
         h.ack_seq = cmd.seq;
         let new_class = h.wanted_class != cmd.class;
@@ -688,6 +701,7 @@ impl World {
         s.yaw = wrap_angle(cmd.yaw);
         s.pitch = cmd.pitch.clamp(-1.5, 1.5);
         s.buttons = cmd.buttons;
+        s.lamp = cmd.lamp != 0;
         if !s.alive && edge(5) && self.round.tickets_left() > 0 {
             s.down_t = 0.0;
         }
@@ -710,6 +724,9 @@ impl World {
         }
         if ability {
             self.heal_pulse(i);
+        }
+        if edge(6) {
+            self.fire_flare(i);
         }
         let s = &mut self.soldiers[i];
         if reload && s.slot < 2 && s.reload_t <= 0.0 && s.ammo[s.slot as usize] < gun(s.primary, s.slot).magazine && s.can_reload() {

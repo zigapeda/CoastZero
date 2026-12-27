@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 21
+const VERSION := 22
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -33,8 +33,8 @@ const MAX_PRIVACY := 32 * 1024
 const CHALLENGE_BYTES := 16
 
 ## Ein Kommando im INPUT-Paket (CMD_BYTES im Server)
-const COMMAND_BYTES := 27
-const COUNTERS := ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn"]
+const COMMAND_BYTES := 29
+const COUNTERS := ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn", "lamp", "flare"]
 const REPORT_SAVED := 1
 const REPORT_REFUSED := 2
 
@@ -267,7 +267,7 @@ static func parse(data: PackedByteArray) -> Dictionary:
 		WELCOME:
 			if _left(b) < 16 + CHALLENGE_BYTES:
 				return {}
-			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "player": b.get_u8(), "level_hash": b.get_u32(), "tick_rate": b.get_u8(), "reversed": b.get_u8() != 0, "admin_available": b.get_u8() != 0, "challenge": b.get_data(CHALLENGE_BYTES)[1]}
+			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "player": b.get_u8(), "level_hash": b.get_u32(), "tick_rate": b.get_u8(), "how": b.get_u8(), "admin_available": b.get_u8() != 0, "challenge": b.get_data(CHALLENGE_BYTES)[1]}
 		CHALLENGE:
 			if _left(b) < 4 + CHALLENGE_BYTES:
 				return {}
@@ -354,9 +354,12 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	s.reversed = (goals & 0x40) != 0
 	s.overtime = (goals & 0x80) != 0
 	s.theirs = b.get_u8()  # Ziele der Bots
+	s.night = (s.theirs & 0x80) != 0
+	s.theirs &= 0x1F
 	s.level_hash = b.get_u32()
 	var next := b.get_u8()
-	s.next_map = next >> 1
+	s.next_map = (next >> 1) & 0x3F
+	s.next_night = (next & 0x80) != 0
 	s.next_reversed = (next & 1) != 0
 	s.tree_window = b.get_u8()
 	s.tree_mask = b.get_u32()
@@ -385,6 +388,8 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	me.cooldown = b.get_u8() / 10.0
 	me.vy = b.get_float()
 	me.slot = b.get_u8()
+	me.flares = int(me.slot) >> 4
+	me.slot = int(me.slot) & 7
 	me.charges = [0, 0]
 	me.recharge = [0, 0]
 	for i in 2:
@@ -420,7 +425,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 			"alive": (f & 1) != 0, "bot": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
 			"alert": (f & 32) != 0, "seated": place >= 0, "vehicle": place >> 3, "seat": place & 7, "rocket": (f & 128) != 0,
 			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "crouching": (extra & 1) != 0,
-			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0, "prone": (extra & 64) != 0,
+			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0, "prone": (extra & 64) != 0, "lamp": (extra & 128) != 0,
 		}
 	s.entities = entities
 

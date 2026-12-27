@@ -7,6 +7,8 @@ const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "bark"
 	"palm_trunk", "wood", "wood", "cont_blue", "cont_green", "cont_orange", "adobe", "temple", "ice", "white", "cont_red", "steel", "palm_trunk", "crane", "white", "cont_red"]
 ## Material ohne eigenen Quader: abgestelltes Flugzeug
 const PARKED_PLANE := 15
+const TRUCK := 9
+const Truck := preload("res://scripts/truck.gd")
 const FENCE := 14
 ## Panzersperre aus einem `box`-Quader; ohne eigenen Quader gezeichnet
 const BOX_HEDGEHOG := 16
@@ -96,15 +98,31 @@ var clouds: Node3D = preload("res://scripts/clouds.gd").new()
 
 
 ## Himmel: Verlauf vom Horizont nach oben, dazu eine eckige Sonne wie die Blockwolken mit warmem Schein.
+## Lichtkreis einer Lampe am Boden, wie LAMP_RADIUS in server/src/sim/night.rs
+const LAMP_RADIUS := 14.0
+const SMOKES: Array[String] = ["cloud", "smoke", "haze", "dust", "soot"]
+## Kantenlänge der Geländekacheln bei Nacht: Je Netz wirken höchstens acht Lampen.
+const NIGHT_TILE := 40.0
+const NIGHT_GLOW := Color("5f7aa8")
+const NIGHT_AMBIENT := 0.17
+
 const SKY_SHADER := """
 shader_type sky;
 uniform vec3 top_color : source_color;
 uniform vec3 horizon_color : source_color;
 uniform float sun_size = 0.045;
+uniform bool night = false;
 
 void sky() {
 	float up = clamp(EYEDIR.y, 0.0, 1.0);
 	vec3 color = mix(horizon_color, top_color, 1.0 - pow(1.0 - up, 6.0));
+	if (night && EYEDIR.y > 0.02) {
+		// Sterne: je Himmelszelle höchstens einer
+		vec3 cell = floor(EYEDIR * 90.0);
+		float pick = fract(sin(dot(cell, vec3(12.99, 78.23, 37.72))) * 43758.5);
+		float near = length(fract(EYEDIR * 90.0) - 0.5);
+		color += vec3(0.75, 0.82, 1.0) * step(0.985, pick) * step(near, 0.22) * clamp(EYEDIR.y * 4.0, 0.0, 1.0) * fract(pick * 713.0);
+	}
 	if (LIGHT0_ENABLED) {
 		vec3 s = LIGHT0_DIRECTION;
 		vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), s));
@@ -117,6 +135,10 @@ void sky() {
 			vec3 sun = vec3(1.0, 0.95, 0.78);
 			float r = length(q);
 			vec3 glow = vec3(0.95, 0.7, 0.35) * exp(-r * 30.0) + vec3(0.32, 0.24, 0.12) * exp(-r * 5.0);
+			if (night) {
+				sun = vec3(0.86, 0.9, 1.0);
+				glow *= vec3(0.12, 0.2, 0.45);
+			}
 			color = edge < sun_size ? sun : color + glow * facing;
 		}
 	}
@@ -136,11 +158,20 @@ func _environment() -> void:
 		env.fog_density = level.sky[1].to_float()
 		env.ambient_light_color = Color("b9bac2")
 		env.ambient_light_energy = 0.45
+	if level.night:
+		horizon = Color("141d2c")
+		env.fog_density = 0.0045
+		env.ambient_light_color = NIGHT_GLOW
+		env.ambient_light_energy = NIGHT_AMBIENT
+	for key in SMOKES:  # Rauch leuchtet nicht von selbst; das Material teilen sich alle Maps.
+		Models.material(key, true).albedo_color = dimmed(key)
+	clouds.shade(Color(0.075, 0.095, 0.15) if level.night else Color.WHITE)
 	# Himmel mit Verlauf: oben tiefer blau, am Horizont in der Farbe des Dunstes, damit die Ferne in ihm aufgeht.
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = Shader.new()
 	sky_mat.shader.code = SKY_SHADER
-	sky_mat.set_shader_parameter("top_color", Color("5d8fc4"))
+	sky_mat.set_shader_parameter("top_color", Color("060b18") if level.night else Color("5d8fc4"))
+	sky_mat.set_shader_parameter("night", level.night)
 	sky_mat.set_shader_parameter("horizon_color", horizon)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
@@ -178,7 +209,40 @@ func _environment() -> void:
 		# Stadt: Sonne von vorn links, damit die Hoffassaden Licht bekommen
 		sun.rotation = Vector3(-0.8, -0.4, 0)
 		sun.light_energy = 0.85
+	if level.night:  # Mond
+		sun.light_color = Color("a9c0ea")
+		sun.light_energy = 0.17
+		env.adjustment_saturation = 0.85
+		env.fog_sun_scatter = 0.0
 	add_child(sun)
+
+
+## Die Übersichtskarte zeigt alles ohne Dunst und auch bei Nacht hell.
+func show_from_above(on: bool) -> void:
+	env.fog_enabled = not on
+	if level.night:
+		env.ambient_light_color = Color.WHITE if on else NIGHT_GLOW
+		env.ambient_light_energy = 0.85 if on else NIGHT_AMBIENT
+
+
+## Farbe selbstleuchtender Teile: Rauch und Staub sind nachts dunkel, Feuer nicht.
+func dimmed(key: String) -> Color:
+	var color: Color = Models.COLORS[key]
+	return Color(color.r * 0.16, color.g * 0.19, color.b * 0.26, color.a) if level.night and key in SMOKES else color
+
+
+## Lampe der Map: leuchtet nur bei Nacht. `at` trägt die Birne, das Licht fällt nach unten.
+func _lamp(at: Node3D, head: Vector3, wide: float) -> void:
+	Models.box(at, Vector3(wide, 0.14, 0.4), head, "lamplight" if level.night else "white", level.night)
+	if not level.night:
+		return
+	var light := OmniLight3D.new()
+	light.position = head - Vector3(0, 0.5, 0)
+	light.light_color = Color("ffd9a0")
+	light.light_energy = 11.0
+	light.omni_range = LAMP_RADIUS + 5.0
+	light.omni_attenuation = 1.1
+	at.add_child(light)
 
 
 ## Wellenhöhe an einer Stelle, 0 an Land.
@@ -297,7 +361,7 @@ func _blocks(scenery: Node3D) -> void:
 			continue
 		if b.overhead and mat in [MODULE, ORANGE]:
 			_station_module(scenery, center, size)
-		if mat != PARKED_PLANE:
+		if mat != PARKED_PLANE and mat != TRUCK:
 			Models.box(scenery, size, center, BOX_COLORS[mat])
 		# Wände begehbarer Häuser und Baracken (tools/rooms.py) bekommen keine Dach- und Torteile
 		var wall_piece: bool = mat in [2, 8, ADOBE] and not b.overhead and minf(size.x, size.z) < 1.0
@@ -1073,9 +1137,7 @@ func _grid_terrain() -> void:
 			points.append(Vector3(x, level.ground(x, z), z))
 			uvs.append(Vector2((x - level.xmin) / extent.x, (z - level.zmin) / extent.y))
 	# Eigene Ecken je Dreieck: kantige Schattierung, passend zu den Blockmodellen.
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var tex := PackedVector2Array()
+	var tiles := {}
 	var row := xs.size()
 	for j in zs.size() - 1:
 		for i in row - 1:
@@ -1083,24 +1145,29 @@ func _grid_terrain() -> void:
 			var middle := Vector2(xs[i] + xs[i + 1], zs[j] + zs[j + 1]) / 2.0
 			if holes.any(func(h: Rect2) -> bool: return h.has_point(middle)):
 				continue
+			var key := Vector2i((middle / NIGHT_TILE).floor()) if level.night else Vector2i.ZERO
+			if not tiles.has(key):
+				tiles[key] = [PackedVector3Array(), PackedVector3Array(), PackedVector2Array()]
+			var tile: Array = tiles[key]
 			for t: Array in [[a, a + 1, a + row], [a + 1, a + row + 1, a + row]]:
 				var normal := (points[t[2]] - points[t[0]]).cross(points[t[1]] - points[t[0]]).normalized()
 				for v: int in t:
-					vertices.append(points[v])
-					normals.append(normal)
-					tex.append(uvs[v])
-	var data := []
-	data.resize(Mesh.ARRAY_MAX)
-	data[Mesh.ARRAY_VERTEX] = vertices
-	data[Mesh.ARRAY_NORMAL] = normals
-	data[Mesh.ARRAY_TEX_UV] = tex
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+					tile[0].append(points[v])
+					tile[1].append(normal)
+					tile[2].append(uvs[v])
 	var mat := Models.Surfaces.ground(ImageTexture.create_from_image(_paint_image()), level.paint, level.paint_size)
-	mesh.surface_set_material(0, mat)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	add_child(mi)
+	for tile: Array in tiles.values():
+		var data := []
+		data.resize(Mesh.ARRAY_MAX)
+		data[Mesh.ARRAY_VERTEX] = tile[0]
+		data[Mesh.ARRAY_NORMAL] = tile[1]
+		data[Mesh.ARRAY_TEX_UV] = tile[2]
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+		mesh.surface_set_material(0, mat)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		add_child(mi)
 	_craters(mat, extent)
 
 	if Array(level.grid).min() > 0.0:
@@ -1497,8 +1564,15 @@ func _props(scenery: Node3D) -> void:
 				Models.box(at, Vector3(0.5, 9.0, 0.5), Vector3(0, foot + 4.5, 0), "steel")
 				for i in 3:
 					Models.box(at, Vector3(2.4 - i * 0.6, 0.15, 0.15), Vector3(0, foot + 5.0 + i * 1.6, 0), "steel")
+			"lamp":  # Laternenmast; mit `team` 1 hängt sie im Hangar und kommt dort mit dem Dach
+				if p.team == 0:
+					Models.box(at, Vector3(0.18, 5.6, 0.18), Vector3(0, 2.8, 0), "steel")
+					Models.box(at, Vector3(1.5, 0.12, 0.16), Vector3(0, 5.6, 0), "steel")
+					_lamp(at, Vector3(0, 5.48, 0), 1.2)
 			"hangar":
 				_hangar_roof(at)
+				if level.night:
+					_lamp(at, Vector3(0, 9.0, 0), 4.0)
 			"control":  # Kanzel und Radarkugel auf dem Kontrollturm (Schaft: 20 m)
 				Models.box(at, Vector3(12.0, 0.8, 12.0), Vector3(0, 19.6, 0), "stone")
 				Models.box(at, Vector3(10.6, 2.6, 10.6), Vector3(0, 21.3, 0), "glass")
@@ -2016,15 +2090,14 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 			plane.position = Vector3(c.x, floor_y, c.z)
 			plane.rotation.y = -PI / 2.0
 			scenery.add_child(plane)
-		9:  # Lastwagen: Fahrerhaus und Räder
-			var along := Vector3(1, 0, 0) if size.x >= size.z else Vector3(0, 0, 1)
-			var across := Vector3(along.z, 0, along.x)
-			var span := maxf(size.x, size.z)
-			var wide := minf(size.x, size.z)
-			Models.box(scenery, along * 0.1 + across * wide * 0.8 + Vector3(0, 0.6, 0), Vector3(c.x, floor_y + 1.7, c.z) + along * (span / 2.0 + 0.02), "glass")
-			for u: float in [-0.32, 0.32]:
-				for side: float in [-1.0, 1.0]:
-					Models.box(scenery, along * 0.9 + across * 0.3 + Vector3(0, 0.9, 0), Vector3(c.x, floor_y + 0.45, c.z) + along * u * span + across * side * (wide / 2.0 + 0.05), "dark")
+		TRUCK:  # Abgestellter Lastwagen, auf seinen Quader skaliert; Fahrtrichtung je nach Ort
+			var truck := Truck.build()
+			var lengthwise := size.z >= size.x
+			truck.scale = Vector3.ONE * maxf(size.x, size.z) / Truck.LENGTH
+			var flip := fposmod(c.x * 13.0 + c.z * 7.0, 2.0) < 1.0
+			truck.rotation.y = (0.0 if lengthwise else PI / 2.0) + (PI if flip else 0.0)
+			truck.position = Vector3(c.x, floor_y, c.z)
+			scenery.add_child(truck)
 
 
 ## Bitmasken der eroberten und der gerade offenen Ziele.

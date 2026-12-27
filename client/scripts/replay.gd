@@ -129,7 +129,7 @@ func receive() -> Array:
 			var first := parse(p.data)
 			if first.get("kind", 0) == SNAPSHOT:
 				_greeted = true
-				return [{"kind": WELCOME, "nonce": _nonce, "session": 0, "player": int(info.player), "level_hash": first.level_hash, "tick_rate": 30, "reversed": first.reversed, "admin_available": false, "challenge": PackedByteArray()}]
+				return [{"kind": WELCOME, "nonce": _nonce, "session": 0, "player": int(info.player), "level_hash": first.level_hash, "tick_rate": 30, "how": int(first.reversed) | int(first.night) << 1, "admin_available": false, "challenge": PackedByteArray()}]
 		return []
 	var out: Array = []
 	while _next_packet < packets.size() and packets[_next_packet].at <= clock:

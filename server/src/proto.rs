@@ -6,7 +6,7 @@ use crate::math::V3;
 use crate::sim::Cmd;
 
 pub const MAGIC: u16 = 0x5A43; // "CZ"
-pub const VERSION: u8 = 21;
+pub const VERSION: u8 = 22;
 /// Obergrenze je Datagramm, damit nichts fragmentiert.
 pub const MAX_PACKET: usize = 1400;
 
@@ -54,7 +54,7 @@ pub const ADMIN_KICK: u8 = 2;
 /// Spieler u8; sperrt dessen IP-Adresse, bis der Server endet
 pub const ADMIN_BAN: u8 = 3;
 pub const ADMIN_UNBAN_ALL: u8 = 4;
-/// Map u8 (Index in `MAPS`), Gegenrichtung u8
+/// Map u8 (Index in `MAPS`), Bit 0 Gegenrichtung, Bit 1 Nacht
 pub const ADMIN_MAP: u8 = 5;
 pub const ADMIN_NEXT: u8 = 6;
 pub const ADMIN_RESTART: u8 = 7;
@@ -72,7 +72,7 @@ pub const ADMIN_DENIED: u8 = 2;
 /// Unbekannter Spieler, ungültiger Wert oder gegen sich selbst gerichtet
 pub const ADMIN_INVALID: u8 = 3;
 
-pub const CMD_BYTES: usize = 27;
+pub const CMD_BYTES: usize = 29;
 pub const MAX_CMDS: usize = 4;
 
 pub struct Writer(pub Vec<u8>);
@@ -222,7 +222,7 @@ pub fn input(session: u32, cmds: &[Cmd]) -> Vec<u8> {
         w.f32(c.yaw);
         w.f32(c.pitch);
         w.f32(c.view_tick);
-        for v in [c.shot, c.use_, c.ability, c.reload, c.restart, c.class, c.stance, c.slot, c.confirm, c.spawn] {
+        for v in [c.shot, c.use_, c.ability, c.reload, c.restart, c.class, c.stance, c.slot, c.confirm, c.spawn, c.lamp, c.flare] {
             w.u8(v);
         }
     }
@@ -246,6 +246,8 @@ pub fn read_cmd(r: &mut Reader) -> Option<Cmd> {
         slot: r.u8()?,
         confirm: r.u8()?,
         spawn: r.u8()?,
+        lamp: r.u8()?,
+        flare: r.u8()?,
     })
 }
 

@@ -277,7 +277,7 @@ mod tests {
 
     fn world(map: &str, bots: usize) -> World {
         let map = crate::level::MAPS.iter().position(|m| m.id == map).unwrap();
-        World::new(Config { bots, rotation: vec![Stop { map, back: false, both: false }], ..Config::default() })
+        World::new(Config { bots, rotation: vec![Stop { map, back: false, both: false, night: false }], ..Config::default() })
     }
 
     /// Ein Wandstück, hinter dem es ohne Loch weit herum geht: (Mitte, nahe Seite, ferne Seite).
