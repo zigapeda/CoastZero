@@ -164,6 +164,7 @@ var _admin_number := 0
 var _admin_t := 0.0
 
 var snapshots: Array[Dictionary] = []
+var highlights := preload("res://scripts/highlights.gd").new()
 var latest: Dictionary = {}
 var me: Dictionary = {}
 var roster: Dictionary = {}
@@ -325,10 +326,7 @@ func _change_level(s: Dictionary) -> bool:
 	_vehicles.clear()
 	_vehicle_smoke.clear()
 	_tree_windows.clear()
-	for w: Dictionary in _wrecks:
-		w.node.queue_free()
-	_wrecks.clear()
-	_wreck_of.clear()
+	_clear_wrecks()
 	for fx in _effects:
 		fx.node.queue_free()
 	_effects.clear()
@@ -509,15 +507,23 @@ func _process(delta: float) -> void:
 	if not connected or latest.is_empty():
 		return
 	_advance_clock(delta)
-	_update_vehicles(delta)
-	_update_soldiers(delta)
-	_update_devices(delta)
 	_update_deploy(delta)
-	_update_camera(delta)
-	_update_lights()
+	var scene := highlights.index
+	var filmed := replay == null and highlights.advance(delta, self)
+	if scene != highlights.index:
+		_clear_wrecks()  # Jede Szene und danach die Runde haben ihre eigenen.
+	if filmed:
+		_show_highlight(delta)
+	else:
+		_update_vehicles(delta)
+		_update_soldiers(delta)
+		_update_devices(delta)
+		_update_camera(delta)
+		_update_lights()
 	if replay != null and not _map_open:
 		replay.aim(camera)
-	sound.update_player(self)
+	if not highlights.showing():
+		sound.update_player(self)
 	sound.update_loops(delta)
 	_update_effects(delta)
 	banner_t -= delta
@@ -532,6 +538,41 @@ func _process(delta: float) -> void:
 		feed.pop_front()
 	while not notices.is_empty() and Time.get_ticks_msec() - int(notices[0].at) > 2500:
 		notices.pop_front()
+
+
+## Zeigt eine Szene vom Rundenende: Nur für die Darstellung gilt so lange ihr Zustand statt des laufenden.
+func _show_highlight(delta: float) -> void:
+	var live := [latest, me, snapshots, render_tick, my_id]
+	snapshots = highlights.window
+	render_tick = highlights.tick
+	my_id = -1
+	me = me.duplicate()
+	me.alive = false
+	me.in_vehicle = false
+	while true:
+		var s := highlights.due()
+		if s.is_empty():
+			break
+		_complete_snapshot(s)
+		snapshots.append(s)
+		while snapshots.size() > 30:
+			snapshots.pop_front()
+	if not snapshots.is_empty():
+		latest = _bracket()[0]
+		gun.visible = false
+		_update_swim_arms(delta)
+		_update_vehicles(delta)
+		_update_soldiers(delta)
+		_update_devices(delta)
+		for e: Dictionary in highlights.due_events():
+			_on_event(e)
+		highlights.aim(camera, self)
+		_update_lights()
+	latest = live[0]
+	me = live[1]
+	snapshots = live[2]
+	render_tick = live[3]
+	my_id = live[4]
 
 
 func _receive(delta: float) -> void:
@@ -704,6 +745,9 @@ func _on_snapshot(s: Dictionary) -> void:
 			pitch = 0.0
 		if new_round:
 			feed.clear()
+			if highlights.index >= 0:
+				_clear_wrecks()
+			highlights.reset()
 		show_banner("%s · %s – %s" % [level.title(), LevelData.MODE_TITLES[level.mode], order_text()])
 	elif last_stand and s.phase == 0:
 		show_banner("Gegnerischer Nachschub erschöpft – letzte Welle!")
@@ -721,6 +765,11 @@ func _on_snapshot(s: Dictionary) -> void:
 		if not _seen_events.has(e.id):
 			_seen_events[e.id] = s.tick
 			_on_event(e)
+			if replay == null:
+				highlights.note(e, self)
+	if s.has("raw"):
+		highlights.watch(s.raw, self)
+		s.erase("raw")
 	if _seen_events.size() > 600:
 		for id: int in _seen_events.keys():
 			if s.tick - int(_seen_events[id]) > 90:
@@ -1140,6 +1189,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).physical_keycode
 		match key:
+			KEY_SPACE when highlights.showing():
+				highlights.skip()
 			KEY_SPACE:
 				# Im Liegen steht man mit der Leertaste erst einmal auf.
 				_jump_requested = captured and alive() and not me.in_vehicle and not _prone
@@ -1766,6 +1817,13 @@ static func _char(n: Node, mat: Material) -> void:
 		_char(c, mat)
 
 
+func _clear_wrecks() -> void:
+	for w: Dictionary in _wrecks:
+		w.node.queue_free()
+	_wrecks.clear()
+	_wreck_of.clear()
+
+
 func _update_wrecks(delta: float) -> void:
 	for w: Dictionary in _wrecks.duplicate():
 		var node: Node3D = w.node
@@ -2164,7 +2222,8 @@ func _on_event(e: Dictionary) -> void:
 	sound.on_event(e, self)
 	match e.type:
 		EV_SHOT:
-			stats.shots_seen += 1
+			if not highlights.showing():
+				stats.shots_seen += 1
 			var from: Vector3 = e.from
 			var heavy: bool = e.b == 1 or e.b == 3
 			var own: bool = e.a == my_id and (not me.in_vehicle or rides_ego())
@@ -2216,7 +2275,7 @@ func _on_event(e: Dictionary) -> void:
 		EV_EXPLOSION:
 			# `value` ist der Radius; über dem der Handgranate (5 m) wächst der Feuerball mit, bis gut doppelt so groß (Bombe, 15 m).
 			var big := clampf(float(e.value) / 5.0, 1.0, 2.3)
-			if e.value > 0:  # Ohne Radius ist es nur Schein, etwa ein Wrack oder eine Rakete in der Übung.
+			if e.value > 0 and not highlights.showing():  # Ohne Radius ist es nur Schein, etwa ein Wrack oder eine Rakete in der Übung.
 				view.scar_roof(e.to, clampf(float(e.value) * 0.27, 1.2, 4.0))
 			_burst(e.to, 3.2 * big, "fire", 0.45 * sqrt(big))
 			_burst(e.to + Vector3(0, 1.0 * big, 0), 2.0 * big, "smoke", 0.8 * sqrt(big))

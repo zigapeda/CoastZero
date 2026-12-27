@@ -219,6 +219,7 @@ func receive() -> Array:
 			# ROSTER nicht: Dort stehen die Namen der Spieler.
 			if msg.kind == SNAPSHOT:
 				recorder.packet(data)
+				msg.raw = data
 			out.append(msg)
 	return out
 
