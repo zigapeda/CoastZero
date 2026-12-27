@@ -28,6 +28,15 @@ func _run() -> void:
 	_check(burning.size() == 1 and burning[0].node.position.y > game.me.pos.y + 15.0, "Sie steigt hoch über die Figur")
 	_check(game._lights._flares[0].visible and game._lights._flares[0].light_energy > 15.0, "Sie leuchtet")
 	await _shot("live_rakete")
+	await _wait(3.0)
+	var id: int = game._devices.keys().filter(func(k: int) -> bool: return game._devices[k].type == Game.DEV_FLARE)[0]
+	var age: float = game._devices[id].age
+	game._devices[id].node.queue_free()
+	game._devices.erase(id)
+	await _wait(0.2)
+	_check(absf(game._devices[id].age - age) < 2.5 and game._lights._flares[0].visible, "Wer später dazukommt, sieht sie im richtigen Alter (%.1f statt %.1f s)" % [game._devices[id].age, age])
+	game._lights.show_lights(Vector3.ZERO, null, [] as Array[Transform3D], [[Vector3.ZERO, 0.1], [Vector3.ZERO, 0.1], [Vector3.ZERO, 0.1], [Vector3(0, 0, 50), 9.0]])
+	_check(game._lights._flares[0].visible and not game._lights._flares[1].visible, "Ungezündete verdrängen keine brennende")
 	await _tap(KEY_M)
 	await _wait(0.6)
 	_check(not game._lights._flares[0].visible, "Auf der Karte ist kein Licht an")

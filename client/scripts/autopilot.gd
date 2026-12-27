@@ -353,7 +353,7 @@ func _rearm() -> bool:
 	var best := Vector2.INF
 	for d: Dictionary in _game.latest.devices.values():
 		var at := Vector2(d.pos.x, d.pos.z)
-		if d.type >= Game.DEV_WEAPON and here.distance_to(at) < here.distance_to(best):
+		if d.type >= Game.DEV_WEAPON and d.type < Game.DEV_FLARE and here.distance_to(at) < here.distance_to(best):
 			best = at
 	if best == Vector2.INF:
 		return false

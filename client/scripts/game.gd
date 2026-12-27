@@ -1823,6 +1823,9 @@ func _update_devices(_delta: float) -> void:
 			rec = {"node": node, "type": b.type, "shift": Vector3.ZERO, "size": 1.0, "age": 0.0}
 			if b.type == DEV_ROCKET:
 				_leave_tube(rec, b.pos)
+			elif b.type == DEV_FLARE and br[0].devices.has(id):
+				# Brannte schon, bevor wir dazukamen: Nach 2 s steht sie 25,6 m hoch und sinkt dann 1,1 m/s.
+				rec.age = clampf(2.0 + (level.surface(b.pos.x, b.pos.z) + 25.6 - b.pos.y) / 1.1, 2.0, 25.0)
 			_devices[id] = rec
 			sound.on_device(b.type, b.pos)
 		var node: Node3D = rec.node

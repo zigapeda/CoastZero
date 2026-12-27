@@ -29,7 +29,9 @@ impl World {
 
     /// Liegt die Stelle im Licht einer Lampe oder Leuchtrakete?
     pub(super) fn lit(&self, at: V3) -> bool {
-        self.level.lamps.iter().any(|(x, z)| (x - at.x).hypot(z - at.z) < LAMP_RADIUS)
+        // Eine Hangarlampe geht mit dem eingestürzten Dach aus.
+        let broken = |x: f32, z: f32| self.level.houses.iter().any(|h| h.fallen && x > h.roof.min.x && x < h.roof.max.x && z > h.roof.min.z && z < h.roof.max.z);
+        self.level.lamps.iter().any(|(x, z)| (x - at.x).hypot(z - at.z) < LAMP_RADIUS && !broken(*x, *z))
             || self.devices.iter().any(|d| d.kind == gear::DEV_FLARE && d.age > FLARE_LIT && d.pos.sub(at).len_xz() < FLARE_RADIUS)
     }
 
@@ -157,6 +159,34 @@ mod tests {
             p.run(&mut w, 60);
         }
         assert_eq!((w.devices.len(), p.me(&w).flares), (1, 0), "Vorrat leer");
+        let (id, at) = (p.id, p.me(&w).pos);
+        w.spawn_device(gear::DEV_AMMO, id, at, V3::default());
+        p.run(&mut w, 30 * 20);
+        assert_eq!(p.me(&w).flares, FLARES, "Die Munitionskiste füllt sie auf");
+    }
+
+    #[test]
+    fn hangar_lamps_go_out_with_the_roof() {
+        let mut w = night(0);
+        let me = Pilot::join(&mut w, "A", Class::Rifle).id;
+        let mut hangars = 0;
+        for h in 0..w.level.houses.len() {
+            let roof = w.level.houses[h].roof.clone();
+            let (x, z) = ((roof.min.x + roof.max.x) / 2.0, (roof.min.z + roof.max.z) / 2.0);
+            if roof.max.x - roof.min.x < 42.0 {
+                continue;
+            }
+            hangars += 1;
+            let at = v3(x, w.level.height(x, z), z);
+            assert!(w.lit(at), "Licht im Hangar");
+            for _ in 0..3 {
+                w.explode(v3(x, at.y + 12.95, z), gear::BOMB_RADIUS, 220.0, TEAM_PLAYERS, me, None);
+            }
+            assert!(w.level.houses[h].fallen && !w.lit(at), "Trümmer sind dunkel");
+            w.level.rebuild();
+            assert!(w.lit(at));
+        }
+        assert_eq!(hangars, 2);
     }
 
     #[test]

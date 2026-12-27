@@ -69,9 +69,10 @@ func show_lights(eye: Vector3, own: Variant, others: Array[Transform3D], flares:
 		_beams[i].visible = i < others.size()
 		if i < others.size():
 			_beams[i].global_transform = others[i]
+	flares = flares.filter(func(f: Array) -> bool: return f[1] > FLARE_LIT * 0.6)  # ungezündete belegen keinen Platz
 	flares.sort_custom(func(a: Array, b: Array) -> bool: return a[0].distance_squared_to(eye) < b[0].distance_squared_to(eye))
 	for i in FLARES:
-		_flares[i].visible = i < flares.size() and flares[i][1] > FLARE_LIT * 0.6
+		_flares[i].visible = i < flares.size()
 		if _flares[i].visible:
 			var age: float = flares[i][1]
 			_flares[i].global_position = flares[i][0]
