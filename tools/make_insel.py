@@ -547,6 +547,35 @@ for x, z, w, d, h, mat in boxes + [(*W(*p), 21, 21, 0, None) for p in PADS] + [(
         H = H * (1 - k) + y * k
 H = np.round(H, 1)
 
+# Zaun ums Land-HQ im Norden: Rechteck in Weltkoordinaten, Stücke im Wasser entfallen, wo ein Weg kreuzt, bleibt
+# ein Tor. Dieselbe Fläche ist die Sperrzone (Zeile "hq"): Gegner dort haben OUTSIDE_SECS, dann sind sie tot.
+HQ_ZONE = (72.5, -302.5, 190.0, -200.0)
+HQ_GATE = 5.0   # halbe Torbreite um die Wegmitte
+FENCE_SEG = 4.0
+
+
+def road_gap(x, z):
+    best = 1e9
+    for pts in ROADS:
+        for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+            dx, dz = bx - ax, bz - az
+            t = max(0.0, min(1.0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)))
+            best = min(best, math.hypot(x - ax - dx * t, z - az - dz * t))
+    return best
+
+
+hx0, hz0, hx1, hz1 = HQ_ZONE
+for (ax, az), (bx, bz) in [((hx0, hz0), (hx1, hz0)), ((hx1, hz0), (hx1, hz1)), ((hx1, hz1), (hx0, hz1)), ((hx0, hz1), (hx0, hz0))]:
+    count = max(1, round(math.hypot(bx - ax, bz - az) / FENCE_SEG))
+    for i in range(count):
+        t = (i + 0.5) / count
+        x, z = ax + (bx - ax) * t, az + (bz - az) * t
+        if ground_at(x, z) < 0.4 or road_gap(x, z) < HQ_GATE:
+            continue
+        along_x = abs(bx - ax) > abs(bz - az)
+        length = math.hypot(bx - ax, bz - az) / count
+        boxes.append((x, z, length if along_x else THIN, THIN if along_x else length, 2.2, FENCE))
+
 # ------------------------------------------------------------------ Bäume
 taken = [(x, z, max(w, d) / 2) for x, z, w, d, _, _ in boxes]
 taken += [(x, z, 5) for group in SPAWNS + [REV_SPAWNS] + GUARDS for x, z in group]
@@ -700,6 +729,8 @@ def yaw(a, b):
 
 out = ['# Coast Zero – Level "Insel". Erzeugt von tools/make_insel.py, nicht von Hand ändern.',
        f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(HALF)}", "labels " + " ".join(o[0] for o in OBJ),
+       # Land-HQ: vorwärts das rote Hauptquartier (Team 1), in der Gegenrichtung die Startbasis der Spieler (Team 0)
+       "fwd hq 1 " + " ".join(num(v) for v in HQ_ZONE), "rev hq 0 " + " ".join(num(v) for v in HQ_ZONE),
        "# Boote fahren rundum; an Land hält sie das Gelände auf.", f"boatmin {num(-HALF + 3)}",
        "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern",
        f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n}"]

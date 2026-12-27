@@ -815,8 +815,25 @@ pub struct Lake {
     pub y: f32,
 }
 
+/// Gesperrtes Hauptquartier: Gegner von `team` haben dort OUTSIDE_SECS, dann sind sie tot (kein Spawnkill).
+#[derive(Clone, Copy, Debug)]
+pub struct Hq {
+    pub team: u8,
+    pub x0: f32,
+    pub z0: f32,
+    pub x1: f32,
+    pub z1: f32,
+}
+
+impl Hq {
+    pub fn contains(&self, x: f32, z: f32) -> bool {
+        x >= self.x0.min(self.x1) && x <= self.x0.max(self.x1) && z >= self.z0.min(self.z1) && z <= self.z0.max(self.z1)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Level {
+    pub hq: Option<Hq>,
     pub xmin: f32,
     pub xmax: f32,
     pub zmin: f32,
@@ -896,6 +913,7 @@ impl Level {
             grid: None,
             craters: vec![],
             lakes: vec![],
+            hq: None,
             climb: f32::INFINITY,
             decks: vec![],
             blocks: vec![],
@@ -1036,6 +1054,7 @@ impl Level {
                     needs: if p[0] == "vehicle" && p.len() > 5 { Some(num(5)? as usize) } else { None },
                 }),
                 // Nur Optik bzw. Anzeige im Client
+                "hq" => l.hq = Some(Hq { team: num(1)? as u8, x0: num(2)?, z0: num(3)?, x1: num(4)?, z1: num(5)? }),
                 "sky" | "deco" | "strip" | "labels" | "paint" | "p" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
             }

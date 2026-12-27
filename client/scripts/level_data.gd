@@ -157,6 +157,12 @@ var sky := PackedStringArray()
 var objectives: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
 var strips: Array[Dictionary] = []
+## Gesperrtes Hauptquartier (Zeile "hq"): team, x0, z0, x1, z1; leer, wenn die Map keins hat.
+var hq: Dictionary = {}
+
+
+func in_hq(x: float, z: float) -> bool:
+	return not hq.is_empty() and x >= minf(hq.x0, hq.x1) and x <= maxf(hq.x0, hq.x1) and z >= minf(hq.z0, hq.z1) and z <= maxf(hq.z0, hq.z1)
 var hash_value := 0
 ## Dateiname ohne Endung
 var id := ""
@@ -264,6 +270,8 @@ func parse(text: String) -> void:
 		elif reversed and p[0] == "spawn":
 			continue
 		match p[0]:
+			"hq":
+				hq = {"team": p[1].to_int(), "x0": p[2].to_float(), "z0": p[3].to_float(), "x1": p[4].to_float(), "z1": p[5].to_float()}
 			"bounds":
 				xmin = p[1].to_float()
 				xmax = p[2].to_float()

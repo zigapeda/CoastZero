@@ -5160,3 +5160,30 @@ fn wing_guns_hurt_planes_but_ground_fire_still_barely_does() {
         assert_eq!(pierce(Damage::Wing, kind), pierce(Damage::Bullet, kind), "nur gegen Jäger stärker");
     }
 }
+
+#[test]
+fn whoever_enters_the_enemy_island_hq_has_eight_seconds_to_leave() {
+    for back in [false, true] {
+        let mut w = world(Config { rotation: on("insel", back), ..quiet() });
+        let hq = w.level.hq.expect("die Insel hat ein Land-HQ");
+        assert_eq!(hq.team, if back { TEAM_PLAYERS } else { TEAM_BOTS });
+        let (x, z) = ((hq.x0 + hq.x1) / 2.0, (hq.z0 + hq.z1) / 2.0);
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        p.place(&mut w, x, z);
+        p.run(&mut w, 30 * 4);
+        let i = p.i(&w);
+        if back {
+            assert!(w.soldiers[i].alive && w.soldiers[i].hq_t == 0.0, "im eigenen HQ läuft nichts");
+            continue;
+        }
+        assert!(w.soldiers[i].alive && w.soldiers[i].hq_t > 3.5, "nach 4 s läuft der Countdown: {}", w.soldiers[i].hq_t);
+        // Wer rechtzeitig geht, überlebt.
+        p.place(&mut w, hq.x0.min(hq.x1) - 20.0, (hq.z0.max(hq.z1)) + 20.0);
+        p.run(&mut w, 2);
+        assert_eq!(w.soldiers[p.i(&w)].hq_t, 0.0);
+        // Wer bleibt, stirbt nach acht Sekunden.
+        p.place(&mut w, x, z);
+        p.run(&mut w, 30 * 9);
+        assert!(!w.soldiers[p.i(&w)].alive, "nach acht Sekunden im gegnerischen HQ ist man tot");
+    }
+}
