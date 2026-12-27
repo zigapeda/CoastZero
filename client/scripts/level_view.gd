@@ -7,6 +7,8 @@ const BOX_COLORS := ["concrete", "wood", "plaster", "sandbag", "boulder", "bark"
 	"palm_trunk", "wood", "wood", "cont_blue", "cont_green", "cont_orange", "adobe", "temple", "ice", "white", "cont_red", "steel", "palm_trunk", "crane", "white", "cont_red"]
 ## Material ohne eigenen Quader: abgestelltes Flugzeug
 const PARKED_PLANE := 15
+const TRUCK := 9
+const Truck := preload("res://scripts/truck.gd")
 const FENCE := 14
 ## Panzersperre aus einem `box`-Quader; ohne eigenen Quader gezeichnet
 const BOX_HEDGEHOG := 16
@@ -297,7 +299,7 @@ func _blocks(scenery: Node3D) -> void:
 			continue
 		if b.overhead and mat in [MODULE, ORANGE]:
 			_station_module(scenery, center, size)
-		if mat != PARKED_PLANE:
+		if mat != PARKED_PLANE and mat != TRUCK:
 			Models.box(scenery, size, center, BOX_COLORS[mat])
 		# Wände begehbarer Häuser und Baracken (tools/rooms.py) bekommen keine Dach- und Torteile
 		var wall_piece: bool = mat in [2, 8, ADOBE] and not b.overhead and minf(size.x, size.z) < 1.0
@@ -1923,15 +1925,14 @@ func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) ->
 			plane.position = Vector3(c.x, floor_y, c.z)
 			plane.rotation.y = -PI / 2.0
 			scenery.add_child(plane)
-		9:  # Lastwagen: Fahrerhaus und Räder
-			var along := Vector3(1, 0, 0) if size.x >= size.z else Vector3(0, 0, 1)
-			var across := Vector3(along.z, 0, along.x)
-			var span := maxf(size.x, size.z)
-			var wide := minf(size.x, size.z)
-			Models.box(scenery, along * 0.1 + across * wide * 0.8 + Vector3(0, 0.6, 0), Vector3(c.x, floor_y + 1.7, c.z) + along * (span / 2.0 + 0.02), "glass")
-			for u: float in [-0.32, 0.32]:
-				for side: float in [-1.0, 1.0]:
-					Models.box(scenery, along * 0.9 + across * 0.3 + Vector3(0, 0.9, 0), Vector3(c.x, floor_y + 0.45, c.z) + along * u * span + across * side * (wide / 2.0 + 0.05), "dark")
+		TRUCK:  # Abgestellter Lastwagen, auf seinen Quader skaliert; Fahrtrichtung je nach Ort
+			var truck := Truck.build()
+			var lengthwise := size.z >= size.x
+			truck.scale = Vector3.ONE * maxf(size.x, size.z) / Truck.LENGTH
+			var flip := fposmod(c.x * 13.0 + c.z * 7.0, 2.0) < 1.0
+			truck.rotation.y = (0.0 if lengthwise else PI / 2.0) + (PI if flip else 0.0)
+			truck.position = Vector3(c.x, floor_y, c.z)
+			scenery.add_child(truck)
 
 
 ## Bitmasken der eroberten und der gerade offenen Ziele.
