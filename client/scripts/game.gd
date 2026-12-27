@@ -80,6 +80,7 @@ var port := 47800
 ## Adresse, wie sie eingegeben wurde
 var address := ""
 const Seal := preload("res://scripts/seal.gd")
+const ServerPrivacy := preload("res://scripts/server_privacy.gd")
 ## Siegel des Serverpassworts, null ohne Passwort
 var join_seal: Seal
 ## Meldet gleich nach dem Beitritt als Admin an und weist jeden Adminbefehl nach.
@@ -88,6 +89,12 @@ var admin_seal: Seal
 var seal_address := ""
 ## Der Server hat das Passwort abgelehnt oder verlangt eins.
 var password_needed := false
+## Der Spieler muss erst die Datenschutzerklärung des Servers lesen.
+var privacy_needed := false
+## Datenschutzerklärung des Servers, leer ohne
+var privacy_text := ""
+## Testläufe treten ohne Rückfrage bei.
+var skip_privacy := false
 ## Selbst gehostet: Der Server bietet die Verwaltung dann nur uns an, ohne sie in WELCOME zu nennen.
 var is_host := false
 ## Der Server lässt sich im Spiel verwalten: Er hat ein Adminpasswort, oder es ist der eigene.
@@ -142,6 +149,10 @@ var my_id := 0
 var _nonce := 0
 var _hello_t := 0.0
 var _silence := 0.0
+## Angekommene Stücke der Datenschutzerklärung und ihre Gesamtgröße, -1 bis zur ersten Antwort
+var _privacy := {}
+var _privacy_size := -1
+var _privacy_done := false
 ## Adminbefehle [Nummer, Aktion, Daten]; der vorderste wird wiederholt, bis der Server ihn bestätigt.
 ## Vom Server: vor dem Beitritt für das Serverpasswort, danach für die Adminbefehle dieser Sitzung
 var _challenge := PackedByteArray()
@@ -275,6 +286,7 @@ func _ready() -> void:
 	_nonce = randi()
 	if replay != null:
 		net = replay
+		_privacy_done = true  # kein Server, der antworten könnte
 	if not net.open(host, port):
 		_leave.call_deferred("Adresse %s ist nicht erreichbar" % host)
 
@@ -508,7 +520,10 @@ func _receive(delta: float) -> void:
 			_hello_t = 0.0
 		if _hello_t <= 0.0:
 			_hello_t = 0.5
-			net.send_hello(_nonce, wanted_class, player_name, join_seal, _challenge)
+			if _privacy_done:
+				net.send_hello(_nonce, wanted_class, player_name, join_seal, _challenge)
+			else:
+				_ask_privacy()
 		if _silence > 6.0:
 			_leave("Keine Antwort von %s:%d – läuft der Server, stimmt die IP, blockt die Firewall?" % [host, port])
 			return
@@ -535,6 +550,12 @@ func _receive(delta: float) -> void:
 					admin_available = msg.admin_available or is_host
 					if admin_available and admin_seal != null:
 						admin_command(Net.ADMIN_LOGIN, admin_seal.id)
+			Net.PRIVACY:
+				if msg.nonce == _nonce and not connected and not _privacy_done:
+					_take_privacy(msg)
+					if privacy_needed:
+						_leave("")
+						return
 			Net.CHALLENGE:
 				if msg.nonce == _nonce and not connected:
 					if join_seal == null:
@@ -575,6 +596,32 @@ func _receive(delta: float) -> void:
 		net.send_admin.callv([session, _nonce, _challenge, admin_seal.key()] + _admin_queue[0])
 	if connected and _silence > 5.0:
 		_leave("Verbindung zum Server verloren.")
+
+
+## Fragt nach allen fehlenden Stücken. Erst danach geht der Name an den Server.
+func _ask_privacy() -> void:
+	for i in maxi(1, ceili(_privacy_size / float(Net.PRIVACY_CHUNK))):
+		if not _privacy.has(i):
+			net.ask_privacy(_nonce, i)
+
+
+func _take_privacy(msg: Dictionary) -> void:
+	if _privacy_size < 0:
+		_privacy_size = msg.total
+		_hello_t = 0.0  # die übrigen Stücke gleich holen
+	if msg.total != _privacy_size or _privacy.has(msg.index) or msg.index * Net.PRIVACY_CHUNK > _privacy_size:
+		return
+	_privacy[msg.index] = msg.chunk
+	_silence = 0.0
+	var all := PackedByteArray()
+	for i in ceili(_privacy_size / float(Net.PRIVACY_CHUNK)):
+		if not _privacy.has(i):
+			return
+		all.append_array(_privacy[i])
+	privacy_text = all.get_string_from_utf8()
+	_privacy_done = true
+	_hello_t = 0.0
+	privacy_needed = not privacy_text.is_empty() and not skip_privacy and not ServerPrivacy.known(privacy_text)
 
 
 func admin_login(password: String, keep: bool) -> void:

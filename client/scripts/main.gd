@@ -8,6 +8,7 @@ const HostMenu = preload("res://scripts/host_menu.gd")
 const Music = preload("res://scripts/music.gd")
 const LicenseDialog = preload("res://scripts/license_dialog.gd")
 const PrivacyDialog = preload("res://scripts/privacy_dialog.gd")
+const ServerPrivacy = preload("res://scripts/server_privacy.gd")
 const KeepBox = preload("res://scripts/keep_box.gd")
 const Seal = preload("res://scripts/seal.gd")
 const SETTINGS := "user://settings.cfg"
@@ -30,6 +31,9 @@ var _forget := Button.new()
 var _password_dialog := ConfirmationDialog.new()
 var _password := LineEdit.new()
 var _keep := KeepBox.new("diesem Server beitreten.")
+var _server_privacy := ServerPrivacy.new()
+var _privacy_address := ""
+var _privacy_text := ""
 var _password_address := ""
 var _password_key := ""
 
@@ -99,6 +103,7 @@ func _build_menu() -> void:
 	back.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(back)
+	_solid_tooltips()
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(center)
@@ -177,15 +182,16 @@ func _build_menu() -> void:
 		_forget.disabled = not Seal.any_stored()
 		_message.text = "Passwörter konnten nicht gelöscht werden." if Seal.any_stored() else "Gemerkte Passwörter gelöscht.")
 	actions.add_child(_forget)
-	var quit := Button.new()
-	quit.text = "Beenden"
-	quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	quit.pressed.connect(func() -> void: get_tree().quit())
-	actions.add_child(quit)
 	column.add_child(preload("res://scripts/update_menu.gd").new())
 
+	_build_quit()
 	_build_multiplayer(columns, config)
 	_build_password_dialog()
+	_server_privacy.confirmed.connect(func() -> void:
+		ServerPrivacy.remember(_privacy_text)
+		# Gemerkt hat sich die Adresse schon der erste Versuch.
+		_connect_to(_privacy_address, false))
+	_menu.add_child(_server_privacy)
 	_message = Label.new()
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.add_theme_color_override("font_color", Color(1.0, 0.7, 0.5))
@@ -200,6 +206,29 @@ func _build_menu() -> void:
 	if not _scripted() and not _options.has("connect"):
 		_browser.set_active(true)
 		_music.play()
+
+
+## Für sich in der Ecke oben rechts, abseits der Einstellungen.
+func _build_quit() -> void:
+	var quit := Button.new()
+	quit.text = "Beenden"
+	quit.custom_minimum_size = Vector2(120, 40)
+	quit.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+	quit.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	quit.pressed.connect(func() -> void: get_tree().quit())
+	_menu.add_child(quit)
+
+
+## Deckend, sonst mischt sich der Hinweis mit der Schrift dahinter. Im Standard-Theme gilt es auch in Dialogen
+## und im Spiel.
+func _solid_tooltips() -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.13, 0.16)
+	style.border_color = Color(0.45, 0.55, 0.6)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.set_content_margin_all(8)
+	ThemeDB.get_default_theme().set_stylebox("panel", "TooltipPanel", style)
 
 
 func _build_password_dialog() -> void:
@@ -219,6 +248,12 @@ func _build_password_dialog() -> void:
 		# Gemerkt hat sich die Adresse schon der erste Versuch.
 		_connect_to(_password_address, false))
 	_menu.add_child(_password_dialog)
+
+
+func _ask_privacy(address: String, statement: String) -> void:
+	_privacy_address = address
+	_privacy_text = statement
+	_server_privacy.ask(address, statement)
 
 
 func _ask_password(address: String, key: String, title: String) -> void:
@@ -390,6 +425,7 @@ func _connect_to(address: String, remember_address := true) -> void:
 		_game.seal_address = key
 		_game.join_seal = _seals[key] if _seals.has(key) else Seal.recall(key, Seal.JOIN)
 		_game.admin_seal = Seal.recall(key, Seal.ADMIN)
+	_game.skip_privacy = _scripted()
 	_game.player_name = _options.get("name", _name.text)
 	var classes := {"rifle": 0, "sniper": 1, "medic": 2, "engineer": 3}
 	_game.wanted_class = classes.get(_options.get("class", ""), _class.selected)
@@ -454,6 +490,7 @@ func _on_left(reason: String) -> void:
 	Engine.time_scale = 1.0
 	var address := _game.address
 	var password_needed := _game.password_needed
+	var statement := _game.privacy_text if _game.privacy_needed else ""
 	var key := _game.seal_address
 	var seal := _game.join_seal
 	_game.queue_free()
@@ -468,6 +505,8 @@ func _on_left(reason: String) -> void:
 	if _options.has("autopilot") and not reason.is_empty():
 		print("CHECK FAIL Verbindung: ", reason)
 		get_tree().quit(1)
+	elif not statement.is_empty():
+		_ask_privacy(address, statement)
 	elif password_needed and not _scripted():
 		_seals.erase(key)
 		var title := "Der Server verlangt ein Passwort"
