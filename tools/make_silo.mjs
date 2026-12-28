@@ -475,6 +475,6 @@ if (process.argv[2] === 'sicht') {
 const file = new URL('../client/level/silo.txt', import.meta.url);
 writeFileSync(file, lines.join('\n') + '\n');
 // Begehbare Gebäude, Kulisse und Büsche wie auf der Insel (tools/rooms.py, clutter.py, bushes.py, nur Python-Standardbibliothek)
-for (const tool of ['rooms.py', 'clutter.py', 'bushes.py']) {
+for (const tool of ['rooms.py', 'clutter.py', 'bushes.py', 'lockers.py']) {
     execFileSync('python3', [fileURLToPath(new URL(tool, import.meta.url)), fileURLToPath(file)], { stdio: 'inherit' });
 }

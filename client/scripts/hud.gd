@@ -294,7 +294,15 @@ func paint(c: Control) -> void:
 	if game.gliding():
 		_prompt(c, Vector2(mid.x, size.y * 0.7), "WASD", "Fallschirm lenken", Color(0.7, 0.9, 1.0))
 	var pickup := game.weapon_in_reach() if game.vehicle_in_reach() < 0 else -1
-	if pickup >= 0:
+	var locker := game.locker_in_reach()
+	if locker >= 0 and (game.locker_open(locker) or pickup < 0):
+		var medical: bool = game.level.lockers[locker].medical
+		if game.locker_open(locker):
+			_prompt(c, Vector2(mid.x, size.y * 0.76), "E", "Heilen" if medical else "Munition auffüllen")
+		else:
+			_prompt(c, Vector2(mid.x, size.y * 0.76), "", "%s gesperrt – %s" % ["Sanitätsschrank" if medical else "Munitionsschrank",
+				"Ziel umkämpft" if game.goal_done(game.level.lockers[locker].goal) else "Ziel gehört nicht eurem Team"], Color(1.0, 0.75, 0.65))
+	elif pickup >= 0:
 		var kind: int = s.devices[pickup].type - Game.DEV_WEAPON
 		_prompt(c, Vector2(mid.x, size.y * 0.76), "E", "%s aufheben (tauscht deine Hauptwaffe)" % Game.GUN_NAMES[kind])
 	var reach := game.vehicle_in_reach()
@@ -906,7 +914,7 @@ func _weapon(c: Control, at: Vector2, me: Dictionary) -> float:
 	_text(c, foot + Vector2(0, -9), "am besten " + Game.GUN_SWEET[held if game.slot == 0 else 4], 13, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	var top := rect.position.y - 6.0
 	if dry:
-		top = _strip(c, Vector2(at.x, top), "Leer – Waffe eines Gefallenen aufheben (E) oder Munitionskiste" if game.slot == 0 else "Pistole leer", Color(1.0, 0.6, 0.5))
+		top = _strip(c, Vector2(at.x, top), "Leer – Waffe eines Gefallenen aufheben (E) oder Munition holen" if game.slot == 0 else "Pistole leer", Color(1.0, 0.6, 0.5))
 	return top
 
 

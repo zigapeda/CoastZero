@@ -62,6 +62,7 @@ const EV_MESSAGE := 7
 const EV_REVIVE := 8
 const EV_REPAIR := 9
 const EV_VEHICLE_HIT := 10
+const EV_LOCKER := 11
 
 const REJECTIONS := {
 	Net.REJECT_FULL: "Server ist voll.",
@@ -825,6 +826,7 @@ func _on_snapshot(s: Dictionary) -> void:
 		open |= int(goal_open(i)) << i
 		neutral |= int(goal_owner(i) == 0) << i
 	view.set_goals(s.done, open, neutral)
+	view.set_lockers(s.done & ~int(s.contested))
 	if first or new_round or new_team:
 		render_tick = s.tick - INTERP_TICKS
 		_smooth = Vector2.ZERO
@@ -2515,6 +2517,11 @@ func _on_event(e: Dictionary) -> void:
 			if e.a == my_id:
 				_notice("cross", "Team geheilt")
 			_burst(e.from + Vector3(0, 0.5, 0), 9.0, "heal", 0.6)
+		EV_LOCKER:
+			if e.b == 1:
+				_burst(e.from + Vector3(0, 1.0, 0), 1.2, "heal", 0.5)
+			if e.a == my_id:
+				_notice("cross" if e.b == 1 else "ammo", "Geheilt" if e.b == 1 else "Munition aufgefüllt")
 		EV_REVIVE:
 			_burst(e.from + Vector3(0, 0.6, 0), 1.6, "heal", 0.5)
 			_report(e.a, "cross", e.b)
@@ -2679,6 +2686,25 @@ func vehicle_locked(id: int) -> int:
 
 
 ## Fahrzeug in Einstiegsreichweite (für den Hinweis), sonst -1.
+## Schrank, vor dem man steht und auf den man sieht, sonst -1; einer, der gerade versorgt, geht vor.
+## Gegenstück: use_locker in server/src/sim/gear.rs
+func locker_in_reach() -> int:
+	if not alive() or me.in_vehicle or vehicle_in_reach() >= 0:
+		return -1
+	var shut := -1
+	for i in level.lockers.size():
+		if LevelData.locker_serves(level.lockers[i], Vector3(_pred.x, _feet, _pred.y), yaw):
+			if locker_open(i):
+				return i
+			shut = i
+	return shut
+
+
+func locker_open(i: int) -> bool:
+	var goal: int = level.lockers[i].goal
+	return goal_done(goal) and not goal_contested(goal)
+
+
 ## Nächste liegende Waffe in Reichweite zum Aufheben (wie PICKUP_REACH im Server), sonst -1.
 func weapon_in_reach() -> int:
 	if not alive() or me.in_vehicle:

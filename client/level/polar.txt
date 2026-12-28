@@ -1062,3 +1062,12 @@ botvehicle 7 15 -109 180
 # Kulisse aus tools/clutter.py: Felsgruppen und Kistenstapel
 # Ende der Kulisse aus tools/clutter.py
 # prop bush x z größe (nur Optik, kein Hindernis)
+# locker ammo|med ziel x z türrichtung [etage]: Schrank am Ziel, aus tools/lockers/
+locker ammo 0 13.5 132.75 0
+locker med 0 16.5 132.75 0
+locker ammo 1 -86.35 1 90
+locker med 1 -86.35 -1.5 90
+locker ammo 2 90.05 -0.75 180
+locker med 2 93.95 -0.75 180
+locker ammo 3 29.95 -128.85 180
+locker med 3 28.85 -130.05 90

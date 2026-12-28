@@ -7970,3 +7970,10 @@ solid -88.25 3.375 -61.375 -87.875 3.75 -61.0 5 c
 solid -88.125 3.625 -61.125 -87.75 4.0 -60.75 5 c
 solid -87.5 2.0 -60.5 -86.0 3.375 -59.0 4
 solid 122.5 2.0 49.5 124.0 3.375 51.0 4
+# locker ammo|med ziel x z türrichtung [etage]: Schrank am Ziel, aus tools/lockers/
+locker ammo 0 -100.5 16.75 180 2.00
+locker med 0 -97.5 16.75 180 2.00
+locker ammo 1 2.5 20.25 180 2.00
+locker med 1 -2.5 20.25 180 2.00
+locker ammo 2 92.75 25.75 270 2.00
+locker med 2 92.75 30.25 270 2.00

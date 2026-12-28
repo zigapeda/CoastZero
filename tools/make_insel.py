@@ -789,6 +789,8 @@ for _across in (4.0, -6.5):
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "insel.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")
+import lockers  # Schränke an den Zielen (tools/lockers.py)
+lockers.add_to(path)
 print(f"{len(boxes)} Quader, davon {sum(b[5] == TREE for b in boxes)} Bäume; Höhe {H.min():.1f} bis {H.max():.1f} m; "
       f"Wasseranteil {np.mean(H < 0):.0%}; {len(FOOTPRINTS)} Gebäude, {len(BUSHES)} Büsche; {os.path.getsize(path) // 1024} KB")
 

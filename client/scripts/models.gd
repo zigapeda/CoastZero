@@ -8,7 +8,7 @@ const COLORS := {
 	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "plaster": Color("cfc3a8"), "sandbag": Color("927d57"), "linen": Color("a89263"),
 	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
 	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"), "mark": Color("c0261d"),
-	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
+	"lamp_open": Color("4be06a"), "lamp_shut": Color("d0392b"), "skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "pane": Color(0.62, 0.82, 0.88, 0.28), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
 	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
 	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "olive": Color("6b7257"), "brass": Color("c29a48"), "burlap": Color("b3945f"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "bush": Color("4a8a24"), "bush_dark": Color("336b19"), "bark": Color("6e5238"), "canvas": Color("5b6440"),
@@ -737,6 +737,32 @@ static func vehicle(kind: int, livery := "ally") -> Node3D:
 		bake(turned, ["Gun"], true)
 		bake(turned.get_node("Gun"), [], true)
 	return root
+
+
+## Munitions- oder Sanitätsschrank; `at` ist die Mitte am Boden, die Türen zeigen nach `yaw`.
+static func locker(parent: Node3D, at: Vector3, yaw: float, medical: bool) -> void:
+	var g := pivot(parent, at)
+	g.rotation.y = yaw
+	var body := "white" if medical else "olive"
+	box(g, Vector3(1.0, 1.82, 0.46), Vector3(0, 0.95, 0.02), body)
+	box(g, Vector3(0.94, 0.1, 0.42), Vector3(0, 0.05, 0.02), "dark")
+	for side: float in [-1.0, 1.0]:
+		box(g, Vector3(0.45, 1.62, 0.03), Vector3(side * 0.235, 0.95, -0.225), body)
+		box(g, Vector3(0.03, 0.22, 0.03), Vector3(side * 0.05, 0.95, -0.25), "steel")
+	box(g, Vector3(0.015, 1.62, 0.02), Vector3(0, 0.95, -0.235), "dark")
+	if medical:
+		box(g, Vector3(0.36, 0.12, 0.02), Vector3(0, 1.42, -0.25), "medic")
+		box(g, Vector3(0.12, 0.36, 0.021), Vector3(0, 1.42, -0.25), "medic")
+		return
+	box(g, Vector3(0.9, 0.08, 0.02), Vector3(0, 0.6, -0.245), "yellow")
+	for i in 3:  # drei Patronen
+		var x := (i - 1) * 0.15
+		box(g, Vector3(0.08, 0.2, 0.02), Vector3(x, 1.37, -0.25), "brass")
+		box(g, Vector3(0.05, 0.09, 0.02), Vector3(x, 1.515, -0.25), "yellow")
+
+
+static func locker_lamp(parent: Node3D, at: Vector3, yaw: float) -> MeshInstance3D:
+	return box(parent, Vector3(0.16, 0.08, 0.16), at + Vector3(-sin(yaw) * 0.15, 1.9, -cos(yaw) * 0.15), "lamp_shut", true)
 
 
 static func flag(parent: Node3D, at: Vector3, radius: float) -> Dictionary:

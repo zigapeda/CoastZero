@@ -131,6 +131,24 @@ impl Soldier {
         }
     }
 
+    /// Waffen ganz auffüllen, bei `gadgets` auch eine Leuchtrakete und je Gerät ein Stück.
+    pub fn resupply(&mut self, gadgets: bool) {
+        self.ammo = [gun(self.primary, 0).magazine, gun(self.primary, 1).magazine];
+        self.reserve = [spare(self.primary, 0), spare(self.primary, 1)];
+        self.reload_t = 0.0;
+        if !gadgets {
+            return;
+        }
+        self.flares = (self.flares + 1).min(night::FLARES);
+        for k in 0..2 {
+            let g = gadget(self.class, k as u8 + 2);
+            // Die Kiste füllt keine Kisten nach, sonst stünden endlos welche.
+            if g != Gadget::AmmoBox {
+                self.charges[k] = (self.charges[k] + 1).min(supply(g).0);
+            }
+        }
+    }
+
     /// Gibt es Patronen zum Nachladen der Waffe in der Hand?
     pub fn can_reload(&self) -> bool {
         self.bot.is_some() || self.slot >= 2 || self.reserve[(self.slot != 0) as usize] > 0
@@ -170,6 +188,7 @@ impl Soldier {
     /// Füllt Ausrüstung langsam von selbst nach.
     pub fn step_supply(&mut self) {
         self.stowed_cd = (self.stowed_cd - DT).max(0.0);
+        self.locker_cd = (self.locker_cd - DT).max(0.0);
         for k in 0..2 {
             let (max, secs) = supply(gadget(self.class, k as u8 + 2));
             if self.charges[k] >= max {
@@ -285,6 +304,34 @@ impl World {
         self.spawn_device(DEV_WEAPON + class as u8, 0, ground, v3(0.0, 0.0, 0.0));
         let d = self.devices.last_mut().unwrap();
         (d.rounds, d.spare, d.owner, d.team) = (rounds, spare, owner, TEAM_NONE);
+    }
+
+    /// Benutzen-Taste vor einem Schrank: Er versorgt nur, solange das Ziel dem eigenen Team gehört und dort
+    /// kein Gegner steht. true, wenn er etwas ausgegeben hat. Gegenstück: `locker_in_reach` in game.gd
+    pub fn use_locker(&mut self, i: usize) -> bool {
+        let s = &self.soldiers[i];
+        // Wie beim Aufheben geht ein Fahrzeug in Reichweite vor.
+        if !s.alive || s.vehicle.is_some() || self.vehicle_in_reach(i).is_some() {
+            return false;
+        }
+        let (id, team, pos) = (s.id, s.team, s.pos);
+        let open = |goal: usize| self.round.owns(team, goal) && !self.round.is_contested(team, goal);
+        let Some(locker) = self.level.lockers.iter().find(|l| l.serves(pos, s.yaw) && open(l.goal)).copied() else {
+            return false;
+        };
+        let s = &mut self.soldiers[i];
+        if locker.medical {
+            s.hp = 100.0;
+        } else {
+            // Raketen und Granaten gibt es nicht schneller als an der Munitionskiste.
+            let gadgets = s.locker_cd <= 0.0;
+            s.resupply(gadgets);
+            if gadgets {
+                s.locker_cd = AMMO_EVERY;
+            }
+        }
+        self.event(EV_LOCKER, id, locker.medical as u8, locker.pos, locker.pos);
+        true
     }
 
     /// Benutzen-Taste neben einer liegenden Waffe: tauschen gegen die eigene Hauptwaffe. true, wenn getauscht.
@@ -495,17 +542,7 @@ impl World {
                         if s.team != team || !s.alive || s.vehicle.is_some() || s.pos.sub(pos).len() > AMMO_RADIUS {
                             continue;
                         }
-                        s.ammo = [gun(s.primary, 0).magazine, gun(s.primary, 1).magazine];
-                        s.reserve = [spare(s.primary, 0), spare(s.primary, 1)];
-                        s.reload_t = 0.0;
-                        s.flares = (s.flares + 1).min(night::FLARES);
-                        for k in 0..2 {
-                            let g = gadget(s.class, k as u8 + 2);
-                            // Die Kiste füllt keine Kisten nach, sonst stünden endlos welche.
-                            if g != Gadget::AmmoBox {
-                                s.charges[k] = (s.charges[k] + 1).min(supply(g).0);
-                            }
-                        }
+                        s.resupply(true);
                     }
                 }
                 age < 40.0

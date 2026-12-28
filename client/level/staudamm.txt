@@ -1543,3 +1543,14 @@ prop bush -43.65 41.73 1
 prop bush -45.65 38.81 0
 prop bush 124.85 -59.25 2
 prop bush 122.82 -58.43 2
+# locker ammo|med ziel x z türrichtung [etage]: Schrank am Ziel, aus tools/lockers/
+locker ammo 0 -26 79.75 0
+locker med 0 -26 72.25 180
+locker ammo 1 -32.9 5.95 270
+locker med 1 -34.25 4.9 0
+locker ammo 2 97.2 140.5 0
+locker med 2 95 140.5 0
+locker ammo 3 2 -52.8 180
+locker med 3 4.5 -52.8 180
+locker ammo 4 -108.75 -51.5 270
+locker med 4 -104.25 -51.3 0

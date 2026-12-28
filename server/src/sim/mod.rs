@@ -243,6 +243,8 @@ pub struct Soldier {
     pub lamp: bool,
     /// Restliche Kadenzzeit der weggesteckten Hauptwaffe.
     pub stowed_cd: f32,
+    /// So lange gibt der Munitionsschrank noch keine weiteren Geräte aus.
+    pub locker_cd: f32,
     /// Von einem Sensor der Gegner erfasst: Bots spüren ihn auf, Menschen sehen ihn markiert.
     pub spotted: bool,
     pub reload_t: f32,
@@ -336,6 +338,8 @@ pub const EV_REVIVE: u8 = 8;
 pub const EV_REPAIR: u8 = 9;
 /// Treffer an einem Fahrzeug: a Fahrzeug, b Schütze, `value` der Schaden (0 = prallt ab).
 pub const EV_VEHICLE_HIT: u8 = 10;
+/// Schrank benutzt: `b` 0 = Munition, 1 = Heilung.
+pub const EV_LOCKER: u8 = 11;
 
 pub const MSG_TOO_DEEP: u8 = 1;
 pub const MSG_NO_TICKETS: u8 = 2;
@@ -578,6 +582,7 @@ impl World {
             flare_cd: 0.0,
             lamp: false,
             stowed_cd: 0.0,
+            locker_cd: 0.0,
             spotted: false,
             reload_t: 0.0,
             cooldown: 0.0,
@@ -811,7 +816,7 @@ impl World {
         if let Some(seat) = (cmd.stance >> STANCE_SEAT_SHIFT).checked_sub(1) {
             self.change_seat(i, seat as usize);
         }
-        if use_ && !self.pick_up_weapon(i) {
+        if use_ && !self.use_locker(i) && !self.pick_up_weapon(i) {
             self.toggle_vehicle(i);
         }
         if self.soldiers[i].vehicle.is_none() {

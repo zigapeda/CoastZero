@@ -1,0 +1,15 @@
+# Vulkangipfel: innen am westlichen Sandsackbogen des Kraterrands
+locker ammo 0 -253.75 242 270
+locker med 0 -252.9 239.9 270
+# Flugfeld Süd: auf dem Gras nördlich der Landebahn, 11 m neben dem Asphalt, Rückseiten zur Bahn
+locker ammo 1 -71.5 69 0
+locker med 1 -69 69 0
+# Motoyama: im Bunker am Westrand, in den beiden östlichen Ecken neben den Scharten
+locker ammo 2 157.3 -102.9 0
+locker med 2 157.3 -107.6 180
+# Steinbruch: Westseite des Felsblocks östlich der Fahne
+locker ammo 3 131.7 13.5 90
+locker med 3 131.7 11.1 90
+# Reservefeld: am Zelt beiderseits des Eingangs, zur Fahne hin und abgewandt von der Graspiste
+locker ammo 4 63.3 -156.55 180
+locker med 4 68.5 -156.55 180

@@ -254,7 +254,9 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 
 ## Klassen
 
-Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waffe eines Gefallenen aufheben.
+Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waffe eines Gefallenen aufheben oder sie am Munitionsschrank auffüllen.
+
+An jedem Ziel stehen ein **Munitionsschrank** (olivgrün) und ein **Sanitätsschrank** (weiß mit grünem Kreuz). Stellt euch davor und drückt **E**: Der eine füllt eure Waffen und gibt alle paar Sekunden ein Stück Ausrüstung dazu, der andere heilt euch ganz. Beide gehen nur, solange das Ziel eurem Team gehört und kein Gegner im Kreis steht; dann leuchtet ihre Lampe grün, sonst rot.
 
 <table>
 <tr>
@@ -297,7 +299,7 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 | Linksklick, Rechtsklick | Schießen, zielen |
 | 1 bis 4 oder Mausrad | Hauptwaffe, Pistole, Ausrüstung |
 | R, F | Nachladen, heilen (Sanitäter) |
-| E | Ein- und aussteigen, Waffe aufheben |
+| E | Ein- und aussteigen, Waffe aufheben, Schrank benutzen |
 | M | Karte und Klassenwahl; die Minimap oben links ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |
 | L, N | Bei Nacht: Taschenlampe, Leuchtrakete (zwei je Einsatz, die Munitionskiste füllt auf) |
 | F1 bis F8 | Sitzplatz im Fahrzeug wechseln |

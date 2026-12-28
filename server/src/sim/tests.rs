@@ -3,6 +3,7 @@ use crate::level::Mode;
 use crate::proto::MAX_PACKET;
 
 mod goals;
+mod lockers;
 mod modes;
 mod sides;
 
