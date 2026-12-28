@@ -287,7 +287,7 @@ func _board_landing_boat() -> bool:
 func _land_at_beach() -> bool:
 	_key(KEY_W, true)
 	var waited := 0.0
-	while game.my_vehicle().get("pos", game.me.pos).z > 74.0 and waited < 12.0:
+	while game.my_vehicle().get("pos", game.me.pos).z > 134.0 and waited < 12.0:
 		if not Input.is_physical_key_pressed(KEY_W):  # Verliert das Fenster den Fokus, lässt Godot die Taste los.
 			_key(KEY_W, true)
 		await _wait(0.1)
@@ -296,7 +296,7 @@ func _land_at_beach() -> bool:
 	await _wait(0.4)
 	await _tap(KEY_E)
 	await _until_seated(false)
-	var landed: bool = not game.me.in_vehicle and float(game.me.pos.z) < 92.0
+	var landed: bool = not game.me.in_vehicle and float(game.me.pos.z) < 152.0
 	_check(landed, "E steigt am Ufer aus" if landed else "E steigt am Ufer aus (z %.1f nach %.1f s, LP %d, lebt %s, im Boot %s)" % [game.me.pos.z, waited, game.me.hp, game.me.alive, game.me.in_vehicle])
 	return landed
 

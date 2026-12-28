@@ -81,11 +81,11 @@ func _ready() -> void:
 		"heal_medic":
 			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["heal"], ["idle", 3.0]]
 		"heal_rifle":
-			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 7.0, 34.0], ["walk", 8.0, 55.0], ["be_healed"]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 2.0, 13.0], ["walk", 8.0, 55.0], ["be_healed"]]
 		"revive_medic":
-			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["revive"], ["idle", 2.0]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 4.0, 34.0], ["revive"], ["idle", 2.0]]
 		"revive_down":
-			_steps = [["join", 2], ["board", 0], ["land"], ["fall", 7.0, 26.0], ["be_revived"], ["idle", 1.0]]
+			_steps = [["join", 2], ["board", 0], ["land"], ["fall", 2.0, 13.0], ["be_revived"], ["idle", 1.0]]
 		"defeat":
 			_steps = [["join", 1], ["board", 0], ["land"], ["walk", 10.0, 24.0], ["phase", 2], ["shot", "09_niederlage"], ["restart"]]
 		"flusstal":
@@ -128,10 +128,10 @@ func _ready() -> void:
 			_steps = [["join", 1], ["walk", -90.0, -66.0], ["swim", -66.0, -72.0, 60], ["shot", "72_see"], ["swim", -66.0, -48.0, 90]]
 		"schwimmen_meer":
 			# Von der Deckkante des Trägers ins Wasser und schwimmend an den Strand
-			_steps = [["join", 1], ["walk", -19.0, 140.0], ["swim", 4.0, 140.0, 100], ["shot", "71_meer"], ["swim", 4.0, 84.0, 150]]
+			_steps = [["join", 1], ["walk", -19.0, 200.0], ["swim", 4.0, 200.0, 100], ["shot", "71_meer"], ["swim", 4.0, 144.0, 150]]
 		"schwimmen_leiter":
 			# Vom Träger ins Wasser, zur Leiter mittschiffs und wieder an Deck
-			_steps = [["join", 1], ["walk", -19.0, 140.0], ["swim", 4.0, 140.0, 100], ["swim", -14.0, 174.0, 60], ["shot", "73_leiter"], ["ladder", -19.0, 174.0]]
+			_steps = [["join", 1], ["walk", -19.0, 200.0], ["swim", 4.0, 200.0, 100], ["swim", -14.0, 234.0, 60], ["shot", "73_leiter"], ["ladder", -19.0, 234.0]]
 		"silo":
 			# Vom Leitstand über die Schachttreppen zwei Ebenen hinunter; "go" zählt Etagen zu 3,25 m über dem Schachtgrund.
 			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_ostkehre"], ["assault", 1], ["shot", "42_bunkertor"],
@@ -548,14 +548,14 @@ func _run_step(step: Array) -> bool:
 			return false
 		"land":
 			if not me.in_vehicle:
-				_check(me.alive and me.pos.z < 92.0, "Vom Boot am Strand ausgestiegen")
+				_check(me.alive and me.pos.z < 152.0, "Vom Boot am Strand ausgestiegen")
 				return true
 			# Am Strand sitzt das Boot auf, je nach Stelle etwas früher oder später.
 			var bow: float = _game.my_vehicle().get("pos", me.pos).z
 			if bow < float(_data.get("bow", INF)) - 0.2:
 				_data.bow = bow
 				_data.since = _t
-			if bow > 74.0 and (bow > 84.0 or _t - float(_data.since) < 1.0):
+			if bow > 134.0 and (bow > 144.0 or _t - float(_data.since) < 1.0):
 				_data.buttons = FWD
 			elif _cool <= 0.0:
 				_game.press("use")
@@ -754,7 +754,7 @@ func _run_step(step: Array) -> bool:
 			return false
 		"be_revived":
 			if me.alive:
-				_check(me.hp > 0 and Vector2(me.pos.x, me.pos.z).distance_to(Vector2(4.0, 31.0)) < 16.0, "am Ort des Ausfalls wiederbelebt, LP %d" % me.hp)
+				_check(me.hp > 0 and Vector2(me.pos.x, me.pos.z).distance_to(Vector2(2.0, 18.0)) < 16.0, "am Ort des Ausfalls wiederbelebt, LP %d" % me.hp)
 				return true
 			if _t > 19.0:
 				_fail("nicht rechtzeitig wiederbelebt")

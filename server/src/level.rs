@@ -1207,8 +1207,8 @@ impl Level {
             }
         }
         l.solids = Solids::new(solids);
-        // Der Snapshot zählt die Fenster zu je 64 Stück in einem Byte.
-        if l.trees.len() + l.walls.len() > 256 * 64 {
+        // Der Snapshot zählt die Fenster zu je 64 Stück in zwei Bytes.
+        if l.trees.len() + l.walls.len() > 65536 * 64 {
             return Err("zu viele Bäume und Wandstücke".into());
         }
         let on_floor = |s: &Spot| Spot { y: if s.y.is_nan() { l.height(s.x, s.z) } else { l.floor_at(s.x, s.z, s.y) }, ..*s };
@@ -2469,7 +2469,7 @@ mod tests {
             }
         }
         // Vom Deck gefallen und sofort zurückgelenkt: ins Wasser, nicht in den Rumpf und nicht zurück aufs Deck.
-        let (mut pos, mut vy) = (v3(-18.3, 2.8, 170.0), 0.0);
+        let (mut pos, mut vy) = (v3(-18.3, 2.8, 230.0), 0.0);
         for i in 0..300 {
             let yaw = if pos.y > 2.0 && i < 20 { -1.0 } else { 1.0 } * std::f32::consts::FRAC_PI_2;
             (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);
@@ -2548,10 +2548,10 @@ mod tests {
     fn boat_hulls_stop_and_push_people() {
         let l = Level::builtin();
         for turn in 0..8 {
-            let boat = Boat { pos: v3(0.0, 0.0, 120.0), yaw: turn as f32 * 0.4 };
+            let boat = Boat { pos: v3(0.0, 0.0, 180.0), yaw: turn as f32 * 0.4 };
             for k in 0..24 {
                 let yaw = k as f32 * std::f32::consts::TAU / 24.0;
-                let mut pos = v3(yaw.sin() * 6.0, SWIM_FEET, 120.0 + yaw.cos() * 6.0);
+                let mut pos = v3(yaw.sin() * 6.0, SWIM_FEET, 180.0 + yaw.cos() * 6.0);
                 let mut vy = 0.0;
                 for _ in 0..200 {
                     (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD | BTN_SPRINT, 1.0 / 30.0, 1.0, false);
@@ -2561,8 +2561,8 @@ mod tests {
             }
         }
         // Ein fahrendes Boot schiebt einen Schwimmer vor sich her.
-        let mut boat = Boat { pos: v3(0.0, 0.0, 120.0), yaw: 0.0 };
-        let mut pos = v3(0.2, SWIM_FEET, 114.0);
+        let mut boat = Boat { pos: v3(0.0, 0.0, 180.0), yaw: 0.0 };
+        let mut pos = v3(0.2, SWIM_FEET, 174.0);
         for _ in 0..60 {
             boat.pos.z -= 13.0 / 30.0;
             pos = l.push_from_boats(&[boat], pos);
@@ -2579,18 +2579,18 @@ mod tests {
             (x, z) = l.move_infantry(x, z, 2.0, 0.0, BTN_FWD, 1.0 / 30.0);
         }
         // Vom Strand ins Meer geht es schwimmend weiter, am Träger vorbei; mitten davor ist sein Bug im Weg.
-        (x, z) = (-16.0, 70.0);
+        (x, z) = (-16.0, 130.0);
         let mut feet = l.height(x, z);
         for _ in 0..2400 {
             (x, z) = l.move_infantry(x, z, feet, 0.0, BTN_BACK, 1.0 / 30.0);
             feet = l.footing(x, z, feet);
         }
-        assert!(z > 100.0 && feet == SWIM_FEET, "{x} {z} {feet}");
-        (x, z) = (-30.0, 110.0);
+        assert!(z > 160.0 && feet == SWIM_FEET, "{x} {z} {feet}");
+        (x, z) = (-30.0, 170.0);
         for _ in 0..600 {
             (x, z) = l.move_infantry(x, z, feet, 0.0, BTN_BACK, 1.0 / 30.0);
         }
-        assert!((z - 125.6).abs() < 0.01, "{x} {z}");
+        assert!((z - 185.6).abs() < 0.01, "{x} {z}");
     }
 
     /// Unter jedem Dach (`roof`) liegt ein Raum mit Ausgang: von der Mitte kommt man zu Fuß ins Freie.

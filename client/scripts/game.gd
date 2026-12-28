@@ -133,6 +133,7 @@ var replay: Replay = null
 var level: LevelData
 var view: LevelView
 const Barrels := preload("res://scripts/barrels.gd")
+const Warmup := preload("res://scripts/warmup.gd")
 var minimap := preload("res://scripts/minimap.gd").new()
 const Naval := preload("res://scripts/naval.gd")
 ## Zielkarte des Kapitäns
@@ -155,6 +156,7 @@ var my_id := 0
 var _nonce := 0
 var _hello_t := 0.0
 var _silence := 0.0
+var _warmup: Warmup
 ## Angekommene Stücke der Datenschutzerklärung und ihre Gesamtgröße, -1 bis zur ersten Antwort
 var _privacy := {}
 var _privacy_size := -1
@@ -319,7 +321,21 @@ func _load_level(wanted: int, from_back: bool, at_night: bool) -> bool:
 	view.build(level)
 	view.set_goals(0, 0)
 	minimap.show_level(level, view)
+	_warm_up()
 	return true
+
+
+## Verteilt das Übersetzen der Shader auf mehrere Bilder, damit die Verbindung dabei nicht abreißt.
+func _warm_up() -> void:
+	if _warmup != null:  # Mapwechsel, bevor die letzte Map fertig war
+		_warmup.stop()
+	minimap.hold(true)  # Ihr Bild bräuchte sonst alle Shader auf einmal.
+	_warmup = Warmup.new()
+	add_child(_warmup)
+	_warmup.finished.connect(func() -> void:
+		_warmup = null
+		minimap.hold(false))
+	_warmup.begin(self, camera)
 
 
 ## Nächste Map der Reihenfolge: alles verwerfen, was sich auf die alte bezieht.

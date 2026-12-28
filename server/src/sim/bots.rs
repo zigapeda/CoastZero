@@ -685,7 +685,8 @@ impl World {
         };
         let armed = v.cooldown <= 0.0 && target.is_some() && aligned && in_arc && b.reaction <= 0.0 && b.pause <= 0.0;
         let advancing = kind == KIND_TANK && distance > obj.radius * 0.6
-            && target.is_none_or(|p| p.sub(pos).len_xz() > 22.0);
+            && target.is_none_or(|p| p.sub(pos).len_xz() > 22.0)
+            && !self.nav.drive_done(stage, pos.x, pos.z);
         let route = if advancing { self.nav.drive_to(stage, pos.x, pos.z) } else { None };
         let controls = if kind == KIND_HELI {
             let direction = dir_from(aim, 0.0);
