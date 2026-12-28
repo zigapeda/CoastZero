@@ -154,7 +154,7 @@ mod tests {
     /// Ein Bot hinter einer niedrigen Deckung und ein Gegner davor: stehend sichtbar, geduckt nicht.
     fn behind_sandbags() -> (World, V3) {
         let map = crate::level::MAPS.iter().position(|m| m.id == "flusstal").unwrap();
-        let mut w = World::new(Config { bots: 1, difficulty: NORMAL, rotation: vec![Stop { map, back: false, both: false, night: false }], ..Config::default() });
+        let mut w = World::new(Config { players: 2, team_one: 0, difficulty: NORMAL, rotation: vec![Stop { map, back: false, both: false, night: false }], ..Config::default() });
         let i = w.soldiers.iter().position(|s| s.bot.is_some()).unwrap();
         w.soldiers.swap(0, i);
         let spots: Vec<(V3, V3)> = w.level.blocks.iter().filter(|b| b.vault).flat_map(|b| {

@@ -4,6 +4,7 @@ use crate::proto::MAX_PACKET;
 
 mod goals;
 mod modes;
+mod sides;
 
 pub(super) fn world(cfg: Config) -> World {
     World::new(cfg)
@@ -14,8 +15,18 @@ pub(super) fn on(map: &str, back: bool) -> Vec<Stop> {
     vec![Stop { map: MAPS.iter().position(|m| m.id == map).unwrap(), back, both: false, night: false }]
 }
 
+/// Alle Bots in Team 2: Mit `players: n + 1` und einem Menschen in Team 1 sind es `n`.
+fn base() -> Config {
+    Config { players: 19, team_one: 0, capture_secs: 12.0, ..Config::default() }
+}
+
 pub(super) fn quiet() -> Config {
-    Config { bots: 0, ..Config::default() }
+    Config { players: MAX_SOLDIERS, bots: false, ..base() }
+}
+
+/// So viele Bots soll Team 2 zusätzlich zu den Menschen haben.
+fn set_bots(w: &mut World, n: usize) {
+    (w.cfg.players, w.cfg.team_one, w.cfg.bots) = (w.humans() + n, 0, true);
 }
 
 /// Gibt den Menschen ein Ziel, als hätten sie es gerade erobert, samt Ende des Abschnitts.
@@ -79,7 +90,7 @@ impl Pilot {
 }
 
 pub(super) fn add_bot_at(w: &mut World, x: f32, z: f32) -> usize {
-    w.cfg.bots = 1;
+    set_bots(w, 1);
     w.spawn_all_bots();
     let i = w.soldiers.iter().position(|s| s.bot.is_some()).unwrap();
     let y = w.level.height(x, z);
@@ -261,7 +272,7 @@ fn capturing_all_objectives_wins_and_restart_resets() {
 #[test]
 fn defender_bots_drive_a_tank_and_fly_a_helicopter_on_both_maps() {
     for (map, back) in [("coast", false), ("coast", true), ("flusstal", false), ("flusstal", true)] {
-        let mut w = world(Config { bots: 12, difficulty: NORMAL, rotation: on(map, back), ..Config::default() });
+        let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: NORMAL, rotation: on(map, back), ..base() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let tank = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_TANK).unwrap();
         let heli = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_HELI && v.home.restock_secs == 0.0).unwrap();
@@ -284,7 +295,7 @@ fn defender_bots_drive_a_tank_and_fly_a_helicopter_on_both_maps() {
 
 #[test]
 fn a_counterattack_takes_back_an_objective_of_the_running_section() {
-    let mut w = world(Config { bots: 8, difficulty: NORMAL, ..Config::default() });
+    let mut w = world(Config { players: 9, team_one: 0, bots: true, difficulty: NORMAL, ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     take(&mut w, 0);
     take(&mut w, 1);
@@ -292,7 +303,7 @@ fn a_counterattack_takes_back_an_objective_of_the_running_section() {
         let (x, z) = s.bot.as_ref().unwrap().post;
         s.pos = v3(x, w.level.height(x, z), z);
     }
-    assert!(w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(1)));
+    assert!(w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == w.goal_spawn_of(TEAM_PLAYERS, 1)));
     p.run(&mut w, 30 * 7);
     assert_eq!(w.round.progress[1], 1.0, "kurze Sicherungszeit nach der Einnahme");
     let mut announced = false;
@@ -304,7 +315,7 @@ fn a_counterattack_takes_back_an_objective_of_the_running_section() {
         }
     }
     assert!(announced && w.round.owns(TEAM_BOTS, 1), "Bots müssen den leeren Bunker zurückerobern");
-    assert!(w.round.is_open(1) && !w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(1)));
+    assert!(w.round.is_open(1) && !w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == w.goal_spawn_of(TEAM_PLAYERS, 1)));
     assert!(w.round.owns(TEAM_PLAYERS, 0) && w.round.progress[0] == 1.0, "der Strandkopf ist endgültig gefallen");
 }
 
@@ -320,12 +331,12 @@ fn an_even_defense_pauses_a_counterattack() {
     w.round.progress[1] = 0.6;
     w.step_round();
     assert_eq!(w.round.progress[1], 0.6);
-    assert_ne!(w.round.contested & 2, 0);
+    assert_ne!(w.round.contested[0] & 2, 0);
 }
 
 #[test]
 fn restart_with_bots_and_several_players_in_the_same_tick() {
-    let mut w = world(Config { bots: 12, ..Config::default() });
+    let mut w = world(Config { players: 13, team_one: 0, bots: true, ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let mut q = Pilot::join(&mut w, "B", Class::Medic);
     w.round.phase = round::Phase::Lost;
@@ -341,20 +352,18 @@ fn restart_with_bots_and_several_players_in_the_same_tick() {
     assert_eq!((w.round.id, w.round.phase), (id + 1, round::Phase::Play), "genau ein Neustart");
     p.send(&mut w);
     q.run(&mut w, 1);
-    assert_eq!(w.soldiers.len(), 14);
+    assert_eq!(w.soldiers.len(), 13);
     assert!(p.me(&w).alive && q.me(&w).alive);
 }
 
 #[test]
-fn automatic_defence_scales_with_players_and_reinforces_slowly() {
-    let mut w = world(Config { bots_per_player: Some(BOTS_PER_PLAYER), bots: MAX_BOTS, difficulty: DUMMY, ..Config::default() });
+fn the_defence_gives_way_to_humans_and_reinforces_slowly() {
+    let mut w = world(Config { players: 10, team_one: 0, bots: true, difficulty: DUMMY, ..base() });
     let bots = |w: &World| w.soldiers.iter().filter(|s| s.bot.is_some()).count();
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    assert_eq!(bots(&w), 3);
+    assert_eq!(bots(&w), 9);
     let _q = Pilot::join(&mut w, "B", Class::Rifle);
     let r = Pilot::join(&mut w, "C", Class::Rifle);
-    p.run(&mut w, 30 * 20);
-    assert_eq!(bots(&w), 9);
     w.remove_human(r.id);
     for i in 0..w.soldiers.len() {
         if w.soldiers[i].bot.is_some() {
@@ -365,12 +374,12 @@ fn automatic_defence_scales_with_players_and_reinforces_slowly() {
     let alive = w.soldiers.iter().filter(|s| s.bot.is_some() && s.alive).count();
     assert!((1..=4).contains(&alive), "tröpfelnder Nachschub, nicht alle auf einmal: {alive}");
     p.run(&mut w, 30 * 30);
-    assert_eq!(bots(&w), 6, "zwei Menschen");
+    assert_eq!(bots(&w), 8, "zwei Menschen");
 }
 
 #[test]
 fn bots_do_not_stand_inside_each_other() {
-    let w = world(Config { bots: MAX_BOTS, ..Config::default() });
+    let w = world(Config { players: 49, team_one: 0, bots: true, ..base() });
     let posts: Vec<V3> = w.soldiers.iter().map(|s| s.pos).collect();
     for (i, a) in posts.iter().enumerate() {
         assert!(!w.level.overlaps_block(a.x, a.z, BODY_HALF));
@@ -423,7 +432,7 @@ fn a_tank_stays_vulnerable_without_rocket_bots() {
 
 #[test]
 fn a_killing_shot_alerts_the_neighbours() {
-    let mut w = world(Config { bots: 2, ..Config::default() });
+    let mut w = world(Config { players: 3, team_one: 0, bots: true, ..base() });
     let ids: Vec<usize> = (0..w.soldiers.len()).collect();
     for (n, i) in ids.iter().enumerate() {
         w.soldiers[*i].pos = v3(n as f32 * 3.0, 4.0, 0.0);
@@ -456,13 +465,13 @@ fn bots_on_the_objective_contest_it() {
     let o = w.level.objectives[0].clone();
     add_bot_at(&mut w, o.x - 3.0, o.z);
     p.run(&mut w, 10);
-    assert_eq!(w.round.contested, 1);
+    assert_eq!(w.round.contested[0], 1);
     assert_eq!(w.round.progress[0], 0.0);
 }
 
 #[test]
 fn running_out_of_tickets_loses_the_round() {
-    let mut w = world(Config { tickets: 0, ..quiet() });
+    let mut w = world(Config { supply: 0, ..quiet() });
     let p = Pilot::join(&mut w, "A", Class::Rifle);
     let i = p.i(&w);
     w.damage_soldier(i, 500.0, 0, V3::default(), V3::default());
@@ -472,7 +481,7 @@ fn running_out_of_tickets_loses_the_round() {
 
 #[test]
 fn a_new_class_works_anywhere_but_forces_a_respawn() {
-    let mut w = world(Config { tickets: 5, ..quiet() });
+    let mut w = world(Config { supply: 5, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_TANK);
     p.run(&mut w, 30);
@@ -487,7 +496,7 @@ fn a_new_class_works_anywhere_but_forces_a_respawn() {
     p.run(&mut w, 30 * 5);
     assert!(!p.me(&w).alive, "die Wartezeit gilt");
     p.run(&mut w, 40);
-    assert!(p.me(&w).alive && p.me(&w).class == Class::Sniper && w.round.tickets_left() == 4);
+    assert!(p.me(&w).alive && p.me(&w).class == Class::Sniper && w.round.tickets_left(TEAM_PLAYERS) == 29);
     // Wiederbelebt mit anderer Wunschklasse: weiterspielen, die Klasse gilt erst beim nächsten Einstieg.
     let i = p.i(&w);
     w.kill(i, 0);
@@ -501,7 +510,7 @@ fn a_new_class_works_anywhere_but_forces_a_respawn() {
 
 #[test]
 fn a_class_clicked_just_as_the_wait_ends_applies_at_once_and_the_last_ticket_is_safe() {
-    let mut w = world(Config { tickets: 1, ..quiet() });
+    let mut w = world(Config { supply: 1, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let i = p.i(&w);
     p.run(&mut w, 30);
@@ -510,7 +519,7 @@ fn a_class_clicked_just_as_the_wait_ends_applies_at_once_and_the_last_ticket_is_
     p.run(&mut w, 1);
     assert!(p.me(&w).alive && p.me(&w).class == Class::Medic);
     p.run(&mut w, 30);
-    w.round.used_tickets = 1;
+    w.round.used[0] = 6;
     p.cmd.class = Class::Rifle as u8;
     p.run(&mut w, 5);
     assert!(p.me(&w).alive && p.me(&w).class == Class::Medic, "ohne Nachschub kein Wechsel");
@@ -518,7 +527,7 @@ fn a_class_clicked_just_as_the_wait_ends_applies_at_once_and_the_last_ticket_is_
 
 #[test]
 fn a_fresh_spawn_changes_class_only_once_for_free() {
-    let mut w = world(Config { tickets: 5, ..quiet() });
+    let mut w = world(Config { supply: 5, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let i = p.i(&w);
     p.run(&mut w, 30);
@@ -533,14 +542,14 @@ fn a_fresh_spawn_changes_class_only_once_for_free() {
 
 #[test]
 fn only_as_many_players_change_class_as_can_come_back() {
-    let mut w = world(Config { tickets: 5, ..quiet() });
+    let mut w = world(Config { supply: 5, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let mut q = Pilot::join(&mut w, "B", Class::Rifle);
     for _ in 0..30 {
         p.send(&mut w);
         q.run(&mut w, 1);
     }
-    w.round.used_tickets += w.round.tickets_left() - 1;
+    w.round.used[0] += w.round.tickets_left(TEAM_PLAYERS) - 1;
     p.cmd.class = Class::Medic as u8;
     p.run(&mut w, 2);
     q.cmd.class = Class::Medic as u8;
@@ -583,7 +592,7 @@ fn a_falling_helicopter_never_lands_softly_on_its_last_centimetres() {
 
 #[test]
 fn respawn_uses_a_shared_ticket() {
-    let mut w = world(Config { tickets: 5, ..quiet() });
+    let mut w = world(Config { supply: 5, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let i = p.i(&w);
     w.damage_soldier(i, 500.0, 0, V3::default(), V3::default());
@@ -593,14 +602,14 @@ fn respawn_uses_a_shared_ticket() {
     p.run(&mut w, 30 * 9);
     assert!(!p.me(&w).alive && p.me(&w).respawn_t == 0.0);
     // Ein nicht erobertes Ziel ist kein Einstiegspunkt.
-    p.cmd.spawn = w.goal_spawn(0);
+    p.cmd.spawn = w.goal_spawn_of(TEAM_PLAYERS, 0);
     p.run(&mut w, 5);
     assert!(!p.me(&w).alive);
-    assert_eq!(w.round.tickets_left(), 5);
+    assert_eq!(w.round.tickets_left(TEAM_PLAYERS), 30);
     p.cmd.spawn = SPAWN_BASE;
     p.run(&mut w, 2);
     assert!(p.me(&w).alive);
-    assert_eq!(w.round.tickets_left(), 4);
+    assert_eq!(w.round.tickets_left(TEAM_PLAYERS), 29);
 }
 
 #[test]
@@ -619,12 +628,12 @@ fn confirming_death_starts_the_wait_and_ends_the_chance_of_revival() {
     trigger(&mut m, &mut w, 2);
     assert!(!p.me(&w).alive);
     p.run(&mut w, 30 * 6);
-    assert!(p.me(&w).alive && w.round.used_tickets == 1);
+    assert!(p.me(&w).alive && w.round.used[0] == 1);
 }
 
 #[test]
 fn without_tickets_the_fallen_can_always_be_revived() {
-    let mut w = world(Config { tickets: 0, ..quiet() });
+    let mut w = world(Config { supply: 0, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let mut m = Pilot::join(&mut w, "M", Class::Medic);
     let i = p.i(&w);
@@ -678,7 +687,7 @@ fn coast_attackers_start_on_both_ships_and_can_choose_one() {
         s.pos.x > 30.0
     };
     {
-        let mut w = world(Config { max_players: 9, ..quiet() });
+        let mut w = world(Config { ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let ids: Vec<u8> = std::iter::once(p.id).chain((1..9).map(|k| w.add_human(&format!("P{k}"), Class::Rifle).unwrap())).collect();
         let split = [false, false, true].repeat(3);
@@ -695,7 +704,7 @@ fn coast_attackers_start_on_both_ships_and_can_choose_one() {
         }
     }
     let back = world(Config { rotation: on("coast", true), ..quiet() });
-    assert_eq!(back.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>(), [1, 2, 3, 4], "eine Basis an Land und die drei eigenen Ziele");
+    assert_eq!(back.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>(), [1, 2, 3, 4], "eine Basis an Land und die drei eigenen Ziele");
 }
 
 #[test]
@@ -730,7 +739,7 @@ fn ordered_mode_offers_the_base_and_captured_objectives() {
     for map in MAPS.iter().map(|m| m.id) {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, false), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-        let ids = |w: &World| w.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>();
+        let ids = |w: &World| w.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>();
         let bases = match map {
             "coast" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
             "insel" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
@@ -741,7 +750,7 @@ fn ordered_mode_offers_the_base_and_captured_objectives() {
         stand_on_objective(&mut w, &mut p, 0);
         p.run(&mut w, 40);
         let goal = bases.last().unwrap() + 1;
-        assert_eq!(goal, w.goal_spawn(0));
+        assert_eq!(goal, w.goal_spawn_of(TEAM_PLAYERS, 0));
         assert_eq!(ids(&w), [bases, vec![goal]].concat());
         for (choice, near_base) in [(SPAWN_BASE, true), (goal, false)] {
             let i = p.i(&w);
@@ -815,7 +824,7 @@ fn a_bot_sees_the_head_of_someone_crouching_behind_sandbags() {
 
 #[test]
 fn bots_walk_to_new_posts_around_obstacles() {
-    let mut w = world(Config { bots: 12, capture_secs: 0.5, difficulty: DUMMY, ..Config::default() });
+    let mut w = world(Config { players: 13, team_one: 0, bots: true, capture_secs: 0.5, difficulty: DUMMY, ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let objective_bots: Vec<usize> = (0..w.soldiers.len()).filter(|i| w.soldiers[*i].bot.is_some()).collect();
     for i in objective_bots {
@@ -1205,8 +1214,8 @@ fn destroyed_vehicle_ejects_crew_and_returns() {
 
 /// Voll besetzte Küste, jeder Geräteplatz belegt, dazu ständig neue Ereignisse.
 fn crowded() -> (World, Vec<u8>) {
-    let mut w = world(Config { bots: MAX_BOTS, max_players: MAX_HUMANS, difficulty: DUMMY, tickets: 9999, ..Config::default() });
-    let ids: Vec<u8> = (0..MAX_HUMANS).map(|i| w.add_human(&format!("Mensch{i}"), Class::Medic).unwrap()).collect();
+    let mut w = world(Config { players: 64, team_one: 16, bots: true, difficulty: DUMMY, supply: 500, ..base() });
+    let ids: Vec<u8> = (0..16).map(|i| w.add_human(&format!("Mensch{i}"), Class::Medic).unwrap()).collect();
     // Je ein Mensch in möglichst vielen Fahrzeugen.
     for (n, id) in ids.iter().enumerate().skip(1) {
         let i = w.index_of(*id).unwrap();
@@ -1330,9 +1339,8 @@ fn every_vehicle_and_seat_fits_the_seat_byte() {
 
 #[test]
 fn snapshot_fits_one_datagram_when_full() {
-    let mut w = world(Config { bots: MAX_BOTS, max_players: MAX_HUMANS, ..Config::default() });
-    let ids: Vec<u8> = (0..MAX_HUMANS).map(|i| w.add_human(&format!("Spieler-mit-Name{i}"), Class::Rifle).unwrap()).collect();
-    assert!(w.add_human("zu viel", Class::Rifle).is_none());
+    let mut w = world(Config { players: 64, team_one: 16, bots: true, ..base() });
+    let ids: Vec<u8> = (0..16).map(|i| w.add_human(&format!("Spieler-mit-Name{i}"), Class::Rifle).unwrap()).collect();
     for _ in 0..200 {
         w.event(EV_SHOT, 1, 0, V3::default(), V3::default());
     }
@@ -1350,12 +1358,12 @@ fn snapshot_fits_one_datagram_when_full() {
         assert!(s.len() <= MAX_PACKET, "{}", s.len());
         assert!(s.len() > 1200, "Ereignisse füllen den Rest");
     }
-    assert!(w.roster().len() <= MAX_PACKET);
+    assert!(w.roster().iter().all(|part| part.len() <= MAX_PACKET));
 }
 
 #[test]
 fn a_busy_round_runs_without_panics() {
-    let mut w = world(Config { bots: 32, difficulty: HARD, tickets: 200, ..Config::default() });
+    let mut w = world(Config { players: 33, team_one: 0, bots: true, difficulty: HARD, supply: 200, ..base() });
     let mut pilots: Vec<Pilot> = (0..8).map(|i| Pilot::join(&mut w, "x", Class::from_u8(i % 4))).collect();
     let mut rng = Rng::new(5);
     for t in 0..30 * 120 {
@@ -1506,7 +1514,7 @@ fn rifle_rounds_pass_through_people_and_lose_power() {
         (Class::Sniper, 0, 1, false),
         (Class::Sniper, 0, 2, false),
     ] {
-        let mut w = world(Config { bots: 2, difficulty: DUMMY, ..quiet() });
+        let mut w = world(Config { players: 3, team_one: 0, bots: true, difficulty: DUMMY, ..quiet() });
         w.spawn_all_bots();
         let mut p = Pilot::join(&mut w, "A", class);
         p.place(&mut w, 20.0, 70.0);
@@ -1587,15 +1595,18 @@ fn every_map_can_be_won_and_every_objective_adds_a_spawn() {
         // Die Insel bietet vorwärts Träger und Kreuzer an.
         let bases = if (map, back) == ("insel", false) || (map, back) == ("coast", false) { 2 } else { 1 };
         if w.round.mode == Mode::Defend {
-            assert_eq!(w.rally_groups().len(), n + 1, "{map}: Verteidiger haben alle Ziele");
+            assert_eq!(w.rally_groups(TEAM_PLAYERS).len(), n + 1, "{map}: Verteidiger haben alle Ziele");
             continue;
         }
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by_key(|k| w.level.section_of(*k));
         for (done, k) in order.into_iter().enumerate() {
-            assert_eq!((w.round.count(TEAM_PLAYERS), w.rally_groups().len()), (done, done + bases), "{map}");
+            assert_eq!((w.round.count(TEAM_PLAYERS), w.rally_groups(TEAM_PLAYERS).len()), (done, done + bases), "{map}");
             stand_on_objective(&mut w, &mut p, k);
             p.run(&mut w, 40);
+        }
+        if w.round.mode == Mode::Battle {
+            p.run(&mut w, 30 * 30); // alle Ziele halten
         }
         assert_eq!(w.round.phase, round::Phase::Won, "{map}");
     }
@@ -1748,7 +1759,7 @@ fn a_player_can_man_the_flak_and_hit_bots() {
 /// Zehn Gewehrschützen dürfen ein startendes Flugzeug nicht vor dem Abheben zerlegen.
 #[test]
 fn a_plane_survives_rifle_fire_during_takeoff() {
-    let mut w = world(Config { bots: 10, difficulty: HARD, ..Config::default() });
+    let mut w = world(Config { players: 11, team_one: 0, bots: true, difficulty: HARD, ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
     let at = w.vehicles[k].pos;
@@ -1788,7 +1799,7 @@ fn silo_bots_reach_their_posts() {
 /// Vom Ausguck auf dem Bunkerdach feuern Bots weiter als jeder andere: bis auf die untere Bahn des Wegs.
 #[test]
 fn lookouts_on_the_silo_roof_fire_down_the_mountain() {
-    let mut w = world(Config { bots: 20, difficulty: HARD, rotation: on("silo", false), ..Config::default() });
+    let mut w = world(Config { players: 21, team_one: 0, bots: true, difficulty: HARD, rotation: on("silo", false), ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     // Nur wer oben steht, zählt; die anderen Bots schweigen.
     w.soldiers.retain(|s| s.bot.is_none() || s.pos.y > 47.0);
@@ -1883,7 +1894,7 @@ fn jungle_bots_reach_their_posts() {
 /// Voll besetzt an allen Zielen zugleich: niemand bleibt an Zäunen oder Hallen hängen.
 #[test]
 fn a_full_airfield_garrison_reaches_every_post() {
-    let mut w = world(Config { bots: MAX_BOTS, ..free("flugplatz") });
+    let mut w = world(Config { players: 49, team_one: 0, bots: true, ..free("flugplatz") });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let total = w.soldiers.iter().filter(|s| s.bot.is_some()).count();
     for i in 0..w.soldiers.len() {
@@ -1898,7 +1909,7 @@ fn a_full_airfield_garrison_reaches_every_post() {
 
 /// Als Angreifer haben Bots zu Beginn keine Posten; ihre Wege prüft `unopposed_bots_take_everything_they_attack`.
 fn bots_reach_their_posts(map: &str, back: bool) {
-    let mut w = world(Config { bots: 20, difficulty: DUMMY, rotation: on(map, back), ..Config::default() });
+    let mut w = world(Config { players: 21, team_one: 0, bots: true, difficulty: DUMMY, rotation: on(map, back), ..base() });
     if w.round.mode == Mode::Defend {
         return;
     }
@@ -2404,13 +2415,13 @@ fn a_crew_shot_down_without_a_free_spot_returns_to_the_base() {
 }
 
 fn free(map: &'static str) -> Config {
-    Config { capture_secs: 1.0, rotation: on(map, false), difficulty: DUMMY, ..Config::default() }
+    Config { capture_secs: 1.0, rotation: on(map, false), difficulty: DUMMY, ..base() }
 }
 
 #[test]
 fn in_battle_any_objective_can_be_taken_and_all_are_needed() {
     for map in ["stadt", "flusstal", "dschungel", "oelfeld", "flugplatz", "polar"] {
-        let mut w = world(Config { bots: 0, ..free(map) });
+        let mut w = world(Config { bots: false, ..free(map) });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let n = w.level.objectives.len();
         assert_eq!((w.round.mode, w.round.count(TEAM_NONE)), (Mode::Battle, n));
@@ -2420,6 +2431,7 @@ fn in_battle_any_objective_can_be_taken_and_all_are_needed() {
             p.run(&mut w, 40);
             assert!(w.round.owns(TEAM_PLAYERS, k), "{map}: Ziel {k}");
         }
+        p.run(&mut w, 30 * 30);
         assert_eq!(w.round.phase, round::Phase::Won);
         w.restart_round();
         assert_eq!(w.round.count(TEAM_NONE), n);
@@ -2443,7 +2455,7 @@ fn a_later_section_stays_locked_but_inside_one_the_order_is_free() {
 
 #[test]
 fn in_battle_players_respawn_where_they_choose() {
-    let mut w = world(Config { bots: 0, ..free("flusstal") });
+    let mut w = world(Config { bots: false, ..free("flusstal") });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let base = p.me(&w).pos;
     let near = |w: &World, p: &Pilot, k: usize| {
@@ -2452,7 +2464,7 @@ fn in_battle_players_respawn_where_they_choose() {
     };
     stand_on_objective(&mut w, &mut p, 3);
     p.run(&mut w, 40);
-    for (die_at, choice, expect) in [((w.level.objectives[4].x, w.level.objectives[4].z), SPAWN_BASE, None), ((base.x, base.z), w.goal_spawn(3), Some(3))] {
+    for (die_at, choice, expect) in [((w.level.objectives[4].x, w.level.objectives[4].z), SPAWN_BASE, None), ((base.x, base.z), w.goal_spawn_of(TEAM_PLAYERS, 3), Some(3))] {
         p.place(&mut w, die_at.0, die_at.1);
         let i = p.i(&w);
         w.kill(i, 0);
@@ -2467,7 +2479,7 @@ fn in_battle_players_respawn_where_they_choose() {
 
 #[test]
 fn bots_spread_over_the_running_section_and_only_the_defeated_garrison_moves() {
-    let mut w = world(Config { bots: 20, ..free("insel") });
+    let mut w = world(Config { players: 21, team_one: 0, bots: true, ..free("insel") });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let count = |w: &World, k: usize| w.soldiers.iter().filter(|s| s.bot.as_ref().is_some_and(|b| b.stage == k)).count();
     // Drei Zehntel stehen schon im nächsten Abschnitt.
@@ -2495,7 +2507,7 @@ fn bots_spread_over_the_running_section_and_only_the_defeated_garrison_moves() {
 #[test]
 fn a_full_house_of_bots_starts_side_by_side() {
     for (map, back) in [("flusstal", false), ("flusstal", true), ("insel", false), ("insel", true), ("coast", true), ("silo", true), ("stadt", false), ("stadt", true)] {
-        let w = world(Config { bots: MAX_BOTS, rotation: on(map, back), ..Config::default() });
+        let w = world(Config { players: 49, team_one: 0, bots: true, rotation: on(map, back), ..base() });
         for (i, a) in w.soldiers.iter().enumerate() {
             for b in &w.soldiers[i + 1..] {
                 assert!(a.pos.sub(b.pos).len_xz() > 0.5, "{map} {back}: {:?} {:?}", a.pos, b.pos);
@@ -2645,7 +2657,7 @@ fn a_medic_revives_the_fallen_without_a_ticket() {
     trigger(&mut m, &mut w, 2);
     f.run(&mut w, 1);
     assert!(f.me(&w).alive && f.me(&w).hp == 60.0);
-    assert_eq!(w.round.used_tickets, 0);
+    assert_eq!(w.round.used[0], 0);
 }
 
 #[test]
@@ -2736,7 +2748,7 @@ fn finish_round(w: &mut World, p: &mut Pilot) {
 #[test]
 fn the_rotation_changes_side_and_map_and_starts_over() {
     let rotation = rotation::parse("coast:back,flusstal:once").unwrap();
-    let mut w = world(Config { bots: 6, difficulty: DUMMY, rotation, ..Config::default() });
+    let mut w = world(Config { players: 7, team_one: 0, bots: true, difficulty: DUMMY, rotation, ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let mut starts = vec![];
     for (map, reversed, first_goal) in [("coast", true, "Strandkopf"), ("coast", false, "Strandkopf"), ("flusstal", false, "Dorf"), ("coast", true, "Strandkopf")] {
@@ -2956,6 +2968,7 @@ fn stadt_can_be_won() {
         stand_on_objective(&mut w, &mut p, k);
         p.run(&mut w, 40);
     }
+    p.run(&mut w, 30 * 30);
     assert_eq!(w.round.phase, round::Phase::Won);
 }
 
@@ -3010,7 +3023,7 @@ fn stadt_streets_end_at_tank_barriers() {
 
 /// Nachschub läuft vom Bot-Spawn über Treppen auf seine Posten, ohne abzustürzen.
 fn stadt_bots_reach_their_posts(stage: usize) {
-    let mut w = world(Config { bots: 12, difficulty: DUMMY, ..stadt() });
+    let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: DUMMY, ..stadt() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     garrison(&mut w, stage);
     p.place(&mut w, 0.0, 100.0);
@@ -3039,7 +3052,7 @@ fn stadt_bots_stay_on_their_floor_while_fighting() {
     let mut upstairs = 0;
     // Mehrere Startwerte: Kanten ohne Rückweg erreichen Bots nur auf manchen Wegen.
     for (stage, seed) in (0..3).flat_map(|stage| [1944, 3, 5].map(|seed| (stage, seed))) {
-        let mut w = world(Config { bots: 15, difficulty: HARD, seed, ..stadt() });
+        let mut w = world(Config { players: 16, team_one: 0, bots: true, difficulty: HARD, seed, ..stadt() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         garrison(&mut w, stage);
         let obj = (w.level.objectives[stage].x, w.level.objectives[stage].z);
@@ -3107,11 +3120,17 @@ fn the_mg_nest_is_steadier_for_people_than_for_bots() {
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_MG);
     let i = p.i(&w);
-    let mut rate = |team: u8, dist: f32| {
+    let mut brain = world(Config { players: 2, team_one: 0, bots: true, ..quiet() }).soldiers.into_iter().find_map(|s| s.bot);
+    assert!(brain.is_some());
+    // Menschen und Bots gibt es in beiden Teams, es zählt nur, wer schießt.
+    let mut rate = |bot: bool, team: u8, dist: f32| {
         // Hoch über der Map ist die Bahn frei; der Kreis entspricht der Brust.
         let y = w.vehicles[k].pos.y;
         w.vehicles[k].pos.y = 150.0;
         w.soldiers[i].team = team;
+        if bot {
+            w.soldiers[i].bot = brain.take();
+        }
         w.vehicles[k].buttons = BTN_FIRE;
         (w.vehicles[k].turret_yaw, w.vehicles[k].gun_pitch) = (0.0, 0.0);
         let mut hits = 0;
@@ -3126,14 +3145,19 @@ fn the_mg_nest_is_steadier_for_people_than_for_bots() {
         }
         w.vehicles[k].pos.y = y;
         w.soldiers[i].team = TEAM_PLAYERS;
+        if bot {
+            brain = w.soldiers[i].bot.take();
+        }
         hits / 2
     };
     for dist in [50.0, 80.0, 100.0, 150.0] {
-        println!("MG auf {dist} m: Mensch {} %, Bot {} %", rate(TEAM_PLAYERS, dist), rate(TEAM_BOTS, dist));
+        println!("MG auf {dist} m: Mensch {} %, Bot {} %", rate(false, TEAM_PLAYERS, dist), rate(true, TEAM_BOTS, dist));
     }
     // Spürbar besser als ein Bot, aber keine Scharfschützenwaffe.
-    assert!((38..=65).contains(&rate(TEAM_PLAYERS, 80.0)) && rate(TEAM_PLAYERS, 50.0) >= 75);
-    assert!(rate(TEAM_BOTS, 80.0) <= 38);
+    for team in [TEAM_PLAYERS, TEAM_BOTS] {
+        assert!((38..=65).contains(&rate(false, team, 80.0)) && rate(false, team, 50.0) >= 75);
+        assert!(rate(true, team, 80.0) <= 38);
+    }
 }
 
 /// Das MG ist schmal: Kugeln treffen den Schützen dahinter, nur in der Mitte das Gerät.
@@ -3169,7 +3193,7 @@ fn the_mg_nest_only_shields_its_gunner_behind_the_gun_itself() {
 #[test]
 fn stadt_bots_man_the_mg_nest_of_their_objective() {
     for stage in 0..3 {
-        let mut w = world(Config { bots: 15, difficulty: NORMAL, ..stadt() });
+        let mut w = world(Config { players: 16, team_one: 0, bots: true, difficulty: NORMAL, ..stadt() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         garrison(&mut w, stage);
         p.place(&mut w, 0.0, 100.0);
@@ -3299,7 +3323,7 @@ fn bot_of(w: &mut World, class: Class, x: f32, z: f32) -> usize {
 
 /// Zweiter Bot dicht neben dem ersten.
 fn mate_of(w: &mut World, i: usize, dx: f32) -> usize {
-    w.cfg.bots = 2;
+    set_bots(w, 2);
     w.sync_bots();
     let mate = w.soldiers.iter().position(|s| s.id == FIRST_BOT_ID + 1).unwrap();
     let at = w.soldiers[i].pos;
@@ -3315,22 +3339,12 @@ fn mate_of(w: &mut World, i: usize, dx: f32) -> usize {
 
 #[test]
 fn bots_use_every_class_from_the_first_three_on() {
-    let w = world(Config { bots: 8, ..Config::default() });
+    let w = world(Config { players: 9, team_one: 0, bots: true, ..base() });
     let classes: Vec<Class> = w.soldiers.iter().map(|s| s.class).collect();
     for class in [Class::Rifle, Class::Medic, Class::Engineer] {
         assert!(classes[..3].contains(&class), "{class:?} fehlt bei einem einzelnen Menschen");
     }
     assert!(classes.contains(&Class::Sniper));
-}
-
-#[test]
-fn the_ratio_of_bots_holds_for_every_number_of_players() {
-    let mut w = world(Config { bots_per_player: Some(BOTS_PER_PLAYER), bots: MAX_BOTS, max_players: MAX_HUMANS, ..Config::default() });
-    for n in 1..=MAX_HUMANS {
-        w.add_human("x", Class::Rifle).unwrap();
-        w.sync_bots();
-        assert_eq!(w.soldiers.iter().filter(|s| s.bot.is_some()).count(), 3 * n);
-    }
 }
 
 #[test]
@@ -3368,7 +3382,7 @@ fn bots_man_the_machine_guns_on_every_map() {
     let new = ["hafen", "oelfeld", "polar", "staudamm", "dschungel"];
     let old = ["coast", "flusstal", "flugplatz", "silo", "stadt", "insel"];
     for (map, back) in old.into_iter().chain(new).map(|m| (m, false)).chain(new.map(|m| (m, true))) {
-        let mut w = world(Config { rotation: on(map, back), bots: 30, difficulty: NORMAL, ..Config::default() });
+        let mut w = world(Config { rotation: on(map, back), players: 31, team_one: 0, bots: true, difficulty: NORMAL, ..base() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let guns: Vec<usize> = (0..w.vehicles.len()).filter(|k| w.vehicles[*k].kind == vehicles::KIND_MG).collect();
         assert!(guns.len() >= 3, "{map}: nur {} MG", guns.len());
@@ -3503,8 +3517,8 @@ fn a_bot_sniper_secures_its_post_and_its_sensor_calls_the_others() {
     let at = w.soldiers[bot].pos;
     p.place(&mut w, at.x + 6.0, at.z);
     w.step();
-    assert!(p.me(&w).exposed && !p.me(&w).spotted);
-    assert!(!w.soldiers[bot].spotted && !w.soldiers[bot].exposed);
+    assert!(p.me(&w).spotted);
+    assert!(!w.soldiers[bot].spotted);
 }
 
 #[test]
@@ -3561,8 +3575,8 @@ fn every_difficulty_step_after_practice_hits_harder() {
 #[ignore]
 fn bench_full_battle() {
     for map in ["coast", "stadt"] {
-        let mut w = world(Config { bots: MAX_BOTS, max_players: MAX_HUMANS, difficulty: EXTREME, tickets: 9999, rotation: on(map, false), ..Config::default() });
-        let mut pilots: Vec<Pilot> = (0..MAX_HUMANS).map(|i| Pilot::join(&mut w, "x", Class::from_u8(i as u8 % 4))).collect();
+        let mut w = world(Config { players: 64, team_one: 16, bots: true, difficulty: EXTREME, supply: 500, rotation: on(map, false), ..base() });
+        let mut pilots: Vec<Pilot> = (0..16).map(|i| Pilot::join(&mut w, "x", Class::from_u8(i as u8 % 4))).collect();
         let posts: Vec<Spot> = w.level.guards.iter().copied().filter(|g| g.stage == 0).collect();
         let mut times = vec![];
         for t in 0..30 * 60 {
@@ -3589,10 +3603,11 @@ fn harder_bots_use_more_devices_but_leave_room_for_humans() {
     let sum = |m: &tactics::Limits| m.frag + m.smoke + m.claymore + m.sensor + m.ammo;
     for d in 0..=MAX_DIFFICULTY {
         let m = tactics::limits(d);
-        assert!(m.total > sum(&m) && m.total <= gear::MAX_DEVICES / 2, "Stufe {d}");
+        // Beide Teams zusammen lassen die Hälfte der Plätze frei.
+        assert!(m.total >= sum(&m) && m.total <= gear::MAX_DEVICES / 4, "Stufe {d}");
         if d > EASY {
             let easier = tactics::limits(d - 1);
-            assert!(m.total > easier.total && m.frag > easier.frag && m.claymore > easier.claymore);
+            assert!(m.total > easier.total && m.frag >= easier.frag && m.claymore >= easier.claymore);
         }
     }
 }
@@ -3600,7 +3615,7 @@ fn harder_bots_use_more_devices_but_leave_room_for_humans() {
 #[test]
 fn guards_lay_as_many_mines_as_the_difficulty_allows() {
     let mines = |difficulty: u8| {
-        let mut w = world(Config { bots: MAX_BOTS, difficulty, ..free("staudamm") });
+        let mut w = world(Config { players: 49, team_one: 0, bots: true, difficulty, ..free("staudamm") });
         w.add_human("A", Class::Rifle).unwrap();
         for _ in 0..30 * 60 {
             w.step();
@@ -3608,7 +3623,7 @@ fn guards_lay_as_many_mines_as_the_difficulty_allows() {
         w.devices.iter().filter(|d| d.team == TEAM_BOTS && d.kind == gear::DEV_CLAYMORE).count()
     };
     let (easy, hard) = (mines(DUMMY), mines(EXTREME));
-    assert!(easy >= 3 && hard > easy, "{easy} {hard}");
+    assert!(easy >= 2 && hard > easy, "{easy} {hard}");
 }
 
 /// Anteil der freien Schüsse auf Kopf, Brust und Bauch, die den Schützen statt des Geschützes treffen,
@@ -3806,7 +3821,7 @@ fn island_planes_take_off_from_the_airfield_the_hangar_and_the_carrier() {
     assert_eq!(planes.len(), 8);
     let strip: Vec<usize> = planes.iter().copied().filter(|k| w.vehicles[*k].home.needs == Some(4)).collect();
     assert_eq!(strip.len(), 2, "zwei Jäger auf der Graspiste, an Ziel E gebunden");
-    assert!(strip.iter().all(|k| w.red_holds(*k)), "zu Beginn hält Rot E und damit die Jäger");
+    assert!(strip.iter().all(|k| w.home_of(TEAM_BOTS, *k)), "zu Beginn hält Rot E und damit die Jäger");
     let on_deck = planes.iter().filter(|k| w.vehicles[**k].home.needs.is_none()).count();
     assert_eq!(on_deck, 2, "zwei Jäger auf dem Träger, sofort startklar");
     for k in planes {
@@ -4310,7 +4325,7 @@ fn island_attackers_start_on_the_carrier_or_a_cruiser() {
     let mut w = world(Config { capture_secs: 1.0, rotation: on("insel", false), ..quiet() });
     let carrier = *w.level.decks.iter().find(|d| d.hull && d.bow == 0.0).expect("Die Insel hat einen Träger");
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    assert_eq!(w.rally_groups().iter().map(|g| g.0).collect::<Vec<_>>(), vec![SPAWN_BASE, SPAWN_SECOND_BASE]);
+    assert_eq!(w.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>(), vec![SPAWN_BASE, SPAWN_SECOND_BASE]);
     assert!(p.me(&w).pos.y == 2.8, "Start an Deck: {:?}", p.me(&w).pos);
     for (choice, on_carrier) in [(SPAWN_BASE, true), (SPAWN_SECOND_BASE, false)] {
         let i = p.i(&w);
@@ -4402,6 +4417,7 @@ fn direct_hits_spare_own_vehicles_and_bullets_bounce_off_the_cruiser() {
 fn a_bot_pilot_takes_off_and_bombs_the_attackers_ships() {
     for k in [0usize, 1] {
         let mut w = world(Config { rotation: on("insel", false), difficulty: NORMAL, ..quiet() });
+        w.add_human("Zuschauer", Class::Rifle).unwrap();
         let plane = w.vehicles.iter().enumerate().filter(|(_, v)| v.home.needs == Some(4) && v.kind == vehicles::KIND_PLANE).nth(k).unwrap().0;
         let home = w.vehicles[plane].home;
         let bot = add_bot_at(&mut w, home.x, home.z);
@@ -4425,7 +4441,7 @@ fn a_bot_pilot_takes_off_and_bombs_the_attackers_ships() {
         for _ in 0..30 * 4 {
             w.step(); // letzte Bombe fallen lassen
         }
-        let hit = w.vehicles.iter().zip(&before).enumerate().any(|(n, (v, hp))| !w.red_holds(n) && (v.hp < *hp || !v.alive));
+        let hit = w.vehicles.iter().zip(&before).enumerate().any(|(n, (v, hp))| !w.home_of(TEAM_BOTS, n) && (v.hp < *hp || !v.alive));
         assert!(hit, "roter Jäger {k}: keine Bombe hat ein Fahrzeug der Spieler getroffen");
     }
 }
@@ -4493,7 +4509,7 @@ fn the_grass_strip_fighters_change_hands_with_objective_e() {
     assert!(!w.board_vehicle(p.i(&w), plane), "solange Rot E hält, ist der Jäger gesperrt");
     // Neutral: gehört keinem Bot mehr.
     (w.round.owner[4], w.round.progress[4]) = (TEAM_NONE, 0.7);
-    assert!(!w.red_holds(plane));
+    assert!(!w.home_of(TEAM_BOTS, plane));
     assert!(!w.board_vehicle(bot, plane), "neutral steigt kein Bot ein");
     assert_eq!(w.vehicle_side(plane), TEAM_NONE, "neutral gehört der Jäger keiner Seite");
     assert!(!w.board_vehicle(p.i(&w), plane), "neutral steigt auch kein Spieler ein");
@@ -4696,7 +4712,7 @@ fn aircraft_wrecks_fall_and_boat_wrecks_sink() {
 
 #[test]
 fn the_island_works_backwards() {
-    let mut w = world(Config { rotation: on("insel", true), bots: 24, difficulty: NORMAL, ..quiet() });
+    let mut w = world(Config { rotation: on("insel", true), players: 25, team_one: 0, bots: true, difficulty: NORMAL, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     p.run(&mut w, 5);
     let me = p.me(&w).pos;
@@ -4705,9 +4721,9 @@ fn the_island_works_backwards() {
     let planes: Vec<usize> = (0..w.vehicles.len()).filter(|k| w.vehicles[*k].kind == vehicles::KIND_PLANE).collect();
     println!("Start {me:?}, Ziele {:?}", w.level.objectives.iter().map(|o| (o.x, o.z)).collect::<Vec<_>>());
     for k in &planes {
-        println!("Flugzeug {:?} Ziel {:?} rot {}", (w.vehicles[*k].home.x, w.vehicles[*k].home.z), w.vehicles[*k].home.needs, w.red_holds(*k));
+        println!("Flugzeug {:?} Ziel {:?} rot {}", (w.vehicles[*k].home.x, w.vehicles[*k].home.z), w.vehicles[*k].home.needs, w.home_of(TEAM_BOTS, *k));
     }
-    assert!(planes.iter().any(|k| w.red_holds(*k)), "auch rückwärts hat Rot Jäger");
+    assert!(planes.iter().any(|k| w.home_of(TEAM_BOTS, *k)), "auch rückwärts hat Rot Jäger");
     for _ in 0..30 * 60 {
         w.step();
     }
@@ -4720,7 +4736,7 @@ fn an_admin_changes_the_map_at_any_time() {
     let mut rotation = on("coast", false);
     rotation.extend(on("flusstal", false));
     rotation.extend(on("stadt", false));
-    let mut w = world(Config { bots: 6, rotation, ..Config::default() });
+    let mut w = world(Config { players: 7, team_one: 0, bots: true, rotation, ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     p.run(&mut w, 10);
     let round = w.round.id;

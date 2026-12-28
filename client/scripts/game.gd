@@ -174,7 +174,19 @@ var snapshots: Array[Dictionary] = []
 var highlights := preload("res://scripts/highlights.gd").new()
 var latest: Dictionary = {}
 var me: Dictionary = {}
+## Alle Menschen beider Seiten; lange Listen kommen in mehreren Teilen.
 var roster: Dictionary = {}
+var _roster_parts := {}
+## Eigenes Team: 0 = Team 1, 1 = Team 2
+var team := 0
+## Gewünschtes Team: 1 oder 2, 0 = noch nicht gewählt.
+var wanted_team := 0
+## Letzter Stand beider Teams, solange noch keins gewählt ist.
+var lobby := {}
+## Die Teamwahl liegt über der Karte.
+var picking_team := false
+## Testläufe steigen beim ersten Mal ohne Karte ein, am Platz nach Wahl des Servers.
+var quick_start := false
 var render_tick := 0.0
 
 var yaw := 0.0
@@ -309,7 +321,7 @@ func _ready() -> void:
 
 ## Der Server bestimmt Map und Richtung; der Client erkennt die Map am Hash.
 func _load_level(wanted: int, from_back: bool, at_night: bool) -> bool:
-	var loaded := LevelData.load_by_hash(wanted, from_back, at_night)
+	var loaded := LevelData.load_by_hash(wanted, from_back, at_night, team)
 	if loaded == null:
 		return false
 	level = loaded
@@ -319,6 +331,9 @@ func _load_level(wanted: int, from_back: bool, at_night: bool) -> bool:
 	view = LevelView.new()
 	add_child(view)
 	view.build(level)
+	if _map_open:
+		view.show_from_above(true)
+		view.clouds.visible = false
 	view.set_goals(0, 0)
 	minimap.show_level(level, view)
 	_warm_up()
@@ -390,7 +405,7 @@ func playing() -> bool:
 ## Map und Startseite der nächsten Runde; auf derselben Map als Seitenwechsel.
 func next_round_text() -> String:
 	var id: String = LevelData.TITLES.keys()[clampi(latest.next_map, 0, LevelData.TITLES.size() - 1)]
-	var text := "%s · %s" % [LevelData.TITLES[id], LevelData.side_title(id, latest.next_reversed)]
+	var text := "%s · %s" % [LevelData.TITLES[id], LevelData.side_title(id, latest.next_reversed != (team == 1))]
 	if latest.next_night:
 		text += " · bei Nacht"
 	if id == level.id and latest.next_reversed != level.reversed:
@@ -416,7 +431,7 @@ func vehicle_livery(id: int) -> String:
 	var bound: int = home.holder if home.holder >= 0 else home.needs
 	if bound >= 0:
 		return ["enemy", "neutral", "ally"][goal_owner(bound) + 1]
-	if home.bot:
+	if home.foe:
 		return "enemy"
 	return "ally"
 
@@ -525,7 +540,12 @@ func _process(delta: float) -> void:
 		replay.advance(delta)
 		_silence = 0.0
 	_receive(delta)
-	if not connected or latest.is_empty():
+	if not connected:
+		return
+	if latest.is_empty():
+		if replay == null:
+			_open_map(true)
+			_map_camera()
 		return
 	_advance_clock(delta)
 	_update_deploy(delta)
@@ -609,7 +629,7 @@ func _receive(delta: float) -> void:
 		if _hello_t <= 0.0:
 			_hello_t = 0.5
 			if _privacy_done:
-				net.send_hello(_nonce, wanted_class, player_name, join_seal, _challenge)
+				net.send_hello(_nonce, player_name, join_seal, _challenge)
 			else:
 				_ask_privacy()
 		if _silence > 6.0:
@@ -630,7 +650,6 @@ func _receive(delta: float) -> void:
 						return
 					connected = true
 					session = msg.session
-					my_id = msg.player
 					_silence = 0.0
 					if join_seal != null and not _challenge.is_empty():
 						join_seal.settle(seal_address)
@@ -638,6 +657,13 @@ func _receive(delta: float) -> void:
 					admin_available = msg.admin_available or is_host
 					if admin_available and admin_seal != null:
 						admin_command(Net.ADMIN_LOGIN, admin_seal.id)
+			Net.LOBBY:
+				if connected and latest.is_empty():
+					_silence = 0.0
+					if (msg.level_hash != level.hash_value or msg.reversed != level.reversed or msg.night != level.night) and not _load_level(msg.level_hash, msg.reversed, msg.night):
+						_leave("Die nächste Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
+						return
+					lobby = msg
 			Net.PRIVACY:
 				if msg.nonce == _nonce and not connected and not _privacy_done:
 					_take_privacy(msg)
@@ -671,7 +697,7 @@ func _receive(delta: float) -> void:
 			Net.REPORT_ACK:
 				hud.report.answer(msg)
 			Net.ROSTER:
-				roster = msg.players
+				_take_roster(msg)
 			Net.SNAPSHOT:
 				if connected:
 					_on_snapshot(msg)
@@ -684,6 +710,45 @@ func _receive(delta: float) -> void:
 		net.send_admin.callv([session, _nonce, _challenge, admin_seal.key()] + _admin_queue[0])
 	if connected and _silence > 5.0:
 		_leave("Verbindung zum Server verloren.")
+
+
+func _take_roster(msg: Dictionary) -> void:
+	_roster_parts[msg.part] = msg.players
+	roster = {}
+	for part: int in _roster_parts.keys():
+		if part < msg.parts:
+			roster.merge(_roster_parts[part], true)
+		else:
+			_roster_parts.erase(part)
+
+
+## Menschen der eigenen Seite.
+func mates() -> Dictionary:
+	var out := {}
+	for id: int in roster:
+		if roster[id].team == team:
+			out[id] = roster[id]
+	return out
+
+
+## Menschen der anderen Seite.
+func rivals() -> Dictionary:
+	var out := roster.duplicate()
+	for id: int in mates():
+		out.erase(id)
+	return out
+
+
+## Team einer Figur nach Liste oder Nummer; -1, wenn unbekannt.
+func team_of(id: int) -> int:
+	if roster.has(id):
+		return roster[id].team
+	return 0 if id >= Net.FIRST_ALLY_ID else 1 if id >= Net.FIRST_BOT_ID else -1
+
+
+## Lässt sich dieser Verbündete noch wiederbeleben? Ohne Nachschub gilt das für Menschen bis zum Schluss.
+func revivable(e: Dictionary) -> bool:
+	return not e.foe and not e.alive and (e.down or not e.bot and latest.tickets == 0)
 
 
 ## Fragt nach allen fehlenden Stücken. Erst danach geht der Name an den Server.
@@ -737,14 +802,18 @@ func _on_snapshot(s: Dictionary) -> void:
 	var first := latest.is_empty()
 	_silence = 0.0
 	stats.snapshots += 1
-	if (s.level_hash != level.hash_value or s.reversed != level.reversed or s.night != level.night) and not _change_level(s):
+	my_id = s.id
+	# Mit dem Team dreht sich die Sicht auf die ganze Map.
+	var new_team: bool = s.team != team
+	team = s.team
+	if (new_team or s.level_hash != level.hash_value or s.reversed != level.reversed or s.night != level.night) and not _change_level(s):
 		_leave("Die nächste Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
 		return
 	_complete_snapshot(s)
 	if new_round:
 		_rebuild()
 	_update_trees(s, first)
-	var last_stand: bool = not first and not new_round and latest.bot_tickets > 0 and s.bot_tickets == 0
+	var last_stand: bool = not first and not new_round and not new_team and latest.bot_tickets > 0 and s.bot_tickets == 0
 	latest = s
 	me = s.me
 	snapshots.append(s)
@@ -756,7 +825,7 @@ func _on_snapshot(s: Dictionary) -> void:
 		open |= int(goal_open(i)) << i
 		neutral |= int(goal_owner(i) == 0) << i
 	view.set_goals(s.done, open, neutral)
-	if first or new_round:
+	if first or new_round or new_team:
 		render_tick = s.tick - INTERP_TICKS
 		_smooth = Vector2.ZERO
 		_was_predicting = false
@@ -766,10 +835,11 @@ func _on_snapshot(s: Dictionary) -> void:
 			pitch = 0.0
 		if new_round:
 			feed.clear()
+		if new_round or new_team:
 			if highlights.index >= 0:
 				_clear_wrecks()
 			highlights.reset()
-		show_banner("%s · %s – %s" % [level.title(), LevelData.MODE_TITLES[level.mode], order_text()])
+		show_banner("Team %d · %s · %s – %s" % [team + 1, level.title(), LevelData.MODE_TITLES[level.mode], order_text()])
 	elif last_stand and s.phase == 0:
 		show_banner("Gegnerischer Nachschub erschöpft – letzte Welle!")
 	# Wiedereinstieg und Einsteigen beginnen mit der Hauptwaffe.
@@ -781,6 +851,7 @@ func _on_snapshot(s: Dictionary) -> void:
 		yaw = s.entities[my_id].yaw
 		pitch = 0.0
 	_was_alive = me.alive
+	quick_start = quick_start and not me.alive
 	_reconcile()
 	for e: Dictionary in s.events:
 		if not _seen_events.has(e.id):
@@ -1156,6 +1227,9 @@ func predicted_position() -> Vector3:
 func _unhandled_input(event: InputEvent) -> void:
 	if autopilot != null or replay != null or not connected or hud.report.visible:
 		return
+	if team_screen():
+		_choose_by(event)
+		return
 	var captured := _captured()
 	if overview and event is InputEventMouse:
 		var click := event as InputEventMouseButton
@@ -1163,6 +1237,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			var card := hud.class_at(click.position)
 			if card >= 0:
 				picked_class = card
+			elif hud.team_button(hud._canvas.size).has_point(click.position):
+				open_teams()
 			elif hud.redeploy_rect(hud._canvas.size).has_point(click.position):
 				redeploy()
 		return
@@ -1187,6 +1263,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				var card := hud.class_at(button.position)
 				if card >= 0:
 					wanted_class = card
+				elif _map_open and hud.team_button(hud._canvas.size).has_point(button.position):
+					open_teams()
 				elif deploying():
 					choose_spawn(hud.spawn_at(button.position))
 				else:
@@ -1226,6 +1304,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.toggle_menu()
 			KEY_M:
 				toggle_overview()
+			KEY_T:
+				open_teams()
 			KEY_V:
 				if alive() and me.in_vehicle and not rides_ego():
 					inside = not inside
@@ -1251,6 +1331,63 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_5, KEY_6, KEY_7:
 				if deploying():
 					choose_spawn(key - KEY_1 + 1)
+
+
+## Steht gerade die Teamwahl auf dem Schirm?
+func team_screen() -> bool:
+	return connected and replay == null and (latest.is_empty() or picking_team)
+
+
+## Menschen und Bots eines Teams und dessen Aufgabe auf dieser Map.
+func team_info(t: int) -> Dictionary:
+	var out := {"task": LevelData.side_title(level.id, level.reversed != (t == 1)), "humans": 0, "bots": 0}
+	if latest.is_empty():
+		if not lobby.is_empty():
+			out.merge(lobby.teams[t], true)
+		return out
+	for e: Dictionary in latest.entities.values():
+		if e.foe == (t != team):
+			out["bots" if e.bot else "humans"] += 1
+	return out
+
+
+func open_teams() -> void:
+	if not _map_open or not playing():
+		return
+	picking_team = true
+	# Eine abgelehnte Wahl verwerfen: Der Server reagiert nur auf Änderungen.
+	wanted_team = team + 1
+
+
+## Wer schon im Einsatz ist, wechselt wie bei der Klasse: Der Server nimmt ihn heraus, die Karte bleibt offen.
+func choose_team(t: int) -> void:
+	if not can_join(t):
+		return
+	wanted_team = t + 1
+	picking_team = false
+
+
+## Zum Gegner geht es nur, solange der noch Nachschub hat.
+func can_join(t: int) -> bool:
+	return latest.is_empty() or t == team or latest.bot_tickets > 0
+
+
+func _choose_by(event: InputEvent) -> void:
+	var click := event as InputEventMouseButton
+	var key := event as InputEventKey
+	if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and not hud.menu_open:
+		var t := hud.team_at(click.position)
+		if t >= 0:
+			choose_team(t)
+	elif key != null and key.pressed and not key.echo:
+		match key.physical_keycode:
+			KEY_1, KEY_2:
+				if not hud.menu_open:
+					choose_team(key.physical_keycode - KEY_1)
+			KEY_ESCAPE when hud.menu_open or latest.is_empty():
+				hud.toggle_menu()
+			KEY_ESCAPE, KEY_T, KEY_M:
+				picking_team = false
 
 
 func toggle_overview() -> void:
@@ -1355,7 +1492,11 @@ func _keys() -> int:
 
 ## Ein Kommando je 30-Hz-Schritt; dieselben Werte speisen die Vorhersage.
 func _physics_process(_delta: float) -> void:
-	if not connected or latest.is_empty():
+	if not connected:
+		return
+	if latest.is_empty():
+		if replay == null:
+			_send_choice()
 		return
 	if replay != null:
 		for step in replay.due_steps():
@@ -1390,7 +1531,7 @@ func _physics_process(_delta: float) -> void:
 	_jump_requested = false
 	_seq += 1
 	var f32 := PackedFloat32Array([yaw + sway.x + kick.x, clampf(pitch + sway.y + kick.y, -1.5, 1.5)])
-	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot, "spawn": spawn_choice, "lamp": int(lamp and level.night)}
+	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot, "spawn": _wanted_spawn(), "team": wanted_team, "lamp": int(lamp and level.night)}
 	cmd.merge(_counters)
 	_history.append(cmd)
 	while _history.size() > 4:
@@ -1398,6 +1539,21 @@ func _physics_process(_delta: float) -> void:
 	net.send_input(session, _history)
 	_run_command(cmd)
 	net.recorder.step(cmd, camera, predicted_position(), inside, overview)
+
+
+## Vor dem ersten Snapshot: hält die Verbindung wach und überbringt die Teamwahl.
+func _send_choice() -> void:
+	_seq += 1
+	var cmd := {"seq": _seq, "stance": 0, "buttons": 0, "yaw": 0.0, "pitch": 0.0, "view_tick": 0.0, "cls": wanted_class, "slot": 0, "spawn": _wanted_spawn(), "team": wanted_team, "lamp": 0}
+	cmd.merge(_counters)
+	_history.append(cmd)
+	while _history.size() > 4:
+		_history.pop_front()
+	net.send_input(session, _history)
+
+
+func _wanted_spawn() -> int:
+	return Net.SPAWN_ANY if quick_start else spawn_choice
 
 
 ## Steht man am Steuer eines Kreuzers?
@@ -1540,10 +1696,10 @@ func _update_soldiers(delta: float) -> void:
 		var kind: int = newer.vehicles[b.vehicle].type if ride != null else -1
 		var armed: bool = not gunner and not swims and not (ride != null and b.seat in [0, gunner_seat(kind)])
 		var rec: Dictionary = _soldiers.get(id, {})
-		if rec.is_empty() or rec.cls != b.cls or rec.bot != b.bot or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed:
+		if rec.is_empty() or rec.cls != b.cls or rec.foe != b.foe or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.soldier(b.bot, b.cls, b.rocket, b.slot, armed)
+			var node := Models.soldier(b.foe, b.cls, b.rocket, b.slot, armed)
 			add_child(node)
 			var mark := Label3D.new()
 			mark.text = "!"
@@ -1564,7 +1720,7 @@ func _update_soldiers(delta: float) -> void:
 			spot.modulate = Color(1.0, 0.3, 0.2)
 			spot.position = Vector3(0, 1.2, 0)
 			node.add_child(spot)
-			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "bot": b.bot, "rocket": b.rocket, "armed": armed, "last": b.pos}
+			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "foe": b.foe, "rocket": b.rocket, "armed": armed, "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
@@ -1572,7 +1728,7 @@ func _update_soldiers(delta: float) -> void:
 		var shown: bool = ride != null or gunner or not b.seated
 		if id == my_id:  # Sich selbst sieht man, sobald die Kamera außerhalb der Figur steht.
 			shown = not me.alive or me.in_vehicle and (ride != null or gunner) and not rides_ego() and not inside_view()
-		node.visible = shown and not (_map_open and b.bot and not b.spotted)
+		node.visible = shown and not (_map_open and b.foe and not b.spotted)
 		node.position = pos + Vector3(0, view.swell(pos) if swims else 0.0, 0)
 		var heading := lerp_angle(a.yaw, b.yaw, t)
 		node.rotation = Vector3(0, heading, 0)
@@ -1608,7 +1764,7 @@ func _update_soldiers(delta: float) -> void:
 		if node.visible:
 			var mode := Models.SoldierRig.Mode.LEDGE if ride != null and on_ledge(kind, b.seat) else Models.SoldierRig.Mode.SIT if ride != null and b.crouching else Models.SoldierRig.Mode.SWIM if swims else (Models.SoldierRig.Mode.CHUTE if b.chute and b.alive else Models.SoldierRig.Mode.PRONE if lies else Models.SoldierRig.Mode.FOOT)
 			body.animate(delta, node.basis.inverse() * moved, b.crouching and b.alive, mode)
-		_show_chute(id, b.chute and not b.seated, b.bot, pos, node.rotation.y)
+		_show_chute(id, b.chute and not b.seated, b.foe, pos, node.rotation.y)
 	for id: int in _soldiers.keys():
 		if not newer.entities.has(id):
 			_soldiers[id].node.queue_free()
@@ -1683,7 +1839,7 @@ func soldier_position(id: int) -> Vector3:
 
 
 func enemy_vehicle(v: Dictionary) -> bool:
-	return v.driver != 0 and latest.entities.get(v.driver, {}).get("bot", false)
+	return v.driver != 0 and latest.entities.get(v.driver, {}).get("foe", false)
 
 
 func _update_vehicles(delta: float) -> void:
@@ -1924,7 +2080,7 @@ func _update_devices(_delta: float) -> void:
 		if rec.is_empty() or rec.type != b.type:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.device(b.type, b.bot)
+			var node := Models.device(b.type, b.foe)
 			add_child(node)
 			node.position = b.pos
 			rec = {"node": node, "type": b.type, "shift": Vector3.ZERO, "size": 1.0, "age": 0.0}
@@ -2057,7 +2213,7 @@ func _find_aim_range() -> float:
 	var ray := aim_ray()
 	var targets: Array = []
 	for e: Dictionary in latest.entities.values():
-		if e.bot and e.alive and not e.seated:
+		if e.foe and e.alive and not e.seated:
 			targets.append([e.pos + Vector3(0, 0.9, 0), 1.3])
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
@@ -2128,9 +2284,14 @@ func _update_deploy(delta: float) -> void:
 		if confirm_hold >= CONFIRM_SECS:
 			press("confirm")
 	overview = overview and playing() and alive()
-	if (deploying() or overview) == _map_open:
+	_open_map(deploying() or overview)
+	picking_team = picking_team and _map_open
+
+
+func _open_map(open: bool) -> void:
+	if open == _map_open:
 		return
-	_map_open = not _map_open
+	_map_open = open
 	view.show_from_above(_map_open)
 	view.clouds.visible = not _map_open
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if _map_open else Camera3D.PROJECTION_PERSPECTIVE
@@ -2392,8 +2553,10 @@ func _notice(icon: String, text: String) -> void:
 func display_name(id: int) -> String:
 	if roster.has(id):
 		return roster[id].name
-	if id >= 32:
-		return "Garde %d" % (id - 31)
+	if id >= Net.FIRST_ALLY_ID:
+		return "Miliz %d" % (id - Net.FIRST_ALLY_ID + 1)
+	if id >= Net.FIRST_BOT_ID:
+		return "Garde %d" % (id - Net.FIRST_BOT_ID + 1)
 	return "Spieler %d" % id
 
 
@@ -2540,7 +2703,7 @@ func vehicle_in_reach() -> int:
 	var nearest := INF
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
-		if not v.alive or latest.entities.get(v.driver, {}).get("bot", false):
+		if not v.alive or latest.entities.get(v.driver, {}).get("foe", false):
 			continue
 		var d := reach_from(v, _pred)
 		if d <= 2.2 and d < nearest and absf(v.pos.y - me.pos.y) < (1.5 if v.type == MG else 3.5):

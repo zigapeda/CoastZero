@@ -1,6 +1,6 @@
 extends "res://tests/gear_probe.gd"
 ## Prüft die Zielkarte des Kreuzers: ans Steuer gehen, mit der rechten Maustaste öffnen, Ziel verschieben, Bogenschuss.
-## Aufruf: ... -- --connect=IP:PORT --class=rifle --input-test=naval [--shots=ORDNER]   (Server mit --map coast --bots 0)
+## Aufruf: ... -- --connect=IP:PORT --class=rifle --input-test=naval [--shots=ORDNER]   (Server mit --map coast --bots off)
 
 
 func _mouse(by: Vector2) -> void:

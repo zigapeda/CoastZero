@@ -92,7 +92,7 @@ func open(_host: String, _port: int) -> bool:
 	return error.is_empty()
 
 
-func send_hello(nonce: int, _cls: int, _player_name: String, _seal: Seal = null, _challenge := PackedByteArray()) -> void:
+func send_hello(nonce: int, _player_name: String, _seal: Seal = null, _challenge := PackedByteArray()) -> void:
 	_nonce = nonce
 
 
@@ -129,7 +129,7 @@ func receive() -> Array:
 			var first := parse(p.data)
 			if first.get("kind", 0) == SNAPSHOT:
 				_greeted = true
-				return [{"kind": WELCOME, "nonce": _nonce, "session": 0, "player": int(info.player), "level_hash": first.level_hash, "tick_rate": 30, "how": int(first.reversed) | int(first.night) << 1, "admin_available": false, "challenge": PackedByteArray()}]
+				return [{"kind": WELCOME, "nonce": _nonce, "session": 0, "level_hash": first.level_hash, "tick_rate": 30, "how": int(first.reversed) | int(first.night) << 1, "admin_available": false, "challenge": PackedByteArray()}]
 		return []
 	var out: Array = []
 	while _next_packet < packets.size() and packets[_next_packet].at <= clock:
@@ -274,7 +274,7 @@ func _judge(s: Dictionary, before: Dictionary, shot: Dictionary, events: Array, 
 	for id: int in s.entities:
 		# Menschen schießen im Takt vor den Bots: Leben und Haltung gelten vom Schritt davor.
 		var e: Dictionary = before.entities.get(id, {})
-		if e.is_empty() or not e.bot or not e.alive or e.seated:
+		if e.is_empty() or not e.foe or not e.alive or e.seated:
 			continue
 		var at := _seen_at(id, view, by_tick, e.pos)
 		var height := 0.65 if e.prone else BODY_HEIGHT - (DROP_CROUCH if e.crouching else 0.0)

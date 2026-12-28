@@ -35,8 +35,8 @@ fn the_map_decides_who_attacks() {
                 _ => (Mode::Battle, TEAM_NONE),
             };
             assert_eq!((w.round.mode, w.round.count(owner)), (mode, w.round.stages), "{}", m.id);
-            assert_eq!(w.round.supply().is_some(), mode == Mode::Attack);
-            assert_eq!(w.round.bot_supply().is_some(), mode == Mode::Defend);
+            assert_eq!(w.round.supply_of(TEAM_PLAYERS).is_some(), mode == Mode::Attack);
+            assert_eq!(w.round.supply_of(TEAM_BOTS).is_some(), mode == Mode::Defend);
         }
     }
 }
@@ -49,7 +49,7 @@ fn defenders_lose_when_every_section_has_fallen() {
     p.run(&mut w, 1);
     assert_eq!((w.round.section, w.round.phase), (1, Phase::Play));
     // Der Strandkopf ist weg: weder zurückzuholen noch ein Einstiegspunkt.
-    assert!(!w.round.is_open(0) && !w.rally_groups().iter().any(|g| g.0 == w.goal_spawn(0)));
+    assert!(!w.round.is_open(0) && !w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == w.goal_spawn_of(TEAM_PLAYERS, 0)));
     stand_on_objective(&mut w, &mut p, 0);
     p.run(&mut w, 30 * 20);
     assert!(w.round.owns(TEAM_BOTS, 0));
@@ -80,34 +80,37 @@ fn time_decides_for_the_defender_unless_an_attacker_is_inside() {
     p.run(&mut w, 30 * 3);
     assert!(w.round.overtime && w.round.playing(), "Verlängerung, solange einer im Ziel steht");
     p.run(&mut w, 30 * 10);
-    assert!(!w.round.overtime && w.round.section == 1 && w.round.time_left > 60.0, "der Abschnitt bringt neue Zeit");
+    assert!(!w.round.overtime && w.round.section == 1, "erobert");
+    assert_eq!(w.round.phase, Phase::Lost, "der Abschnitt bringt keine neue Zeit");
+    // Wer geht oder vertrieben wird, beendet die Verlängerung.
+    let (mut w, mut p) = start("coast", false, quiet());
+    stand_on_objective(&mut w, &mut p, 0);
     w.round.time_left = 0.01;
-    stand_on_objective(&mut w, &mut p, 1);
     p.run(&mut w, 30);
-    assert!(w.round.overtime);
+    assert!(w.round.overtime && w.round.playing());
     p.place(&mut w, 0.0, 60.0);
     p.run(&mut w, 1);
     assert_eq!(w.round.phase, Phase::Lost, "vertrieben");
 }
 
 #[test]
-fn a_section_rewards_the_attacker_with_time_and_supply() {
-    let (mut w, mut p) = start("coast", false, Config { tickets: 30, time_s: [600, 1, 1], ..quiet() });
+fn a_section_rewards_the_attacker_with_supply_but_no_time() {
+    let (mut w, mut p) = start("coast", false, Config { supply: 5, time_s: 600, ..quiet() });
     w.round.progress[0] = 1.01;
     p.run(&mut w, 1);
-    assert_eq!(w.round.supply(), Some(35));
-    assert!((w.round.time_left - 840.0).abs() < 1.0, "{}", w.round.time_left);
-    let (mut w, mut p) = start("coast", true, Config { bots: 10, difficulty: DUMMY, bot_tickets: 5, ..quiet() });
-    assert_eq!(w.round.bot_supply(), Some(50));
+    assert_eq!(w.round.supply_of(TEAM_PLAYERS), Some(36));
+    assert!((w.round.time_left - 600.0).abs() < 1.0, "{}", w.round.time_left);
+    let (mut w, mut p) = start("coast", true, Config { players: 20, team_one: 0, bots: true, difficulty: DUMMY, supply: 5, ..quiet() });
+    assert_eq!(w.round.supply_of(TEAM_BOTS), Some(50));
     fall(&mut w, 0);
     p.run(&mut w, 1);
-    assert_eq!(w.round.bot_supply(), Some(60));
+    assert_eq!(w.round.supply_of(TEAM_BOTS), Some(60));
 }
 
 #[test]
 fn attacking_bots_run_out_of_supply_and_defenders_never_do() {
-    let (mut w, mut p) = start("coast", true, Config { bots: 4, difficulty: PRACTICE, bot_tickets: 1, ..quiet() });
-    assert_eq!(w.round.bot_supply(), Some(4));
+    let (mut w, mut p) = start("coast", true, Config { players: 5, team_one: 0, bots: true, difficulty: PRACTICE, supply: 1, ..quiet() });
+    assert_eq!(w.round.supply_of(TEAM_BOTS), Some(6));
     for _ in 0..30 * 90 {
         clear_bots(&mut w);
         p.run(&mut w, 1);
@@ -115,9 +118,9 @@ fn attacking_bots_run_out_of_supply_and_defenders_never_do() {
             break;
         }
     }
-    assert_eq!((w.round.phase, w.round.bot_supply()), (Phase::Won, Some(0)));
+    assert_eq!((w.round.phase, w.round.supply_of(TEAM_BOTS)), (Phase::Won, Some(0)));
 
-    let (mut w, mut p) = start("coast", true, Config { tickets: 0, ..quiet() });
+    let (mut w, mut p) = start("coast", true, Config { supply: 0, ..quiet() });
     for _ in 0..3 {
         let i = p.i(&w);
         w.kill(i, 0);
@@ -141,7 +144,7 @@ fn a_battle_ends_with_all_objectives_or_by_count_then_lead() {
     for k in 0..3 {
         fall(&mut w, k);
     }
-    p.run(&mut w, 1);
+    p.run(&mut w, 30 * 31);
     assert_eq!(w.round.phase, Phase::Lost);
 
     // (Ziele der Menschen, Ziele der Bots, Vorsprung) → Ergebnis
@@ -167,15 +170,15 @@ fn a_battle_ends_with_all_objectives_or_by_count_then_lead() {
 fn a_contested_objective_offers_no_spawn() {
     let (mut w, mut p) = start("flusstal", false, quiet());
     take(&mut w, 1);
-    let id = w.goal_spawn(1);
-    assert!(w.rally_groups().iter().any(|g| g.0 == id));
+    let id = w.goal_spawn_of(TEAM_PLAYERS, 1);
+    assert!(w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == id));
     let o = w.level.objectives[1].clone();
     let bot = add_bot_at(&mut w, o.x, o.z);
     w.step_round();
-    assert!(!w.rally_groups().iter().any(|g| g.0 == id));
+    assert!(!w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == id));
     w.kill(bot, 0);
     p.run(&mut w, 1);
-    assert!(w.rally_groups().iter().any(|g| g.0 == id));
+    assert!(w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == id));
 }
 
 #[test]
@@ -204,7 +207,7 @@ fn unopposed_bots_take_everything_they_attack() {
         for (map, back) in runs {
             s.spawn(move || {
                 let id = MAPS[map].id;
-                let (mut w, mut p) = start(id, back, Config { bots: 12, difficulty: PRACTICE, time_s: [3600; 3], ..Config::default() });
+                let (mut w, mut p) = start(id, back, Config { players: 13, team_one: 0, bots: true, difficulty: PRACTICE, time_s: 3600, ..base() });
                 let base = w.level.spawns[0];
                 let mut log = vec![];
                 for t in 0..60 * 12 {
@@ -218,7 +221,7 @@ fn unopposed_bots_take_everything_they_attack() {
                         break;
                     }
                 }
-                println!("{id} {back}: {:?} {:?}, Nachschub verbraucht {}", w.round.phase, log.iter().map(|l| l.0).collect::<Vec<_>>(), w.round.used_bot_tickets);
+                println!("{id} {back}: {:?} {:?}, Nachschub verbraucht {}", w.round.phase, log.iter().map(|l| l.0).collect::<Vec<_>>(), w.round.used[1]);
                 assert_eq!(w.round.phase, Phase::Lost, "{id} {back}: {log:?}");
             });
         }
@@ -231,7 +234,7 @@ fn a_lone_defender_does_not_pin_the_whole_assault() {
     std::thread::scope(|s| {
         for delay in 0..6 {
             s.spawn(move || {
-                let mut w = world(Config { rotation: on("coast", true), bots: 12, difficulty: PRACTICE, ..Config::default() });
+                let mut w = world(Config { rotation: on("coast", true), players: 13, team_one: 0, bots: true, difficulty: PRACTICE, ..base() });
                 // Je nachdem, wie lange die Bots schon unterwegs sind, laufen sie ihm anders über den Weg.
                 for _ in 0..delay * 15 {
                     w.step();

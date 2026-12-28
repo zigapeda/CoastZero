@@ -76,7 +76,7 @@ func open() -> void:
 	_kind.select(0)
 	_info = {
 		"format": 1, "protocol": Net.VERSION, "version": ProjectSettings.get_setting("application/config/version"),
-		"time": Time.get_datetime_string_from_system(), "player": game.my_id,
+		"time": Time.get_datetime_string_from_system(), "player": game.my_id, "team": game.team,
 		"map": game.level.id, "reversed": game.level.reversed, "round": game.latest.round, "tick": game.latest.tick,
 		"os": "%s %s" % [OS.get_name(), OS.get_version()], "gpu": RenderingServer.get_video_adapter_name(),
 		"fps": Engine.get_frames_per_second(), "stats": game.stats,

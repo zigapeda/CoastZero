@@ -11,9 +11,13 @@ use crate::math::Rng;
 use crate::proto::*;
 use crate::report::{self, Upload};
 use crate::rotation::{has_night, Leg};
-use crate::sim::{Class, Config, World, DT, MAX_BOTS, MAX_DIFFICULTY, TICK_RATE};
+use crate::sim::{Class, Config, World, DT, MAX_DIFFICULTY, TEAM_BOTS, TEAM_PLAYERS, TICK_RATE};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// So oft sieht ein leerer Server nach Post; das Gefecht ruht dann ohnehin.
+const IDLE_STEP: Duration = Duration::from_millis(100);
+/// Jeder wievielte Takt geht vor der Teamwahl als LOBBY hinaus.
+const LOBBY_EVERY: u32 = 3;
 /// So lange bleibt eine Adresse nach einem falschen Passwort ungehört, damit niemand Passwörter durchprobiert.
 /// Der Client wiederholt seine Pakete, ein richtiger zweiter Versuch kommt also von selbst durch.
 const PASSWORD_PAUSE: Duration = Duration::from_secs(1);
@@ -55,6 +59,8 @@ struct Session {
     token: u32,
     nonce: u32,
     addr: SocketAddr,
+    name: String,
+    /// Nummer der Figur; 0, bis der Spieler ein Team gewählt hat.
     player: u8,
     seen: Instant,
     /// Siegel, mit dem sich der Spieler als Admin angemeldet hat.
@@ -220,8 +226,10 @@ impl Server {
                 let Some(nonce) = r.u32() else { return };
                 let mut reply = Writer::packet(SERVER_INFO);
                 reply.u32(nonce);
-                reply.u8(self.sessions.len() as u8);
-                reply.u8(self.world.cfg.max_players as u8);
+                let cfg = &self.world.cfg;
+                for v in [self.sessions.len(), cfg.players, cfg.bots as usize, cfg.team_one] {
+                    reply.u8(v as u8);
+                }
                 reply.u8(self.world.round.mode as u8 | u8::from(self.access.join.is_some()) << 2);
                 reply.str(self.world.leg().id());
                 if reply.0.len() <= DISCOVER_BYTES {
@@ -229,9 +237,10 @@ impl Server {
                 }
             }
             HELLO => {
-                let (Some(nonce), Some(class)) = (r.u32(), r.u8()) else { return };
-                if class == ASK_PRIVACY {
-                    if let (Some(index), true) = (r.u16(), data.len() >= PRIVACY_BYTES) {
+                let Some(nonce) = r.u32() else { return };
+                // Kein Name ist so lang; an dieser Stelle steht sonst seine Länge.
+                if data.get(8) == Some(&ASK_PRIVACY) {
+                    if let (Some(_), Some(index), true) = (r.u8(), r.u16(), data.len() >= PRIVACY_BYTES) {
                         self.send_privacy(addr, nonce, index);
                     }
                     return;
@@ -239,8 +248,8 @@ impl Server {
                 let Some(name) = r.str() else { return };
                 if let Some(s) = self.sessions.iter().find(|s| s.addr == addr) {
                     if s.nonce == nonce {
-                        let (token, player) = (s.token, s.player);
-                        self.welcome(addr, nonce, token, player);
+                        let token = s.token;
+                        self.welcome(addr, nonce, token);
                         return;
                     }
                 }
@@ -256,18 +265,19 @@ impl Server {
                 }
                 if let Some(s) = self.sessions.iter().find(|s| s.addr == addr) {
                     // Neuer Start vom selben Port: alte Sitzung ablösen.
-                    let old = s.player;
-                    self.drop_player(old, "ersetzt");
+                    let old = s.token;
+                    self.drop_session(old, "ersetzt");
                 }
                 let name = if name.trim().is_empty() { "Rekrut".to_string() } else { name };
-                let Some(player) = self.world.add_human(&name, Class::from_u8(class)) else {
+                // Auch wer noch sein Team wählt, belegt einen Platz.
+                if self.sessions.len() >= self.world.cfg.players {
                     self.reject(addr, nonce, REJECT_FULL);
                     return;
-                };
+                }
                 let token = (self.rng.next_u64() >> 16) as u32 | 1;
-                self.sessions.push(Session { token, nonce, addr, player, seen: Instant::now(), admin: None, challenge: auth::challenge(), admin_ack: (0, ADMIN_OK), report: None });
-                self.log(&format!("+ Spieler {player} ({} verbunden)", self.sessions.len()));
-                self.welcome(addr, nonce, token, player);
+                self.sessions.push(Session { token, nonce, addr, name, player: 0, seen: Instant::now(), admin: None, challenge: auth::challenge(), admin_ack: (0, ADMIN_OK), report: None });
+                self.log(&format!("+ Beitritt ({} verbunden)", self.sessions.len()));
+                self.welcome(addr, nonce, token);
             }
             INPUT => {
                 let (Some(token), Some(count)) = (r.u32(), r.u8()) else { return };
@@ -279,17 +289,25 @@ impl Server {
                     return;
                 };
                 s.seen = Instant::now();
-                let player = s.player;
                 for _ in 0..(count as usize).min(MAX_CMDS) {
                     let Some(cmd) = read_cmd(&mut r) else { return };
-                    self.world.push_cmd(player, cmd);
+                    if s.player == 0 {
+                        if !(1..=2).contains(&cmd.team) {
+                            continue;
+                        }
+                        let Some(player) = self.world.enlist(&s.name, Class::from_u8(cmd.class), cmd.team - 1) else { return };
+                        s.player = player;
+                        if self.verbose {
+                            println!("+ Spieler {player}, Team {}", cmd.team);
+                        }
+                    }
+                    self.world.push_cmd(s.player, cmd);
                 }
             }
             BYE => {
                 let Some(token) = r.u32() else { return };
-                if let Some(s) = self.sessions.iter().find(|s| s.token == token && s.addr == addr) {
-                    let player = s.player;
-                    self.drop_player(player, "abgemeldet");
+                if self.sessions.iter().any(|s| s.token == token && s.addr == addr) {
+                    self.drop_session(token, "abgemeldet");
                 }
             }
             REPORT => {
@@ -430,7 +448,7 @@ impl Server {
             return ADMIN_OK;
         }
         let done = match action {
-            ADMIN_KICK | ADMIN_BAN => self.expel(r.u8(), action == ADMIN_BAN, addr, me),
+            ADMIN_KICK | ADMIN_BAN => self.expel(r.u8().filter(|p| *p != 0), action == ADMIN_BAN, addr, me),
             ADMIN_UNBAN_ALL => {
                 self.banned.clear();
                 Some("hebt alle Sperren auf".to_string())
@@ -455,16 +473,18 @@ impl Server {
                 self.world.cfg.difficulty = v;
                 format!("stellt die Schwierigkeit auf {v}")
             }),
-            ADMIN_BOTS => r.u8().filter(|v| (1..=MAX_BOTS as u8).contains(v)).map(|v| {
-                (self.world.cfg.bots_per_player, self.world.cfg.bots) = (Some(v as usize), MAX_BOTS);
-                format!("stellt {v} Bots je Spieler ein")
-            }),
-            ADMIN_RULES => match [(); 5].map(|_| r.u8()) {
-                [Some(tickets), Some(bot_tickets), Some(attack), Some(defend), Some(battle)] if [attack, defend, battle].iter().all(|m| *m > 0) => {
+            ADMIN_CREW => match (r.u8(), r.u8(), r.u8()) {
+                (Some(players), Some(bots), Some(one)) if self.sessions.len() <= players as usize && self.world.set_crew(players as usize, bots != 0, one as usize) => {
+                    Some(format!("stellt {}", self.world.cfg.crew_text()))
+                }
+                _ => None,
+            },
+            ADMIN_RULES => match (r.u8(), r.u8()) {
+                (Some(supply), Some(minutes)) if minutes > 0 => {
                     let cfg = &mut self.world.cfg;
-                    (cfg.tickets, cfg.bot_tickets) = (tickets as u32, bot_tickets as u32);
-                    cfg.time_s = [attack, defend, battle].map(|m| m as u32 * 60);
-                    Some(format!("stellt ab der nächsten Runde Nachschub {tickets} und {bot_tickets} je Bot, Zeit {attack}/{defend}/{battle} min ein"))
+                    cfg.supply = supply as u32;
+                    cfg.time_s = minutes as u32 * 60;
+                    Some(format!("stellt ab der nächsten Runde Nachschub {supply} je Kopf, Zeitlimit {minutes} min ein"))
                 }
                 _ => None,
             },
@@ -493,9 +513,7 @@ impl Server {
             .collect();
         for k in gone {
             self.reject(k.addr, k.nonce, reason);
-            if let Some(p) = self.sessions.iter().find(|s| s.token == k.token).map(|s| s.player) {
-                self.drop_player(p, if ban { "gesperrt" } else { "hinausgeworfen" });
-            }
+            self.drop_session(k.token, if ban { "gesperrt" } else { "hinausgeworfen" });
             self.removed.push(k);
         }
         if ban && !self.banned.contains(&ip) {
@@ -515,11 +533,10 @@ impl Server {
         // Einstellungen gehen nur Admins etwas an.
         let cfg = &self.world.cfg;
         let byte = |n: u32| n.min(255) as u8;
-        let [attack, defend, battle] = cfg.time_s.map(|s| byte(s.div_ceil(60)));
         let settings = if s.admin.is_some() {
-            [cfg.difficulty, cfg.bots_per_player.unwrap_or(0) as u8, self.banned.len().min(255) as u8, byte(cfg.tickets), byte(cfg.bot_tickets), attack, defend, battle]
+            [cfg.difficulty, self.banned.len().min(255) as u8, cfg.players as u8, cfg.bots as u8, cfg.team_one as u8, byte(cfg.supply), byte(cfg.time_s.div_ceil(60))]
         } else {
-            [0; 8]
+            [0; 7]
         };
         for v in settings {
             w.u8(v);
@@ -527,17 +544,17 @@ impl Server {
         self.send(addr, &w.0);
     }
 
-    fn drop_player(&mut self, player: u8, why: &str) {
-        self.sessions.retain(|s| s.player != player);
+    fn drop_session(&mut self, token: u32, why: &str) {
+        let Some(i) = self.sessions.iter().position(|s| s.token == token) else { return };
+        let player = self.sessions.remove(i).player;
         self.world.remove_human(player);
         self.log(&format!("- Spieler {player} {why} ({} verbunden)", self.sessions.len()));
     }
 
-    fn welcome(&mut self, addr: SocketAddr, nonce: u32, token: u32, player: u8) {
+    fn welcome(&mut self, addr: SocketAddr, nonce: u32, token: u32) {
         let mut w = Writer::packet(WELCOME);
         w.u32(nonce);
         w.u32(token);
-        w.u8(player);
         w.u32(self.world.level.hash);
         w.u8(TICK_RATE as u8);
         w.u8(self.world.leg().reversed as u8 | (self.world.leg().night as u8) << 1);
@@ -545,6 +562,18 @@ impl Server {
         let Some(s) = self.sessions.iter().find(|s| s.token == token) else { return };
         w.0.extend_from_slice(&s.challenge);
         self.send(addr, &w.0);
+    }
+
+    /// Für alle, die noch ihr Team wählen: Map, Richtung und je Team Menschen und Bots.
+    fn lobby(&self) -> Vec<u8> {
+        let mut w = Writer::packet(LOBBY);
+        w.u32(self.world.level.hash);
+        w.u8(self.world.leg().reversed as u8 | (self.world.leg().night as u8) << 1);
+        for team in [TEAM_PLAYERS, TEAM_BOTS] {
+            w.u8(self.world.humans_in(team) as u8);
+            w.u8(self.world.target_bots(team) as u8);
+        }
+        w.0
     }
 
     fn reject(&mut self, addr: SocketAddr, nonce: u32, reason: u8) {
@@ -557,9 +586,9 @@ impl Server {
     fn tick(&mut self) {
         let started = Instant::now();
         self.receive();
-        let stale: Vec<u8> = self.sessions.iter().filter(|s| s.seen.elapsed() > TIMEOUT).map(|s| s.player).collect();
-        for p in stale {
-            self.drop_player(p, "Zeitüberschreitung");
+        let stale: Vec<u32> = self.sessions.iter().filter(|s| s.seen.elapsed() > TIMEOUT).map(|s| s.token).collect();
+        for token in stale {
+            self.drop_session(token, "Zeitüberschreitung");
         }
         let phase = self.world.round.phase;
         let owner = self.world.round.owner;
@@ -568,8 +597,8 @@ impl Server {
         for (k, o) in self.world.level.objectives.iter().enumerate() {
             if self.world.round.id == round && self.world.round.owner[k] != owner[k] {
                 self.log(&format!("* Ziel {}: {}", o.name, match self.world.round.owner[k] {
-                    crate::sim::TEAM_PLAYERS => "Menschen",
-                    crate::sim::TEAM_BOTS => "Bots",
+                    TEAM_PLAYERS => "Team 1",
+                    TEAM_BOTS => "Team 2",
                     _ => "neutral",
                 }));
             }
@@ -581,13 +610,18 @@ impl Server {
             self.log(&format!("* Runde {}: {:?}", self.world.round.id, self.world.round.phase));
         }
         let roster = (self.world.tick % TICK_RATE == 0).then(|| self.world.roster());
+        let lobby = (self.world.tick % LOBBY_EVERY == 0 && self.sessions.iter().any(|s| s.player == 0)).then(|| self.lobby());
         let targets: Vec<(SocketAddr, u8)> = self.sessions.iter().map(|s| (s.addr, s.player)).collect();
         for (addr, player) in targets {
             if let Some(snap) = self.world.snapshot_for(player) {
                 self.send(addr, &snap);
+            } else if let Some(lobby) = &lobby {
+                self.send(addr, lobby);
             }
-            if let Some(r) = &roster {
-                self.send(addr, r);
+            if let Some(parts) = &roster {
+                for part in parts {
+                    self.send(addr, part);
+                }
                 // Mehrere Admins sehen so auch die Änderungen der anderen.
                 if self.sessions.iter().any(|s| s.addr == addr && s.admin.is_some()) {
                     self.send_admin_state(addr, None);
@@ -652,7 +686,7 @@ impl Server {
                 self.clean_reports();
             }
             self.tick();
-            next += step;
+            next += if self.sessions.is_empty() { IDLE_STEP } else { step };
             let now = Instant::now();
             if next > now {
                 std::thread::sleep(next - now);

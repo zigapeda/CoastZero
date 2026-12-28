@@ -2,7 +2,7 @@ extends "res://tests/gear_probe.gd"
 ## Prüft die Szenen am Rundenende gegen den Server: sammeln, zeigen, überspringen, aufräumen.
 ## Aufruf: ... -- --connect=IP:PORT --input-test=highlights [--shots=ORDNER] [--live]
 ##   --live stellt nichts, sondern wartet auf das Ende einer echten Runde und fotografiert deren Szenen.
-##   (Server mit --map flugplatz und --time-battle 1 --time-attack 1 --time-defend 1)
+##   (Server mit --map flugplatz und --time 1)
 
 
 func _process(_delta: float) -> void:
@@ -25,7 +25,7 @@ func _run() -> void:
 	for id: int in game.latest.entities:
 		var e: Dictionary = game.latest.entities[id]
 		var away: float = e.pos.distance_to(game.me.pos)
-		if e.bot and e.alive and away > span:
+		if e.foe and e.alive and away > span:
 			far = id
 			span = away
 	for bad: Array in [[game.my_id, far, "Granate"], [far, game.my_id, "Treffer eines Bots"]]:

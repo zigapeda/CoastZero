@@ -12,7 +12,7 @@ use coastzero_server::level::{Level, BTN_FWD};
 use coastzero_server::proto::*;
 use coastzero_server::report;
 use coastzero_server::server::{Access, NetSim, Server};
-use coastzero_server::sim::{Class, Config, DUMMY};
+use coastzero_server::sim::{Class, Cmd, Config, DUMMY};
 
 /// Grundschlüssel aller Testpasswörter, einmal vorab: Ohne Optimierung dauert jeder Sekunden, mitten in
 /// einem Test liefe derweil die Sitzung ab.
@@ -78,7 +78,7 @@ fn privacy_chunk(socket: &UdpSocket, index: u16) -> (usize, Vec<u8>) {
 #[test]
 fn the_privacy_statement_is_readable_before_joining() {
     for text in ["", "Kurz", &"Größe ".repeat(MAX_PRIVACY / 8)] {
-        let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, max_players: 1, ..Config::default() }, NetSim::default()).unwrap();
+        let mut server = Server::bind("127.0.0.1:0", Config { players: 2, bots: false, ..Config::default() }, NetSim::default()).unwrap();
         server.privacy = text.to_string();
         // Auch ohne Passwort ist die Erklärung zu lesen.
         server.access = Access { join: key("geheim"), ..Access::default() };
@@ -119,7 +119,7 @@ fn drive(clients: &mut [Client], secs: f32, mut done: impl FnMut(&[Client]) -> b
 }
 
 fn two_clients_share_a_round(netsim: NetSim) {
-    let server = start(Config { bots: 12, difficulty: DUMMY, ..Config::default() }, netsim);
+    let server = start(Config { players: 13, team_one: 0, difficulty: DUMMY, ..Config::default() }, netsim);
     let mut c = vec![
         Client::connect(server.addr, "Sani", Class::Medic).unwrap(),
         Client::connect(server.addr, "Schütze", Class::Sniper).unwrap(),
@@ -128,7 +128,7 @@ fn two_clients_share_a_round(netsim: NetSim) {
     assert_eq!(c[0].level_hash, Level::builtin().hash);
     let (a, b) = (c[0].player, c[1].player);
     assert!(drive(&mut c, 3.0, |c| c[0].entity(b).is_some() && c[1].entity(a).is_some()), "sehen einander");
-    assert_eq!(c[0].last.entities.len(), 14, "2 Menschen + 12 Bots");
+    assert_eq!(c[0].last.entities.len(), 14, "2 Menschen + 12 Bots, der überzählige geht erst, wenn er fällt");
     assert_eq!((c[0].last.class, c[1].last.class), (2, 1));
 
     let z0 = c[0].last.pos.z;
@@ -158,14 +158,16 @@ fn two_clients_over_udp_with_loss_and_jitter() {
 
 #[test]
 fn a_full_server_rejects_the_next_player() {
-    let server = start(Config { bots: 0, max_players: 1, ..Config::default() }, NetSim::default());
-    let _first = Client::connect(server.addr, "A", Class::Rifle).unwrap();
-    assert!(Client::connect(server.addr, "B", Class::Rifle).is_err());
+    let server = start(Config { bots: false, players: 2, ..Config::default() }, NetSim::default());
+    // Auch wer noch kein Team hat, belegt einen Platz.
+    let _first = Client::connect_to(server.addr, "A", Class::Rifle, None).unwrap();
+    let _second = Client::connect(server.addr, "B", Class::Rifle).unwrap();
+    assert!(Client::connect(server.addr, "C", Class::Rifle).is_err());
 }
 
 #[test]
 fn a_password_protects_the_server() {
-    let server = start_with(Config { bots: 0, ..Config::default() }, NetSim::default(), "geheim", "");
+    let server = start_with(Config { bots: false, ..Config::default() }, NetSim::default(), "geheim", "");
     let refused = |password: &str| match Client::connect_with(server.addr, "A", Class::Rifle, key(password).as_ref()) {
         Err(e) => e.to_string().ends_with(&REJECT_PASSWORD.to_string()),
         Ok(_) => false,
@@ -190,7 +192,7 @@ fn command(c: &mut [Client], number: u32, mut send: impl FnMut(&mut Client)) -> 
 }
 
 fn an_admin_runs_the_server(netsim: NetSim) {
-    let server = start_with(Config { bots: 4, difficulty: 0, ..Config::default() }, netsim, "", "chef");
+    let server = start_with(Config { players: 6, team_one: 0, difficulty: 0, ..Config::default() }, netsim, "", "chef");
     let mut c = vec![
         Client::connect(server.addr, "Chef", Class::Rifle).unwrap(),
         Client::connect(server.addr, "Gast", Class::Rifle).unwrap(),
@@ -203,8 +205,8 @@ fn an_admin_runs_the_server(netsim: NetSim) {
     assert!(c[0].admin.admin && !c[1].admin.admin);
 
     assert_eq!(command(&mut c, 4, |c| c.admin(4, ADMIN_DIFFICULTY, &[2])), ADMIN_OK);
-    assert_eq!(command(&mut c, 5, |c| c.admin(5, ADMIN_BOTS, &[7])), ADMIN_OK);
-    assert_eq!((c[0].admin.difficulty, c[0].admin.bots_per_player), (2, 7));
+    assert_eq!(command(&mut c, 5, |c| c.admin(5, ADMIN_CREW, &[12, 1, 3])), ADMIN_OK);
+    assert_eq!((c[0].admin.difficulty, c[0].admin.players, c[0].admin.bots, c[0].admin.team_one), (2, 12, true, 3));
     assert_eq!(command(&mut c, 6, |c| c.admin(6, ADMIN_DIFFICULTY, &[9])), ADMIN_INVALID);
     assert_eq!(command(&mut c, 7, |c| c.admin(7, ADMIN_MAP, &[200, 0])), ADMIN_INVALID);
 
@@ -238,7 +240,7 @@ fn an_admin_runs_the_server_with_loss_and_jitter() {
 
 #[test]
 fn without_an_admin_password_nobody_becomes_admin() {
-    let server = start(Config { bots: 0, ..Config::default() }, NetSim::default());
+    let server = start(Config { bots: false, ..Config::default() }, NetSim::default());
     let mut c = vec![Client::connect(server.addr, "A", Class::Rifle).unwrap()];
     assert!(!c[0].admin_available);
     assert_eq!(command(&mut c, 1, |c| c.login(1, &Proof::default())), ADMIN_WRONG_PASSWORD);
@@ -248,7 +250,7 @@ fn without_an_admin_password_nobody_becomes_admin() {
 /// Selbst gehostet: Gäste sehen keine Verwaltung, der Host meldet sich trotzdem an.
 #[test]
 fn a_hosted_game_offers_administration_only_to_the_host() {
-    let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, ..Config::default() }, NetSim::default()).unwrap();
+    let mut server = Server::bind("127.0.0.1:0", Config { bots: false, ..Config::default() }, NetSim::default()).unwrap();
     server.access = Access { admin: key("chef"), host_only: true, ..Access::default() };
     server.verbose = false;
     let server = run(server);
@@ -260,7 +262,7 @@ fn a_hosted_game_offers_administration_only_to_the_host() {
 /// Wer mitliest, kann weder Befehle ändern oder wiederholen noch den Admin aussperren.
 #[test]
 fn forged_and_replayed_admin_commands_do_nothing() {
-    let server = start_with(Config { bots: 0, difficulty: 0, ..Config::default() }, NetSim::default(), "", "chef");
+    let server = start_with(Config { bots: false, difficulty: 0, ..Config::default() }, NetSim::default(), "", "chef");
     let mut c = vec![Client::connect(server.addr, "Chef", Class::Rifle).unwrap()];
     assert_eq!(command(&mut c, 1, |c| c.login(1, &key("chef").unwrap())), ADMIN_OK);
     let old_login = c[0].admin_packet(1, ADMIN_LOGIN, c[0].id());
@@ -297,7 +299,7 @@ fn forged_and_replayed_admin_commands_do_nothing() {
 
 #[test]
 fn a_recorded_join_cannot_be_replayed() {
-    let server = start_with(Config { bots: 0, ..Config::default() }, NetSim::default(), "geheim", "");
+    let server = start_with(Config { bots: false, ..Config::default() }, NetSim::default(), "geheim", "");
     let open = || {
         let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         s.connect(server.addr).unwrap();
@@ -315,12 +317,12 @@ fn a_recorded_join_cannot_be_replayed() {
         }
     };
     let owner = open();
-    let asked = ask(&owner, &hello(7, 0, "A", None));
+    let asked = ask(&owner, &hello(7, "A", None));
     assert_eq!(asked[3], CHALLENGE);
     let challenge = asked[8..24].try_into().unwrap();
     let id = [5; 16];
     let seal = auth::seal(&key("geheim").unwrap(), auth::JOIN, &id);
-    let recorded = hello(7, 0, "A", Some((challenge, id, auth::proof(&seal, 7, &challenge, &[]))));
+    let recorded = hello(7, "A", Some((challenge, id, auth::proof(&seal, 7, &challenge, &[]))));
     assert!(!recorded.windows(6).any(|w| w == b"geheim"));
 
     assert_eq!(ask(&open(), &recorded)[3], CHALLENGE, "von einer anderen Adresse");
@@ -340,13 +342,13 @@ fn a_recorded_join_cannot_be_replayed() {
 #[cfg(unix)]
 #[test]
 fn a_banned_address_stays_out_until_it_is_unbanned() {
-    let server = start_at("[::]:0", Config { bots: 0, ..Config::default() }, NetSim::default(), "", "chef");
+    let server = start_at("[::]:0", Config { bots: false, ..Config::default() }, NetSim::default(), "", "chef");
     let port = server.addr.port();
     let guest_socket = std::net::UdpSocket::bind("[::1]:0").unwrap();
     guest_socket.connect(("::1", port)).unwrap();
     guest_socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let join = |nonce: u32| {
-        guest_socket.send(&hello(nonce, 0, "Gast", None)).unwrap();
+        guest_socket.send(&hello(nonce, "Gast", None)).unwrap();
         let mut buf = [0u8; 2048];
         loop {
             let n = guest_socket.recv(&mut buf).unwrap();
@@ -356,7 +358,13 @@ fn a_banned_address_stays_out_until_it_is_unbanned() {
         }
     };
     let mut c = vec![Client::connect(([127, 0, 0, 1], port).into(), "Chef", Class::Rifle).unwrap()];
-    let guest = join(1)[12];
+    // Erst mit einem Team bekommt der Gast eine Figur und damit eine Nummer.
+    let session = u32::from_le_bytes(join(1)[8..12].try_into().unwrap());
+    guest_socket.send(&input(session, &[Cmd { seq: 1, team: 2, ..Cmd::default() }])).unwrap();
+    let me = c[0].player;
+    let seen = |c: &[Client]| c[0].last.entities.iter().map(|e| e.id).find(|id| *id != me);
+    assert!(drive(&mut c, 2.0, |c| seen(c).is_some()));
+    let guest = seen(&c).unwrap();
     assert_eq!(command(&mut c, 1, |c| c.login(1, &key("chef").unwrap())), ADMIN_OK);
     assert_eq!(command(&mut c, 2, |c| c.admin(2, ADMIN_BAN, &[guest])), ADMIN_OK);
     assert_eq!(c[0].admin.bans, 1);
@@ -365,9 +373,45 @@ fn a_banned_address_stays_out_until_it_is_unbanned() {
     assert_eq!(join(3)[3], WELCOME);
 }
 
+fn humans_choose_and_change_their_team(netsim: NetSim) {
+    let server = start(Config { players: 8, team_one: 2, difficulty: DUMMY, ..Config::default() }, netsim);
+    let join = |name: &str| Client::connect_to(server.addr, name, Class::Rifle, None).unwrap();
+    let mut all = vec![join("A"), join("B"), join("C"), join("D")];
+    // Vor der Wahl gibt es keine Figur, nur den Stand beider Teams.
+    assert!(drive(&mut all, 3.0, |c| c.iter().all(|c| c.lobby.level_hash == c.level_hash && c.lobby.bots == [2, 6])));
+    assert!(all.iter().all(|c| c.snapshots == 0 && c.player == 0));
+    // Drei Menschen in Team 1, obwohl dort nur zwei vorgesehen sind.
+    for (c, team) in all.iter_mut().zip([1, 2, 1, 1]) {
+        c.cmd.team = team;
+    }
+    assert!(drive(&mut all, 3.0, |c| c.iter().all(|c| c.player != 0)));
+    assert!(all.iter().all(|c| !c.last.alive), "erst den Einstiegspunkt wählen");
+    all.iter_mut().for_each(|c| c.cmd.spawn = 1);
+    assert!(drive(&mut all, 3.0, |c| c.iter().all(|c| c.last.alive)));
+    assert_eq!(all.iter().map(|c| c.last.team).collect::<Vec<_>>(), [0, 1, 0, 0]);
+    let ids: Vec<u8> = all.iter().map(|c| c.player).collect();
+    let foes = |c: &Client| ids.iter().map(|id| c.entity(*id).is_some_and(|e| e.flags & 2 != 0)).collect::<Vec<_>>();
+    assert!(drive(&mut all, 3.0, |c| foes(&c[0]) == [false, true, false, false] && foes(&c[1]) == [true, false, true, true]));
+    // Wer wechselt, behält seine Nummer und sieht die Lage von der anderen Seite.
+    all[0].cmd.team = 2;
+    assert!(drive(&mut all, 3.0, |c| c[0].last.team == 1 && !c[0].last.alive && foes(&c[0]) == [false, false, true, true]));
+    assert_eq!(all[0].player, ids[0]);
+    assert!(drive(&mut all, 9.0, |c| c[0].last.alive));
+}
+
+#[test]
+fn humans_choose_and_change_their_team_over_udp() {
+    humans_choose_and_change_their_team(NetSim::default());
+}
+
+#[test]
+fn humans_choose_and_change_their_team_with_loss_and_jitter() {
+    humans_choose_and_change_their_team(NetSim { loss: 10.0, jitter_ms: 40.0 });
+}
+
 fn a_report_reaches_the_server(name: &str, netsim: NetSim) {
     let dir = std::env::temp_dir().join(format!("coastzero-{name}-{}", std::process::id()));
-    let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, ..Config::default() }, netsim).unwrap();
+    let mut server = Server::bind("127.0.0.1:0", Config { bots: false, ..Config::default() }, netsim).unwrap();
     server.verbose = false;
     server.reports = Some(dir.clone());
     let server = run(server);
@@ -395,7 +439,7 @@ fn a_running_server_deletes_expired_reports() {
     let (old, other) = (dir.join("bugreport-20200101-000000-spieler0.zip"), dir.join("eigenes.zip"));
     std::fs::write(&old, b"x").unwrap();
     std::fs::write(&other, b"x").unwrap();
-    let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, ..Config::default() }, NetSim::default()).unwrap();
+    let mut server = Server::bind("127.0.0.1:0", Config { bots: false, ..Config::default() }, NetSim::default()).unwrap();
     server.verbose = false;
     server.reports = Some(dir.clone());
     let _server = run(server);
@@ -419,7 +463,7 @@ fn a_report_reaches_the_server_with_loss_and_jitter() {
 
 #[test]
 fn a_server_without_a_folder_refuses_reports() {
-    let server = start(Config { bots: 0, ..Config::default() }, NetSim::default());
+    let server = start(Config { bots: false, ..Config::default() }, NetSim::default());
     let mut c = [Client::connect(server.addr, "Melder", Class::Rifle).unwrap()];
     assert!(drive(&mut c, 3.0, |c| {
         c[0].report_chunk(1, 3, 0, b"abc");

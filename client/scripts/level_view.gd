@@ -1443,7 +1443,7 @@ func _props(scenery: Node3D) -> void:
 			add_child(at)
 			_tops[roof] = at
 		# Die Basen wechseln mit der Richtung den Besitzer.
-		var flag := "flag_ours" if (p.team == 0) != level.reversed else "flag_theirs"
+		var flag := "flag_ours" if (p.team == 0) != level.from_back else "flag_theirs"
 		match p.kind:
 			"bush":  # Busch aus Blätterblöcken, `team` ist die Größe (0-3); kein Hindernis
 				var r: float = 1.1 + p.team * 0.35

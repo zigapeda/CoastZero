@@ -324,7 +324,7 @@ impl World {
             }
         }
         self.event(EV_DEATH, id, attacker, pos, pos);
-        if self.soldiers[i].human.is_some() && self.round.tickets_left() == 0 {
+        if self.soldiers[i].human.is_some() && self.round.tickets_left(self.soldiers[i].team) == 0 {
             self.event(EV_MESSAGE, id, MSG_NO_TICKETS, pos, pos);
         }
     }

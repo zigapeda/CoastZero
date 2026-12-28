@@ -17,7 +17,7 @@ func _process(_delta: float) -> void:
 	s.progress = [1.0, 0.72, 0.4, 0.0, 0.5]
 	for i in NAMES.size():
 		var id := 10 + i
-		game.roster[id] = {"name": NAMES[i], "cls": i % 4, "kills": 9 - i, "deaths": i}
+		game.roster[id] = {"name": NAMES[i], "cls": i % 4, "team": game.team, "kills": 9 - i, "deaths": i}
 		s.entities[id] = s.entities[game.my_id].duplicate()
 		s.entities[id].merge({"hp": 100 - i * 13, "alive": i != 7, "down": i == 7, "pos": s.entities[game.my_id].pos + Vector3(4 + i * 5, 0, -14)}, true)
 
@@ -53,6 +53,20 @@ func _run() -> void:
 		for shape: String in [hud.Icons.weapon_of(e, game.latest.vehicles), hud.Icons.CLASSES[e.cls]]:
 			if not hud.Icons.SHAPES.has(shape):
 				_check(false, "Symbol " + shape)
+	var names: Array = Game.GUN_NAMES + ["Pistole"]
+	for pair: Array in Game.GADGET_NAMES:
+		names.append_array(pair)
+	for title: String in names:
+		if hud._width(title.to_upper(), 16, true) > hud.WEAPON_BOX.x - 20.0:
+			_check(false, title + " passt in den Waffenkasten")
+	var map_button: Button = hud._map_button
+	_check(map_button.get_theme_stylebox("disabled").content_margin_left == map_button.get_theme_stylebox("normal").content_margin_left,
+		"Gesperrter Menüknopf rückt den Text nicht unter das Symbol")
+	hud.toggle_menu()
+	map_button.disabled = true
+	await _wait(0.2)
+	await _shot("hud_menue")
+	hud.toggle_menu()
 	_key(KEY_TAB, true)
 	await _wait(0.3)
 	await _shot("hud_rangliste")

@@ -3,22 +3,18 @@ extends VBoxContainer
 ## Den Modus gibt die Map vor: Angriff oder Verteidigung je nach Startseite, sonst Gefecht.
 
 ## rotation ist die Liste für `--map` des Servers, etwa "coast:back:both,flusstal:front:once".
-## settings: bots_per_player, difficulty und die Werte aus `rules.gd`.
+## settings: die Werte aus `crew.gd` und `rules.gd` und difficulty.
 signal host_requested(rotation: String, settings: Dictionary, password: String)
 
 const Rules := preload("res://scripts/rules.gd")
+const Crew := preload("res://scripts/crew.gd")
 const LIST_HEIGHT := 68.0
-## Wie BOTS_PER_PLAYER im Server.
-const DEFAULT_BOTS := 3
-const MAX_BOTS_PER_PLAYER := 12
 ## Reihenfolge wie `--difficulty` des Servers.
 const DIFFICULTIES := ["Dummys (stehen, kein Schaden)", "Übung (kein Schaden)", "Einfach", "Normal", "Schwer", "Extrem"]
 const DEFAULT_DIFFICULTY := 3
-## Dummys greifen nicht an, also gibt es sie nur, wo die Menschen angreifen.
-const DUMMIES := 0
 
 var _rows := VBoxContainer.new()
-var _bots := OptionButton.new()
+var _crew: Crew
 var _difficulty := OptionButton.new()
 var _rules: Rules
 var _password := LineEdit.new()
@@ -39,28 +35,31 @@ func _init(rotation := "", settings := {}) -> void:
 	head.add_child(add)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size.y = LIST_HEIGHT
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.y = LIST_HEIGHT
 	scroll.follow_focus = true
 	add_child(scroll)
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_rows)
 
-	var defence := HBoxContainer.new()
-	add_child(defence)
-	for n in range(1, MAX_BOTS_PER_PLAYER + 1):
-		_bots.add_item("%d %s je Spieler" % [n, "Bot" if n == 1 else "Bots"])
-	_bots.select(clampi(settings.get("bots_per_player", DEFAULT_BOTS), 1, MAX_BOTS_PER_PLAYER) - 1)
-	_bots.tooltip_text = "Mit jedem Spieler kommen so viele Bots dazu (höchstens 48 insgesamt)"
-	_bots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	defence.add_child(_bots)
+	_crew = Crew.new(settings)
+	_crew.changed.connect(func() -> void: _difficulty.disabled = not _crew.bots())
+	add_child(_crew)
+	_difficulty.disabled = not _crew.bots()
 	for level: String in DIFFICULTIES:
 		_difficulty.add_item(level)
 	_difficulty.select(clampi(settings.get("difficulty", DEFAULT_DIFFICULTY), 0, DIFFICULTIES.size() - 1))
-	_difficulty.tooltip_text = "Schwierigkeit: Reaktion, Treffsicherheit und Schaden der Bots.\nDummys bleiben auf ihren Posten, in der Übung spielen die Bots normal, aber ohne Schaden.\nDummys gibt es nur, wenn ihr in jeder Runde angreift."
+	_difficulty.tooltip_text = "Schwierigkeit: Reaktion, Treffsicherheit und Schaden der Bots.\nDummys bleiben auf ihren Posten und greifen nie an, in der Übung spielen die Bots normal, aber ohne Schaden."
 	_difficulty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	defence.add_child(_difficulty)
+	_difficulty.clip_text = true
+	var level_row := HBoxContainer.new()
+	add_child(level_row)
+	var level_label := Label.new()
+	level_label.text = "Bots spielen"
+	level_label.custom_minimum_size.x = 84
+	level_row.add_child(level_label)
+	level_row.add_child(_difficulty)
 
 	_rules = Rules.new(settings)
 	add_child(_rules)
@@ -92,7 +91,7 @@ func set_busy(busy: bool) -> void:
 
 
 func settings() -> Dictionary:
-	return _rules.values().merged({"bots_per_player": _bots.selected + 1, "difficulty": _difficulty.selected})
+	return _rules.values().merged(_crew.settings()).merged({"difficulty": _difficulty.selected})
 
 
 func rotation_text() -> String:
@@ -126,7 +125,7 @@ func _add(id: String, back: bool, both: bool, at_night := false) -> void:
 	row.add_child(map)
 	var start := OptionButton.new()
 	start.name = "Start"
-	start.tooltip_text = "Hier starten die Menschen"
+	start.tooltip_text = "Hier startet Team 1, gegenüber Team 2"
 	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(start)
 	_fill_sides(start, id, int(back))
@@ -135,15 +134,12 @@ func _add(id: String, back: bool, both: bool, at_night := false) -> void:
 	night.text = "Nacht"
 	map.item_selected.connect(func(index: int) -> void:
 		_fill_sides(start, LevelData.TITLES.keys()[index], start.selected)
-		offer_night(night, LevelData.TITLES.keys()[index])
-		_refresh_dummies())
-	start.item_selected.connect(func(_index: int) -> void: _refresh_dummies())
+		offer_night(night, LevelData.TITLES.keys()[index]))
 	var twice := CheckBox.new()
 	twice.name = "Both"
 	twice.text = "Beide Seiten"
-	twice.tooltip_text = "Danach folgt eine Runde, in der die Menschen auf der anderen Seite starten"
+	twice.tooltip_text = "Danach folgt eine Runde, in der die Seiten getauscht sind"
 	twice.button_pressed = both
-	twice.toggled.connect(func(_on: bool) -> void: _refresh_dummies())
 	row.add_child(twice)
 	night.button_pressed = at_night
 	offer_night(night, id)
@@ -197,14 +193,3 @@ func _refresh() -> void:
 		(row.get_child(-3) as Button).disabled = row.get_index() == 0
 		(row.get_child(-2) as Button).disabled = row.get_index() == count - 1
 		(row.get_child(-1) as Button).disabled = count == 1
-	_refresh_dummies()
-
-
-func _refresh_dummies() -> void:
-	var attacking := _rows.get_children().all(func(row: Node) -> bool:
-		var id: String = LevelData.TITLES.keys()[(row.get_node("Map") as OptionButton).selected]
-		var back: bool = (row.get_node("Start") as OptionButton).selected == 1
-		return LevelData.mode_of(id, back) == LevelData.Mode.ATTACK and not (row.get_node("Both") as CheckBox).button_pressed)
-	_difficulty.set_item_disabled(DUMMIES, not attacking)
-	if not attacking and _difficulty.selected == DUMMIES:
-		_difficulty.select(DUMMIES + 1)

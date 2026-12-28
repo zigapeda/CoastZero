@@ -70,7 +70,7 @@ func _shoot() -> void:
 	for id: int in game.latest.entities:
 		var e: Dictionary = game.latest.entities[id]
 		var d: float = e.pos.distance_to(game.me.pos)
-		if e.bot and e.alive and not e.seated and d < best:
+		if e.foe and e.alive and not e.seated and d < best:
 			best = d
 			goal = e.pos + Vector3.UP
 	var way := goal - (game.predicted_position() + Vector3.UP * Game.EYE)
@@ -158,7 +158,7 @@ func _check_fight() -> void:
 	await _until(func() -> bool: return game.stats.hits >= 12, 40.0)
 	await _wait(1.0)
 	var copy := "user://bericht-kampf.zip"
-	preload("res://scripts/bug_report.gd")._pack(copy, "Kampf", {"protocol": Net.VERSION, "player": game.my_id, "time": "", "version": "", "os": "", "gpu": "", "fps": 0, "map": game.level.id}, game.net.recorder.cut())
+	preload("res://scripts/bug_report.gd")._pack(copy, "Kampf", {"protocol": Net.VERSION, "player": game.my_id, "team": game.team, "time": "", "version": "", "os": "", "gpu": "", "fps": 0, "map": game.level.id}, game.net.recorder.cut())
 	var replay := Game.Replay.new(copy)
 	DirAccess.remove_absolute(copy)
 	var lines := replay.analyse()

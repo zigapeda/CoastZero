@@ -42,13 +42,13 @@ func _run() -> void:
 	var stalls := 0
 	var last: Vector3 = game.me.pos
 	while game.vehicle_in_reach() != best and waited < 45.0:
-		game.yaw = wrapf(atan2(game.me.pos.x - at.x, game.me.pos.z - at.z) + ((1.5 if stalls % 4 < 2 else -1.5) if dodge > 0.0 else 0.0), -PI, PI)
+		game.yaw = wrapf(atan2(game.me.pos.x - at.x, game.me.pos.z - at.z) + ((1.5 if stalls % 2 == 1 else -1.5) if dodge > 0.0 else 0.0), -PI, PI)
 		await _wait(0.25)
 		waited += 0.25
 		dodge -= 0.25
-		if game.me.pos.distance_to(last) < 0.4:  # Erst zweimal rechts, dann links vorbei, jedes Mal weiter.
+		if game.me.pos.distance_to(last) < 0.4:  # Abwechselnd nach beiden Seiten, jedes Mal weiter: So endet jede Mauer.
 			stalls += 1
-			dodge = minf(0.75 + 0.25 * stalls, 2.5)
+			dodge = 0.75 * stalls
 		last = game.me.pos
 	_key(KEY_SHIFT, false)
 	_key(KEY_W, false)

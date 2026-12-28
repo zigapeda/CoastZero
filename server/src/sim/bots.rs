@@ -135,21 +135,21 @@ impl World {
         list[nth % list.len()]
     }
 
-    /// Ziele, an denen Bots gerade stationiert sein können. Verteidiger halten alles, was Blau noch nicht hat,
+    /// Ziele, an denen Bots gerade stationiert sein können. Verteidiger halten alles, was der Gegner noch nicht hat,
     /// dazu den nächsten Abschnitt; Angreifer nur, was sie im laufenden Abschnitt erobert haben.
-    fn homes(&self, k: usize) -> Vec<usize> {
+    fn homes(&self, team: u8, k: usize) -> Vec<usize> {
         let r = &self.round;
-        if r.bots_attack() {
-            return (0..r.stages).filter(|g| r.is_open(*g) && r.owns(TEAM_BOTS, *g)).collect();
+        if r.attacks(team) {
+            return (0..r.stages).filter(|g| r.is_open(*g) && r.owns(team, *g)).collect();
         }
-        let section = |n: usize| (0..r.stages).filter(|g| r.sections[*g] == n && !r.owns(TEAM_PLAYERS, *g)).collect::<Vec<_>>();
+        let section = |n: usize| (0..r.stages).filter(|g| r.sections[*g] == n && !r.owns(enemy_of(team), *g)).collect::<Vec<_>>();
         let last = self.level.section_count() - 1;
         let ahead = if self.level.defend_all_stages {
             // Je ein Bot an jeder hinteren Stellung, danach liegt der Schwerpunkt vorne. Wenige Bots halten
             // geschlossen das umkämpfte Ziel, statt sich einzeln zu verlieren.
             let left = last + 1 - r.section.min(last);
             let lane = k % (left * 2 - 1);
-            if lane < left && self.target_bots() >= left * 2 - 1 { lane } else { 0 }
+            if lane < left && self.target_bots(team) >= left * 2 - 1 { lane } else { 0 }
         } else {
             (k % 10 >= 7) as usize
         };
@@ -159,10 +159,10 @@ impl World {
 
     /// Zuteilung für Bot `k`: unter seinen möglichen Zielen das mit den wenigsten Bots, dort der leerste Posten.
     /// None: Die Bots halten nichts und sammeln sich für den Angriff.
-    fn placement(&self, k: usize) -> Option<(usize, usize, (f32, f32))> {
-        let id = FIRST_BOT_ID + k as u8;
-        let others: Vec<&Bot> = self.soldiers.iter().filter(|s| s.id != id).filter_map(|s| s.bot.as_ref()).collect();
-        let stage = self.homes(k).into_iter().min_by_key(|g| others.iter().filter(|b| b.stage == *g).count())?;
+    fn placement(&self, team: u8, k: usize) -> Option<(usize, usize, (f32, f32))> {
+        let id = first_bot(team) + k as u8;
+        let others: Vec<&Bot> = self.soldiers.iter().filter(|s| s.team == team && s.id != id).filter_map(|s| s.bot.as_ref()).collect();
+        let stage = self.homes(team, k).into_iter().min_by_key(|g| others.iter().filter(|b| b.stage == *g).count())?;
         let guard = (0..self.level.guards.len())
             .filter(|g| self.level.guards[*g].stage == stage)
             .min_by_key(|g| others.iter().filter(|b| b.guard == *g).count())?;
@@ -171,22 +171,22 @@ impl World {
     }
 
     /// Wo angreifende Bots ins Spiel kommen: im Gefecht an ihrer Basis oder einem ruhigen eigenen Ziel, sonst
-    /// vor einem Ziel des laufenden Abschnitts. Möglichst nicht vor den Füßen eines Menschen.
-    fn attack_spots(&self, pick: usize) -> Vec<Spot> {
+    /// vor einem Ziel des laufenden Abschnitts. Möglichst nicht vor den Füßen eines Gegners.
+    fn attack_spots(&self, team: u8, pick: usize) -> Vec<Spot> {
         let near = |x: f32, z: f32, r: f32| {
-            self.soldiers.iter().any(|s| s.team == TEAM_PLAYERS && s.alive && (s.pos.x - x).hypot(s.pos.z - z) < r)
+            self.soldiers.iter().any(|s| s.team != team && s.alive && (s.pos.x - x).hypot(s.pos.z - z) < r)
         };
-        let targets = self.raid_targets();
+        let targets = self.raid_targets(team);
         let target = targets.get(pick % targets.len().max(1)).copied();
         let groups: Vec<Vec<Spot>> = if self.round.mode == crate::level::Mode::Battle {
-            let quiet = |g: &usize| self.round.owns(TEAM_BOTS, *g) && self.round.contested & (1 << g) == 0
+            let quiet = |g: &usize| self.round.owns(team, *g) && !self.round.is_contested(team, *g)
                 && !near(self.level.objectives[*g].x, self.level.objectives[*g].z, 32.0);
             let goals = (0..self.round.stages).filter(quiet)
                 .map(|g| self.level.guards.iter().copied().filter(|p| p.stage == g).collect());
-            std::iter::once(self.level.bot_base.clone()).chain(goals).collect()
+            std::iter::once(self.level.base(team).to_vec()).chain(goals).collect()
         } else {
             (0..self.round.stages).filter(|g| self.round.is_open(*g))
-                .map(|g| self.level.bot_spawns.iter().copied().filter(|p| p.stage == g).collect()).collect()
+                .map(|g| self.level.reinforcements(team).iter().copied().filter(|p| p.stage == g).collect()).collect()
         };
         let far = |g: &Vec<Spot>| target.map_or(0.0, |t| (g[0].x - self.level.objectives[t].x).hypot(g[0].z - self.level.objectives[t].z));
         let safe: Vec<Vec<Spot>> = groups.iter().map(|g| g.iter().copied().filter(|p| !near(p.x, p.z, 25.0)).collect::<Vec<Spot>>())
@@ -202,7 +202,8 @@ impl World {
 
     /// Stehplatz am Posten, den kein anderer Bot beansprucht.
     pub fn free_post(&self, i: usize, guard: usize) -> (f32, f32) {
-        let others: Vec<(f32, f32)> = self.soldiers.iter().enumerate().filter(|(n, _)| *n != i)
+        let team = self.soldiers[i].team;
+        let others: Vec<(f32, f32)> = self.soldiers.iter().enumerate().filter(|(n, s)| *n != i && s.team == team)
             .filter_map(|(_, s)| s.bot.as_ref()).map(|b| b.spot.1).collect();
         self.standing_room(guard).into_iter()
             .find(|(x, z)| others.iter().all(|o| (o.0 - x).hypot(o.1 - z) > 0.9))
@@ -235,22 +236,28 @@ impl World {
             .unwrap_or((spot.x, spot.z))
     }
 
-    /// So viele Bots soll die Runde gerade haben.
-    pub fn target_bots(&self) -> usize {
-        match self.cfg.bots_per_player {
-            Some(ratio) => (ratio * self.humans().max(1)).min(self.cfg.bots),
-            None => self.cfg.bots,
+    /// So viele Bots soll eine Seite gerade haben.
+    pub fn target_bots(&self, team: u8) -> usize {
+        if !self.cfg.bots {
+            return 0;
         }
+        // Drängen sich in einem Team mehr Menschen als vorgesehen, bleibt dem anderen nur, was insgesamt noch frei ist.
+        self.share(team).saturating_sub(self.humans_in(team)).min(self.cfg.players.saturating_sub(self.humans()))
     }
 
-    fn new_bot(&self, k: usize) -> Soldier {
-        let id = FIRST_BOT_ID + k as u8;
-        let mut s = World::blank_soldier(id, TEAM_BOTS, World::role(k), format!("Garde {}", k + 1));
-        let home = self.placement(k);
+    /// Wie schnell eine Seite nachrückt: Das Tempo wächst mit ihrer Größe.
+    fn pace(&self, team: u8) -> f32 {
+        (self.share(team) / 3).max(1) as f32
+    }
+
+    fn new_bot(&self, team: u8, k: usize) -> Soldier {
+        let id = first_bot(team) + k as u8;
+        let mut s = World::blank_soldier(id, team, World::role(k), format!("Garde {}", k + 1));
+        let home = self.placement(team, k);
         // Angreifer stehen zu Beginn an ihrer Basis, um die Plätze herum verteilt.
-        let start = if home.is_none() { self.attack_spots(k) } else { vec![] };
+        let start = if home.is_none() { self.attack_spots(team, k) } else { vec![] };
         let (stage, guard, post) = home.unwrap_or_else(|| {
-            let stage = self.raid_targets().get(k % self.raid_targets().len().max(1)).copied().unwrap_or(0);
+            let stage = self.raid_targets(team).get(k % self.raid_targets(team).len().max(1)).copied().unwrap_or(0);
             (stage, self.guard_for(stage, k), self.room_at(start[k % start.len()]))
         });
         let feet = if home.is_some() { self.level.guards[guard].y } else { start[k % start.len()].y };
@@ -305,21 +312,36 @@ impl World {
 
     pub fn spawn_all_bots(&mut self) {
         self.soldiers.retain(|s| s.bot.is_none());
-        self.reinforce_cd = [0.0; MAX_OBJECTIVES];
-        for k in 0..self.target_bots() {
-            let bot = self.new_bot(k);
-            self.soldiers.push(bot);
+        self.reinforce_cd = [[0.0; MAX_OBJECTIVES]; 2];
+        for team in [TEAM_PLAYERS, TEAM_BOTS] {
+            for k in 0..self.target_bots(team) {
+                let bot = self.new_bot(team, k);
+                self.soldiers.push(bot);
+            }
         }
     }
 
-    /// Gleicht die Bot-Zahl an die Spielerzahl an: neue rücken als Nachschub an,
+    fn bots_in(&self, team: u8) -> usize {
+        self.soldiers.iter().filter(|s| s.bot.is_some() && s.team == team).count()
+    }
+
+    /// Gleicht die Bot-Zahl jeder Seite an: neue rücken als Nachschub an,
     /// überzählige verschwinden erst, wenn sie gefallen sind.
     pub fn sync_bots(&mut self) {
-        let target = self.target_bots();
-        self.soldiers.retain(|s| s.bot.is_none() || s.alive || ((s.id - FIRST_BOT_ID) as usize) < target);
-        for k in 0..target {
-            if self.index_of(FIRST_BOT_ID + k as u8).is_none() {
-                let mut bot = self.new_bot(k);
+        for team in [TEAM_PLAYERS, TEAM_BOTS] {
+            let target = self.target_bots(team);
+            while self.bots_in(team) > target {
+                let fallen = |s: &&Soldier| s.bot.is_some() && s.team == team && !s.alive;
+                let Some(id) = self.soldiers.iter().filter(fallen).map(|s| s.id).max() else { break };
+                self.soldiers.retain(|s| s.id != id);
+            }
+        }
+        for team in [TEAM_PLAYERS, TEAM_BOTS] {
+            for _ in self.bots_in(team)..self.target_bots(team) {
+                let free = (0..MAX_SOLDIERS).find(|k| self.index_of(first_bot(team) + *k as u8).is_none());
+                // Schrumpft die andere Seite noch, ist erst später Platz.
+                let Some(k) = free.filter(|_| self.soldiers.len() < MAX_SOLDIERS) else { break };
+                let mut bot = self.new_bot(team, k);
                 bot.alive = false;
                 bot.hp = 0.0;
                 self.soldiers.push(bot);
@@ -327,12 +349,29 @@ impl World {
         }
     }
 
+    /// Ein Mensch kam auf eine volle Seite: Damit der Snapshot reicht, weicht sofort ein Bot. Am liebsten ein
+    /// gefallener, sonst einer zu Fuß, den kein Mensch sieht und der weit weg ist.
+    pub fn make_room(&mut self, team: u8) {
+        while self.soldiers.len() > MAX_SOLDIERS {
+            let eyes: Vec<V3> = self.soldiers.iter().filter(|s| s.human.is_some() && s.alive).map(|s| s.head()).collect();
+            let rank = |s: &Soldier| {
+                let seen = s.alive && eyes.iter().any(|e| self.level.line_of_sight(*e, s.chest()));
+                let near = eyes.iter().map(|e| e.sub(s.pos).len()).fold(f32::MAX, f32::min);
+                (s.team != team, s.alive, seen, s.vehicle.is_some(), std::cmp::Reverse(near as u32))
+            };
+            let Some(i) = (0..self.soldiers.len()).filter(|i| self.soldiers[*i].bot.is_some()).min_by_key(|i| rank(&self.soldiers[*i])) else { return };
+            self.vacate_seat(i);
+            self.soldiers.remove(i);
+        }
+    }
+
     /// Nach einem Besitzwechsel: Wessen Ziel nicht mehr in Frage kommt, der zieht um.
     pub fn reassign_bots(&mut self) {
         for i in 0..self.soldiers.len() {
             let Some(b) = self.soldiers[i].bot.as_ref() else { continue };
-            let k = (self.soldiers[i].id - FIRST_BOT_ID) as usize;
-            let homes = self.homes(k);
+            let team = self.soldiers[i].team;
+            let k = (self.soldiers[i].id - first_bot(team)) as usize;
+            let homes = self.homes(team, k);
             let mustering = b.goal == Goal::Muster;
             if homes.contains(&b.stage) && !mustering {
                 continue;
@@ -341,8 +380,8 @@ impl World {
                 let o = &self.level.objectives[*g];
                 self.soldiers[i].alive && (o.x - self.soldiers[i].pos.x).hypot(o.z - self.soldiers[i].pos.z) < o.radius
             });
-            let Some((stage, guard, post)) = self.placement(k) else {
-                if self.round.bots_attack() && matches!(b.goal, Goal::Position | Goal::Defend(_)) {
+            let Some((stage, guard, post)) = self.placement(team, k) else {
+                if self.round.attacks(team) && matches!(b.goal, Goal::Position | Goal::Defend(_)) {
                     self.muster(i);
                 }
                 continue;
@@ -368,37 +407,34 @@ impl World {
     }
 
     /// Bringt einen Bot zurück, höchstens einen pro Wartezeit und Ziel. Verteidiger kommen nur, solange
-    /// niemand in der Nähe ihres Ziels oder des Spawns ist. Angreifer kostet es Nachschub, wenn der begrenzt ist.
+    /// kein Gegner in der Nähe des Spawns ist. Angreifer kostet es Nachschub, wenn der begrenzt ist.
     fn try_respawn_bot(&mut self, i: usize) {
-        let attack = self.round.bots_attack();
+        let team = self.soldiers[i].team;
+        let attack = self.round.attacks(team);
         let stage = if attack { 0 } else { self.soldiers[i].bot.as_ref().unwrap().stage };
-        if self.reinforce_cd[stage] > 0.0 || self.round.bot_supply() == Some(0) {
+        if self.reinforce_cd[team as usize][stage] > 0.0 || self.round.supply_of(team) == Some(0) {
             return;
         }
         let spots = if attack {
             let pick = self.rng.next_u64() as usize;
-            self.attack_spots(pick)
+            self.attack_spots(team, pick)
         } else {
-            let obj = &self.level.objectives[stage];
             let near = |x: f32, z: f32, r: f32| {
-                self.soldiers.iter().any(|s| s.team == TEAM_PLAYERS && s.alive && (s.pos.x - x).hypot(s.pos.z - z) < r)
+                self.soldiers.iter().any(|s| s.team != team && s.alive && (s.pos.x - x).hypot(s.pos.z - z) < r)
             };
-            if near(obj.x, obj.z, 32.0) {
-                return;
-            }
-            self.level.bot_spawns.iter().copied().filter(|p| p.stage == stage && !near(p.x, p.z, 25.0)).collect()
+            self.level.reinforcements(team).iter().copied().filter(|p| p.stage == stage && !near(p.x, p.z, 25.0)).collect()
         };
         if spots.is_empty() {
             return;
         }
         let spot = spots[self.rng.next_u64() as usize % spots.len()];
-        // Das Tempo wächst wie die Botzahl mit den Menschen.
-        self.reinforce_cd[stage] = 3.0 / self.humans().max(1) as f32;
+        let mut wait = 3.0 / self.pace(team);
         if attack {
             // Verteidiger warten je Ziel, Angreifer alle gemeinsam: viele kommen dafür schneller.
-            self.reinforce_cd[stage] /= (self.target_bots() / 12).max(1) as f32;
+            wait /= (self.target_bots(team) / 12).max(1) as f32;
         }
-        self.round.used_bot_tickets += 1;
+        self.reinforce_cd[team as usize][stage] = wait;
+        self.round.spend(team);
         let mut x = spot.x + self.rng.range(-1.5, 1.5);
         if self.level.overlaps_at(x, spot.z, spot.y, BODY_HALF) || self.level.too_deep_at(x, spot.z, spot.y)
             || !self.level.solids.boxes.is_empty() && self.level.walk_clear(v3(spot.x, spot.y, spot.z), x, spot.z).is_none()
@@ -424,10 +460,10 @@ impl World {
 
     /// Treffer: zum Schützen drehen, ihn suchen und Nachbarn warnen.
     pub fn alert_bot(&mut self, i: usize, from: V3) {
-        let pos = self.soldiers[i].pos;
+        let (pos, team) = (self.soldiers[i].pos, self.soldiers[i].team);
         for k in 0..self.soldiers.len() {
             let s = &mut self.soldiers[k];
-            if !s.alive || s.pos.sub(pos).len_xz() > 14.0 {
+            if !s.alive || s.team != team || s.pos.sub(pos).len_xz() > 14.0 {
                 continue;
             }
             let Some(b) = s.bot.as_mut() else { continue };
@@ -441,7 +477,8 @@ impl World {
         }
     }
 
-    pub fn foe_point(&self, foe: Foe) -> Option<V3> {
+    /// Wohin eine Seite auf diesen Gegner zielt; None, wenn er keiner mehr ist.
+    pub fn foe_point(&self, team: u8, foe: Foe) -> Option<V3> {
         match foe {
             Foe::Soldier(id) => {
                 let s = &self.soldiers[self.index_of(id)?];
@@ -449,15 +486,15 @@ impl World {
             }
             Foe::Vehicle(v) => {
                 let vehicle = &self.vehicles[v];
-                (vehicle.alive && self.vehicle_team(v) == Some(TEAM_PLAYERS)).then(|| vehicle.aim_point())
+                (vehicle.alive && self.vehicle_team(v) == Some(enemy_of(team))).then(|| vehicle.aim_point())
             }
         }
     }
 
     /// Was ein Bot mit dem Auge bei `eye` vom Gegner sieht: die Brust, hinter niedriger Deckung nur den Kopf.
     /// Sonst wäre unsichtbar, wer geduckt über Sandsäcke hinweg schießt.
-    fn foe_in_sight(&self, eye: V3, foe: Foe) -> Option<V3> {
-        let body = self.foe_point(foe)?;
+    fn foe_in_sight(&self, team: u8, eye: V3, foe: Foe) -> Option<V3> {
+        let body = self.foe_point(team, foe)?;
         let head = match foe {
             Foe::Soldier(id) => self.index_of(id).map(|k| self.soldiers[k].head()),
             Foe::Vehicle(_) => None,
@@ -467,10 +504,10 @@ impl World {
 
     /// Jeder dritte Bot zielt bei offenen Fahrzeugen auf die Insassen statt auf den Rumpf,
     /// knapp über die Bordwand und reihum auf einen anderen.
-    fn crew_point(&self, bot: u8, foe: Foe) -> Option<V3> {
+    fn crew_point(&self, team: u8, bot: u8, foe: Foe) -> Option<V3> {
         let Foe::Vehicle(k) = foe else { return None };
         let v = &self.vehicles[k];
-        if bot % 3 != 0 || !v.alive || !vehicles::open_crew(v.kind) || self.vehicle_team(k) != Some(TEAM_PLAYERS) {
+        if bot % 3 != 0 || !v.alive || !vehicles::open_crew(v.kind) || self.vehicle_team(k) != Some(enemy_of(team)) {
             return None;
         }
         let crew: Vec<u8> = v.seats.iter().flatten().copied().collect();
@@ -479,18 +516,18 @@ impl World {
         Some(s.pos.add(v3(0.0, if s.crouching { 1.1 } else { 1.25 }, 0.0)))
     }
 
-    /// Am Sammelpunkt unbehelligt, solange der Mensch nicht schießt.
+    /// An der eigenen Basis unbehelligt, solange er nicht schießt.
     fn sheltered(&self, o: &Soldier) -> bool {
-        o.fired_t > 3.0 && self.level.spawns.iter().any(|p| {
+        o.fired_t > 3.0 && self.level.base(o.team).iter().any(|p| {
             (p.x - o.pos.x).hypot(p.z - o.pos.z) < SPAWN_SHELTER
         })
     }
 
-    /// Von einem Bot-Sensor gemeldeter Mensch in der Nähe des Bots.
+    /// Von einem Sensor der eigenen Seite gemeldeter Gegner in der Nähe des Bots.
     fn sensed(&self, i: usize) -> Option<V3> {
-        let pos = self.soldiers[i].pos;
+        let (pos, team) = (self.soldiers[i].pos, self.soldiers[i].team);
         self.soldiers.iter()
-            .filter(|o| o.exposed && o.alive && o.team == TEAM_PLAYERS && !self.aboard(o) && !self.sheltered(o))
+            .filter(|o| o.spotted && o.alive && o.team != team && !self.aboard(o) && !self.sheltered(o))
             .map(|o| (o.pos.sub(pos).len(), o.chest()))
             .filter(|(d, _)| *d < LEASH)
             .min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1)
@@ -517,7 +554,7 @@ impl World {
         let view = sneaks.map_or(view, |v| view.min(v));
         let mut found: Vec<(f32, Foe)> = vec![];
         for o in &self.soldiers {
-            if o.team != TEAM_PLAYERS || !o.alive || self.aboard(o) || self.sheltered(o) {
+            if o.team == s.team || !o.alive || self.aboard(o) || self.sheltered(o) {
                 continue;
             }
             let p = o.chest();
@@ -526,13 +563,13 @@ impl World {
                 continue;
             }
             let off = wrap_angle(yaw_pitch_to(eye, p).0 - s.yaw).abs();
-            if !alert && !o.exposed && d > 12.0 && off > 1.75 {
+            if !alert && !o.spotted && d > 12.0 && off > 1.75 {
                 continue;
             }
             found.push((d, Foe::Soldier(o.id)));
         }
         for (k, v) in self.vehicles.iter().enumerate() {
-            if !v.alive || !v.occupied() || self.vehicle_team(k) != Some(TEAM_PLAYERS) {
+            if !v.alive || !v.occupied() || self.vehicle_team(k) != Some(enemy_of(s.team)) {
                 continue;
             }
             let p = v.aim_point();
@@ -551,7 +588,7 @@ impl World {
             }
         }
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        found.into_iter().map(|f| f.1).find(|f| self.foe_in_sight(eye, *f).is_some())
+        found.into_iter().map(|f| f.1).find(|f| self.foe_in_sight(s.team, eye, *f).is_some())
     }
 
     pub fn run_bot(&mut self, i: usize) {
@@ -566,7 +603,7 @@ impl World {
             }
             return;
         }
-        let id = self.soldiers[i].id;
+        let (id, team) = (self.soldiers[i].id, self.soldiers[i].team);
         let b = self.soldiers[i].bot.as_mut().unwrap();
         b.rocket_cd -= DT;
         b.vehicle_retry -= DT;
@@ -583,7 +620,7 @@ impl World {
             let reaction = skill(self.cfg.difficulty).reaction + steady + self.rng.range(0.0, 0.3);
             // Die Hälfte geht Sensormeldungen nach, die anderen halten den Posten.
             let hint = if seen.is_none() && id % 2 == 0 && self.cfg.difficulty > DUMMY { self.sensed(i) } else { None };
-            let point = seen.and_then(|f| self.foe_point(f));
+            let point = seen.and_then(|f| self.foe_point(team, f));
             let wrecked = matches!(self.soldiers[i].bot.as_ref().unwrap().foe, Some(Foe::Vehicle(v)) if !self.vehicles[v].alive);
             let b = self.soldiers[i].bot.as_mut().unwrap();
             if wrecked {
@@ -670,7 +707,7 @@ impl World {
         };
         let distance = (pos.x - goal_x).hypot(pos.z - goal_z);
         let origin = pos.add(v3(0.0, muzzle_height(kind), 0.0));
-        let target = b.foe.filter(|_| b.unseen_t == 0.0).and_then(|f| self.foe_in_sight(origin, f));
+        let target = b.foe.filter(|_| b.unseen_t == 0.0).and_then(|f| self.foe_in_sight(s.team, origin, f));
         let flight_heading = yaw_pitch_to(pos, v3(goal_x, pos.y, goal_z)).0;
         let heading = if kind == KIND_HELI { flight_heading } else { v.turret_yaw };
         let (aim, pitch) = target.map_or((heading, 0.0), |p| yaw_pitch_to(origin, p));
@@ -732,8 +769,8 @@ impl World {
         let relieved = b.goal_t > GUN_STINT && matches!(b.goal, Goal::Vehicle(_));
         let abandon = b.stuck_t > 5.0 || (fixed_gun(kind) && target.is_none() && (distance > GUN_USEFUL || relieved));
         // Sind nur wenige da, geht es nach einer ruhigen Zeit im Panzer wieder zu Fuß weiter.
-        let stroll = kind == KIND_TANK && target.is_none() && b.goal_t > TANK_STINT && self.short_handed()
-            && !self.threatened(stage) && self.raid_targets().is_empty();
+        let stroll = kind == KIND_TANK && target.is_none() && b.goal_t > TANK_STINT && self.short_handed(self.soldiers[i].team)
+            && !self.threatened(self.soldiers[i].team, stage) && self.raid_targets(self.soldiers[i].team).is_empty();
         if (abandon || stroll) && self.exit_vehicle(i) {
             let b = self.soldiers[i].bot.as_mut().unwrap();
             b.vehicle_retry = if stroll { 60.0 } else if fixed_gun(kind) { 40.0 } else { 18.0 };
@@ -754,13 +791,13 @@ impl World {
         s.pitch = pitch;
     }
 
-    /// Nächstes Ziel eines Jägers: zuerst Fahrzeuge der Spieler am Boden oder im Wasser, sonst Fußtruppen.
-    fn plane_target(&self, pos: V3) -> Option<(V3, bool)> {
+    /// Nächstes Ziel eines Jägers: zuerst Fahrzeuge des Gegners am Boden oder im Wasser, sonst Fußtruppen.
+    fn plane_target(&self, team: u8, pos: V3) -> Option<(V3, bool)> {
         let ground = self.vehicles.iter().enumerate()
-            .filter(|(n, v)| v.alive && matches!(v.kind, vehicles::KIND_BOAT | KIND_TANK | vehicles::KIND_CRUISER) && self.vehicle_side(*n) == TEAM_PLAYERS)
+            .filter(|(n, v)| v.alive && matches!(v.kind, vehicles::KIND_BOAT | KIND_TANK | vehicles::KIND_CRUISER) && self.vehicle_side(*n) == enemy_of(team))
             .map(|(_, v)| (v.pos, true));
         let troops = self.soldiers.iter()
-            .filter(|s| s.alive && s.team == TEAM_PLAYERS && s.vehicle.is_none())
+            .filter(|s| s.alive && s.team != team && s.vehicle.is_none())
             .map(|s| (s.pos, false));
         let near = |list: Vec<(V3, bool)>| list.into_iter().map(|t| (t.0.sub(pos).len_xz(), t)).filter(|(d, _)| *d < PLANE_SEARCH)
             .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t)| t);
@@ -781,7 +818,7 @@ impl World {
             (yaw, 0.3) // Startlauf: geradeaus, bis die Maschine abhebt
         } else {
             let goal = &self.level.objectives[self.crew_stage(i)];
-            let target = self.plane_target(pos);
+            let target = self.plane_target(self.soldiers[i].team, pos);
             let point = target.map_or(v3(goal.x, 0.0, goal.z), |t| t.0);
             let (mut want, dive) = yaw_pitch_to(pos, point);
             let off = wrap_angle(want - yaw).abs();
@@ -842,10 +879,10 @@ impl World {
 
     fn bot_combat(&mut self, i: usize) {
         let s = &self.soldiers[i];
-        let (pos, id, yaw) = (s.pos, s.id, s.yaw);
+        let (pos, id, yaw, team) = (s.pos, s.id, s.yaw, s.team);
         let b = s.bot.as_ref().unwrap();
         let eye = pos.add(v3(0.0, EYE, 0.0));
-        let point = b.foe.and_then(|f| self.crew_point(id, f).or_else(|| self.foe_in_sight(eye, f)).or_else(|| self.foe_point(f)));
+        let point = b.foe.and_then(|f| self.crew_point(team, id, f).or_else(|| self.foe_in_sight(team, eye, f)).or_else(|| self.foe_point(team, f)));
         let (foe, unseen) = (b.foe, b.unseen_t);
         let (Some(point), Some(foe)) = (point, foe) else {
             let b = self.soldiers[i].bot.as_mut().unwrap();
@@ -868,7 +905,7 @@ impl World {
         let cover = b.cover;
         if (self.tick + id as u32) % SENSE_EVERY == 0 {
             // Gezielt wird womöglich auf den Kopf, versteckt wird sich vor dem ganzen Gegner.
-            let threat = self.foe_point(foe).unwrap_or(point);
+            let threat = self.foe_point(team, foe).unwrap_or(point);
             self.seek_cover(i, threat);
             self.combat_pose(i, point, threat, advance || cover.is_some_and(|((x, z), _)| (x - pos.x).hypot(z - pos.z) > 0.6));
         }
@@ -938,15 +975,15 @@ impl World {
         };
         let dir = dir_from(ty + self.rng.range(-spread, spread), tp + self.rng.range(-spread, spread));
         let range = if self.on_lookout(i) { LOOKOUT_RANGE } else { 100.0 };
-        self.fire(Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range, damage, rewind: 0.0, vehicle_damage, kind: combat::Damage::Bullet });
+        self.fire(Shot { shooter: id, team, origin: eye, dir, range, damage, rewind: 0.0, vehicle_damage, kind: combat::Damage::Bullet });
     }
 
     fn bot_rocket(&mut self, i: usize, eye: V3, point: V3, damage: f32) {
-        let id = self.soldiers[i].id;
+        let (id, team) = (self.soldiers[i].id, self.soldiers[i].team);
         let jitter = v3(self.rng.range(-1.2, 1.2), self.rng.range(-0.6, 0.6), self.rng.range(-1.2, 1.2));
         let aim = point.add(jitter);
         let dir = aim.sub(eye).norm();
-        let shot = Shot { shooter: id, team: TEAM_BOTS, origin: eye, dir, range: 100.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: combat::Damage::Shell };
+        let shot = Shot { shooter: id, team, origin: eye, dir, range: 100.0, damage: 0.0, rewind: 0.0, vehicle_damage: damage, kind: combat::Damage::Shell };
         let (target, dist) = self.trace(&shot);
         let end = eye.add(dir.scale(dist));
         self.event(EV_SHOT, id, 1, eye, end);
@@ -958,7 +995,7 @@ impl World {
         if let Some(v) = direct {
             self.hit_vehicle(v, damage, shot.kind, id, end);
         }
-        self.explode(end, 3.0, 45.0, TEAM_BOTS, id, direct);
+        self.explode(end, 3.0, 45.0, team, id, direct);
     }
 
     /// Von dort käme der Bot zu Fuß nicht mehr zurück.

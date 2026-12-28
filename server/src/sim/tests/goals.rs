@@ -32,7 +32,7 @@ fn lose_objective(w: &mut World) -> Option<usize> {
 #[test]
 fn bots_keep_moving_between_posts_but_dummies_stand_still() {
     for (difficulty, moving) in [(DUMMY, false), (PRACTICE, true), (NORMAL, true)] {
-        let mut w = world(Config { bots: 12, difficulty, rotation: on("coast", false), ..Config::default() });
+        let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty, rotation: on("coast", false), ..base() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let mut seen: Vec<std::collections::HashSet<usize>> = vec![Default::default(); w.soldiers.len()];
         for _ in 0..30 * 90 {
@@ -50,7 +50,7 @@ fn bots_keep_moving_between_posts_but_dummies_stand_still() {
 
 #[test]
 fn an_attack_calls_a_bot_back_from_its_way_to_the_helicopter() {
-    let mut w = world(Config { bots: 8, difficulty: NORMAL, rotation: on("coast", false), ..Config::default() });
+    let mut w = world(Config { players: 9, team_one: 0, bots: true, difficulty: NORMAL, rotation: on("coast", false), ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let heli = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_HELI).unwrap();
     let walker = (0..30 * 30).find_map(|_| {
@@ -77,7 +77,7 @@ fn an_attack_calls_a_bot_back_from_its_way_to_the_helicopter() {
 
 #[test]
 fn defenders_enter_the_attacked_circle_but_not_all_at_once() {
-    let mut w = world(Config { bots: 18, difficulty: NORMAL, rotation: on("staudamm", false), ..Config::default() });
+    let mut w = world(Config { players: 19, team_one: 0, bots: true, difficulty: NORMAL, rotation: on("staudamm", false), ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     w.round.progress[0] = 0.4;
     p.run(&mut w, 20);
@@ -96,7 +96,7 @@ fn defenders_enter_the_attacked_circle_but_not_all_at_once() {
 
 #[test]
 fn three_bots_gather_before_they_storm_a_lost_objective() {
-    let mut w = world(Config { bots: 8, difficulty: NORMAL, ..Config::default() });
+    let mut w = world(Config { players: 9, team_one: 0, bots: true, difficulty: NORMAL, ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = lose_objective(&mut w).unwrap();
     // Ohne Fahrzeuge: Eine Besatzung nähme das Ziel ein, bevor der Trupp da ist.
@@ -140,7 +140,7 @@ fn orders_never_strand_a_bot_on_any_map() {
         for (map, back) in runs {
             s.spawn(move || {
                 let id = MAPS[map].id;
-                let mut w = world(Config { bots: 18, difficulty: NORMAL, rotation: on(id, back), ..Config::default() });
+                let mut w = world(Config { players: 19, team_one: 0, bots: true, difficulty: NORMAL, rotation: on(id, back), ..base() });
                 let mut p = Pilot::join(&mut w, "A", Class::Rifle);
                 let lost = lose_objective(&mut w);
                 let mut since: Vec<(V3, u32)> = vec![(V3::default(), 0); w.soldiers.len()];
@@ -183,7 +183,7 @@ fn orders_never_strand_a_bot_on_any_map() {
 
 #[test]
 fn practice_bots_fight_for_objectives_but_never_hurt_anyone() {
-    let mut w = world(Config { bots: 18, difficulty: PRACTICE, rotation: on("staudamm", false), ..Config::default() });
+    let mut w = world(Config { players: 19, team_one: 0, bots: true, difficulty: PRACTICE, rotation: on("staudamm", false), ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     stand_on_objective(&mut w, &mut p, 0);
     let mut defended = false;
@@ -207,7 +207,7 @@ fn practice_bots_fight_for_objectives_but_never_hurt_anyone() {
 fn practice_bots_strike_back_after_losing_an_objective_but_dummies_do_not() {
     for (difficulty, strikes) in [(DUMMY, false), (PRACTICE, true)] {
         for back in [false, true] {
-            let mut w = world(Config { bots: 12, difficulty, rotation: on("insel", back), ..Config::default() });
+            let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty, rotation: on("insel", back), ..base() });
             let mut p = Pilot::join(&mut w, "A", Class::Rifle);
             let k = lose_objective(&mut w).unwrap();
             // Der Mensch bleibt im eroberten Kreis.
@@ -244,7 +244,7 @@ fn squads(w: &World, k: usize) -> std::collections::BTreeMap<u32, Vec<usize>> {
 
 #[test]
 fn another_floor_counts_as_distance_when_squads_form() {
-    let mut w = world(Config { bots: 3, difficulty: NORMAL, rotation: on("stadt", false), ..Config::default() });
+    let mut w = world(Config { players: 4, team_one: 0, bots: true, difficulty: NORMAL, rotation: on("stadt", false), ..base() });
     // Zwei Posten übereinander und ein dritter Bot auf derselben Etage, aber waagerecht weiter weg.
     let g = w.level.guards.clone();
     let (low, high) = (0..g.len()).flat_map(|a| (0..g.len()).map(move |b| (a, b)))
@@ -264,7 +264,7 @@ fn another_floor_counts_as_distance_when_squads_form() {
 #[test]
 fn several_squads_attack_and_a_lone_survivor_does_not_stop_the_next() {
     for back in [false] {
-        let mut w = world(Config { bots: 12, difficulty: PRACTICE, rotation: on("coast", back), ..Config::default() });
+        let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: PRACTICE, rotation: on("coast", back), ..base() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let k = lose_objective(&mut w).unwrap();
         let (mut seen, mut most) = (std::collections::BTreeSet::new(), 0);
@@ -296,7 +296,7 @@ fn even_a_single_bot_does_every_job() {
             s.spawn(move || {
                 let id = MAPS[map].id;
                 let start = || {
-                    let mut w = world(Config { bots, difficulty: PRACTICE, rotation: on(id, back), ..Config::default() });
+                    let mut w = world(Config { players: bots + 1, team_one: 0, bots: true, difficulty: PRACTICE, rotation: on(id, back), ..base() });
                     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
                     // Der Mensch stört nirgends.
                     let base = w.level.spawns[0];

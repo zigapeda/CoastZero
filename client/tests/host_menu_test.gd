@@ -34,14 +34,24 @@ func _run() -> void:
 	if not (rows.get_child(0).get_child(-1) as Button).disabled:
 		_expect("letzte Map entfernbar", "gesperrt")
 	# Gespeicherte Listen kommen unverändert zurück, unbekannte Maps fallen weg.
-	var saved: Node = script.new("flugplatz:back:both,mond:front:both,coast:front:once", {"bots_per_player": 5, "difficulty": 2, "tickets": 40, "battle": 20})
+	var saved: Node = script.new("flugplatz:back:both,mond:front:both,coast:front:once", {"players": 48, "ratio": "1:3", "difficulty": 2, "supply": 40, "time": 20})
 	root.add_child(saved)
 	_expect(saved.rotation_text(), "flugplatz:back:both,coast:front:once")
 	var sent := []
 	saved.host_requested.connect(func(rotation: String, settings: Dictionary, password: String) -> void: sent.append_array([rotation, settings, password]))
 	saved._password.text = "geheim"
 	saved._host.pressed.emit()
-	_expect(str(sent), str(["flugplatz:back:both,coast:front:once", {"tickets": 40, "bot_tickets": 5, "attack": 10, "defend": 8, "battle": 20, "bots_per_player": 5, "difficulty": 2}, "geheim"]))
+	_expect(str(sent), str(["flugplatz:back:both,coast:front:once", {"supply": 40, "time": 20, "players": 48, "bots": "on", "ratio": "12:36", "difficulty": 2}, "geheim"]))
+	# Andere Plätze behalten das Verhältnis; ohne Bots gibt es weder Verhältnis noch Stärke.
+	var crew: Node = saved._crew
+	crew._players.value = 16
+	_expect(str(crew.settings()), str({"players": 16, "bots": "on", "ratio": "4:12"}))
+	crew._ratio.value = 0
+	crew._players.value = 64
+	_expect(str(crew.settings()) + crew._split.text, str({"players": 64, "bots": "on", "ratio": "0:64"}) + "0 : 64")
+	crew._bots.button_pressed = false
+	_expect(str([crew.settings().bots, crew._ratio.visible, saved._difficulty.disabled]), str(["off", false, true]))
+	_expect(str(menu._crew.settings()), str({"players": 32, "bots": "on", "ratio": "16:16"}))
 	# Nacht nur auf dem Flugplatz; beim Wechsel der Map fällt sie weg.
 	var dark: Node = script.new("flugplatz:front:once:night,coast:front:once:night", {})
 	root.add_child(dark)
@@ -50,11 +60,6 @@ func _run() -> void:
 	map.select(0)
 	map.item_selected.emit(0)
 	_expect(dark.rotation_text(), "coast:front:once,coast:front:once")
-	# Dummys gibt es nur, wenn die Menschen in jeder Runde angreifen.
-	for entry: Array in [["coast:front:once,silo:front:once", 0], ["coast:front:both", 1], ["coast:back:once", 1], ["stadt:front:once", 1]]:
-		var dummies: Node = script.new(entry[0], {"difficulty": 0})
-		root.add_child(dummies)
-		_expect("%s %d" % [entry[0], dummies.settings().difficulty], "%s %d" % entry)
 	var start: OptionButton = saved._rows.get_child(1).get_node("Start")
 	_expect(start.get_item_text(0) + ", " + start.get_item_text(1), "Angreifen: Flugzeugträger, Verteidigen: Festland")
 	if not _failed:

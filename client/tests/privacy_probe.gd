@@ -98,7 +98,11 @@ func _run() -> void:
 
 
 func _joined() -> bool:
-	return await _until(func() -> bool: return _menu._game != null and _menu._game.connected and not _menu._game.latest.is_empty())
+	return await _until(func() -> bool:
+		if _menu._game != null:  # Die Teamwahl prüft admin_probe.gd.
+			_menu._game.wanted_team = 1
+			_menu._game.quick_start = true
+		return _menu._game != null and _menu._game.connected and not _menu._game.latest.is_empty())
 
 
 ## Nur für die Bilder: Startmenü und ein Hinweis über anderer Schrift.
