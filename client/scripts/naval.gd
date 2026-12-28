@@ -33,6 +33,7 @@ var closed := false
 var hits: Array[Dictionary] = []
 ## Streukreise der Granaten, die noch fliegen: {at, spread, t}
 var fired: Array[Dictionary] = []
+var _on_foe := false
 var _next := 0
 
 
@@ -71,14 +72,16 @@ func shot(from: Vector3, at: Vector3) -> void:
 	fired.append({"at": at, "spread": Vector2(at.x - from.x, at.z - from.z).length() * SPREAD, "t": 0.0})
 
 
+## `others`: Fahrzeuge als [AABB, feindlich besetzt]; nur besetzte halten die Granate auf.
 ## Je Bild: Ziel neu bestimmen, dazu reihum die Bahn eines Turms.
-func update(level: LevelData, ship: Vector3, ship_yaw: float, towers: Array, eye: float, yaw: float, pitch: float, delta: float, flying := false) -> void:
+func update(level: LevelData, ship: Vector3, ship_yaw: float, towers: Array, eye: float, yaw: float, pitch: float, delta: float, flying := false, others: Array = []) -> void:
 	for ring in fired:
 		ring.t = minf(ring.t + delta, 0.5) if flying else ring.t + delta
 	fired = fired.filter(func(ring: Dictionary) -> bool: return ring.t < 2.0)
 	for hit in hits:
 		hit.t += delta
 	hits = hits.filter(func(hit: Dictionary) -> bool: return hit.t < HIT_SECS)
+	_on_foe = false
 	if lob:
 		var far := distance_of(pitch)
 		target = Vector3(ship.x - sin(yaw) * far, 0, ship.z - cos(yaw) * far)
@@ -94,6 +97,11 @@ func update(level: LevelData, ship: Vector3, ship_yaw: float, towers: Array, eye
 			if p.y <= level.top_at(p.x, p.z):
 				target = _edge(level, from + dir * (t - STEP), p)
 				break
+		for other: Array in others:
+			var hit: Variant = other[0].intersects_segment(from, target)
+			if hit != null:
+				target = hit
+				_on_foe = other[1]
 	closed = level.hq_closed(target, SPLASH) or guns.any(func(gun: Dictionary) -> bool: return gun.get("reach", false)) and guns.all(func(gun: Dictionary) -> bool: return not gun.get("reach", false) or level.hq_closed(gun.at, SPLASH))
 	_next = (_next + 1) % 8
 	if _next % 4 == 0:
@@ -118,21 +126,25 @@ func _track(level: LevelData, from: Vector3, rest: float, tower: float) -> Dicti
 	var out := {"reach": reach, "ready": reach and absf(wrapf(aim[0] - tower, -PI, PI)) < 0.05, "at": target, "spread": 0.0, "blocked": false, "secs": 0.0}
 	if not reach:
 		return out
+	aim[1] = clampf(aim[1], PITCH_LOW, LIFT)
 	var flat: float = aim[2] * cos(aim[1])
 	var far := Vector2(target.x - from.x, target.z - from.z).length()
 	out.secs = far / flat
 	out.spread = far * SPREAD
 	var last := from
 	var way := Vector3(-sin(aim[0]), 0, -cos(aim[0]))
-	# Kurz vor dem Ziel aufhören: Dort trifft die Bahn ohnehin auf.
+	# Bis zum Einschlag, auch hinter dem Ziel: am Himmel vorbei oder wenn das Rohr nicht tief genug kommt.
+	var end := far - 4.0 if _on_foe else 900.0
 	var along := 9.0
-	while along < far - 4.0:
+	while along < end:
 		var t := along / flat
 		var p := from + way * along + Vector3(0, aim[2] * sin(aim[1]) * t - FALL * t * t / 2.0, 0)
 		if p.y <= level.top_at(p.x, p.z):
 			out.at = _edge(level, last, p)
-			out.blocked = out.at.distance_to(target) > SPLASH
-			out.spread = Vector2(out.at.x - from.x, out.at.z - from.z).length() * SPREAD
+			out.blocked = along < far - 4.0 and out.at.distance_to(target) > SPLASH
+			var reached := Vector2(out.at.x - from.x, out.at.z - from.z).length()
+			out.secs = reached / flat
+			out.spread = reached * SPREAD
 			break
 		last = p
 		along += STEP

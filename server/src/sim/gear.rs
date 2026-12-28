@@ -401,10 +401,16 @@ impl World {
         let mut n = 0;
         while n < self.devices.len() {
             self.devices[n].age += DT;
-            if self.step_device(n) {
-                n += 1;
-            } else {
-                self.devices.remove(n);
+            let id = self.devices[n].id;
+            let stays = self.step_device(n);
+            // Eine Explosion lässt Waffen fallen, und dafür kann weiter vorn die älteste verschwunden sein.
+            match self.devices.iter().position(|d| d.id == id) {
+                Some(at) if stays => n = at + 1,
+                Some(at) => {
+                    self.devices.remove(at);
+                    n = at;
+                }
+                None => {}
             }
         }
     }

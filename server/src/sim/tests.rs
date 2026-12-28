@@ -5421,6 +5421,55 @@ fn wing_guns_hurt_planes_but_ground_fire_still_barely_does() {
     }
 }
 
+/// Eine Granate zwischen lauter liegenden Waffen: Sie tötet, neue Waffen verdrängen alte, und sie explodiert trotzdem nur einmal.
+#[test]
+fn a_shell_explodes_once_even_when_it_makes_weapons_drop() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let me = Pilot::join(&mut w, "K", Class::Rifle);
+    for n in 0..12 {
+        w.drop_weapon(Class::Rifle, (10, 10), v3(20.0 + n as f32, w.level.height(20.0, 0.0), 30.0), 0);
+    }
+    let lying = w.devices.len();
+    assert_eq!(lying, 12);
+    let spot = v3(-10.0, w.level.height(-10.0, 0.0), 0.0);
+    for n in 0..4 {
+        let bot = add_bot_at(&mut w, spot.x + n as f32 * 0.8, spot.z);
+        w.soldiers[bot].hp = 5.0;
+    }
+    w.spawn_device(gear::DEV_SHELL, me.id, spot.add(v3(0.0, 9.0, 0.0)), v3(0.0, -60.0, 0.0));
+    w.devices.last_mut().unwrap().rounds = k as u16;
+    let mut booms = 0;
+    for _ in 0..30 {
+        w.step();
+        booms += w.events.iter().filter(|e| e.tick == w.tick && e.kind == EV_EXPLOSION).count();
+    }
+    assert_eq!(booms, 1);
+    assert!(w.devices.iter().all(|d| d.kind != gear::DEV_SHELL), "die Granate ist weg");
+    println!("Waffen danach: {}", w.devices.len());
+    assert_eq!(w.devices.len(), 12, "kein anderes Gerät verschwand mit ihr");
+}
+
+/// Stürzt ein Haus ein, während eine zweite Granate darüber fliegt, fliegt diese weiter.
+#[test]
+fn a_collapsing_house_leaves_passing_shells_in_the_air() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let me = Pilot::join(&mut w, "K", Class::Rifle);
+    let roof = w.level.houses[0].roof;
+    let c = roof.min.add(roof.max).scale(0.5);
+    for (at, vel) in [(v3(c.x, roof.max.y + 1.0, c.z), v3(0.0, -60.0, 0.0)), (v3(c.x, roof.max.y + 15.0, c.z), v3(30.0, 5.0, 0.0))] {
+        w.spawn_device(gear::DEV_SHELL, me.id, at, vel);
+        w.devices.last_mut().unwrap().rounds = k as u16;
+    }
+    for _ in 0..3 {
+        w.step();
+    }
+    assert!(w.level.houses[0].fallen);
+    let flying: Vec<V3> = w.devices.iter().filter(|d| d.kind == gear::DEV_SHELL).map(|d| d.pos).collect();
+    assert!(flying.len() == 1 && flying[0].y > roof.max.y + 10.0, "{flying:?}");
+}
+
 /// Der Kreuzer feuert nicht ins gegnerische HQ, dicht daneben schon, und auch dann landet nichts darin.
 #[test]
 fn the_cruiser_cannot_shell_the_enemy_hq() {

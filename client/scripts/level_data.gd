@@ -923,7 +923,7 @@ func _step_ship_ladder(d: Dictionary, pos: Vector2, feet: float, vy: float, yaw:
 			out = -0.05
 	elif toward < -0.3 and above:
 		y = maxf(feet - step, low)
-	elif above:
+	elif above and not slipped:
 		return [pos, feet, 0.0]
 	else:
 		return []

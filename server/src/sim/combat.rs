@@ -403,8 +403,8 @@ impl World {
                 fallen.extend(self.level.bombard(center));
             }
             for (roof, parts) in fallen {
-                // Was in der Kanzel eines Wachturms lag, liegt danach darunter.
-                for d in self.devices.iter_mut().filter(|d| d.pos.y > roof.min.y && d.pos.x > roof.min.x && d.pos.x < roof.max.x && d.pos.z > roof.min.z && d.pos.z < roof.max.z) {
+                // Was in der Kanzel eines Wachturms lag, liegt danach darunter. Was gerade darüber fliegt, fliegt weiter.
+                for d in self.devices.iter_mut().filter(|d| d.vel == V3::default() && d.pos.y > roof.min.y && d.pos.x > roof.min.x && d.pos.x < roof.max.x && d.pos.z > roof.min.z && d.pos.z < roof.max.z) {
                     d.pos.y = self.level.height(d.pos.x, d.pos.z);
                 }
                 parts.iter().for_each(|p| self.mark_fallen(trees + p));

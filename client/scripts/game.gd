@@ -35,6 +35,7 @@ const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "F
 const SEAT_COUNT := {0: 8, 1: 3, 2: 3}
 const VEHICLE_RADIUS := [2.4, 3.0, 2.5, 2.4, 1.4, 1.5, 1.5, 0.6, 2.5]
 ## Kreuzer (wie im Server): Steuerstand vor der Brücke, Kamera über dem Schiff, Nachladezeit der Türme.
+const VEHICLE_HEIGHT := [1.8, 3.2, 3.0, 2.9, 1.8, 2.0, 2.0, 1.3, 8.5]
 const CRUISER_HELM := Vector3(0, 0, -3.3)
 const CRUISER_EYE := 14.0
 const CRUISER_RELOAD := 9.0
@@ -1388,9 +1389,22 @@ func captain() -> bool:
 	return playing() and alive() and me.in_vehicle and me.seat == 0 and my_vehicle().get("type", -1) == CRUISER
 
 
+## Fahrzeuge, an denen das Fadenkreuz des Kapitäns hängen bleibt (hit_box im Server); Kreuzer zählen als Deck.
+func _naval_targets() -> Array:
+	var out: Array = []
+	for id: int in latest.vehicles:
+		var v: Dictionary = latest.vehicles[id]
+		if v.alive and v.type != CRUISER and id != me.vehicle:
+			var half: float = VEHICLE_RADIUS[v.type] * 0.85
+			out.append([AABB(v.pos - Vector3(half, 0, half), Vector3(half * 2.0, VEHICLE_HEIGHT[v.type], half * 2.0)), enemy_vehicle(v)])
+	return out
+
+
 func _switch_lob(on: bool) -> void:
 	if not captain():
 		naval.lob = false
+		naval.hits.clear()
+		naval.fired.clear()
 	elif on != naval.lob:
 		pitch = naval.switch_lob(on, my_vehicle().pos, CRUISER_EYE, pitch)
 
@@ -2158,7 +2172,7 @@ func _update_camera(delta: float) -> void:
 			camera.position = center + Vector3(0, CRUISER_EYE, 0) - dir_from(yaw, pitch) * minf(34.0 * _zoomed, 34.0 * sin(0.3) / maxf(sin(pitch), 0.01))
 			camera.rotation = Vector3(pitch, yaw, 0)
 			aim_range = AIM_RANGE
-			naval.update(level, center, v.yaw, [v.turret, v.turret + v.roll * 2.0 + PI], CRUISER_EYE, yaw, pitch, delta, latest.devices.values().any(func(d: Dictionary) -> bool: return d.type == DEV_SHELL))
+			naval.update(level, center, v.yaw, [v.turret, v.turret + v.roll * 2.0 + PI], CRUISER_EYE, yaw, pitch, delta, latest.devices.values().any(func(d: Dictionary) -> bool: return d.type == DEV_SHELL), _naval_targets())
 		elif not mobile(v.type):
 			if v.type == MG:
 				pitch = clampf(pitch, MG_ARC.x, MG_ARC.y)
@@ -2307,11 +2321,12 @@ func _on_event(e: Dictionary) -> void:
 			# `value` ist der Radius; über dem der Handgranate (5 m) wächst der Feuerball mit, bis gut doppelt so groß (Bombe, 15 m).
 			var big := clampf(float(e.value) / 5.0, 1.0, 2.3)
 			if e.value > 0 and not highlights.showing():  # Ohne Radius ist es nur Schein, etwa ein Wrack oder eine Rakete in der Übung.
-				view.scar_roof(e.to, clampf(float(e.value) * 0.27, 1.2, 4.0))
+				view.scar_roof(e.to, 4.0 if e.b == 3 else clampf(float(e.value) * 0.27, 1.2, 4.0))
 			_burst(e.to, 3.2 * big, "fire", 0.45 * sqrt(big))
 			_burst(e.to + Vector3(0, 1.0 * big, 0), 2.0 * big, "smoke", 0.8 * sqrt(big))
 			if e.b == 3:
-				naval.hits.append({"at": e.to, "t": 0.0})
+				if captain():
+					naval.hits.append({"at": e.to, "t": 0.0})
 				# Schiffsgranate: hohe Wolke aus Staub oder Gischt, damit der Schütze den Einschlag von weitem sieht
 				var wet: bool = e.to.y < 1.5 and level.height(e.to.x, e.to.z) < level.water(e.to.x, e.to.z)
 				var cloud := "spray" if wet else "blast"  # hell auf dem Wasser, dunkel auf Sand und Gras

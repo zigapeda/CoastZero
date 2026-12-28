@@ -1886,7 +1886,7 @@ impl Level {
             (if pos.y < d.y { (pos.y + step).min(d.y) } else { d.y }, if pos.y >= d.y - 0.001 { -0.05 } else { SHIP_LADDER_HANG })
         } else if toward < -0.3 && above {
             ((pos.y - step).max(floor), SHIP_LADDER_HANG)
-        } else if above {
+        } else if above && !slipped {
             return Some((pos, 0.0));
         } else {
             return None;
@@ -2488,6 +2488,13 @@ mod tests {
                         let (x, z) = d.world(ladder, side * (d.half_width + 2.0));
                         let (ix, iz) = d.world(ladder, 0.0);
                         let inward = (x - ix).atan2(z - iz);
+                        // Einmal springen lässt los, auch dicht unter der Deckkante.
+                        let (px, pz) = d.world(ladder, side * (d.half_width + SHIP_LADDER_HANG));
+                        let mut hang = (v3(px, d.y - 0.05, pz), 0.0);
+                        for n in 0..90 {
+                            hang = l.step_foot(hang.0, hang.1, inward, 0, 1.0 / 30.0, 1.0, n == 0);
+                        }
+                        assert!(hang.0.y == SWIM_FEET, "{}: Leiter {ladder} hält trotz Sprung: {:?}", m.id, hang.0);
                         let (mut pos, mut vy) = (v3(x, SWIM_FEET, z), 0.0);
                         let mut go = |pos: &mut V3, yaw: f32, buttons: u8, ticks: usize, end: &dyn Fn(V3) -> bool| {
                             for _ in 0..ticks {
