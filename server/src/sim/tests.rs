@@ -2992,14 +2992,14 @@ fn stadt_streets_end_at_tank_barriers() {
         (x, z)
     };
     let pi = std::f32::consts::PI;
-    for (a, b) in [(-97, -91), (-57, -51), (-35, -25), (25, 35), (51, 61), (91, 97)] {
+    for (a, b) in [(-127, -121), (-87, -81), (-61, -51), (-35, -25), (25, 35), (51, 61), (81, 87), (121, 127)] {
         for k in a * 4..=b * 4 {
             let x = k as f32 / 4.0;
             assert!(run(x, l.zmin + 5.0, 0.0).1 > l.zmin + 1.85, "Nordrand bei x={x}");
             assert!(run(x, l.zmax - 5.0, pi).1 < l.zmax - 1.85, "Südrand bei x={x}");
         }
     }
-    for (a, b) in [(-30, -24), (-3, 8), (44, 55), (76, 86)] {
+    for (a, b) in [(-60, -54), (-33, -24), (-3, 8), (44, 55), (76, 86), (106, 116)] {
         for k in a * 4..=b * 4 {
             let z = k as f32 / 4.0;
             assert!(run(l.xmin + 5.0, z, pi / 2.0).0 > l.xmin + 1.85, "Westrand bei z={z}");
@@ -4671,10 +4671,17 @@ fn explosions_open_house_walls_until_the_next_round() {
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         assert!(w.level.walls.len() > 8, "{map}: {} Wandstücke", w.level.walls.len());
         let half = w.level.walls.len() / 2;
-        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame).min_by_key(|n| n.abs_diff(half)).unwrap();
+        let facing = |b: &crate::level::Block| {
+            (b.min.add(b.max).scale(0.5), if b.max.x - b.min.x >= b.max.z - b.min.z { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) })
+        };
+        // Keine Hausecke: Dort steht hinter dem Loch noch die Querwand.
+        let free = |n: &usize| {
+            let (c, out) = facing(&w.level.walls[*n].standing);
+            w.level.raycast(c.add(out.scale(0.4)), out, 0.5) > 0.4
+        };
+        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame && free(n)).min_by_key(|n| n.abs_diff(half)).unwrap();
         let b = w.level.walls[n].standing;
-        let c = b.min.add(b.max).scale(0.5);
-        let out = if b.max.x - b.min.x >= b.max.z - b.min.z { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
+        let (c, out) = facing(&b);
         let through = |w: &World| w.level.raycast(c.add(out.scale(0.4)), out.scale(-1.0), 0.8);
         assert!(through(&w) < 0.2, "{map}: Wand steht");
         w.explode(c.add(out.scale(0.6)), 6.0, 0.0, TEAM_PLAYERS, p.id, None);
