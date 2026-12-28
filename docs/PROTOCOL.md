@@ -127,6 +127,7 @@ vollen Gefecht sind also rund 2 MB.
 Die ZIP-Datei enthält `beschreibung.txt`, `info.json` und `aufzeichnung.bin` (je Eintrag Zeit in ms u32, Art u8 mit 1 Paket und
 2 Schritt, Länge u16, Daten). Der Client schickt sie in Stücken, höchstens 48 unbestätigt; der Server nimmt nur das nächste fehlende, der
 Client wiederholt nach 250 ms ab dort. Der Server speichert sie im Ordner aus `--bug-reports`, höchstens 8 MB je Bericht und 100 Dateien.
+Neuere Clients schreiben in `info.json` den gewählten Typ als `kind: "bug"` oder `kind: "feature"`.
 Nach 30 Tagen löscht er sie; er prüft das beim Start und dann stündlich, maßgeblich ist die Zeit im Dateinamen.
 Lehnt er ab oder schweigt er 5 s lang (ältere Server kennen das Paket nicht), bleibt die Datei beim Spieler unter `user://bugreports`.
 

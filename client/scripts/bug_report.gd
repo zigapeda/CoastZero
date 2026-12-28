@@ -16,6 +16,7 @@ const RESEND := 0.25
 const GIVE_UP := 5.0
 
 var game: Game
+var _kind := OptionButton.new()
 var _text := TextEdit.new()
 var _send := Button.new()
 var _recording := PackedByteArray()
@@ -42,16 +43,19 @@ func _init(for_game: Game) -> void:
 	column.custom_minimum_size.x = 560
 	add_child(column)
 	var title := Label.new()
-	title.text = "Fehler melden"
+	title.text = "Feedback zum Spiel"
 	title.add_theme_font_size_override("font_size", 22)
 	column.add_child(title)
-	_text.placeholder_text = "Was ist passiert? Zum Beispiel: Der Gegner auf dem Turm war zu sehen, meine Schüsse trafen ihn aber nicht."
+	_kind.add_item("Fehler melden")
+	_kind.add_item("Feature vorschlagen")
+	_kind.item_selected.connect(func(_index: int) -> void: _refresh())
+	column.add_child(_kind)
 	_text.custom_minimum_size.y = 110
 	_text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_text.text_changed.connect(_refresh)
 	column.add_child(_text)
 	var note := Label.new()
-	note.text = "Mitgeschickt wird die Aufzeichnung dieses Lebens (1 bis 5 Minuten) ohne Spielernamen und ohne Bild. Schreib bitte keine persönlichen Angaben in den Text. Der Bericht geht an den Server, auf dem du spielst. Das Spiel läuft weiter."
+	note.text = "Mitgeschickt wird die Aufzeichnung dieses Lebens (1 bis 5 Minuten) ohne Spielernamen und ohne Bild. Schreib bitte keine persönlichen Angaben in den Text. Der Bericht geht an den Server, auf dem du spielst. Der Betreiber kann ihn mit einem KI-Assistenten auswerten. Das Spiel läuft weiter."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 14)
 	column.add_child(note)
@@ -69,6 +73,7 @@ func _init(for_game: Game) -> void:
 ## Hält fest, was bis zu diesem Moment geschah; Tippen verlängert die Aufzeichnung nicht.
 func open() -> void:
 	_recording = game.net.recorder.cut()
+	_kind.select(0)
 	_info = {
 		"format": 1, "protocol": Net.VERSION, "version": ProjectSettings.get_setting("application/config/version"),
 		"time": Time.get_datetime_string_from_system(), "player": game.my_id,
@@ -82,6 +87,7 @@ func open() -> void:
 
 
 func _refresh() -> void:
+	_text.placeholder_text = "Was würdest du gerne im Spiel ändern oder ergänzen?" if _kind.selected == 1 else "Was ist passiert? Was hättest du erwartet?"
 	if _text.text.length() > MAX_TEXT:
 		_text.text = _text.text.left(MAX_TEXT)
 		_text.set_caret_line(_text.get_line_count() - 1)
@@ -116,6 +122,7 @@ func _submit() -> void:
 		return
 	DirAccess.make_dir_recursive_absolute(FOLDER)
 	_path = FOLDER.path_join("%s-%d.zip" % [Time.get_datetime_string_from_system().replace(":", "").replace("T", "-"), Time.get_ticks_msec()])
+	_info["kind"] = "feature" if _kind.selected == 1 else "bug"
 	# Packen dauert bei vollem Gefecht länger als ein Bild.
 	_task = WorkerThreadPool.add_task(_pack.bind(_path, without_names(_text.text.strip_edges(), game.roster), _info, _recording))
 	_close()
