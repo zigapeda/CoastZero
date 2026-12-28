@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 24
+const VERSION := 25
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -381,7 +381,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	s.next_map = (next >> 1) & 0x3F
 	s.next_night = (next & 0x80) != 0
 	s.next_reversed = (next & 1) != 0
-	s.tree_window = b.get_u8()
+	s.tree_window = b.get_u16()
 	s.tree_mask = b.get_u32()
 	s.tree_mask |= b.get_u32() << 32
 

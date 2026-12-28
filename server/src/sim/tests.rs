@@ -711,9 +711,9 @@ fn coast_attackers_start_on_both_ships_and_can_choose_one() {
 fn the_warship_has_its_own_boat_to_the_beach() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    p.place(&mut w, 37.0, 160.0);
+    p.place(&mut w, 37.0, 220.0);
     // Zu Fuß an die Deckkante, dann ins Boot daneben einsteigen und nach Norden fahren.
-    for (x, z) in [(37.0, 174.0), (35.6, 174.0)] {
+    for (x, z) in [(37.0, 234.0), (35.6, 234.0)] {
         for _ in 0..30 * 5 {
             let at = p.me(&w).pos;
             if (at.x - x).hypot(at.z - z) < 0.4 {
@@ -731,7 +731,7 @@ fn the_warship_has_its_own_boat_to_the_beach() {
     assert_eq!((w.vehicles[k].kind, w.vehicles[k].home.x, seat), (vehicles::KIND_BOAT, 32.6, 0));
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 30 * 25);
-    assert!(w.vehicles[k].pos.z < 85.0, "{:?}", w.vehicles[k].pos);
+    assert!(w.vehicles[k].pos.z < 145.0, "{:?}", w.vehicles[k].pos);
 }
 
 #[test]
@@ -785,8 +785,8 @@ fn bots_do_not_see_through_walls() {
     // Geduckt, denn stehend ragt der Kopf am Hang über die Mauer.
     p.cmd.stance = STANCE_CROUCH;
     p.run(&mut w, 1);
-    p.place(&mut w, -21.0, 31.0);
-    let bot = add_bot_at(&mut w, -21.0, 19.0);
+    p.place(&mut w, -84.0, 32.0);
+    let bot = add_bot_at(&mut w, -84.0, 20.0);
     p.run(&mut w, 90);
     assert_eq!(w.soldiers[bot].bot.as_ref().unwrap().foe, None);
     assert_eq!(p.me(&w).hp, 100.0);
@@ -897,7 +897,7 @@ fn boats_collide_with_ships_and_each_other() {
         assert!(!w.boats(Some(k)).iter().any(|b| b.overlaps(&boat)), "im anderen Boot: {:?} {}", v.pos, v.yaw);
     };
     for steer in [0, BTN_LEFT, BTN_RIGHT] {
-        for (x, z, yaw) in [(-56.0, 170.0, -1.57), (-32.0, 116.0, 3.14), (-8.0, 151.0, 1.57), (-15.6, 163.0, 0.0), (26.0, 174.0, -1.0), (-48.4, 175.0, 0.0)] {
+        for (x, z, yaw) in [(-56.0, 230.0, -1.57), (-32.0, 176.0, 3.14), (-8.0, 211.0, 1.57), (-15.6, 223.0, 0.0), (26.0, 234.0, -1.0), (-48.4, 235.0, 0.0)] {
             (w.vehicles[k].pos, w.vehicles[k].yaw, w.vehicles[k].speed) = (v3(x, 0.0, z), yaw, 0.0);
             p.cmd.buttons = BTN_FWD | steer;
             for _ in 0..120 {
@@ -921,7 +921,7 @@ fn nobody_swims_through_a_parked_boat_or_ends_up_inside_one() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let i = p.i(&w);
-    w.soldiers[i].pos = v3(-9.0, SWIM_FEET, 151.0);
+    w.soldiers[i].pos = v3(-9.0, SWIM_FEET, 211.0);
     p.cmd.yaw = std::f32::consts::FRAC_PI_2;
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 30 * 8);
@@ -943,7 +943,7 @@ fn leaving_a_boat_far_out_at_sea_means_swimming() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_BOAT);
-    w.vehicles[k].pos = v3(0.0, 0.0, 130.0);
+    w.vehicles[k].pos = v3(0.0, 0.0, 190.0);
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
     assert!(p.me(&w).vehicle.is_none() && p.me(&w).swimming(&w.level), "{:?}", p.me(&w).pos);
@@ -1140,7 +1140,7 @@ fn coast_replaces_a_launched_boat_without_moving_the_occupied_boat() {
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 30 * 21);
     assert_eq!(p.me(&w).vehicle, Some((k, 0)));
-    assert!(w.vehicles[k].pos.z < 90.0);
+    assert!(w.vehicles[k].pos.z < 150.0);
     assert!(w.vehicles[spare].alive && w.vehicles[spare].pos.z == home.z);
     w.restart_round();
     assert!(!w.vehicles[spare].alive && w.vehicles[k].pos.z == home.z);
@@ -2091,7 +2091,7 @@ fn an_abandoned_plane_falls_all_the_way_even_from_the_ceiling() {
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
     let high = vehicles::CEILING - 1.0;
-    (w.vehicles[k].pos, w.vehicles[k].pitch, w.vehicles[k].speed) = (v3(0.0, high, 150.0), 0.5, 34.0);
+    (w.vehicles[k].pos, w.vehicles[k].pitch, w.vehicles[k].speed) = (v3(0.0, high, 210.0), 0.5, 34.0);
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
     let mut low = high;
@@ -2100,7 +2100,7 @@ fn an_abandoned_plane_falls_all_the_way_even_from_the_ceiling() {
         if !w.vehicles[k].alive {
             break;
         }
-        assert!(w.vehicles[k].pos.sub(v3(0.0, low, 150.0)).len() < 400.0);
+        assert!(w.vehicles[k].pos.sub(v3(0.0, low, 210.0)).len() < 400.0);
         low = w.vehicles[k].pos.y;
     }
     assert!(!w.vehicles[k].alive && low < 8.0, "aufgeschlagen, nicht zurückgesetzt: {low}");
@@ -3005,14 +3005,14 @@ fn stadt_streets_end_at_tank_barriers() {
         (x, z)
     };
     let pi = std::f32::consts::PI;
-    for (a, b) in [(-97, -91), (-57, -51), (-35, -25), (25, 35), (51, 61), (91, 97)] {
+    for (a, b) in [(-127, -121), (-87, -81), (-61, -51), (-35, -25), (25, 35), (51, 61), (81, 87), (121, 127)] {
         for k in a * 4..=b * 4 {
             let x = k as f32 / 4.0;
             assert!(run(x, l.zmin + 5.0, 0.0).1 > l.zmin + 1.85, "Nordrand bei x={x}");
             assert!(run(x, l.zmax - 5.0, pi).1 < l.zmax - 1.85, "Südrand bei x={x}");
         }
     }
-    for (a, b) in [(-30, -24), (-3, 8), (44, 55), (76, 86)] {
+    for (a, b) in [(-60, -54), (-33, -24), (-3, 8), (44, 55), (76, 86), (106, 116)] {
         for k in a * 4..=b * 4 {
             let z = k as f32 / 4.0;
             assert!(run(l.xmin + 5.0, z, pi / 2.0).0 > l.xmin + 1.85, "Westrand bei z={z}");
@@ -3443,6 +3443,9 @@ fn bots_leave_a_destroyed_vehicle_alone_but_search_for_a_hidden_one() {
         let k = board(&mut w, &mut p, vehicles::KIND_TANK);
         let at = w.vehicles[k].pos;
         let bot = bot_of(&mut w, Class::Rifle, at.x, at.z - 24.0);
+        // Sein Posten liegt hier; vom weit entfernten Strandkopf aus ließe ihn LEASH nicht so weit suchen.
+        let guard = w.soldiers[bot].bot.as_ref().unwrap().spot.0;
+        (w.level.guards[guard].x, w.level.guards[guard].z) = (at.x, at.z - 24.0);
         p.run(&mut w, 30);
         assert!(w.soldiers[bot].bot.as_ref().unwrap().mode == super::bots::Mode::Combat, "sieht den Panzer nicht");
         if wrecked {
@@ -4692,7 +4695,7 @@ fn aircraft_wrecks_fall_and_boat_wrecks_sink() {
             w.step();
         }
         let at = w.vehicles[k].pos;
-        assert!(at.y <= w.level.floor_at(at.x, at.z, at.y).max(0.0) + 1.0 && at.y < 12.0, "{kind} liegt: {at:?}");
+        assert!(at.y <= w.level.floor_at(at.x, at.z, at.y).max(0.0) + 1.0 && at.y < start.y - 12.0, "{kind} liegt: {at:?}");
         assert_eq!(kind == vehicles::KIND_PLANE, (start.z - at.z).abs() > 10.0, "nur das Flugzeug segelt weiter");
     }
     let k = find(&w, vehicles::KIND_BOAT);
@@ -4888,10 +4891,17 @@ fn explosions_open_house_walls_until_the_next_round() {
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         assert!(w.level.walls.len() > 8, "{map}: {} Wandstücke", w.level.walls.len());
         let half = w.level.walls.len() / 2;
-        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame).min_by_key(|n| n.abs_diff(half)).unwrap();
+        let facing = |b: &crate::level::Block| {
+            (b.min.add(b.max).scale(0.5), if b.max.x - b.min.x >= b.max.z - b.min.z { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) })
+        };
+        // Keine Hausecke: Dort steht hinter dem Loch noch die Querwand.
+        let free = |n: &usize| {
+            let (c, out) = facing(&w.level.walls[*n].standing);
+            w.level.raycast(c.add(out.scale(0.4)), out, 0.5) > 0.4
+        };
+        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame && free(n)).min_by_key(|n| n.abs_diff(half)).unwrap();
         let b = w.level.walls[n].standing;
-        let c = b.min.add(b.max).scale(0.5);
-        let out = if b.max.x - b.min.x >= b.max.z - b.min.z { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) };
+        let (c, out) = facing(&b);
         let through = |w: &World| w.level.raycast(c.add(out.scale(0.4)), out.scale(-1.0), 0.8);
         assert!(through(&w) < 0.2, "{map}: Wand steht");
         w.explode(c.add(out.scale(0.6)), 6.0, 0.0, TEAM_PLAYERS, p.id, None);
@@ -5284,6 +5294,28 @@ fn island_bunkers_fall_but_the_headquarters_stands() {
             }
         }
         assert_eq!(w.level.fallen().filter(|f| *f).count(), before, "{x} {z}");
+    }
+}
+
+#[test]
+fn players_man_the_machine_guns_in_the_coast_bunkers() {
+    let mut w = world(Config { rotation: on("coast", false), ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    for side in [-18.0, 18.0] {
+        let gun = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_MG && (v.pos.x - side).abs() < 1.0 && v.pos.z > 0.0).expect("MG im Bunker");
+        assert!(dir_from(w.vehicles[gun].turret_yaw, 0.0).z > 0.99, "{side}: Mündung zeigt nicht zum Strand");
+        let at = w.vehicles[gun].pos;
+        p.place(&mut w, at.x, at.z - 1.2);
+        w.toggle_vehicle(p.i(&w));
+        assert_eq!(p.me(&w).vehicle, Some((gun, 0)), "{side}: kein Zugriff");
+        // Freies Schussfeld über Sandsäcke und Brüstung hinweg bis weit auf den Strand
+        let muzzle = at.add(v3(0.0, 1.25, 0.0));
+        for (dx, dz) in [(0.0, 40.0), (-18.0, 40.0), (18.0, 40.0), (0.0, 90.0)] {
+            let target = v3(at.x + dx, w.level.height(at.x + dx, at.z + dz) + 1.2, at.z + dz);
+            assert!(w.level.line_of_sight(muzzle, target), "{side}: verdeckt nach {dx} {dz}");
+        }
+        w.toggle_vehicle(p.i(&w));
+        assert_eq!(p.me(&w).vehicle, None);
     }
 }
 

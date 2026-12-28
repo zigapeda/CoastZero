@@ -58,6 +58,12 @@ func show_level(level: LevelData, view: LevelView) -> void:
 	_capture()
 
 
+## Hält das Zeichnen der Karte an und holt es beim Loslassen nach.
+func hold(on: bool) -> void:
+	set_process(not on)
+	render_target_update_mode = SubViewport.UPDATE_DISABLED if on else SubViewport.UPDATE_ONCE
+
+
 ## Wände oder Bäume haben sich geändert.
 func changed() -> void:
 	# Eine laufende Frist nicht verlängern, sonst bliebe das Bild unter Dauerbeschuss alt.

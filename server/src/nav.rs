@@ -271,7 +271,7 @@ impl Nav {
                 let (x, z) = self.center(c);
                 (x - o.x).hypot(z - o.z)
             };
-            let nearest = (0..cells).filter(|c| !blocked[*c] && (self.floors.is_none() || reach[*c])).min_by(|a, b| distance(*a).total_cmp(&distance(*b)));
+            let nearest = (0..cells).filter(|c| !blocked[*c] && reach[*c]).min_by(|a, b| distance(*a).total_cmp(&distance(*b)));
             let field = nearest.map_or_else(|| vec![UNREACHED; cells], |goal| self.field(&blocked, goal));
             self.driving.push(field);
         }
@@ -643,6 +643,11 @@ impl Nav {
         let field = self.driving.get(objective)?;
         let here = self.cell(x, z);
         self.reachable_or_adjacent(field, here).then(|| self.follow(field, here))
+    }
+
+    /// Steht der Panzer schon am Ende seines Fahrwegs? Näher kommt er an ein verbautes Ziel nicht heran.
+    pub fn drive_done(&self, objective: usize, x: f32, z: f32) -> bool {
+        self.driving.get(objective).is_some_and(|field| field[self.cell(x, z)] <= 14)
     }
 
     fn reachable_or_adjacent(&self, f: &[u32], here: usize) -> bool {
