@@ -4246,7 +4246,7 @@ fn the_target_map_lobs_shells_onto_spots_the_captain_cannot_see() {
     captain.run(&mut w, 1);
     captain.cmd.buttons = BTN_UP;
     let (mut hidden, mut hit, mut widest) = (0, 0, 0.0f32);
-    for far in [140.0f32, 180.0, 220.0, 260.0, 300.0] {
+    for far in [240.0f32, 280.0, 320.0, 360.0, 400.0] {
         for turn in [-0.5f32, -0.25, 0.0, 0.25] {
             let v = &w.vehicles[k];
             let eye = v.pos.add(v3(0.0, vehicles::CRUISER_EYE, 0.0));
