@@ -40,7 +40,7 @@ Jede Map lässt sich von beiden Seiten spielen. Auf den Karten ist die erste Sta
 
 **Angriff und Verteidigung** (Küste, Insel, Letztes Signal, Hafen, Staudamm): Von der ersten Startseite aus greift ihr an, von der zweiten verteidigt ihr. Den Verteidigern gehören anfangs alle Ziele. Sie sind in Abschnitte geteilt: In einem Abschnitt ist die Reihenfolge frei, der nächste öffnet sich, wenn alle seine Ziele gefallen sind. Im laufenden Abschnitt lässt sich ein Ziel zurückerobern, ein gefallener Abschnitt ist endgültig.
 
-- **Angreifer** gewinnen, wenn alle Abschnitte gefallen sind. Sie verlieren, wenn die Zeit um ist oder wenn der Nachschub aufgebraucht ist und keiner mehr steht. Jeder Abschnitt bringt neue Zeit und neuen Nachschub.
+- **Angreifer** gewinnen, wenn alle Abschnitte gefallen sind. Sie verlieren, wenn die Zeit um ist oder wenn der Nachschub aufgebraucht ist und keiner mehr steht. Jeder Abschnitt bringt neuen Nachschub, aber keine neue Zeit.
 - **Verteidiger** haben unbegrenzt Nachschub, egal ob Menschen oder Bots. Sie gewinnen, wenn die Zeit um ist oder der letzte Angreifer ohne Nachschub fällt.
 - Steht bei Zeitablauf noch ein Angreifer in einem offenen Ziel, gibt es Verlängerung, bis es genommen oder geräumt ist.
 
@@ -56,7 +56,9 @@ Ein Server hat drei Einstellungen dafür:
 
 Kommt jemand dazu, geht dafür ein Bot, spätestens wenn er das nächste Mal fällt. Mit 0 : 32 spielt Team 1 ohne Bots, also ihr gemeinsam gegen alle. Team 1 beginnt auf der gewählten Startseite, Team 2 gegenüber. Ist kein Mensch auf dem Server, ruht das Gefecht, und wer als Erster kommt, beginnt eine neue Runde.
 
-Der **Nachschub** der Angreifer richtet sich nach der Kopfzahl ihres Teams, gerechnet wird mindestens mit 6.
+Der **Nachschub** der Angreifer richtet sich nach der Hälfte aller Kämpfer beider Teams, gerechnet wird mindestens mit 6. Bei 32 Kämpfern und 5 je Kopf sind das 80, egal ob 16 : 16 oder 4 : 28.
+
+Das **Zeitlimit** ist für alle Modi gleich und gilt für die ganze Runde.
 
 ### Küste
 
@@ -321,7 +323,7 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das passen
 Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.exe` aus. Ohne `--map` fragt der Server im Terminal nach der Kartenrotation. Mit **Strg+C** beendest du ihn.
 
 - **Karten.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. `night` spielt bei Nacht, bisher nur auf dem Flugplatz: `flugplatz:night`. Standard ist `front:both` bei Tag. Auf Karten mit Angriff und Verteidigung heißt `front` angreifen und `back` verteidigen.
-- **Nachschub und Zeit.** Beides gilt für den ganzen Server, nicht je Karte. `--supply` ist der Nachschub der Angreifer je Kopf ihres Teams (Standard 5). `--time-attack`, `--time-defend` und `--time-battle` setzen die Minuten für Angriff (10), Verteidigung (8) und Gefecht (15).
+- **Nachschub und Zeit.** Beides gilt für den ganzen Server, nicht je Karte. `--supply` ist der Nachschub der Angreifer je Kopf (Standard 5), gerechnet mit der Hälfte aller Kämpfer beider Teams, mindestens mit 6. `--time` ist das Zeitlimit je Runde in Minuten (Standard 15).
 - **Fehlerberichte.** Was Spieler mit F12 melden, landet als ZIP im Ordner `bugreports` im Startverzeichnis des Servers, höchstens 100 Dateien. Nach 30 Tagen löscht der laufende Server sie. `--bug-reports` wählt einen anderen Ordner. Wer selbst hostet, findet sie im Datenordner des Spiels unter `bugreports`. Im Projekt zeigt `tools/bugreport.sh DATEI.zip` zu jedem Schuss, was ihn aufhielt, und `tools/bugreport.sh --play DATEI.zip` spielt die Szene ab.
 - **Datenschutz.** Der Server verarbeitet IP-Adressen und Spielernamen im Arbeitsspeicher und gibt sie nicht aus. Betreibst du ihn öffentlich, bist du dafür verantwortlich und brauchst in der Regel eine eigene Datenschutzerklärung. Mit `--privacy datenschutz.txt` zeigt der Client sie vor dem Beitritt. Die Datei ist reiner Text in UTF-8, höchstens 32 KiB. Änderungen gelten nach einem Neustart des Servers.
 - **Verbindung.** Gib eingehenden UDP-Verkehr für Port 47800 in der Server-Firewall frei. Die Gäste treten über die LAN-Liste oder die im Terminal ausgegebene Verbindungsadresse bei. Bei einem abweichenden `--port` geben sie den Port beim Direktbeitritt mit an oder stellen den LAN-Suchport darauf ein.

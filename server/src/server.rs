@@ -479,12 +479,12 @@ impl Server {
                 }
                 _ => None,
             },
-            ADMIN_RULES => match [(); 4].map(|_| r.u8()) {
-                [Some(supply), Some(attack), Some(defend), Some(battle)] if [attack, defend, battle].iter().all(|m| *m > 0) => {
+            ADMIN_RULES => match (r.u8(), r.u8()) {
+                (Some(supply), Some(minutes)) if minutes > 0 => {
                     let cfg = &mut self.world.cfg;
                     cfg.supply = supply as u32;
-                    cfg.time_s = [attack, defend, battle].map(|m| m as u32 * 60);
-                    Some(format!("stellt ab der nächsten Runde Nachschub {supply} je Kopf, Zeit {attack}/{defend}/{battle} min ein"))
+                    cfg.time_s = minutes as u32 * 60;
+                    Some(format!("stellt ab der nächsten Runde Nachschub {supply} je Kopf, Zeitlimit {minutes} min ein"))
                 }
                 _ => None,
             },
@@ -533,11 +533,10 @@ impl Server {
         // Einstellungen gehen nur Admins etwas an.
         let cfg = &self.world.cfg;
         let byte = |n: u32| n.min(255) as u8;
-        let [attack, defend, battle] = cfg.time_s.map(|s| byte(s.div_ceil(60)));
         let settings = if s.admin.is_some() {
-            [cfg.difficulty, self.banned.len().min(255) as u8, cfg.players as u8, cfg.bots as u8, cfg.team_one as u8, byte(cfg.supply), attack, defend, battle]
+            [cfg.difficulty, self.banned.len().min(255) as u8, cfg.players as u8, cfg.bots as u8, cfg.team_one as u8, byte(cfg.supply), byte(cfg.time_s.div_ceil(60))]
         } else {
-            [0; 9]
+            [0; 7]
         };
         for v in settings {
             w.u8(v);

@@ -57,10 +57,11 @@ Kein Account, keine Cloud, Beitritt per LAN-IP.
 - Angriff/Verteidigung: Ziele in Abschnitten, anfangs alle beim Verteidiger. Nur der laufende Abschnitt ist
   umkämpft, darin gilt jede Reihenfolge und Rückeroberung; gefallene Abschnitte sind endgültig.
   Der Angreifer verliert bei Zeitablauf oder ohne Nachschub und ohne Lebende. Verlängerung, solange ein
-  Angreifer in einem offenen Ziel steht. Ein Abschnitt bringt 40 % der Startzeit und etwas Nachschub.
+  Angreifer in einem offenen Ziel steht. Ein Abschnitt bringt etwas Nachschub, aber keine Zeit.
 - Gefecht: alle Ziele neutral und offen. Alle Ziele = Sieg, sonst zählt bei Zeitablauf die Mehrheit, dann die
   längere Führung, sonst Unentschieden.
-- Begrenzten Nachschub hat nur der Angreifer. Nachschub und Zeiten gelten für den ganzen Server, nicht je Map.
+- Begrenzten Nachschub hat nur der Angreifer, bemessen an der Hälfte aller Kämpfer beider Teams, damit das Verhältnis
+  nicht zählt. Es gibt ein Zeitlimit für alle Modi. Beides gilt für den ganzen Server, nicht je Map.
 - Einstieg an der Basis oder an jedem eigenen, nicht umkämpften Ziel. Neustart per Taste nach Rundenende.
 
 ## Klassen

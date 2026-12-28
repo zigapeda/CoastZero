@@ -138,15 +138,24 @@ fn changing_teams_costs_the_new_team_like_changing_class() {
 }
 
 #[test]
-fn small_teams_get_supply_for_six() {
-    for (one, supply) in [(1, 30), (6, 30), (16, 80)] {
-        let mut w = world(sided("coast", false, one, 16));
-        w.add_human("A", Class::Rifle).unwrap();
-        assert_eq!((w.round.supply_of(TEAM_PLAYERS), w.round.supply_of(TEAM_BOTS)), (Some(supply), None));
+fn supply_counts_half_of_all_fighters_whatever_the_ratio() {
+    for (one, two, supply) in [(1, 1, 30), (6, 6, 30), (16, 16, 80), (0, 32, 80), (4, 28, 80), (28, 4, 80), (8, 9, 42)] {
+        for (back, attacker) in [(false, TEAM_PLAYERS), (true, TEAM_BOTS)] {
+            let mut w = world(sided("coast", back, one, two));
+            for _ in 0..4.min(one + two - 1) {
+                w.add_human("A", Class::Rifle).unwrap();
+            }
+            w.step();
+            assert_eq!((w.round.supply_of(attacker), w.round.supply_of(1 - attacker)), (Some(supply), None), "{one}:{two} {back}");
+            // Auch ein Teamwechsel ändert nichts am Vorrat.
+            w.soldiers.iter_mut().find(|s| s.human.is_some()).unwrap().team = TEAM_BOTS;
+            w.step();
+            assert_eq!(w.round.supply_of(attacker), Some(supply), "{one}:{two} {back} nach Wechsel");
+        }
     }
     // Ohne Bots zählen die Menschen, und wer geht, nimmt nichts mit.
     let mut w = world(quiet());
-    let ids: Vec<u8> = (0..8).map(|_| w.add_human("A", Class::Rifle).unwrap()).collect();
+    let ids: Vec<u8> = (0..16).map(|_| w.add_human("A", Class::Rifle).unwrap()).collect();
     w.remove_human(ids[0]);
     w.step();
     assert_eq!(w.round.supply_of(TEAM_PLAYERS), Some(40));

@@ -63,7 +63,7 @@ const ADMIN_RESTART := 7
 const ADMIN_DIFFICULTY := 8
 ## Plätze, Bots an oder aus, davon Plätze von Team 1
 const ADMIN_CREW := 9
-## Nachschub je Kopf, Minuten für Angriff, Verteidigung und Gefecht; gilt ab der nächsten Runde.
+## Nachschub je Kopf, Zeitlimit in Minuten; gilt ab der nächsten Runde.
 const ADMIN_RULES := 10
 ## Nachschub ohne Grenze im Snapshot
 const UNLIMITED := 0xFFFF
@@ -306,11 +306,11 @@ static func parse(data: PackedByteArray) -> Dictionary:
 				return {}
 			return {"kind": kind, "id": b.get_u32(), "chunks": b.get_u32(), "state": b.get_u8()}
 		ADMIN_STATE:
-			if _left(b) < 15:
+			if _left(b) < 13:
 				return {}
 			return {"kind": kind, "ack": b.get_u32(), "result": b.get_u8(), "admin": b.get_u8() != 0, "difficulty": b.get_u8(), "bans": b.get_u8(),
 				"players": b.get_u8(), "bots": b.get_u8() != 0, "team_one": b.get_u8(),
-				"rules": [b.get_u8(), b.get_u8(), b.get_u8(), b.get_u8()]}
+				"rules": [b.get_u8(), b.get_u8()]}
 		SERVER_INFO:
 			if data.size() < 15 or data.size() > DISCOVER_BYTES:
 				return {}

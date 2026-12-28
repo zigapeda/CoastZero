@@ -42,11 +42,9 @@ const HELP: &str = "Coast Zero – LAN-Server
   --difficulty N     0 = Dummys (stehen, kein Schaden), 1 = Übung (volle KI, kein Schaden),
                      2 = einfach, 3 = normal, 4 = schwer, 5 = extrem
                      (Standard 3)
-  --supply N         Nachschub der Angreifer je Kopf ihres Teams, mindestens für 6;
-                     mehr mit jedem eroberten Abschnitt (Standard 5)
-  --time-attack M    Minuten, wenn Team 1 angreift, 1..240; +40 % je Abschnitt (Standard 10)
-  --time-defend M    Minuten, wenn Team 1 verteidigt, 1..240; +40 % je Abschnitt (Standard 8)
-  --time-battle M    Minuten je Gefecht, 1..240 (Standard 15)
+  --supply N         Nachschub der Angreifer: N mal die Hälfte aller Kämpfer beider Teams,
+                     mindestens für 6; mehr mit jedem eroberten Abschnitt (Standard 5)
+  --time M           Zeitlimit je Runde in Minuten, 1..240 (Standard 15)
   --capture-secs S   Einnahmedauer für eine Person (Standard 24)
   --bug-reports ORDNER  hierhin kommen Fehlerberichte der Spieler (F12 im Spiel) als ZIP,
                      höchstens 100, je 30 Tage lang (Standard bugreports, leerer Wert = keine)
@@ -192,10 +190,7 @@ fn main() {
             "--admin-password" => admin_password = value,
             "--difficulty" => cfg.difficulty = num::<u8>(&a, &value).min(MAX_DIFFICULTY),
             "--supply" => cfg.supply = num::<u32>(&a, &value).min(1000),
-            "--time-attack" | "--time-defend" | "--time-battle" => {
-                let mode = ["--time-attack", "--time-defend", "--time-battle"].iter().position(|f| *f == a).unwrap();
-                cfg.time_s[mode] = num::<u32>(&a, &value).clamp(1, 240) * 60;
-            }
+            "--time" => cfg.time_s = num::<u32>(&a, &value).clamp(1, 240) * 60,
             "--capture-secs" => cfg.capture_secs = num::<f32>(&a, &value).max(0.5),
             "--bug-reports" => reports = value,
             // Lieber nicht starten als ohne die gewünschte Erklärung.
@@ -238,7 +233,7 @@ fn main() {
     };
     let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}{}", l.id(), l.side(), if l.night { " bei Nacht" } else { "" })).collect();
     let yes = |text: &str| if text.is_empty() { "nein" } else { "ja" };
-    let summary = format!("Maps {} · {} · Schwierigkeit {} · Nachschub {} je Kopf · Zeit {} min · Passwort {} · Verwaltung im Client {} · Datenschutzerklärung {}", rounds.join(" → "), cfg.crew_text(), cfg.difficulty, cfg.supply, cfg.time_s.map(|s| (s / 60).to_string()).join("/"), yes(&password), yes(&admin_password), yes(&privacy));
+    let summary = format!("Maps {} · {} · Schwierigkeit {} · Nachschub {} je Kopf · Zeit {} min · Passwort {} · Verwaltung im Client {} · Datenschutzerklärung {}", rounds.join(" → "), cfg.crew_text(), cfg.difficulty, cfg.supply, cfg.time_s / 60, yes(&password), yes(&admin_password), yes(&privacy));
     let mut server = match Server::bind(&addr, cfg, netsim) {
         Ok(s) => s,
         Err(e) => {

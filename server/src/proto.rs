@@ -63,7 +63,7 @@ pub const ADMIN_RESTART: u8 = 7;
 pub const ADMIN_DIFFICULTY: u8 = 8;
 /// Plätze, Bots an oder aus, davon Plätze von Team 1 (je u8)
 pub const ADMIN_CREW: u8 = 9;
-/// Nachschub je Kopf, Minuten für Angriff, Verteidigung und Gefecht (je u8); gilt ab der nächsten Runde.
+/// Nachschub je Kopf, Zeitlimit in Minuten (je u8); gilt ab der nächsten Runde.
 pub const ADMIN_RULES: u8 = 10;
 
 pub const ADMIN_OK: u8 = 0;

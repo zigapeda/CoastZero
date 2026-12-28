@@ -14,8 +14,8 @@ pub enum Phase {
 
 const AUTO_RESTART: f32 = 30.0;
 const RESTART_LOCK: f32 = 3.0;
-/// Kleine Teams bekommen Nachschub, als wären sie so viele: Allein wären es sonst nur eine Handvoll Einstiege.
-pub const MIN_HEADS: u32 = 6;
+/// Kleine Runden bekommen Nachschub, als kämpften so viele: Allein wären es sonst nur eine Handvoll Einstiege.
+pub const MIN_FIGHTERS: u32 = 12;
 /// So lange nach einer Einnahme schicken die Bots noch keinen Trupp zurück.
 const COUNTERATTACK_DELAY: f32 = 8.0;
 /// Mehr als so viele Köpfe Überzahl nehmen ein Ziel nicht schneller ein.
@@ -51,13 +51,14 @@ pub struct Round {
     pub swept: f32,
     /// Größte Kopfzahl beider Seiten in dieser Runde, Menschen und Bots.
     pub heads: [u32; 2],
+    /// Größte Kopfzahl beider Seiten zusammen.
+    pub fighters: u32,
     /// Nachschub je Kopf und der durch Abschnitte verdiente der Angreifer.
     pub per_head: u32,
     pub bonus: u32,
     /// Verbrauchter Nachschub je Seite.
     pub used: [u32; 2],
     pub time_left: f32,
-    time_bonus: f32,
     /// Die Zeit ist um, aber Angreifer stehen noch in einem offenen Ziel.
     pub overtime: bool,
     /// Gefecht: Sekunden, in denen Blau oder Rot mehr Ziele hielt.
@@ -77,7 +78,6 @@ impl Round {
         for k in 0..stages {
             (owner[k], progress[k], sections[k]) = (start, bar, level.section_of(k));
         }
-        let time = cfg.time_s[level.mode as usize] as f32;
         Round {
             id,
             phase: Phase::Play,
@@ -91,11 +91,11 @@ impl Round {
             grace: [0.0; MAX_OBJECTIVES],
             swept: 0.0,
             heads: [0; 2],
+            fighters: 0,
             per_head: cfg.supply,
             bonus: 0,
             used: [0; 2],
-            time_left: time,
-            time_bonus: time * 0.4,
+            time_left: cfg.time_s as f32,
             overtime: false,
             lead: [0.0; 2],
             ended_t: 0.0,
@@ -106,14 +106,15 @@ impl Round {
         self.phase == Phase::Play
     }
 
-    /// Nachschub, mit dem ein Team in die Runde geht.
-    fn issue(&self, team: u8) -> u32 {
-        self.per_head * self.heads[team as usize].max(MIN_HEADS)
+    /// Nachschub, mit dem die Angreifer in die Runde gehen: für die Hälfte aller Kämpfer, egal wie sie verteilt sind.
+    /// So hat eine Unterzahl genug, und eine Übermacht lässt sich noch aufreiben.
+    fn issue(&self) -> u32 {
+        self.per_head * self.fighters.max(MIN_FIGHTERS) / 2
     }
 
     /// Restlicher Nachschub; None = unbegrenzt, das gilt für alle außer den Angreifern.
     pub fn supply_of(&self, team: u8) -> Option<u32> {
-        (self.mode_of(team) == Mode::Attack).then(|| (self.issue(team) + self.bonus).saturating_sub(self.used[team as usize]))
+        (self.mode_of(team) == Mode::Attack).then(|| (self.issue() + self.bonus).saturating_sub(self.used[team as usize]))
     }
 
     pub fn tickets_left(&self, team: u8) -> u32 {
@@ -204,11 +205,11 @@ impl World {
 
     /// Der Nachschub richtet sich nach der größten Kopfzahl der Runde: Wer geht, nimmt ihn nicht mit.
     pub fn count_heads(&mut self) {
-        for team in [TEAM_PLAYERS, TEAM_BOTS] {
-            let n = (self.humans_in(team) + self.target_bots(team)) as u32;
-            let heads = &mut self.round.heads[team as usize];
-            *heads = (*heads).max(n);
+        let now = [TEAM_PLAYERS, TEAM_BOTS].map(|team| (self.humans_in(team) + self.target_bots(team)) as u32);
+        for (most, n) in self.round.heads.iter_mut().zip(now) {
+            *most = (*most).max(n);
         }
+        self.round.fighters = self.round.fighters.max(now[0] + now[1]);
     }
 
     pub fn request_restart(&mut self) {
@@ -379,10 +380,9 @@ impl World {
             self.finish(if attacker == TEAM_PLAYERS { Phase::Won } else { Phase::Lost });
             return true;
         }
-        // Lohn für den Abschnitt: mehr Zeit und Nachschub.
-        self.round.time_left += self.round.time_bonus;
+        // Lohn für den Abschnitt ist nur Nachschub, das Zeitlimit gilt für die ganze Runde.
         self.round.overtime = false;
-        self.round.bonus += self.round.issue(attacker) / 5;
+        self.round.bonus += self.round.issue() / 5;
         false
     }
 

@@ -88,7 +88,7 @@ func _run() -> void:
 	_menu = load("res://menu.tscn").instantiate()
 	root.add_child(_menu)
 	await _shot("menue")
-	await _menu._start_host("coast:once,flusstal:once", {"players": 8, "ratio": "0:8", "difficulty": 0, "supply": 44, "attack": 12}, "geheim")
+	await _menu._start_host("coast:once,flusstal:once", {"players": 8, "ratio": "0:8", "difficulty": 0, "supply": 44, "time": 12}, "geheim")
 	var game: Game = _menu._game
 	if not _check(game != null, "Host gestartet"):
 		quit(1)
@@ -156,9 +156,9 @@ func _run() -> void:
 	panel._crew._players.value = 10
 	_check(await _until(func() -> bool: return game.admin.difficulty == 2 and game.admin.players == 10 and game.admin.team_one == 0), "Bots eingestellt")
 	_check(game.latest.tickets == Net.UNLIMITED and game.latest.bot_tickets < Net.UNLIMITED, "als Verteidiger unbegrenzter Nachschub")
-	_check(panel._rules.values() == {"supply": 44, "attack": 12, "defend": 8, "battle": 15}, "Regeln vom Hoststart")
-	panel._rules._boxes.battle.value = 7
-	_check(await _until(func() -> bool: return game.admin.rules == [44, 12, 8, 7]), "Regeln geändert")
+	_check(panel._rules.values() == {"supply": 44, "time": 12}, "Regeln vom Hoststart")
+	panel._rules._boxes.time.value = 7
+	_check(await _until(func() -> bool: return game.admin.rules == [44, 7]), "Regeln geändert")
 	panel._crew._players.value = 64
 	panel._crew._ratio.value = 40
 	_check(await _until(func() -> bool: return game.admin.players == 64 and game.admin.team_one == 40 and game.latest.entities.size() == 64), "40 : 24 mit 64 Figuren")

@@ -80,24 +80,27 @@ fn time_decides_for_the_defender_unless_an_attacker_is_inside() {
     p.run(&mut w, 30 * 3);
     assert!(w.round.overtime && w.round.playing(), "Verlängerung, solange einer im Ziel steht");
     p.run(&mut w, 30 * 10);
-    assert!(!w.round.overtime && w.round.section == 1 && w.round.time_left > 60.0, "der Abschnitt bringt neue Zeit");
+    assert!(!w.round.overtime && w.round.section == 1, "erobert");
+    assert_eq!(w.round.phase, Phase::Lost, "der Abschnitt bringt keine neue Zeit");
+    // Wer geht oder vertrieben wird, beendet die Verlängerung.
+    let (mut w, mut p) = start("coast", false, quiet());
+    stand_on_objective(&mut w, &mut p, 0);
     w.round.time_left = 0.01;
-    stand_on_objective(&mut w, &mut p, 1);
     p.run(&mut w, 30);
-    assert!(w.round.overtime);
+    assert!(w.round.overtime && w.round.playing());
     p.place(&mut w, 0.0, 60.0);
     p.run(&mut w, 1);
     assert_eq!(w.round.phase, Phase::Lost, "vertrieben");
 }
 
 #[test]
-fn a_section_rewards_the_attacker_with_time_and_supply() {
-    let (mut w, mut p) = start("coast", false, Config { supply: 5, time_s: [600, 1, 1], ..quiet() });
+fn a_section_rewards_the_attacker_with_supply_but_no_time() {
+    let (mut w, mut p) = start("coast", false, Config { supply: 5, time_s: 600, ..quiet() });
     w.round.progress[0] = 1.01;
     p.run(&mut w, 1);
     assert_eq!(w.round.supply_of(TEAM_PLAYERS), Some(36));
-    assert!((w.round.time_left - 840.0).abs() < 1.0, "{}", w.round.time_left);
-    let (mut w, mut p) = start("coast", true, Config { players: 11, team_one: 0, bots: true, difficulty: DUMMY, supply: 5, ..quiet() });
+    assert!((w.round.time_left - 600.0).abs() < 1.0, "{}", w.round.time_left);
+    let (mut w, mut p) = start("coast", true, Config { players: 20, team_one: 0, bots: true, difficulty: DUMMY, supply: 5, ..quiet() });
     assert_eq!(w.round.supply_of(TEAM_BOTS), Some(50));
     fall(&mut w, 0);
     p.run(&mut w, 1);
@@ -204,7 +207,7 @@ fn unopposed_bots_take_everything_they_attack() {
         for (map, back) in runs {
             s.spawn(move || {
                 let id = MAPS[map].id;
-                let (mut w, mut p) = start(id, back, Config { players: 13, team_one: 0, bots: true, difficulty: PRACTICE, time_s: [3600; 3], ..base() });
+                let (mut w, mut p) = start(id, back, Config { players: 13, team_one: 0, bots: true, difficulty: PRACTICE, time_s: 3600, ..base() });
                 let base = w.level.spawns[0];
                 let mut log = vec![];
                 for t in 0..60 * 12 {

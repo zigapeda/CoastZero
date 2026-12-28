@@ -100,10 +100,10 @@ pub struct Config {
     pub team_one: usize,
     /// 0 = Bots richten keinen Schaden an, 1 = normal, 2 = schwer, 3 = extrem (siehe `tactics::skill`).
     pub difficulty: u8,
-    /// Nachschub der Angreifer je Kopf ihres Teams, siehe `round::MIN_HEADS`.
+    /// Nachschub der Angreifer je Kopf bei gleich großen Teams, siehe `Round::issue`.
     pub supply: u32,
-    /// Rundenzeit in Sekunden für Angriff, Verteidigung und Gefecht (Index: `Mode`).
-    pub time_s: [u32; 3],
+    /// Zeitlimit je Runde in Sekunden, für alle Modi gleich.
+    pub time_s: u32,
     /// Sekunden, die eine einzelne Person zum Einnehmen braucht.
     pub capture_secs: f32,
     pub seed: u64,
@@ -119,7 +119,7 @@ impl Default for Config {
             team_one: 16,
             difficulty: NORMAL,
             supply: 5,
-            time_s: [10 * 60, 8 * 60, 15 * 60],
+            time_s: 15 * 60,
             capture_secs: 24.0,
             seed: 1944,
             rotation: vec![Stop { map: 0, back: false, both: true, night: false }],
@@ -626,7 +626,7 @@ impl World {
         self.spawn_human(idx);
         if first {
             // Gleich ohne den Bot, dessen Platz er einnimmt.
-            self.round.heads = [0; 2];
+            (self.round.heads, self.round.fighters) = ([0; 2], 0);
             self.spawn_all_bots();
         }
         self.make_room(team);

@@ -87,7 +87,9 @@ run() {
 		stop_server; show "$OUT/verlust-a.log" ;;
 	hafen|oelfeld|polar|staudamm|dschungel|hafenback|oelfeldback|polarback|staudammback|dschungelback)
 		side=front; [ "${1%back}" = "$1" ] || side=back
-		start_server "$1" --map "${1%back}:$side:once" $(versus 12) --difficulty 0 --capture-secs 3 --time-defend 1
+		# Verteidigen heißt hier: warten, bis die Zeit um ist.
+		case "$1" in hafenback|staudammback) limit=1 ;; *) limit=15 ;; esac
+		start_server "$1" --map "${1%back}:$side:once" $(versus 12) --difficulty 0 --capture-secs 3 --time "$limit"
 		client "$1-a" "$1" rifle Anna || status=1
 		stop_server; show "$OUT/$1-a.log" ;;
 	schwimmen)
@@ -125,11 +127,11 @@ run() {
 		client stadtback-a stadtback rifle Anna || status=1
 		stop_server; show "$OUT/stadtback-a.log" ;;
 	siloback)
-		start_server siloback --map silo:back:once $(versus 12) --difficulty 0 --time-defend 1
+		start_server siloback --map silo:back:once $(versus 12) --difficulty 0 --time 1
 		client siloback-a siloback rifle Anna || status=1
 		stop_server; show "$OUT/siloback-a.log" ;;
 	wechsel)
-		start_server wechsel --map coast:back:once,flusstal:back:once $(versus 8) --difficulty 0 --capture-secs 3 --time-defend 1
+		start_server wechsel --map coast:back:once,flusstal:back:once $(versus 8) --difficulty 0 --capture-secs 3 --time 2
 		client wechsel-a wechsel rifle Anna || status=1
 		stop_server; show "$OUT/wechsel-a.log" ;;
 	heal)
@@ -184,7 +186,7 @@ run() {
 		stop_server; show "$OUT/zielkarte.log" ;;
 	highlights)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
-		start_server highlights --map flugplatz $(versus 8) --difficulty 0 --time-battle 1 --time-attack 1 --time-defend 1
+		start_server highlights --map flugplatz $(versus 8) --difficulty 0 --time 1
 		godot -- --connect="127.0.0.1:$PORT" --class=sniper --name=Mensch --input-test=highlights >"$OUT/highlights.log" 2>&1 || status=1
 		stop_server; show "$OUT/highlights.log" ;;
 	verwaltung)

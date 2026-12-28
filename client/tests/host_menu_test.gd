@@ -34,14 +34,14 @@ func _run() -> void:
 	if not (rows.get_child(0).get_child(-1) as Button).disabled:
 		_expect("letzte Map entfernbar", "gesperrt")
 	# Gespeicherte Listen kommen unverändert zurück, unbekannte Maps fallen weg.
-	var saved: Node = script.new("flugplatz:back:both,mond:front:both,coast:front:once", {"players": 48, "ratio": "1:3", "difficulty": 2, "supply": 40, "battle": 20})
+	var saved: Node = script.new("flugplatz:back:both,mond:front:both,coast:front:once", {"players": 48, "ratio": "1:3", "difficulty": 2, "supply": 40, "time": 20})
 	root.add_child(saved)
 	_expect(saved.rotation_text(), "flugplatz:back:both,coast:front:once")
 	var sent := []
 	saved.host_requested.connect(func(rotation: String, settings: Dictionary, password: String) -> void: sent.append_array([rotation, settings, password]))
 	saved._password.text = "geheim"
 	saved._host.pressed.emit()
-	_expect(str(sent), str(["flugplatz:back:both,coast:front:once", {"supply": 40, "attack": 10, "defend": 8, "battle": 20, "players": 48, "bots": "on", "ratio": "12:36", "difficulty": 2}, "geheim"]))
+	_expect(str(sent), str(["flugplatz:back:both,coast:front:once", {"supply": 40, "time": 20, "players": 48, "bots": "on", "ratio": "12:36", "difficulty": 2}, "geheim"]))
 	# Andere Plätze behalten das Verhältnis; ohne Bots gibt es weder Verhältnis noch Stärke.
 	var crew: Node = saved._crew
 	crew._players.value = 16

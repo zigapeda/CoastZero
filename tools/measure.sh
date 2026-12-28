@@ -13,7 +13,7 @@ for combo in ${COMBOS:-2,18 8,32 16,48 2,32:32 64,32:32}; do
 	clients=$1; bots=$2
 	case "$bots" in *:*) crew="--players $((${bots%:*} + ${bots#*:})) --ratio $bots" ;; *) crew="--players $((clients + bots)) --ratio 0:1" ;; esac
 	server/target/release/coastzero-server --bind 127.0.0.1 --port "$PORT" $crew \
-		--supply 50 --time-attack 60 --stats 10 >"$OUT/server-$clients-$bots.log" 2>&1 &
+		--supply 50 --time 60 --stats 10 >"$OUT/server-$clients-$bots.log" 2>&1 &
 	pid=$!
 	sleep 0.5
 	server/target/release/coastzero-loadclient 127.0.0.1:"$PORT" "$clients" "$SECS" >"$OUT/load-$clients-$bots.log" 2>&1 &

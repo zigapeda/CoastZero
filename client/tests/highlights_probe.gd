@@ -2,7 +2,7 @@ extends "res://tests/gear_probe.gd"
 ## Prüft die Szenen am Rundenende gegen den Server: sammeln, zeigen, überspringen, aufräumen.
 ## Aufruf: ... -- --connect=IP:PORT --input-test=highlights [--shots=ORDNER] [--live]
 ##   --live stellt nichts, sondern wartet auf das Ende einer echten Runde und fotografiert deren Szenen.
-##   (Server mit --map flugplatz und --time-battle 1 --time-attack 1 --time-defend 1)
+##   (Server mit --map flugplatz und --time 1)
 
 
 func _process(_delta: float) -> void:

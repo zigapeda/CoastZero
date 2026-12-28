@@ -6,7 +6,7 @@ GODOT="${GODOT:-$PWD/.tools/godot/Godot.app/Contents/MacOS/Godot}"
 PORT="${PORT:-47922}"
 mkdir -p build/measure build/shots
 server/target/release/coastzero-server --bind 127.0.0.1 --port "$PORT" --players 64 --ratio 1:3 --difficulty 0 \
-	--supply 50 --time-attack 60 --stats 10 >build/measure/client-server.log 2>&1 &
+	--supply 50 --time 60 --stats 10 >build/measure/client-server.log 2>&1 &
 server=$!
 sleep 0.5
 server/target/release/coastzero-loadclient 127.0.0.1:"$PORT" 15 45 >build/measure/client-load.log 2>&1 &

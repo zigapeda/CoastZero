@@ -17,7 +17,7 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | 2 INPUT | C→S | Sitzung, Anzahl u8, bis zu 4 Kommandos (älteste zuerst) |
 | 3 BYE | C→S | Sitzung |
 | 5 ADMIN | C→S | Sitzung, Nummer u32, Aktion u8, Daten je Aktion, Nachweis (32 Byte) |
-| 15 ADMIN_STATE | S→C | bestätigte Nummer u32, Ergebnis u8, angemeldet u8, Schwierigkeit u8, Sperren u8, Plätze u8, Bots an u8, Plätze von Team 1 u8, Regeln (4 × u8 wie Aktion 10) |
+| 15 ADMIN_STATE | S→C | bestätigte Nummer u32, Ergebnis u8, angemeldet u8, Schwierigkeit u8, Sperren u8, Plätze u8, Bots an u8, Plätze von Team 1 u8, Regeln (2 × u8 wie Aktion 10) |
 | 6 REPORT | C→S | Sitzung, Nummer des Berichts u32, Gesamtgröße u32, Stück u32, bis zu 1200 Byte |
 | 17 REPORT_ACK | S→C | Nummer des Berichts u32, lückenlos angekommene Stücke u32, Stand u8 (0 läuft, 1 gespeichert, 2 abgelehnt) |
 | 12 SNAPSHOT | S→C | 30×/s, siehe unten |
@@ -116,7 +116,7 @@ verbrauchen ihre Nummer nicht; stimmt der Nachweis eines angemeldeten Admins nic
 Aktionen: 1 Anmelden (Kennung des Siegels, 16 Byte), 2 Kick (Spieler), 3 Sperren (Spieler; gilt für die IP-Adresse, bis der Server endet),
 4 alle Sperren aufheben, 5 Map (Index in `MAPS`, Richtung wie im WELCOME), 6 nächste Runde der Reihenfolge,
 7 Runde neu starten, 8 Schwierigkeit, 9 Plätze und Bots (Plätze 2 bis 64, Bots an, Plätze von Team 1, je u8),
-10 Regeln ab der nächsten Runde (je u8: Nachschub der Angreifer je Kopf, Minuten für Angriff, Verteidigung und Gefecht). Ergebnisse: 0 ausgeführt, 1 falsches Passwort, 2 nicht angemeldet,
+10 Regeln ab der nächsten Runde (je u8: Nachschub der Angreifer je Kopf, Zeitlimit in Minuten). Ergebnisse: 0 ausgeführt, 1 falsches Passwort, 2 nicht angemeldet,
 3 ungültig (auch Kick und Sperre gegen sich selbst oder weniger Plätze, als Menschen mitspielen). Angemeldete bekommen ADMIN_STATE zusätzlich mit jedem ROSTER.
 Eine Map außerhalb der Reihenfolge ist ein Abstecher, danach läuft die Reihenfolge an der alten Stelle weiter.
 Wer entfernt wurde, bekommt REJECT mit der Nonce seiner Sitzung, auch als Antwort auf jedes weitere INPUT.
