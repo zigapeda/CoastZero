@@ -402,6 +402,34 @@ impl Deck {
         self.half_width_at(u)
     }
 
+    fn world(&self, u: f32, v: f32) -> (f32, f32) {
+        (self.x + u * self.cos - v * self.sin, self.z + u * self.sin + v * self.cos)
+    }
+
+    /// Längslagen der Leitern dieses Schiffs.
+    pub fn ladders(&self) -> impl Iterator<Item = f32> + '_ {
+        let shares = if !self.hull { &[] } else if self.bow > 0.0 { WARSHIP_LADDERS } else { CARRIER_LADDERS };
+        shares.iter().map(|s| s * self.half_len)
+    }
+
+    /// Längslage der Leiter, vor der dieser Punkt außen an der Bordwand liegt.
+    fn ladder_at(&self, x: f32, z: f32) -> Option<f32> {
+        if !self.hull || !self.active {
+            return None;
+        }
+        let (u, v) = self.local(x, z);
+        let out = v.abs() - self.half_width;
+        if out <= 0.0 || out > SHIP_LADDER_REACH {
+            return None;
+        }
+        self.ladders().find(|l| (u - l).abs() <= LADDER_HALF)
+    }
+
+    /// Fährt mit, wer an Deck steht oder springt, und wer über dem Wasser an einer Leiter hängt.
+    pub fn carries(&self, p: V3) -> bool {
+        p.y < self.y + 4.0 && (p.y > self.y - 0.3 && self.contains(p.x, p.z, 0.3) || p.y > SWIM_FEET + 0.01 && p.y <= self.y && self.ladder_at(p.x, p.z).is_some())
+    }
+
     pub fn contains(&self, x: f32, z: f32, margin: f32) -> bool {
         if !self.active {
             return false;
@@ -505,11 +533,16 @@ pub struct House {
     /// Seine Stücke in `Level::walls`, das Dach zuletzt
     pub parts: Vec<usize>,
     pub fallen: bool,
+    /// So viel haben Schiffsgranaten schon angerichtet, siehe `bombard`.
+    shaken: u8,
 }
 
 /// Weniger Wandfelder tragen kein Dach, das einstürzen könnte.
 const HOUSE_FIELDS: usize = 4;
 const HOUSE_BREAKS: usize = 40;
+/// Schiffsgranaten: Ein Treffer aufs Dach zählt doppelt. So viel hält ein Haus aus, und so viel ein Bunker oder Hangar.
+const HOUSE_SHAKES: u8 = 2;
+const STURDY_SHAKES: u8 = 6;
 /// Dächer aus Containern (`MODULE`, `ORANGE`) stürzen nicht ein.
 const STURDY_ROOFS: [u8; 2] = [27, 30];
 
@@ -610,6 +643,14 @@ const LADDER_NEAR: f32 = 2.2;
 const LADDER_FAR: f32 = 3.0;
 const LADDER_Z: f32 = 2.6;
 const LADDER_SPEED: f32 = 2.4;
+/// Leitern an beiden Bordwänden: Lage längs als Anteil der halben Schiffslänge, bei Trägern und bei Kriegsschiffen.
+/// Sie hängen neben den Liegeplätzen der Landungsboote und nicht am spitzen Bug.
+/// Gegenstück: CARRIER_LADDERS und WARSHIP_LADDERS in client/scripts/level_data.gd
+const CARRIER_LADDERS: &[f32] = &[-0.6, 0.0, 0.6];
+const WARSHIP_LADDERS: &[f32] = &[-0.6, 0.372];
+/// So weit vor der Bordwand greift man die Leiter noch, und so weit davor hängt man an ihr.
+const SHIP_LADDER_REACH: f32 = 0.9;
+const SHIP_LADDER_HANG: f32 = 0.42;
 
 impl Lookout {
     fn new(x: f32, z: f32, base: f32, house: usize, first: usize) -> Lookout {
@@ -827,7 +868,12 @@ pub struct Hq {
 
 impl Hq {
     pub fn contains(&self, x: f32, z: f32) -> bool {
-        x >= self.x0.min(self.x1) && x <= self.x0.max(self.x1) && z >= self.z0.min(self.z1) && z <= self.z0.max(self.z1)
+        self.near(x, z, 0.0)
+    }
+
+    /// Wie `contains`, mit `margin` Metern Rand rundum.
+    pub fn near(&self, x: f32, z: f32, margin: f32) -> bool {
+        x >= self.x0.min(self.x1) - margin && x <= self.x0.max(self.x1) + margin && z >= self.z0.min(self.z1) - margin && z <= self.z0.max(self.z1) + margin
     }
 }
 
@@ -1239,7 +1285,7 @@ impl Level {
             for &n in &parts {
                 self.walls[n].house = Some(id);
             }
-            self.houses.push(House { roof, parts, fallen: false });
+            self.houses.push(House { roof, parts, fallen: false, shaken: 0 });
         }
     }
 
@@ -1271,6 +1317,35 @@ impl Level {
                 if s.hits >= s.tough {
                     down.push(s.house);
                 }
+            }
+        }
+        down.into_iter().map(|h| self.bring_down(h)).collect()
+    }
+
+    /// Schiffsgranate an, auf oder in einem Haus: Schon wenige Treffer bringen es ganz zum Einsturz, egal wie viele
+    /// Wände noch stehen. Der Kontrollturm und das Hangardach zählen in `batter`.
+    pub fn bombard(&mut self, center: V3) -> Vec<(Block, Vec<usize>)> {
+        const TOUCH: f32 = 0.7;
+        let near = |b: &Block| v3(center.x.clamp(b.min.x, b.max.x), center.y.clamp(b.min.y, b.max.y), center.z.clamp(b.min.z, b.max.z)).sub(center).len() <= TOUCH;
+        let mut down = vec![];
+        for (n, h) in self.houses.iter_mut().enumerate().filter(|(_, h)| !h.fallen) {
+            let shell = self.shells.iter().find(|s| s.house == n);
+            if shell.is_some_and(|s| s.shaft.is_some()) {
+                continue;
+            }
+            let r = &h.roof;
+            let inside = center.x > r.min.x && center.x < r.max.x && center.z > r.min.z && center.z < r.max.z && center.y < r.max.y && center.y > self.walls[h.parts[0]].standing.min.y;
+            let hit = if near(r) {
+                2
+            } else if inside || h.parts.iter().any(|p| near(&self.walls[*p].standing)) {
+                1
+            } else {
+                continue;
+            };
+            h.shaken = h.shaken.saturating_add(hit);
+            let sturdy = shell.is_some() || h.parts.iter().any(|p| self.walls[*p].tough > 1);
+            if h.shaken >= if sturdy { STURDY_SHAKES } else { HOUSE_SHAKES } {
+                down.push(n);
             }
         }
         down.into_iter().map(|h| self.bring_down(h)).collect()
@@ -1320,7 +1395,7 @@ impl Level {
             self.blocks[t.block] = t.standing;
         }
         for h in &mut self.houses {
-            h.fallen = false;
+            (h.fallen, h.shaken) = (false, 0);
         }
         for t in &self.lookouts {
             self.blocks[t.first..t.first + t.cover.len()].copy_from_slice(&t.cover);
@@ -1700,6 +1775,9 @@ impl Level {
         if let Some(done) = self.lookouts.iter().filter(|t| !self.houses[t.house].fallen).find_map(|t| self.step_lookout(t, pos, vy, yaw, buttons, dt, pace, jump)) {
             return done;
         }
+        if let Some(done) = self.decks.iter().find_map(|d| self.step_ship_ladder(d, pos, vy, yaw, buttons, dt, pace, jump)) {
+            return done;
+        }
         let height = if vy != 0.0 || self.cramped(pos) { TUCK_HEIGHT } else { BODY_HEIGHT };
         let grounded = vy == 0.0 && pos.y <= self.floor_at(pos.x, pos.z, pos.y) + 0.001;
         let (mut x, mut z) = self.move_sized(pos.x, pos.z, pos.y, height, yaw, buttons, dt * pace);
@@ -1786,6 +1864,39 @@ impl Level {
         Some((v3(x, y, z), vy))
     }
 
+    /// Klettern an der Bordwand: zum Schiff hin geht es hinauf und oben über die Kante, vom Schiff weg hinunter,
+    /// ohne Taste hält man sich fest. Springen lässt los. None, wenn hier keine Leiter ist.
+    #[allow(clippy::too_many_arguments)]
+    fn step_ship_ladder(&self, d: &Deck, pos: V3, vy: f32, yaw: f32, buttons: u8, dt: f32, pace: f32, jump: bool) -> Option<(V3, f32)> {
+        if pos.y > d.y + 0.02 || (jump && !self.swims(pos)) {
+            return None;
+        }
+        let ladder = d.ladder_at(pos.x, pos.z)?;
+        let (u, v) = d.local(pos.x, pos.z);
+        let side = v.signum();
+        let (dx, dz) = self.stride(pos.x, pos.z, pos.y, yaw, buttons, dt * pace);
+        let toward = -side * (dz * d.cos - dx * d.sin) / dx.hypot(dz).max(1e-6);
+        let floor = self.floor_at(pos.x, pos.z, pos.y);
+        // Wer eben über die Deckkante getreten ist, fällt schon einen Takt und greift trotzdem noch zu.
+        let slipped = vy < 0.0 && vy > -0.6 && pos.y > d.y - 0.1;
+        let above = (vy == 0.0 || slipped) && pos.y > floor + 0.001;
+        let step = LADDER_SPEED * pace * dt;
+        let (y, out) = if toward > 0.3 {
+            // Oben angekommen über die Kante aufs Deck.
+            (if pos.y < d.y { (pos.y + step).min(d.y) } else { d.y }, if pos.y >= d.y - 0.001 { -0.05 } else { SHIP_LADDER_HANG })
+        } else if toward < -0.3 && above {
+            ((pos.y - step).max(floor), SHIP_LADDER_HANG)
+        } else if above && !slipped {
+            return Some((pos, 0.0));
+        } else {
+            return None;
+        };
+        let u = u + (ladder - u).clamp(-step, step);
+        let v = v + (side * (d.half_width + out) - v).clamp(-step, step);
+        let (x, z) = d.world(u, v);
+        Some((v3(x, y, z), 0.0))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn move_sized(&self, x: f32, z: f32, feet: f32, height: f32, yaw: f32, buttons: u8, dt: f32) -> (f32, f32) {
         let (dx, dz) = self.stride(x, z, feet, yaw, buttons, dt);
@@ -1870,6 +1981,11 @@ impl Level {
         best
     }
 
+    /// Was man an dieser Stelle von oben sieht: Dach, Boden oder Wasser. Gegenstück: `top_at` in client/scripts/level_data.gd
+    pub fn top_below(&self, x: f32, z: f32) -> f32 {
+        150.0 - self.raycast(v3(x, 150.0, z), v3(0.0, -1.0, 0.0), 150.0)
+    }
+
     pub fn line_of_sight(&self, a: V3, b: V3) -> bool {
         let d = b.sub(a);
         let len = d.len();
@@ -1951,6 +2067,31 @@ impl Level {
             for t in [-0.8, -0.3, 0.2, 0.7] {
                 for side in [-1.0, 1.0] {
                     starts.extend([world(t * along, side * (across + 0.6)), world(t * along, side * (across - 0.3)), world(side * (along + 0.6), t * across)]);
+                }
+            }
+        }
+        // Jede Schiffsleiter hinauf und wieder hinunter.
+        for d in l.decks.iter().filter(|d| d.hull) {
+            for ladder in d.ladders() {
+                for side in [-1.0f32, 1.0] {
+                    let (x, z) = d.world(ladder + 0.3, side * (d.half_width + 2.0));
+                    let (mut pos, mut vy) = (v3(x, SWIM_FEET, z), 0.0f32);
+                    let _ = writeln!(out, "start {} {} {}", pos.x, pos.z, pos.y);
+                    // Hinauf mit einer Pause, übers Deck, umdrehen und wieder hinunter, zuletzt loslassen.
+                    let (ix, iz) = (d.x + (ladder + 0.3) * d.cos - pos.x, d.z + (ladder + 0.3) * d.sin - pos.z);
+                    let inward = (-ix).atan2(-iz);
+                    for i in 0..260 {
+                        let (yaw, buttons) = match i {
+                            50..=60 => (inward, 0),
+                            0..=119 => (inward + 0.2, BTN_FWD),
+                            120..=219 => (inward + std::f32::consts::PI, BTN_FWD),
+                            _ => (inward, BTN_FWD),
+                        };
+                        let jump = i == 240;
+                        (pos, vy) = l.step_foot(pos, vy, yaw, buttons, dt, 1.0, jump);
+                        pos = l.push_from_boats(&boats, pos);
+                        let _ = writeln!(out, "step {yaw} {buttons} {} {} {} {vy} {}", pos.x, pos.z, pos.y, jump as u8);
+                    }
                 }
             }
         }
@@ -2318,6 +2459,11 @@ mod tests {
                 }
                 for _ in 0..30 * 40 {
                     (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD | BTN_SPRINT, 1.0 / 30.0, 1.0, false);
+                    if pos.y > SWIM_FEET {
+                        // An Bord geht es nur über eine Leiter.
+                        assert!(l.decks.iter().any(|d| d.ladder_at(pos.x, pos.z).is_some()), "ohne Leiter aus dem Wasser: {pos:?}");
+                        break;
+                    }
                     assert!(l.decks.iter().all(|d| d.hull_depth(pos.x, pos.z, BODY_HALF) <= 0.002), "im Rumpf: {pos:?}");
                 }
             }
@@ -2329,6 +2475,55 @@ mod tests {
             (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);
         }
         assert!(pos.x > -18.0 && pos.y == SWIM_FEET, "{pos:?}");
+    }
+
+    #[test]
+    fn swimmers_climb_every_ship_ladder_and_get_down_again() {
+        let mut climbed = 0;
+        for (m, l) in both_directions() {
+            let boats: Vec<Boat> = l.vehicles.iter().filter(|v| v.kind == 0).map(|v| Boat { pos: v3(v.x, l.boat_height(v.x, v.z), v.z), yaw: v.yaw }).collect();
+            for d in l.decks.iter().filter(|d| d.hull) {
+                for ladder in d.ladders() {
+                    for side in [-1.0f32, 1.0] {
+                        let (x, z) = d.world(ladder, side * (d.half_width + 2.0));
+                        let (ix, iz) = d.world(ladder, 0.0);
+                        let inward = (x - ix).atan2(z - iz);
+                        // Einmal springen lässt los, auch dicht unter der Deckkante.
+                        let (px, pz) = d.world(ladder, side * (d.half_width + SHIP_LADDER_HANG));
+                        let mut hang = (v3(px, d.y - 0.05, pz), 0.0);
+                        for n in 0..90 {
+                            hang = l.step_foot(hang.0, hang.1, inward, 0, 1.0 / 30.0, 1.0, n == 0);
+                        }
+                        assert!(hang.0.y == SWIM_FEET, "{}: Leiter {ladder} hält trotz Sprung: {:?}", m.id, hang.0);
+                        let (mut pos, mut vy) = (v3(x, SWIM_FEET, z), 0.0);
+                        let mut go = |pos: &mut V3, yaw: f32, buttons: u8, ticks: usize, end: &dyn Fn(V3) -> bool| {
+                            for _ in 0..ticks {
+                                let before = pos.y;
+                                (*pos, vy) = l.step_foot(*pos, vy, yaw, buttons, 1.0 / 30.0, 1.0, false);
+                                *pos = l.push_from_boats(&boats, *pos);
+                                assert!((pos.y - before).abs() < 0.1, "{}: gefallen statt geklettert {pos:?}", m.id);
+                                if end(*pos) {
+                                    return true;
+                                }
+                            }
+                            false
+                        };
+                        let place = format!("{}: Leiter {ladder} Seite {side}", m.id);
+                        let (hx, hz) = d.world(ladder, side * (d.half_width + SHIP_LADDER_HANG));
+                        assert!(!boats.iter().any(|b| b.contains(hx, hz, BODY_HALF)), "{place}: ein Boot liegt davor");
+                        assert!(!go(&mut pos, inward, BTN_FWD, 60, &|_| false) && pos.y > SWIM_FEET + 0.5 && pos.y < d.y, "{place}: {pos:?}");
+                        let hung = pos;
+                        go(&mut pos, inward, 0, 30, &|_| false);
+                        assert!(pos == hung, "{place}: rutscht ab");
+                        assert!(go(&mut pos, inward, BTN_FWD, 150, &|p| d.contains(p.x, p.z, -0.4)), "{place}: nicht an Deck {pos:?}");
+                        assert!(pos.y == d.y && !l.overlaps_at(pos.x, pos.z, pos.y, BODY_HALF), "{place}: oben verstellt {pos:?}");
+                        assert!(go(&mut pos, inward + std::f32::consts::PI, BTN_FWD, 150, &|p| p.y == SWIM_FEET), "{place}: nicht hinunter {pos:?}");
+                        climbed += 1;
+                    }
+                }
+            }
+        }
+        assert!(climbed > 0);
     }
 
     #[test]

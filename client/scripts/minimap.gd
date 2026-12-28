@@ -9,6 +9,8 @@ const RADIUS := 98.0
 const REACH_FOOT := 60.0
 const REACH_VEHICLE := 100.0
 const REACH_AIR := 180.0
+## Zielkarte des Kreuzers
+const REACH_TARGET := 50.0
 ## Sichtbarkeitsebene, auf der nur die Map liegt, damit keine Figuren im Bild stehen bleiben
 const LAYER := 1 << 9
 ## So lange fliegen nach einer Explosion noch Brocken.
@@ -112,17 +114,79 @@ static func place(world: Vector3, me: Vector3, heading: float, reach: float) -> 
 
 func draw(c: Control, hud: Hud, mid: Vector2, delta: float) -> void:
 	var game := hud.game
-	var s := game.latest
 	var ride := game.my_vehicle()
 	var me: Vector3 = ride.pos if not ride.is_empty() else game.predicted_position()
 	var heading := game.camera.global_rotation.y
 	var wide := REACH_FOOT if ride.is_empty() or not Game.mobile(ride.type) else REACH_AIR if ride.type in [2, 3] else REACH_VEHICLE
 	_reach = lerpf(wide, _reach, exp(-delta * 4.0))
+	_sheet(c, hud, mid, me, heading, _reach)
+	c.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -9), mid + Vector2(6, 7), mid + Vector2(0, 3), mid + Vector2(-6, 7)]), Color(1.0, 0.9, 0.3))
+	_rim(c, hud, mid, heading)
+
+
+## Zielkarte des Kapitäns: die Gegend um den Einschlag von oben, `big` als Vergrößerung.
+func draw_target(c: Control, hud: Hud, mid: Vector2, big: float) -> void:
+	var game := hud.game
+	var naval := game.naval
+	var heading := game.yaw
+	var at := naval.target
+	c.draw_set_transform(mid, 0.0, Vector2.ONE * big)
+	_sheet(c, hud, Vector2.ZERO, at, heading, REACH_TARGET)
+	var spot := func(world: Vector3) -> Vector2: return place(world, at, heading, REACH_TARGET)
+	if not game.level.hq.is_empty() and game.level.hq.team != 0:
+		_no_fire(c, hud, spot, game.level.hq_area().grow(naval.SPLASH))
+	for hit in naval.hits:
+		var p: Vector2 = spot.call(hit.at)
+		if _to_edge(p, 8.0) == p:
+			c.draw_circle(p, 8.0, Color(0.15, 0.12, 0.1, 0.75 * (1.0 - hit.t / naval.HIT_SECS)))
+	for gun in naval.guns:
+		if not gun.get("reach", false):
+			continue
+		# Irgendwo in diesem Kreis schlägt die Granate ein.
+		var ring: float = gun.spread * RADIUS / REACH_TARGET
+		var p := _to_edge(spot.call(gun.at), ring + 1.0)
+		var tone := THEIRS if gun.blocked or naval.closed else Color(1.0, 0.85, 0.3) if gun.ready else Color(1, 1, 1, 0.55)
+		c.draw_circle(p, ring, Color(tone, 0.16))
+		c.draw_arc(p, ring, 0, TAU, 32, tone, 1.6, true)
+	for shot in naval.fired:
+		var wide: float = shot.spread * RADIUS / REACH_TARGET
+		var p: Vector2 = spot.call(shot.at)
+		if _to_edge(p, wide) == p:
+			c.draw_circle(p, wide, Color(1.0, 0.45, 0.1, 0.2))
+			c.draw_arc(p, wide, 0, TAU, 32, Color(1.0, 0.45, 0.1), 2.0, true)
+	for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+		c.draw_line(d * 3.0, d * 9.0, Color.WHITE, 1.5)
+	for id: int in game.latest.devices:
+		var shell: Dictionary = game.latest.devices[id]
+		var p: Vector2 = spot.call(shell.pos)
+		if shell.type == Game.DEV_SHELL and _to_edge(p, 4.0) == p:
+			c.draw_circle(p, 3.5, Color(0, 0, 0, 0.7))
+			c.draw_circle(p, 2.5, Color(1.0, 0.55, 0.15))
+	_rim(c, hud, Vector2.ZERO, heading)
+	c.draw_set_transform(Vector2.ZERO)
+
+
+## Gesperrte Fläche (gegnerisches HQ), auf den Kartenausschnitt zugeschnitten
+func _no_fire(c: Control, hud: Hud, spot: Callable, area: Rect2) -> void:
+	var zone := PackedVector2Array()
+	for p: Vector2 in [area.position, Vector2(area.end.x, area.position.y), area.end, Vector2(area.position.x, area.end.y)]:
+		zone.append(spot.call(Vector3(p.x, 0, p.y)))
+	var frame := PackedVector2Array([Vector2(-RADIUS, -RADIUS), Vector2(RADIUS, -RADIUS), Vector2(RADIUS, RADIUS), Vector2(-RADIUS, RADIUS)])
+	for part in Geometry2D.intersect_polygons(zone, frame):
+		c.draw_colored_polygon(part, Color(0.9, 0.1, 0.05, 0.3))
+		part.append(part[0])
+		c.draw_polyline(part, THEIRS, 2.0)
+
+
+## Kartenbild mit Zielen, eigenen Fahrzeugen und Figuren um den Punkt `me`
+func _sheet(c: Control, hud: Hud, mid: Vector2, me: Vector3, heading: float, reach: float) -> void:
+	var game := hud.game
+	var s := game.latest
 	var frame := Rect2(mid - Vector2.ONE * RADIUS, Vector2.ONE * RADIUS * 2.0)
 	c.draw_rect(frame.grow(2.0), Color(0, 0, 0, 0.6))
 	c.draw_rect(frame, Color(0.12, 0.15, 0.17, 0.9))
-	_ground(c, mid, me, heading)
-	var spot := func(world: Vector3) -> Vector2: return place(world, me, heading, _reach)
+	_ground(c, mid, me, heading, reach)
+	var spot := func(world: Vector3) -> Vector2: return place(world, me, heading, reach)
 	for i in game.level.objectives.size():
 		var o: Dictionary = game.level.objectives[i]
 		var owner := game.goal_owner(i)
@@ -154,7 +218,10 @@ func draw(c: Control, hud: Hud, mid: Vector2, delta: float) -> void:
 		p = inside
 		c.draw_circle(mid + p, 5.0, Color(0, 0, 0, 0.7))
 		c.draw_circle(mid + p, 3.8, THEIRS if e.bot else OURS if e.alive else Color(1.0, 0.8, 0.3))
-	c.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -9), mid + Vector2(6, 7), mid + Vector2(0, 3), mid + Vector2(-6, 7)]), Color(1.0, 0.9, 0.3))
+
+
+func _rim(c: Control, hud: Hud, mid: Vector2, heading: float) -> void:
+	var frame := Rect2(mid - Vector2.ONE * RADIUS, Vector2.ONE * RADIUS * 2.0)
 	c.draw_rect(frame, Color(0.85, 0.88, 0.9, 0.55), false, 1.5)
 	for k in 4:
 		var way := Vector2(0, -1).rotated(heading + k * PI / 2.0) * RADIUS * 2.0
@@ -162,16 +229,16 @@ func draw(c: Control, hud: Hud, mid: Vector2, delta: float) -> void:
 
 
 ## Kartenbild, auf das Quadrat und den Rand der Map zugeschnitten.
-func _ground(c: Control, mid: Vector2, me: Vector3, heading: float) -> void:
+func _ground(c: Control, mid: Vector2, me: Vector3, heading: float, reach: float) -> void:
 	var window := PackedVector2Array([Vector2(-RADIUS, -RADIUS), Vector2(RADIUS, -RADIUS), Vector2(RADIUS, RADIUS), Vector2(-RADIUS, RADIUS)])
 	var sheet := PackedVector2Array()
 	for corner: Vector2 in [_area.position, Vector2(_area.end.x, _area.position.y), _area.end, Vector2(_area.position.x, _area.end.y)]:
-		sheet.append(place(Vector3(corner.x, 0, corner.y), me, heading, _reach))
+		sheet.append(place(Vector3(corner.x, 0, corner.y), me, heading, reach))
 	for part in Geometry2D.intersect_polygons(window, sheet):
 		var points := PackedVector2Array()
 		var uvs := PackedVector2Array()
 		for p in part:
 			points.append(mid + p)
-			uvs.append(((p * _reach / RADIUS).rotated(-heading) + Vector2(me.x, me.z) - _area.position) / _area.size)
+			uvs.append(((p * reach / RADIUS).rotated(-heading) + Vector2(me.x, me.z) - _area.position) / _area.size)
 		if points.size() >= 3:
 			c.draw_polygon(points, PackedColorArray([Color(0.9, 0.9, 0.9)]), uvs, get_texture())

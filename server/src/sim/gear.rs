@@ -62,6 +62,8 @@ pub const DEV_BOMB: u8 = 7;
 pub const DEV_WEAPON: u8 = 8;
 /// Leuchtrakete: steigt auf und sinkt dann brennend an einem Schirm.
 pub const DEV_FLARE: u8 = 12;
+/// Granate der Kreuzertürme: fliegt im Bogen. `rounds` ist das eigene Schiff, über das sie hinweggeht.
+pub const DEV_SHELL: u8 = 13;
 /// So lange liegt eine Waffe, und höchstens so viele liegen zugleich.
 const WEAPON_SECS: f32 = 60.0;
 const MAX_WEAPONS: usize = 12;
@@ -399,10 +401,16 @@ impl World {
         let mut n = 0;
         while n < self.devices.len() {
             self.devices[n].age += DT;
-            if self.step_device(n) {
-                n += 1;
-            } else {
-                self.devices.remove(n);
+            let id = self.devices[n].id;
+            let stays = self.step_device(n);
+            // Eine Explosion lässt Waffen fallen, und dafür kann weiter vorn die älteste verschwunden sein.
+            match self.devices.iter().position(|d| d.id == id) {
+                Some(at) if stays => n = at + 1,
+                Some(at) => {
+                    self.devices.remove(at);
+                    n = at;
+                }
+                None => {}
             }
         }
     }
@@ -511,6 +519,7 @@ impl World {
                 !near && (team == TEAM_PLAYERS || age < 90.0)
             }
             DEV_FLARE => self.step_flare(n),
+            DEV_SHELL => self.step_shell(n),
             k if is_weapon(k) => age < WEAPON_SECS,
             _ => {
                 for s in &mut self.soldiers {

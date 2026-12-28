@@ -15,7 +15,7 @@ const COLORS := {
 	"palm_leaf": Color("4f8f2c"), "palm_trunk": Color("8a6238"), "fir": Color("24502f"), "fir_light": Color("2f6339"), "snow": Color("c3ccd6"),
 	"cont_red": Color("a83a30"), "cont_blue": Color("2f5c9c"), "cont_green": Color("3f7d3a"), "cont_orange": Color("cf6a26"), "crane": Color("e0741c"),
 	"adobe": Color("c79a66"), "adobe_dark": Color("9c5f42"), "temple": Color("7f8279"), "moss": Color("5b7a34"), "ice": Color("6f9fc2"), "ship_red": Color("8c3226"), "ship_blue": Color("26394d"), "ship_deck": Color("5f7466"), "ship_panel": Color("b4bdb8"), "ship_green": Color("5d8271"), "yellow": Color("d9a321"),
-	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "dust": Color(0.76, 0.71, 0.62, 0.65), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "flag_neutral": Color("8c8c86"), "lamplight": Color("fff3cf"), "flarelight": Color("ffb35c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
+	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "dust": Color(0.76, 0.71, 0.62, 0.65), "soot": Color(0.1, 0.1, 0.1, 0.7), "blast": Color(0.3, 0.25, 0.2, 0.9), "spray": Color(0.94, 0.97, 0.99, 0.9), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "flag_neutral": Color("8c8c86"), "lamplight": Color("fff3cf"), "flarelight": Color("ffb35c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 
 static var _materials := {}
@@ -491,6 +491,12 @@ static func device(kind: int, enemy := false) -> Node3D:
 			for side: float in [-0.5, 0.5]:
 				box(root, Vector3(0.03, 1.6, 0.03), Vector3(side, 0.85, side), "dark")
 			return root
+		13:  # Schiffsgranate mit glühendem Boden, dünner als die Rohre des Kreuzers (0,32)
+			box(root, Vector3(0.24, 0.24, 0.75), Vector3.ZERO, "dark")
+			box(root, Vector3(0.15, 0.15, 0.24), Vector3(0, 0, -0.47), "steel")
+			box(root, Vector3(0.27, 0.27, 0.08), Vector3(0, 0, 0.2), "brass")
+			box(root, Vector3(0.2, 0.2, 0.3), Vector3(0, 0, 0.5), "fire", true)
+			return root
 		7:  # Fliegerbombe, Nase nach -z; Leitwerk als Kreuz am Heck
 			box(root, Vector3(0.34, 0.34, 1.0), Vector3(0, 0, 0), "dark")
 			box(root, Vector3(0.24, 0.24, 0.22), Vector3(0, 0, -0.6), "steel")
@@ -588,6 +594,18 @@ static func swim_arm() -> Node3D:
 	return root
 
 
+## Leiter an einer Bordwand; `at` liegt auf der Deckkante, nach `turn` zeigt +z vom Schiff weg. Oben ragen Haltebügel übers Deck.
+static func ship_ladder(parent: Node3D, at: Vector3, turn: float) -> void:
+	var ladder := pivot(parent, at)
+	ladder.rotation.y = turn
+	for side: float in [-0.36, 0.36]:
+		box(ladder, Vector3(0.08, 5.6, 0.08), Vector3(side, -1.8, 0.1), "yellow")
+		box(ladder, Vector3(0.08, 0.08, 0.6), Vector3(side, 0.96, -0.16), "yellow")
+		box(ladder, Vector3(0.08, 0.92, 0.08), Vector3(side, 0.46, -0.42), "yellow")
+	for i in 15:
+		box(ladder, Vector3(0.66, 0.06, 0.07), Vector3(0, -0.15 - i * 0.3, 0.1), "yellow")
+
+
 ## Eine Lage des Kreuzerrumpfs, vorn (-z) in Stufen spitz wie das Deck (LevelData.half_width_at).
 static func _cruiser_layer(body: Node3D, length: float, width: float, y: float, h: float, color: String, bow: float) -> void:
 	var straight := length - bow
@@ -612,6 +630,8 @@ static func _cruiser(body: Node3D) -> void:
 	for side: float in [-1.0, 1.0]:
 		box(body, Vector3(0.16, 0.035, length - 2 - bow), Vector3(side * (width / 2 - 0.85), 0.02, bow / 2.0), "white")
 		box(body, Vector3(0.17, 0.75, 17), Vector3(side * (width / 2 - 0.3), 0.37, 6.0), "steel")
+		for ladder in LevelData.ship_ladders(length / 2.0, bow):
+			ship_ladder(body, Vector3(side * width / 2.0, 0, -ladder), side * PI / 2.0)
 	# Brücke, Brückenhaus mit Fenstern, Schornstein, Mast, Ankerspill
 	box(body, Vector3(8.0, 4.5, 11.6), Vector3(0, 2.25, 3.48), "stone")
 	box(body, Vector3(5.12, 2.5, 3.0), Vector3(0, 5.75, 1.98), "steel")

@@ -18,9 +18,9 @@ var _ports: SpinBox
 
 
 func _ready() -> void:
+	add_theme_constant_override("separation", 8)
 	var title := Label.new()
 	title.text = "LAN-Server"
-	title.add_theme_font_size_override("font_size", 22)
 	add_child(title)
 
 	_list.custom_minimum_size.y = 70

@@ -107,7 +107,7 @@ var clouds: Node3D = preload("res://scripts/clouds.gd").new()
 ## Himmel: Verlauf vom Horizont nach oben, dazu eine eckige Sonne wie die Blockwolken mit warmem Schein.
 ## Lichtkreis einer Lampe am Boden, wie LAMP_RADIUS in server/src/sim/night.rs
 const LAMP_RADIUS := 14.0
-const SMOKES: Array[String] = ["cloud", "smoke", "haze", "dust", "soot"]
+const SMOKES: Array[String] = ["cloud", "smoke", "haze", "dust", "blast", "spray", "soot"]
 ## Kantenlänge der Geländekacheln bei Nacht: Je Netz wirken höchstens acht Lampen.
 const NIGHT_TILE := 40.0
 const NIGHT_GLOW := Color("5f7aa8")
@@ -1414,6 +1414,8 @@ func _ship(root: Node3D, length: float, width: float, carrier: bool, bow: float)
 		Models.box(root, Vector3(rail, 0.035, 0.16), Vector3(-bow / 2.0, 0.02, side * (width / 2 - 0.85)), "white")
 		for i in int((length - bow) / 6):
 			Models.box(root, Vector3(0.36, 0.38, 0.42), Vector3(-length / 2 + 3 + i * 6, 0.19, side * (width / 2 - 0.37)), "dark")
+		for ladder in LevelData.ship_ladders(length / 2.0, bow):
+			Models.ship_ladder(root, Vector3(ladder, 0, side * width / 2.0), 0.0 if side > 0.0 else PI)
 	if carrier:
 		for i in 12:
 			Models.box(root, Vector3(4.0, 0.035, 0.25), Vector3(-42 + i * 7.5, 0.02, 2), "white")

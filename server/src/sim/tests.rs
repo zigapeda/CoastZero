@@ -4059,7 +4059,211 @@ fn both_cruiser_turrets_meet_at_the_crosshair_and_reload() {
     };
     assert_eq!(salvo(&mut w, 0), 2, "beide Türme feuern zusammen");
     assert_eq!(salvo(&mut w, 30), 0, "erst nach dem Nachladen wieder");
-    assert_eq!(salvo(&mut w, 30 * 6), 2);
+    assert_eq!(salvo(&mut w, 30 * vehicles::CRUISER_RELOAD as usize), 2);
+}
+
+#[test]
+fn cruiser_shells_fly_in_an_arc_and_one_turret_fires_where_the_other_cannot_reach() {
+    // (Ziel vom Schiff aus, Türme, die hinkommen): seitlich beide, voraus nur der vordere, achteraus nur der hintere.
+    for (x, z, guns) in [(-260.0f32, -40.0f32, 2usize), (0.0, -170.0, 1), (0.0, 110.0, 1)] {
+        let mut w = world(quiet());
+        let k = cruiser(&w);
+        let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+        let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+        captain.place(&mut w, helm.x, helm.z);
+        captain.cmd.use_ += 1;
+        captain.run(&mut w, 1);
+        let v = &w.vehicles[k];
+        let eye = v.pos.add(v3(0.0, vehicles::CRUISER_EYE, 0.0));
+        (captain.cmd.yaw, captain.cmd.pitch) = yaw_pitch_to(eye, v.flat_world(v3(x, -v.pos.y, z)));
+        captain.run(&mut w, 30 * 8);
+        let target = w.vehicles[k].target;
+        captain.cmd.shot += 1;
+        captain.run(&mut w, 2);
+        let shells = |w: &World| w.devices.iter().filter(|d| d.kind == gear::DEV_SHELL).map(|d| d.pos).collect::<Vec<_>>();
+        let start = shells(&w);
+        assert_eq!(start.len(), guns, "Türme nach ({x}, {z})");
+        let (mut top, mut ticks, mut hits) = (start[0].y, 0, vec![]);
+        while !shells(&w).is_empty() {
+            top = shells(&w).iter().fold(top, |t, p| t.max(p.y));
+            captain.run(&mut w, 1);
+            ticks += 1;
+            hits.extend(w.events.iter().filter(|e| e.tick == w.tick && e.kind == EV_EXPLOSION).map(|e| (e.to, e.b)));
+            assert!(ticks < 30 * 10, "schlägt nie ein");
+        }
+        println!("Schiffsgranate: Ziel {target:?}, {ticks} Takte, Scheitel {top:.1} m, Einschläge {hits:?}");
+        assert!(hits.len() == guns && hits.iter().all(|h| h.0.sub(target).len() < x.hypot(z) * vehicles::CRUISER_SPREAD + 4.0), "daneben: {hits:?} statt {target:?}");
+        assert!(hits.iter().all(|h| h.1 == vehicles::SHOT_NAVAL), "Einschläge als Schiffsgranaten gekennzeichnet");
+        assert!(ticks > 20, "kein Lichtstrahl mehr");
+        if x != 0.0 {
+            assert!(top > start[0].y.max(target.y) + 4.0, "kein Bogen: Scheitel {top}");
+        }
+    }
+}
+
+/// Streuung einer Salve: nie außerhalb des Kreises, gleichmäßig verteilt und je Turm verschieden.
+#[test]
+fn cruiser_salvos_scatter_more_the_farther_they_fly() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+    let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+    captain.place(&mut w, helm.x, helm.z);
+    captain.cmd.use_ += 1;
+    captain.run(&mut w, 1);
+    let mut before = 0.0;
+    for (far, lob) in [(100.0f32, true), (250.0, true), (250.0, false)] {
+        // Quer übers offene Wasser, wo beide Türme hinkommen
+        let eye = w.vehicles[k].pos.add(v3(0.0, vehicles::CRUISER_EYE, 0.0));
+        let aim = w.vehicles[k].flat_world(v3(-far, -w.vehicles[k].pos.y, 0.0));
+        (captain.cmd.yaw, captain.cmd.pitch) = yaw_pitch_to(eye, aim);
+        captain.cmd.buttons = if lob { BTN_UP } else { 0 };
+        if lob {
+            captain.cmd.pitch = vehicles::CRUISER_LOOK.0 + (far - vehicles::LOB_NEAR) / (vehicles::LOB_FAR - vehicles::LOB_NEAR) * (vehicles::CRUISER_LOOK.1 - vehicles::CRUISER_LOOK.0);
+        }
+        captain.run(&mut w, 30 * 9);
+        let target = w.vehicles[k].target;
+        let mut off = vec![];
+        for _ in 0..25 {
+            w.vehicles[k].cooldown = 0.0;
+            captain.cmd.shot += 1;
+            captain.run(&mut w, 2);
+            // Ereignisse verfallen nach drei Takten, die beiden Granaten landen aber nicht zugleich.
+            let mut salvo: Vec<f32> = vec![];
+            while w.devices.iter().any(|d| d.kind == gear::DEV_SHELL) {
+                captain.run(&mut w, 1);
+                salvo.extend(w.events.iter().filter(|e| e.tick == w.tick && e.kind == EV_EXPLOSION).map(|e| e.to.sub(target).len_xz()));
+            }
+            assert_eq!(salvo.len(), 2, "beide Türme");
+            assert!((salvo[0] - salvo[1]).abs() > 0.001, "jede Granate streut für sich");
+            off.extend(salvo);
+        }
+        let (mean, most) = (off.iter().sum::<f32>() / off.len() as f32, off.iter().fold(0.0f32, |a, b| a.max(*b)));
+        println!("Streuung {far} m, Bogen {lob}: im Mittel {mean:.1} m, höchstens {most:.1} m");
+        assert!(most < far * vehicles::CRUISER_SPREAD * 1.1 + 1.0, "{far} m: {most} m daneben");
+        assert!(mean > far * vehicles::CRUISER_SPREAD * 0.45, "{far} m: streut kaum, {mean} m");
+        assert!(mean > before * 0.8, "weiter weg streut es mehr");
+        before = mean;
+    }
+}
+
+/// Auch an Hängen, Mauern und Häusern schlägt jede Granate in dem Kreis ein, den die Zielkarte zeigt.
+#[test]
+fn cruiser_shells_land_inside_the_circle_on_any_ground() {
+    let mut slowest = 0.0f32;
+    for map in ["coast", "insel"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let k = cruiser(&w);
+        let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+        let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+        captain.place(&mut w, helm.x, helm.z);
+        captain.cmd.use_ += 1;
+        captain.run(&mut w, 1);
+        let (mut shells, mut land, mut far_out, mut sum) = (0, 0, 0.0f32, 0.0);
+        for n in 0..160 {
+            let lob = n % 2 == 0;
+            captain.cmd.buttons = if lob { BTN_UP } else { 0 };
+            captain.cmd.yaw = n as f32 * 0.39;
+            captain.cmd.pitch = if lob { -0.5 + (n % 13) as f32 * 0.035 } else { -0.13 + (n % 17) as f32 * 0.008 };
+            captain.run(&mut w, 2);
+            // Türme gleich in die Richtung stellen, statt sie jedes Mal drehen zu lassen
+            for _ in 0..240 {
+                w.aim_cruiser(k);
+            }
+            w.vehicles[k].cooldown = 0.0;
+            captain.cmd.shot += 1;
+            let clock = std::time::Instant::now();
+            captain.run(&mut w, 1);
+            slowest = slowest.max(clock.elapsed().as_secs_f32() * 1000.0);
+            let circles: Vec<(V3, f32)> = w.events.iter().filter(|e| e.tick == w.tick && e.kind == EV_SHOT && e.b == vehicles::SHOT_NAVAL).map(|e| (e.to, e.to.sub(e.from).len_xz() * vehicles::CRUISER_SPREAD)).collect();
+            while w.devices.iter().any(|d| d.kind == gear::DEV_SHELL) {
+                captain.run(&mut w, 1);
+                for e in w.events.iter().filter(|e| e.tick == w.tick && e.kind == EV_EXPLOSION && e.b == vehicles::SHOT_NAVAL) {
+                    let over = circles.iter().map(|(at, r)| e.to.sub(*at).len_xz() - r).fold(f32::MAX, f32::min);
+                    let share = circles.iter().map(|(at, r)| e.to.sub(*at).len_xz() / r).fold(f32::MAX, f32::min);
+                    shells += 1;
+                    land += (e.to.y > 0.5) as i32;
+                    sum += share;
+                    far_out = far_out.max(over);
+                }
+            }
+            w.level.rebuild();
+        }
+        println!("Streukreis {map}: {shells} Granaten, {land} an Land, höchstens {far_out:.2} m außerhalb, im Mittel bei {:.2} des Radius", sum / shells as f32);
+        assert!(shells > 100 && land > 30, "{map}: nur {shells} Granaten, {land} an Land");
+        assert!(far_out < 0.8, "{map}: {far_out} m außerhalb des Kreises");
+        assert!(sum / shells as f32 > 0.4, "{map}: streut kaum");
+    }
+    println!("Streukreis: langsamster Takt beim Schuss {slowest:.2} ms");
+}
+
+#[test]
+fn a_sailing_cruiser_takes_along_who_hangs_on_its_ladder() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+    let swimmer = Pilot::join(&mut w, "S", Class::Rifle);
+    let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+    captain.place(&mut w, helm.x, helm.z);
+    captain.cmd.use_ += 1;
+    captain.run(&mut w, 1);
+    // Steuerbord an der Leiter achtern, die Füße auf halber Höhe.
+    let ladder = v3(8.42, 0.0, vehicles::CRUISER_HALF_LEN * 0.6);
+    let i = swimmer.i(&w);
+    let at = w.vehicles[k].flat_world(ladder);
+    (w.soldiers[i].pos, w.soldiers[i].vy) = (v3(at.x, 1.0, at.z), 0.0);
+    captain.cmd.buttons = BTN_FWD | BTN_LEFT;
+    captain.run(&mut w, 30 * 12);
+    let v = &w.vehicles[k];
+    assert!((v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) > 5.0, "der Kreuzer ist gefahren");
+    let (want, pos) = (v.flat_world(ladder), swimmer.me(&w).pos);
+    assert!((pos.x - want.x).hypot(pos.z - want.z) < 0.05 && pos.y == 1.0, "hängt bei {pos:?} statt {want:?}");
+}
+
+#[test]
+fn the_target_map_lobs_shells_onto_spots_the_captain_cannot_see() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+    let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+    captain.place(&mut w, helm.x, helm.z);
+    captain.cmd.use_ += 1;
+    captain.run(&mut w, 1);
+    captain.cmd.buttons = BTN_UP;
+    let (mut hidden, mut hit, mut widest) = (0, 0, 0.0f32);
+    for far in [240.0f32, 280.0, 320.0, 360.0, 400.0] {
+        for turn in [-0.5f32, -0.25, 0.0, 0.25] {
+            let v = &w.vehicles[k];
+            let eye = v.pos.add(v3(0.0, vehicles::CRUISER_EYE, 0.0));
+            captain.cmd.yaw = turn;
+            captain.cmd.pitch = vehicles::CRUISER_LOOK.0 + (far - vehicles::LOB_NEAR) / (vehicles::LOB_FAR - vehicles::LOB_NEAR) * (vehicles::CRUISER_LOOK.1 - vehicles::CRUISER_LOOK.0);
+            captain.run(&mut w, 30 * 7);
+            let target = w.vehicles[k].target;
+            assert!((target.sub(eye).len_xz() - far).abs() < 0.5, "Entfernung {} statt {far}", target.sub(eye).len_xz());
+            let way = target.sub(eye);
+            // Nur Stellen, die der Blick vom Schiff nicht erreicht.
+            if w.level.raycast(eye, way.norm(), way.len()) > way.len() - 10.0 {
+                continue;
+            }
+            hidden += 1;
+            let since = w.tick;
+            captain.cmd.shot += 1;
+            // Ereignisse verfallen nach kurzer Zeit, deshalb während des Flugs nachsehen.
+            let mut near = f32::MAX;
+            for _ in 0..30 * vehicles::CRUISER_RELOAD as usize {
+                captain.run(&mut w, 1);
+                near = w.events.iter().filter(|e| e.tick > since && e.kind == EV_EXPLOSION && e.b == vehicles::SHOT_NAVAL).map(|e| e.to.sub(target).len()).fold(near, f32::min);
+            }
+            assert!(near < f32::MAX, "kein Einschlag bei {far} m");
+            println!("Zielkarte {far} m, {turn}: {near:.1} m daneben");
+            // Im Streukreis, aber nicht immer genau in der Mitte.
+            hit += (near < far * vehicles::CRUISER_SPREAD + 3.0) as i32;
+            widest = widest.max(near);
+        }
+    }
+    println!("Zielkarte: {hit} von {hidden} verdeckten Stellen getroffen");
+    assert!(widest > 2.0, "keine Streuung: höchstens {widest} m daneben");
+    assert!(hidden >= 4 && hit * 4 >= hidden * 3, "nur {hit} von {hidden} verdeckten Stellen getroffen");
 }
 
 #[test]
@@ -4787,6 +4991,62 @@ fn a_house_collapses_once_half_its_walls_are_gone() {
     assert!(maps >= 8, "nur {maps} Maps mit Häusern");
 }
 
+/// Schiffsgranaten: Haus nach einem Treffer aufs Dach oder zwei an die Wand, Bunker und Kontrollturm nach höchstens drei aufs Dach.
+#[test]
+fn cruiser_shells_bring_houses_down_within_a_few_hits() {
+    for map in ["coast", "insel"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        // Hier zählt nur, was die Häuser aushalten: auch die im sonst gesperrten HQ.
+        w.level.hq = None;
+        let me = Pilot::join(&mut w, "K", Class::Rifle);
+        let ship = cruiser(&w);
+        let mut kinds = std::collections::HashMap::new();
+        for h in 0..w.level.houses.len() {
+            let house = w.level.houses[h].clone();
+            let tough = house.parts.iter().map(|p| w.level.walls[*p].tough).max().unwrap();
+            let (roof, middle) = (house.roof, house.roof.min.add(house.roof.max).scale(0.5));
+            let hangar = roof.max.x - roof.min.x > 40.0;
+            let wall = house.parts.iter().map(|p| &w.level.walls[*p]).find(|x| !x.frame).unwrap().standing;
+            let (c, along_x) = (wall.min.add(wall.max).scale(0.5), wall.max.x - wall.min.x >= wall.max.z - wall.min.z);
+            let out = if along_x { v3(0.0, 0.0, (c.z - middle.z).signum()) } else { v3((c.x - middle.x).signum(), 0.0, 0.0) };
+            // Von oben mitten aufs Dach, dann nach dem Wiederaufbau waagerecht immer an dieselbe Stelle der Wand
+            for (above, from, vel) in [(true, v3(middle.x + 0.4, roof.max.y + 6.0, middle.z + 0.4), v3(0.0, -60.0, 0.0)), (false, c.add(out.scale(1.5)), out.scale(-60.0))] {
+                let mut shots = 0;
+                while !w.level.houses[h].fallen && shots < 12 {
+                    shots += 1;
+                    w.spawn_device(gear::DEV_SHELL, me.id, from, vel);
+                    let d = w.devices.last_mut().unwrap();
+                    (d.rounds, d.team) = (ship as u16, TEAM_PLAYERS);
+                    while !w.devices.is_empty() {
+                        let n = w.devices.len() - 1;
+                        if !w.step_shell(n) {
+                            w.devices.remove(n);
+                        }
+                    }
+                }
+                let most = match (tough, above) {
+                    _ if hangar => if above { 3 } else { 6 },
+                    (1, true) => 1,
+                    (1, false) => 2,
+                    (3, false) => 6,
+                    _ => 3,
+                };
+                assert!(shots <= most, "{map}: Haus {h} bei {middle:?} (zäh {tough}, von oben {above}) braucht {shots} statt {most}");
+                assert!(tough != 3 || shots > 1, "{map}: Bunker {h} fällt zu leicht");
+                *kinds.entry((tough, above, shots)).or_insert(0) += 1;
+                w.level.rebuild();
+            }
+            // Eine Panzergranate aufs Dach reicht weiterhin nicht.
+            if tough == 1 && !hangar && house.parts.len() > 12 {
+                w.explode(v3(middle.x, roof.max.y + 0.3, middle.z), 6.0, 140.0, TEAM_PLAYERS, me.id, None);
+                assert!(!w.level.houses[h].fallen, "{map}: Panzergranate wirft Haus {h} um");
+                w.level.rebuild();
+            }
+        }
+        println!("{map}: (zäh, von oben, Treffer) -> Häuser {kinds:?}");
+    }
+}
+
 #[test]
 fn every_wall_reaches_the_clients_even_under_constant_fire() {
     let mut w = world(Config { rotation: on("stadt", false), ..quiet() });
@@ -5191,6 +5451,118 @@ fn wing_guns_hurt_planes_but_ground_fire_still_barely_does() {
     for kind in [vehicles::KIND_TANK, vehicles::KIND_HELI, vehicles::KIND_BOAT, vehicles::KIND_MG, vehicles::KIND_CRUISER] {
         assert_eq!(pierce(Damage::Wing, kind), pierce(Damage::Bullet, kind), "nur gegen Jäger stärker");
     }
+}
+
+/// Eine Granate zwischen lauter liegenden Waffen: Sie tötet, neue Waffen verdrängen alte, und sie explodiert trotzdem nur einmal.
+#[test]
+fn a_shell_explodes_once_even_when_it_makes_weapons_drop() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let me = Pilot::join(&mut w, "K", Class::Rifle);
+    for n in 0..12 {
+        w.drop_weapon(Class::Rifle, (10, 10), v3(20.0 + n as f32, w.level.height(20.0, 0.0), 30.0), 0);
+    }
+    let lying = w.devices.len();
+    assert_eq!(lying, 12);
+    let spot = v3(-10.0, w.level.height(-10.0, 0.0), 0.0);
+    for n in 0..4 {
+        let bot = add_bot_at(&mut w, spot.x + n as f32 * 0.8, spot.z);
+        w.soldiers[bot].hp = 5.0;
+    }
+    w.spawn_device(gear::DEV_SHELL, me.id, spot.add(v3(0.0, 9.0, 0.0)), v3(0.0, -60.0, 0.0));
+    w.devices.last_mut().unwrap().rounds = k as u16;
+    let mut booms = 0;
+    for _ in 0..30 {
+        w.step();
+        booms += w.events.iter().filter(|e| e.tick == w.tick && e.kind == EV_EXPLOSION).count();
+    }
+    assert_eq!(booms, 1);
+    assert!(w.devices.iter().all(|d| d.kind != gear::DEV_SHELL), "die Granate ist weg");
+    println!("Waffen danach: {}", w.devices.len());
+    assert_eq!(w.devices.len(), 12, "kein anderes Gerät verschwand mit ihr");
+}
+
+/// Stürzt ein Haus ein, während eine zweite Granate darüber fliegt, fliegt diese weiter.
+#[test]
+fn a_collapsing_house_leaves_passing_shells_in_the_air() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let me = Pilot::join(&mut w, "K", Class::Rifle);
+    let roof = w.level.houses[0].roof;
+    let c = roof.min.add(roof.max).scale(0.5);
+    for (at, vel) in [(v3(c.x, roof.max.y + 1.0, c.z), v3(0.0, -60.0, 0.0)), (v3(c.x, roof.max.y + 15.0, c.z), v3(30.0, 5.0, 0.0))] {
+        w.spawn_device(gear::DEV_SHELL, me.id, at, vel);
+        w.devices.last_mut().unwrap().rounds = k as u16;
+    }
+    for _ in 0..3 {
+        w.step();
+    }
+    assert!(w.level.houses[0].fallen);
+    let flying: Vec<V3> = w.devices.iter().filter(|d| d.kind == gear::DEV_SHELL).map(|d| d.pos).collect();
+    assert!(flying.len() == 1 && flying[0].y > roof.max.y + 10.0, "{flying:?}");
+}
+
+/// Der Kreuzer feuert nicht ins gegnerische HQ, dicht daneben schon, und auch dann landet nichts darin.
+#[test]
+fn the_cruiser_cannot_shell_the_enemy_hq() {
+    let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+    let hq = w.level.hq.unwrap();
+    let k = cruiser(&w);
+    let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+    let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+    captain.place(&mut w, helm.x, helm.z);
+    captain.cmd.use_ += 1;
+    captain.run(&mut w, 1);
+    // Näher heran, östlich vor die Küste
+    let (mx, mz) = ((hq.x0 + hq.x1) / 2.0, (hq.z0 + hq.z1) / 2.0);
+    let (east, south) = (hq.x0.max(hq.x1), hq.z0.max(hq.z1));
+    let mut fired = 0;
+    // (Ziel, erlaubt)
+    for (x, z, open) in [(mx, mz, false), (east - 2.0, mz, false), (east + 5.0, mz, false), (mx, south - 1.0, false), (mx, south + 11.0, true), (east + 11.0, mz, true)] {
+        for lob in [true, false] {
+            let eye = w.vehicles[k].pos.add(v3(0.0, vehicles::CRUISER_EYE, 0.0));
+            let aim = v3(x, w.level.top_below(x, z), z);
+            let far = aim.sub(eye).len_xz();
+            (captain.cmd.yaw, captain.cmd.pitch) = yaw_pitch_to(eye, aim);
+            captain.cmd.buttons = if lob { BTN_UP } else { 0 };
+            if lob {
+                captain.cmd.pitch = vehicles::CRUISER_LOOK.0 + (far - vehicles::LOB_NEAR) / (vehicles::LOB_FAR - vehicles::LOB_NEAR) * (vehicles::CRUISER_LOOK.1 - vehicles::CRUISER_LOOK.0);
+            }
+            captain.run(&mut w, 2);
+            for _ in 0..240 {
+                w.aim_cruiser(k);
+            }
+            for _ in 0..12 {
+                w.vehicles[k].cooldown = 0.0;
+                captain.cmd.shot += 1;
+                captain.run(&mut w, 1);
+                let shells = w.devices.iter().filter(|d| d.kind == gear::DEV_SHELL).count();
+                if lob {
+                    assert_eq!(shells > 0, open, "Ziel ({x}, {z}), {far} m: {shells} Granaten");
+                    assert!(open || w.vehicles[k].cooldown <= 0.0, "gesperrt heißt auch nicht nachladen");
+                }
+                fired += shells;
+                while w.devices.iter().any(|d| d.kind == gear::DEV_SHELL) {
+                    captain.run(&mut w, 1);
+                    for e in w.events.iter().filter(|e| e.tick == w.tick && e.kind == EV_EXPLOSION) {
+                        assert!(!hq.near(e.to.x, e.to.z, 7.9), "Einschlag am HQ bei {:?}", e.to);
+                    }
+                }
+                captain.run(&mut w, 15);
+            }
+            w.level.rebuild();
+        }
+    }
+    println!("HQ-Sperre: {fired} Granaten daneben erlaubt, keine im HQ");
+    assert!(fired >= 24);
+    // Fliegt doch eine hinein, richtet sie nichts an.
+    let bot = add_bot_at(&mut w, mx, mz);
+    let hp = w.soldiers[bot].hp;
+    let at = w.soldiers[bot].pos;
+    w.spawn_device(gear::DEV_SHELL, captain.id, at.add(v3(0.3, 5.0, 0.3)), v3(0.0, -60.0, 0.0));
+    w.devices.last_mut().unwrap().rounds = k as u16;
+    captain.run(&mut w, 10);
+    assert!(w.soldiers[bot].alive && w.soldiers[bot].hp == hp, "Granate im HQ verpufft");
 }
 
 #[test]
