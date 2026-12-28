@@ -24,6 +24,8 @@ const PANEL := Color(0.05, 0.065, 0.075, 0.68)
 const CLASS_CARD := Vector2(276, 120)
 ## Breite des Streifens mit den Klassenkarten rechts neben den Karten.
 const CLASS_PANEL := 300.0
+## Kasten der Waffe unten rechts, so breit wie die Lebensanzeige; fasst auch „Scharfschützengewehr“.
+const WEAPON_BOX := Vector2(262, 90)
 const TEAM_CARD := Vector2(340, 184)
 
 var game: Game
@@ -877,7 +879,7 @@ func _loadout(c: Control, at: Vector2, me: Dictionary) -> float:
 func _weapon(c: Control, at: Vector2, me: Dictionary) -> float:
 	var cls := clampi(me.cls, 0, 3)
 	var held := clampi(me.gun, 0, 3)  # Hauptwaffe in der Hand, auch eine aufgehobene
-	var rect := Rect2(at.x - 184.0, at.y - 90.0, 184, 90)
+	var rect := Rect2(at.x - WEAPON_BOX.x, at.y - WEAPON_BOX.y, WEAPON_BOX.x, WEAPON_BOX.y)
 	_panel(c, rect)
 	var foot := rect.end - Vector2(10, 0)
 	if game.slot >= 2:

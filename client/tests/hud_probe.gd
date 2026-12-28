@@ -53,6 +53,20 @@ func _run() -> void:
 		for shape: String in [hud.Icons.weapon_of(e, game.latest.vehicles), hud.Icons.CLASSES[e.cls]]:
 			if not hud.Icons.SHAPES.has(shape):
 				_check(false, "Symbol " + shape)
+	var names: Array = Game.GUN_NAMES + ["Pistole"]
+	for pair: Array in Game.GADGET_NAMES:
+		names.append_array(pair)
+	for title: String in names:
+		if hud._width(title.to_upper(), 16, true) > hud.WEAPON_BOX.x - 20.0:
+			_check(false, title + " passt in den Waffenkasten")
+	var map_button: Button = hud._map_button
+	_check(map_button.get_theme_stylebox("disabled").content_margin_left == map_button.get_theme_stylebox("normal").content_margin_left,
+		"Gesperrter Menüknopf rückt den Text nicht unter das Symbol")
+	hud.toggle_menu()
+	map_button.disabled = true
+	await _wait(0.2)
+	await _shot("hud_menue")
+	hud.toggle_menu()
 	_key(KEY_TAB, true)
 	await _wait(0.3)
 	await _shot("hud_rangliste")
