@@ -51,7 +51,7 @@ pub struct Snapshot {
     pub reversed: bool,
     pub level_hash: u32,
     /// Fenster und Bitmaske der umgefallenen Bäume
-    pub trees: (u8, u64),
+    pub trees: (u16, u64),
     pub ack: u32,
     pub pos: V3,
     pub hp: u8,
@@ -93,7 +93,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     r.u8()?; // Ziele der Bots
     s.level_hash = r.u32()?;
     r.u8()?; // nächste Runde
-    s.trees = (r.u8()?, r.u32()? as u64 | (r.u32()? as u64) << 32);
+    s.trees = (r.u16()?, r.u32()? as u64 | (r.u32()? as u64) << 32);
     s.ack = r.u32()?;
     s.pos = V3 { x: r.f32()?, y: r.f32()?, z: r.f32()? };
     s.hp = r.u8()?;

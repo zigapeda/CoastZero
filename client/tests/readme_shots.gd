@@ -13,7 +13,7 @@ const HELI := 2
 const PLANE := 3
 
 ## Kreuzer liegen als Fahrzeug im Wasser und fehlen im Gelände: [x, z, Grad].
-const CRUISERS := {"coast": [[43.0, 168.0, 180.0]], "insel": [[142.46, 215.29, -90.0], [229.63, 266.58, -90.0]]}
+const CRUISERS := {"coast": [[43.0, 228.0, 180.0]], "insel": [[142.46, 215.29, -90.0], [229.63, 266.58, -90.0]]}
 const FOOT := Models.SoldierRig.Mode.FOOT
 const SWIM := Models.SoldierRig.Mode.SWIM
 const CHUTE := Models.SoldierRig.Mode.CHUTE
@@ -24,10 +24,10 @@ const PORTRAIT := Vector2i(600, 750)
 ## Fahrzeuge: [Art, x, z, Grad, Optionen], Soldaten: [Klasse, x, z, Grad, Optionen], Geräte: [Art, x, Höhe, z, Grad].
 ## Grad 0 blickt nach Norden (-z), positive Werte drehen nach links; "y" hebt über den Grund.
 const SCENES := {
-	"map-coast": {"map": "coast", "from": Vector3(30, 9, 101), "to": Vector3(-2, 1, 42), "vehicles": [
-		[BOAT, 3, 82, 5, {"crew": [0, 1, 2, 3, 4, 5, 6, 7]}], [BOAT, 17, 87, 0, {"crew": [0, 1, 2, 3, 4, 5]}], [TANK, 14, 58, 20, {}],
-		[PLANE, -8, 62, -10, {"y": 13.0, "roll": 14.0, "crew": [0]}]],
-		"soldiers": [[0, 6, 70, 0, {"speed": 6.0}], [2, 2, 66, 8, {"speed": 6.0, "phase": 5}], [3, 10, 64, 0, {"speed": 6.0, "phase": 9}], [0, -2, 60, 0, {"crouch": true}], [1, 20, 70, 0, {"mode": PRONE}]]},
+	"map-coast": {"map": "coast", "from": Vector3(30, 9, 161), "to": Vector3(-2, 1, 102), "vehicles": [
+		[BOAT, 3, 142, 5, {"crew": [0, 1, 2, 3, 4, 5, 6, 7]}], [BOAT, 17, 147, 0, {"crew": [0, 1, 2, 3, 4, 5]}], [TANK, 14, 118, 20, {}],
+		[PLANE, -8, 122, -10, {"y": 13.0, "roll": 14.0, "crew": [0]}]],
+		"soldiers": [[0, 6, 130, 0, {"speed": 6.0}], [2, 2, 126, 8, {"speed": 6.0, "phase": 5}], [3, 10, 124, 0, {"speed": 6.0, "phase": 9}], [0, -2, 120, 0, {"crouch": true}], [1, 20, 130, 0, {"mode": PRONE}]]},
 	"map-flusstal": {"map": "flusstal", "from": Vector3(48, 20, 52), "to": Vector3(6, 6, -10), "vehicles": [
 		[HELI, 35, 36, 50, {"y": 17.0, "pitch": -8.0, "crew": [0, 1, 2]}], [TANK, -8, -0.3, -90, {"roof": 6.0}]]},
 	"map-flugplatz": {"map": "flugplatz", "from": Vector3(34, 13, 46), "to": Vector3(-30, 1, -8), "vehicles": [
@@ -54,13 +54,13 @@ const SCENES := {
 		[0, 26, 50, 0, {"speed": 6.0}], [2, 23, 53, 0, {"speed": 6.0, "phase": 7}], [3, 29, 54, 0, {"crouch": true}], [1, 31, 52, 10, {"crouch": true}]]},
 	"panzer": {"map": "flusstal", "from": Vector3(-1.5, 2.4, 150.5), "to": Vector3(-9.5, 1.3, 145), "vehicles": [[TANK, -9, 145, -80, {"turret": -14.0, "gun": 3.0}], [TANK, -24, 144, -90, {}]],
 		"soldiers": [[0, -14, 148.5, -90, {"speed": 5.0}], [3, -17, 149, -90, {"speed": 5.0, "phase": 7}]]},
-	"landungsboot": {"map": "coast", "from": Vector3(13, 3.2, 81), "to": Vector3(4, 0.8, 92), "vehicles": [
-		[BOAT, 5, 91, -8, {"crew": [0, 1, 2, 3, 4, 5, 6, 7]}], [BOAT, -9, 104, 0, {"crew": [0, 1, 2, 3, 4, 5]}]]},
+	"landungsboot": {"map": "coast", "from": Vector3(13, 3.2, 141), "to": Vector3(4, 0.8, 152), "vehicles": [
+		[BOAT, 5, 151, -8, {"crew": [0, 1, 2, 3, 4, 5, 6, 7]}], [BOAT, -9, 164, 0, {"crew": [0, 1, 2, 3, 4, 5]}]]},
 	"hubschrauber": {"map": "flusstal", "from": Vector3(17, 17.5, 26), "to": Vector3(10.5, 16.6, 17), "vehicles": [[HELI, 10, 16, -70, {"y": 15.0, "pitch": -7.0, "roll": 5.0, "crew": [0, 1, 2]}]]},
 	"jaeger": {"map": "insel", "from": Vector3(-24, 40, 125), "to": Vector3(-33.5, 32, 113), "vehicles": [[PLANE, -33, 114, -50, {"y": 28.0, "roll": -28.0, "pitch": 5.0, "crew": [0]}]]},
-	"kreuzer": {"map": "coast", "from": Vector3(80, 12, 146), "to": Vector3(44, 5, 167), "vehicles": [[Game.CRUISER, 43, 168, 0, {"y": 2.8, "turret": -60.0, "turret2": -110.0, "gun": 12.0}]]},
+	"kreuzer": {"map": "coast", "from": Vector3(80, 12, 206), "to": Vector3(44, 5, 227), "vehicles": [[Game.CRUISER, 43, 228, 0, {"y": 2.8, "turret": -60.0, "turret2": -110.0, "gun": 12.0}]]},
 	"flak": {"map": "flugplatz", "from": Vector3(142.8, 2.6, 140.6), "to": Vector3(138.2, 1.5, 136.6), "vehicles": [[Game.FLAK, 138.42, 136.87, -20, {"turret": 0.0, "gun": 35.0, "gunner": 0}]]},
-	"festgeschuetz": {"map": "coast", "from": Vector3(-17.5, 5.4, 137.6), "to": Vector3(-23.3, 4.0, 133.2), "vehicles": [[Game.CANNON, -23, 134, 0, {"roof": 5.0, "turret": -10.0, "gun": 5.0, "gunner": 0}]]},
+	"festgeschuetz": {"map": "coast", "from": Vector3(-17.5, 5.4, 197.6), "to": Vector3(-23.3, 4.0, 193.2), "vehicles": [[Game.CANNON, -23, 194, 0, {"roof": 5.0, "turret": -10.0, "gun": 5.0, "gunner": 0}]]},
 	"mg": {"map": "stadt", "from": Vector3(6.3, 1.9, 34.6), "to": Vector3(3.4, 1.1, 37.6), "vehicles": [[Game.MG, 3.5, 37.5, 180, {"gunner": 0}]]},
 	"klasse-schuetze": {"map": "flusstal", "size": PORTRAIT, "fov": 34.0, "from": Vector3(4.8, 1.5, 116.8), "to": Vector3(4, 0.98, 113), "soldiers": [[0, 4, 113, 225, {}]]},
 	"klasse-scharfschuetze": {"map": "flusstal", "size": PORTRAIT, "fov": 34.0, "from": Vector3(4.8, 1.5, 116.8), "to": Vector3(4, 0.98, 113), "soldiers": [[1, 4, 113, 225, {}]]},
