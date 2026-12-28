@@ -35,9 +35,10 @@ const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "F
 const SEAT_COUNT := {0: 8, 1: 3, 2: 3}
 const VEHICLE_RADIUS := [2.4, 3.0, 2.5, 2.4, 1.4, 1.5, 1.5, 0.6, 2.5]
 ## Kreuzer (wie im Server): Steuerstand vor der Brücke, Kamera über dem Schiff, Nachladezeit der Türme.
+const VEHICLE_HEIGHT := [1.8, 3.2, 3.0, 2.9, 1.8, 2.0, 2.0, 1.3, 8.5]
 const CRUISER_HELM := Vector3(0, 0, -3.3)
 const CRUISER_EYE := 14.0
-const CRUISER_RELOAD := 6.0
+const CRUISER_RELOAD := 9.0
 const VEHICLE_CAM := [11.0, 12.5, 13.5, 14.0]
 ## Mausrad im Fahrzeug: Kameraabstand als Vielfaches des üblichen, eine Raste ändert ihn um ZOOM_STEP.
 const ZOOM_STEP := 1.12
@@ -73,6 +74,7 @@ const DEV_CLOUD := 2
 const DEV_ROCKET := 3
 const DEV_BOMB := 7
 const DEV_FLARE := 12
+const DEV_SHELL := 13
 ## Liegende Hauptwaffe eines Gefallenen: DEV_WEAPON + Klasse der Waffe (DEV_WEAPON in server/src/sim/gear.rs)
 const DEV_WEAPON := 8
 
@@ -81,6 +83,7 @@ var port := 47800
 ## Adresse, wie sie eingegeben wurde
 var address := ""
 const Seal := preload("res://scripts/seal.gd")
+const Settings = preload("res://scripts/settings.gd")
 const ServerPrivacy := preload("res://scripts/server_privacy.gd")
 ## Siegel des Serverpassworts, null ohne Passwort
 var join_seal: Seal
@@ -109,7 +112,6 @@ var _seat_wish := 0
 var _seat_wish_t := 0.0
 ## Auf der Übersichtskarte (M) angeklickte Klasse; sie gilt erst mit dem Knopf „Wiedereinstieg“.
 var picked_class := 0
-var sensitivity := 0.0022
 var autopilot: Autopilot = null
 ## Nur für den Eingabetest: ohne Fenster lässt sich die Maus nicht fangen.
 var force_captured := false
@@ -132,6 +134,9 @@ var level: LevelData
 var view: LevelView
 const Barrels := preload("res://scripts/barrels.gd")
 var minimap := preload("res://scripts/minimap.gd").new()
+const Naval := preload("res://scripts/naval.gd")
+## Zielkarte des Kapitäns
+var naval := Naval.new()
 var camera: Camera3D
 ## Entfernung, in der das Fadenkreuz eines Fahrzeugs auf der Schusslinie liegt.
 const AIM_RANGE := 60.0
@@ -291,7 +296,7 @@ func _ready() -> void:
 	_lights = preload("res://scripts/night_lights.gd").new()
 	add_child(_lights)
 	camera = Camera3D.new()
-	camera.fov = 78.0
+	camera.fov = Settings.fov
 	camera.near = 0.04
 	camera.far = 1100.0
 	camera.position = Vector3(0, 30, 130)
@@ -1223,15 +1228,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and captured:
 		var motion := event as InputEventMouseMotion
-		var factor: float = sensitivity * (SCOPES[me.gun][1] if scoped and SCOPES.has(me.gun) else (PLANE_MOUSE if flying() else 1.0 / _magnified if tank_optic() else 1.0))
+		var factor: float = Settings.sensitivity * (SCOPES[me.gun][1] if scoped and SCOPES.has(me.gun) else (PLANE_MOUSE if flying() else 1.0 / _magnified if tank_optic() else 1.0))
 		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
 		# Im Flugzeug wie ein Steuerknüppel: Maus zurückziehen hebt die Nase.
-		var stick := -1.0 if flying() else 1.0
+		var stick := -1.0 if flying() or Settings.invert else 1.0
 		var turn: float = -motion.screen_relative.y * factor * stick
 		if turn < 0.0 and kick.y > 0.0:
 			var held := minf(kick.y, -turn)
 			kick.y -= held
 			turn += held
+		if naval.lob:  # Maus vor heißt weiter weg, in Metern so schnell wie zur Seite
+			turn = -motion.screen_relative.y * factor * clampf(Naval.distance_of(pitch) / (Naval.FAR - Naval.NEAR) * (Naval.LOOK_HIGH - Naval.LOOK_LOW), 0.15, 1.0)
 		pitch = clampf(pitch + turn, -1.35, 1.35)
 	elif event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
@@ -1456,8 +1463,8 @@ func _keys() -> int:
 	if _fire_held:
 		b |= LevelData.BTN_FIRE
 	if not me.is_empty() and me.in_vehicle:
-		# Im Panzer feuert dasselbe Bit das Turm-MG, im Flugzeug klinkt es eine Bombe aus.
-		var by_mouse: bool = int(my_vehicle().get("type", -1)) in [1, 3]
+		# Im Panzer feuert dasselbe Bit das Turm-MG, im Flugzeug klinkt es eine Bombe aus, im Kreuzer öffnet es die Zielkarte.
+		var by_mouse: bool = int(my_vehicle().get("type", -1)) in [1, 3, CRUISER]
 		if _aim_held if by_mouse or rides_ego() else Input.is_physical_key_pressed(KEY_SPACE):
 			b |= LevelData.BTN_UP
 		if Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C):
@@ -1487,6 +1494,7 @@ func _physics_process(_delta: float) -> void:
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
 	_aiming = (on_foot and not swimming() or rides_ego()) and (buttons & LevelData.BTN_UP) != 0
 	scoped = _aiming and SCOPES.has(me.gun) and slot == 0
+	_switch_lob((buttons & LevelData.BTN_UP) != 0)
 	var stance := 0
 	if on_foot:
 		_seat_wish_t = 0.0  # Der Wunsch gilt nur für das Fahrzeug, in dem er fiel.
@@ -1520,7 +1528,7 @@ func _physics_process(_delta: float) -> void:
 ## Vor dem ersten Snapshot: hält die Verbindung wach und überbringt die Teamwahl.
 func _send_choice() -> void:
 	_seq += 1
-	var cmd := {"seq": _seq, "stance": 0, "buttons": 0, "yaw": 0.0, "pitch": 0.0, "view_tick": 0.0, "cls": wanted_class, "slot": 0, "spawn": _wanted_spawn(), "team": wanted_team}
+	var cmd := {"seq": _seq, "stance": 0, "buttons": 0, "yaw": 0.0, "pitch": 0.0, "view_tick": 0.0, "cls": wanted_class, "slot": 0, "spawn": _wanted_spawn(), "team": wanted_team, "lamp": 0}
 	cmd.merge(_counters)
 	_history.append(cmd)
 	while _history.size() > 4:
@@ -1530,6 +1538,31 @@ func _send_choice() -> void:
 
 func _wanted_spawn() -> int:
 	return Net.SPAWN_ANY if quick_start else spawn_choice
+
+
+## Steht man am Steuer eines Kreuzers?
+func captain() -> bool:
+	return playing() and alive() and me.in_vehicle and me.seat == 0 and my_vehicle().get("type", -1) == CRUISER
+
+
+## Fahrzeuge, an denen das Fadenkreuz des Kapitäns hängen bleibt (hit_box im Server); Kreuzer zählen als Deck.
+func _naval_targets() -> Array:
+	var out: Array = []
+	for id: int in latest.vehicles:
+		var v: Dictionary = latest.vehicles[id]
+		if v.alive and v.type != CRUISER and id != me.vehicle:
+			var half: float = VEHICLE_RADIUS[v.type] * 0.85
+			out.append([AABB(v.pos - Vector3(half, 0, half), Vector3(half * 2.0, VEHICLE_HEIGHT[v.type], half * 2.0)), enemy_vehicle(v)])
+	return out
+
+
+func _switch_lob(on: bool) -> void:
+	if not captain():
+		naval.lob = false
+		naval.hits.clear()
+		naval.fired.clear()
+	elif on != naval.lob:
+		pitch = naval.switch_lob(on, my_vehicle().pos, CRUISER_EYE, pitch)
 
 
 ## Schritt aus einem Fehlerbericht statt von Maus und Tastatur
@@ -2048,13 +2081,15 @@ func _update_devices(_delta: float) -> void:
 		var to: Vector3 = _lerp_pos(pair[0].pos, pair[1].pos, pair[2]) + rec.shift
 		rec.shift *= exp(-_delta * 6.0)
 		rec.size = lerpf(1.0, rec.size, exp(-_delta * 10.0))
-		if (b.type == DEV_ROCKET or b.type == DEV_BOMB) and node.position.distance_to(to) > 0.05:
-			# Raketen und Bomben zeigen in Flugrichtung.
+		if (b.type in [DEV_ROCKET, DEV_BOMB, DEV_SHELL]) and node.position.distance_to(to) > 0.05:
+			# Raketen, Bomben und Schiffsgranaten zeigen in Flugrichtung.
 			var way := to - node.position
 			node.look_at_from_position(to, to + way, Vector3.RIGHT if absf(way.normalized().y) > 0.99 else Vector3.UP)
 			node.scale = Vector3.ONE * rec.size
 			if b.type == DEV_ROCKET and camera.position.distance_to(to) > 3.0:
 				_burst(to, 0.35, "haze", 0.5)
+			elif b.type == DEV_SHELL:
+				_burst(to, 0.3, "smoke", 0.8)
 		node.position = to
 		if b.type == DEV_CLOUD:
 			node.scale = Vector3.ONE * move_toward(node.scale.x, 1.0, _delta * 0.8)
@@ -2268,7 +2303,7 @@ func _update_camera(delta: float) -> void:
 	_zoomed = lerpf(zoom, _zoomed, exp(-delta * 12.0))
 	var mine: Dictionary = latest.entities.get(my_id, {})
 	var v := my_vehicle()
-	var fov := 78.0
+	var fov := Settings.fov
 	if (me.in_vehicle and not rides_ego()) or not me.alive or slot > 1 or (SCOPES.has(me.gun) and slot == 0):
 		ads_blend = 0.0
 	else:
@@ -2298,6 +2333,7 @@ func _update_camera(delta: float) -> void:
 			camera.position = center + Vector3(0, CRUISER_EYE, 0) - dir_from(yaw, pitch) * minf(34.0 * _zoomed, 34.0 * sin(0.3) / maxf(sin(pitch), 0.01))
 			camera.rotation = Vector3(pitch, yaw, 0)
 			aim_range = AIM_RANGE
+			naval.update(level, center, v.yaw, [v.turret, v.turret + v.roll * 2.0 + PI], CRUISER_EYE, yaw, pitch, delta, latest.devices.values().any(func(d: Dictionary) -> bool: return d.type == DEV_SHELL), _naval_targets())
 		elif not mobile(v.type):
 			if v.type == MG:
 				pitch = clampf(pitch, MG_ARC.x, MG_ARC.y)
@@ -2336,6 +2372,8 @@ func _update_camera(delta: float) -> void:
 	if inside_view():
 		_inside_camera(v.type)
 	_magnified = lerpf(OPTIC_POWERS[optic], _magnified, exp(-delta * 14.0)) if tank_optic() else 1.0
+	if tank_optic():  # Die Vergrößerung der Optik hängt nicht am eingestellten Sichtfeld.
+		fov = Settings.FOV
 	if _magnified > 1.0:
 		fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(fov) / 2.0) / _magnified))
 	camera.fov = fov
@@ -2347,7 +2385,7 @@ func _hold_gun() -> float:
 	var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0
 	gun.visible = not scoped and not empty and not swimming()
 	gun.position = Models.gun_position(ads_blend, _recoil)
-	return SCOPES[me.gun][0] if scoped and SCOPES.has(me.gun) else lerpf(78.0, 62.0, ads_blend)
+	return SCOPES[me.gun][0] if scoped and SCOPES.has(me.gun) else lerpf(Settings.fov, Settings.aimed_fov(), ads_blend)
 
 
 ## Im Fenster oder im Sprung kurz davor: Kopf rechtzeitig einziehen.
@@ -2402,6 +2440,13 @@ func _on_event(e: Dictionary) -> void:
 					_burst(from, 1.5, "haze", 0.7, 0.6)
 			elif not own and from.y < 2.6:  # Schüsse vom Boot beginnen auf der Welle.
 				from.y += view.swell(from)
+			if e.b == 3:  # Schiffsgeschütz: Die Granate fliegt als Gerät, hier nur das Mündungsfeuer.
+				var out: Vector3 = (e.to - e.from).normalized()
+				if e.a == my_id and not highlights.showing():
+					naval.shot(e.from, e.to)
+				_burst(from, 2.4, "fire", 0.16)
+				_burst(from + out * 2.0, 3.0, "haze", 1.1, 0.5)
+				return
 			_tracer(from, e.to, heavy, own, barrel)
 			if e.b == 2:  # Sprengwolke der Flak
 				_burst(e.to, 1.1, "soot", 0.9, 0.4)
@@ -2437,9 +2482,18 @@ func _on_event(e: Dictionary) -> void:
 			# `value` ist der Radius; über dem der Handgranate (5 m) wächst der Feuerball mit, bis gut doppelt so groß (Bombe, 15 m).
 			var big := clampf(float(e.value) / 5.0, 1.0, 2.3)
 			if e.value > 0 and not highlights.showing():  # Ohne Radius ist es nur Schein, etwa ein Wrack oder eine Rakete in der Übung.
-				view.scar_roof(e.to, clampf(float(e.value) * 0.27, 1.2, 4.0))
+				view.scar_roof(e.to, 4.0 if e.b == 3 else clampf(float(e.value) * 0.27, 1.2, 4.0))
 			_burst(e.to, 3.2 * big, "fire", 0.45 * sqrt(big))
 			_burst(e.to + Vector3(0, 1.0 * big, 0), 2.0 * big, "smoke", 0.8 * sqrt(big))
+			if e.b == 3:
+				if captain():
+					naval.hits.append({"at": e.to, "t": 0.0})
+				# Schiffsgranate: hohe Wolke aus Staub oder Gischt, damit der Schütze den Einschlag von weitem sieht
+				var wet: bool = e.to.y < 1.5 and level.height(e.to.x, e.to.z) < level.water(e.to.x, e.to.z)
+				var cloud := "spray" if wet else "blast"  # hell auf dem Wasser, dunkel auf Sand und Gras
+				for puff: Array in [[Vector3(0, 1.5, 0), 7.0, 2.6], [Vector3(2.4, 2.5, 1.2), 5.5, 2.8], [Vector3(-2.6, 3.0, -1.0), 5.2, 2.7],
+						[Vector3(0.6, 5.0, -0.8), 5.6, 3.0], [Vector3(-0.8, 8.0, 0.6), 4.6, 3.2]]:  # Ort, Radius, Dauer
+					_burst(e.to + puff[0], puff[1], cloud, puff[2], puff[0].y * 0.15)
 		EV_HEAL:
 			stats.heals += 1
 			if e.a == my_id:

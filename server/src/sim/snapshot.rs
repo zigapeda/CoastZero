@@ -259,8 +259,8 @@ impl World {
             waiting.extend(v.news.urgency(sent.vehicles[k], self.tick).map(|u| (u, true, k)));
         }
         for (n, d) in self.devices.iter().enumerate() {
-            // Raketen sind am schnellsten und springen sonst sichtbar.
-            let weight = if d.kind == gear::DEV_ROCKET { 3 } else { 1 };
+            // Raketen und Schiffsgranaten sind am schnellsten und springen sonst sichtbar.
+            let weight = if matches!(d.kind, gear::DEV_ROCKET | gear::DEV_SHELL) { 3 } else { 1 };
             waiting.extend(d.news.urgency(sent.devices[d.id as usize], self.tick).map(|u| (u.saturating_mul(weight), false, n)));
         }
         waiting.sort_by(|a, b| b.cmp(a));

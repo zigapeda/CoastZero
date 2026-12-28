@@ -137,6 +137,18 @@ func _run() -> void:
 	_button(MOUSE_BUTTON_RIGHT, false)
 	await _wait(0.3)
 	_check(game.camera.fov == 78.0, "Zoom endet beim Loslassen")
+	Game.Settings.fov = 95.0
+	Game.Settings.invert = true
+	await _wait(0.1)
+	var tilt := game.pitch
+	var pull_back := InputEventMouseMotion.new()
+	pull_back.screen_relative = Vector2(0, 40)
+	game._unhandled_input(pull_back)
+	_check(game.camera.fov == 95.0 and game.pitch > tilt, "Sichtfeld und umgekehrte Maus gelten sofort")
+	Game.Settings.fov = Game.Settings.FOV
+	Game.Settings.invert = false
+	game.pitch = tilt
+	await _wait(0.1)
 	if game.me.cls != 1:
 		_finish()
 		return

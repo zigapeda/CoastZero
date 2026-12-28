@@ -28,10 +28,23 @@ const CRUISER_TURN: f32 = 0.14;
 /// So tief muss das Wasser unter dem ganzen Rumpf sein.
 const CRUISER_DRAFT: f32 = 5.5;
 /// Nachladen beider Türme nach einer Salve.
-pub const CRUISER_RELOAD: f32 = 6.0;
+pub const CRUISER_RELOAD: f32 = 9.0;
 const CRUISER_SHELL: f32 = 200.0;
 const CRUISER_SPLASH: f32 = 8.0;
+/// Streukreis um das Ziel, als Anteil der Entfernung: 8 m auf 200 m. Gegenstück: `SPREAD` in client/scripts/naval.gd
+pub const CRUISER_SPREAD: f32 = 0.04;
+const SPREAD_TRIES: usize = 8;
 const CRUISER_RANGE: f32 = 500.0;
+/// Mündungsgeschwindigkeit und Fall der Schiffsgranaten: auf 300 m gut 2,5 s Flug und etwa 13 m Bogenhöhe.
+const NAVAL_SPEED: f32 = 110.0;
+const NAVAL_FALL: f32 = 14.0;
+/// Bogenschuss mit der Zielkarte (rechte Maustaste, BTN_UP): feste Erhöhung und kleinere Ladung, so fliegt die Granate über
+/// Hügel und Häuser. Die Blickhöhe gibt dabei die Entfernung an: ganz unten LOB_NEAR, ganz oben LOB_FAR. Der Client rechnet genauso.
+const LOB_LIFT: f32 = CRUISER_PITCH.1;
+pub const LOB_NEAR: f32 = 45.0;
+pub const LOB_FAR: f32 = 500.0;
+/// Grenzen der Blickhöhe am Steuer
+pub const CRUISER_LOOK: (f32, f32) = (-0.6, 0.3);
 const CRUISER_TURRET_TURN: f32 = 0.5;
 /// Drehpunkte der Türme längs (vorn negativ, in Fahrzeugkoordinaten +z hinten) und Höhe der Rohre über Deck.
 pub const CRUISER_TURRETS: [f32; 2] = [-16.0, 18.56];
@@ -118,7 +131,7 @@ const FLAK_VS_SOLDIER: f32 = 0.65;
 pub const SHELL_SPLASH: f32 = 6.0;
 /// Kennzeichen in `Event::b` von EV_SHOT: 1 Kanone, 2 Flak, 3 Schiffsgeschütz des Kreuzers.
 const SHOT_FLAK: u8 = 2;
-const SHOT_NAVAL: u8 = 3;
+pub const SHOT_NAVAL: u8 = 3;
 
 pub struct Spec {
     pub hp: f32,
@@ -279,6 +292,8 @@ pub struct Vehicle {
     pub gun_pitch2: f32,
     pub throttle: f32,
     pub target: V3,
+    /// Kreuzer: Bogenschuss statt flacher Bahn
+    pub lob: bool,
     pub news: snapshot::News,
 }
 
@@ -325,6 +340,7 @@ impl Vehicle {
             gun_pitch2: 0.0,
             throttle: 0.0,
             target: v3(home.x, y, home.z),
+            lob: false,
             news: Default::default(),
         }
     }
@@ -1233,7 +1249,7 @@ impl World {
             v3(to.0 + c * rx + s * rz, p.y, to.1 - s * rx + c * rz)
         };
         let deck = self.level.decks[d];
-        let aboard = |p: V3| deck.contains(p.x, p.z, 0.3) && p.y > deck.y - 0.3 && p.y < deck.y + 4.0;
+        let aboard = |p: V3| deck.carries(p);
         for s in &mut self.soldiers {
             if s.alive && s.vehicle.is_none() && aboard(s.pos) {
                 s.pos = carry(s.pos);
@@ -1297,14 +1313,15 @@ impl World {
 
     /// Punkt unter dem Fadenkreuz: Strahl vom Augpunkt über dem Schiff bis Gelände, Wasser oder Reichweite.
     /// Beide Türme drehen darauf zu, jeder nur in seinem Schwenkbereich.
-    fn aim_cruiser(&mut self, k: usize) {
+    pub(super) fn aim_cruiser(&mut self, k: usize) {
         let v = &self.vehicles[k];
         if v.seats[0].is_none() {
             return;
         }
         let eye = v.pos.add(v3(0.0, CRUISER_EYE, 0.0));
         // Gleiche Grenzen wie die Kamera des Kapitäns (game.gd), sonst läge das Ziel nicht im Fadenkreuz.
-        let dir = dir_from(v.aim_yaw, v.aim_pitch.clamp(-0.6, 0.3));
+        let look = v.aim_pitch.clamp(CRUISER_LOOK.0, CRUISER_LOOK.1);
+        let dir = dir_from(v.aim_yaw, look);
         let mut t = self.level.raycast(eye, dir, CRUISER_RANGE);
         if dir.y < -0.001 {
             t = t.min(eye.y / -dir.y);
@@ -1317,13 +1334,21 @@ impl World {
                 }
             }
         }
-        let target = eye.add(dir.scale(t));
+        let lob = v.buttons & BTN_UP != 0;
+        let target = if lob {
+            // Von oben gesehen: das Dach, der Boden oder das Wasser in dieser Entfernung.
+            let far = LOB_NEAR + (look - CRUISER_LOOK.0) / (CRUISER_LOOK.1 - CRUISER_LOOK.0) * (LOB_FAR - LOB_NEAR);
+            let over = v.pos.add(dir_from(v.aim_yaw, 0.0).scale(far));
+            v3(over.x, self.level.top_below(over.x, over.z), over.z)
+        } else {
+            eye.add(dir.scale(t))
+        };
         let (yaw, front) = (v.yaw, [v.turret_yaw, v.turret2_yaw]);
         let mut turned = [0.0; 2];
         let mut pitch = [0.0; 2];
         for (n, along) in CRUISER_TURRETS.into_iter().enumerate() {
             let pivot = v.flat_world(v3(0.0, CRUISER_GUN_Y, along));
-            let (want, up) = yaw_pitch_to(pivot, target);
+            let (want, up, _) = naval_aim(pivot, target, lob);
             // Der hintere Turm schaut nach achtern; beide bleiben in ihrem Bereich um diese Richtung.
             let rest = yaw + if n == 0 { 0.0 } else { std::f32::consts::PI };
             // Im Winkel zur Ruherichtung drehen, so nimmt der Turm nie den Weg durch den gesperrten Bereich.
@@ -1333,10 +1358,11 @@ impl World {
             pitch[n] = up.clamp(CRUISER_PITCH.0, CRUISER_PITCH.1);
         }
         let v = &mut self.vehicles[k];
-        (v.turret_yaw, v.turret2_yaw, v.gun_pitch, v.gun_pitch2, v.target) = (turned[0], turned[1], pitch[0], pitch[1], target);
+        (v.turret_yaw, v.turret2_yaw, v.gun_pitch, v.gun_pitch2, v.target, v.lob) = (turned[0], turned[1], pitch[0], pitch[1], target, lob);
     }
 
-    /// Klick: Jeder Turm, der auf das Ziel gerichtet ist, feuert eine Granate. Danach laden beide nach.
+    /// Klick: Beide Türme feuern zusammen, sobald sie auf das Ziel zeigen. Kommt einer dort nie hin, etwa der hintere
+    /// genau voraus, feuert der andere allein. Danach laden beide nach.
     fn fire_cruiser(&mut self, k: usize) {
         let v = &mut self.vehicles[k];
         let request = v.fire_request > 0.0;
@@ -1346,39 +1372,128 @@ impl World {
             return;
         }
         let Some(i) = self.index_of(captain) else { return };
-        let team = self.soldiers[i].team;
         let v = &self.vehicles[k];
         let mut guns = vec![];
+        let mut turning = false;
         for (n, along) in CRUISER_TURRETS.into_iter().enumerate() {
             let muzzle = v.flat_world(v3(0.0, CRUISER_GUN_Y, along));
-            let (want, up) = yaw_pitch_to(muzzle, v.target);
+            let (want, up, _) = naval_aim(muzzle, v.target, v.lob);
             let yaw = if n == 0 { v.turret_yaw } else { v.turret2_yaw };
             // Geschossen wird, wohin das Rohr zeigt: Turmrichtung und begrenzte Erhöhung.
             let lift = up.clamp(CRUISER_PITCH.0, CRUISER_PITCH.1);
             if wrap_angle(want - yaw).abs() < 0.05 && (up - lift).abs() < 0.05 {
-                guns.push((muzzle, dir_from(yaw, lift)));
+                guns.push((muzzle, yaw, want));
+            } else {
+                let rest = v.yaw + if n == 0 { 0.0 } else { std::f32::consts::PI };
+                turning |= wrap_angle(want - rest).abs() <= CRUISER_ARC && (up - lift).abs() < 0.05;
             }
         }
-        // Eine Salve gibt es nur, wenn beide Türme auf das Ziel zeigen.
-        if guns.len() < CRUISER_TURRETS.len() {
+        if guns.is_empty() || turning {
+            return;
+        }
+        // Ins gegnerische HQ wird nicht geschossen: kein Schuss, kein Nachladen.
+        let (target, lob, by) = (v.target, v.lob, (captain, self.soldiers[i].team));
+        guns.retain(|&(muzzle, yaw, _)| {
+            let (_, up, speed) = naval_aim(muzzle, target, lob);
+            let at = self.naval_impact(k, by, muzzle, dir_from(yaw, up.clamp(CRUISER_PITCH.0, CRUISER_PITCH.1)), speed);
+            !self.hq_closed(by.1, target) && !self.hq_closed(by.1, at)
+        });
+        if guns.is_empty() {
+            self.vehicles[k].fire_request = 0.0;
             return;
         }
         let v = &mut self.vehicles[k];
         v.cooldown = CRUISER_RELOAD;
         v.fire_request = 0.0;
-        for (origin, dir) in guns {
-            let shot = Shot { shooter: captain, team, origin, dir, range: CRUISER_RANGE, damage: CRUISER_SHELL, rewind: 0.0, vehicle_damage: CRUISER_SHELL * SHELL_BASE, kind: Damage::Shell };
-            let (target, dist) = self.trace_except(&shot, k);
-            let end = origin.add(dir.scale(dist));
-            self.event(EV_SHOT, captain, SHOT_NAVAL, origin, end);
-            let direct = if let Target::Vehicle(t) = target { Some(t) } else { None };
-            if let Some(t) = direct {
-                self.hit_vehicle(t, shot.vehicle_damage, Damage::Shell, captain, end);
+        for (origin, yaw, want) in guns {
+            let aimed = |to: V3| {
+                let (aside, up, speed) = naval_aim(origin, to, lob);
+                (dir_from(yaw + wrap_angle(aside - want), up.clamp(CRUISER_PITCH.0, CRUISER_PITCH.1)), speed)
+            };
+            // Mitte des Streukreises ist, wo die Granate ohne Streuung einschlägt, auch vor dem Ziel an einem Hindernis.
+            let (mut dir, mut speed) = aimed(target);
+            let middle = self.naval_impact(k, by, origin, dir, speed);
+            let spread = middle.sub(origin).len_xz() * CRUISER_SPREAD;
+            // Jede Granate fliegt auf einen eigenen Punkt im Kreis, gleichmäßig über die Fläche verteilt. Trüge ein Hang
+            // oder eine Kante sie hinaus, kommt der nächste Versuch, jedes Mal etwas enger.
+            for n in 0..SPREAD_TRIES {
+                let off = spread * self.rng.range(0.0, 1.0).sqrt() * (1.0 - n as f32 / SPREAD_TRIES as f32);
+                let around = self.rng.range(0.0, std::f32::consts::TAU);
+                let mut to = target.add(v3(around.cos() * off, 0.0, around.sin() * off));
+                if lob {
+                    to.y = self.level.top_below(to.x, to.z);
+                }
+                let (d, v) = aimed(to);
+                let at = self.naval_impact(k, by, origin, d, v);
+                if at.sub(middle).len_xz() <= spread && !self.hq_closed(by.1, at) {
+                    (dir, speed) = (d, v);
+                    break;
+                }
             }
-            let center = origin.add(dir.scale((dist - 0.3).max(0.0)));
-            self.explode(center, CRUISER_SPLASH, CRUISER_SHELL, team, captain, direct);
+            // Nur Mündungsfeuer und Knall; die Granate selbst sehen alle als Gerät fliegen. `to` ist die Mitte des
+            // Streukreises, den die Zielkarte bis zum Einschlag zeigt.
+            self.event(EV_SHOT, captain, SHOT_NAVAL, origin, middle);
+            // Ein halber Takt Fall vorweg, dann liegt die schrittweise Bahn genau auf der gerechneten.
+            let vel = dir.scale(speed).sub(v3(0.0, NAVAL_FALL * DT / 2.0, 0.0));
+            self.spawn_device(gear::DEV_SHELL, captain, origin, vel);
+            self.devices.last_mut().unwrap().rounds = k as u16;
         }
         self.soldiers[i].fired_t = 0.0;
+    }
+
+    /// Träfe eine Schiffsgranate dieses Teams hier das gegnerische HQ, auch nur mit Splittern?
+    fn hq_closed(&self, team: u8, at: V3) -> bool {
+        self.level.hq.is_some_and(|hq| hq.team != team && hq.near(at.x, at.z, CRUISER_SPLASH))
+    }
+
+    /// Wo eine Granate des Kreuzers `ship` einschlägt, nach denselben Regeln wie `step_shell`. Rechnet in Schritten von drei Takten.
+    fn naval_impact(&self, ship: usize, (owner, team): (u8, u8), origin: V3, dir: V3, speed: f32) -> V3 {
+        let (mut from, vel) = (origin, dir.scale(speed));
+        for n in 1..150 {
+            let t = n as f32 * 3.0 * DT;
+            let to = origin.add(vel.scale(t)).sub(v3(0.0, NAVAL_FALL * t * t / 2.0, 0.0));
+            let way = to.sub(from);
+            let (len, d) = (way.len(), way.norm());
+            let water = if d.y < 0.0 { from.y / -d.y } else { f32::INFINITY };
+            let shot = Shot { shooter: owner, team, origin: from, dir: d, range: len, damage: CRUISER_SHELL, rewind: 0.0, vehicle_damage: CRUISER_SHELL * SHELL_BASE, kind: Damage::Shell };
+            let hit = self.trace_except(&shot, ship).1.min(water);
+            if hit < len {
+                return from.add(d.scale(hit));
+            }
+            from = to;
+        }
+        from
+    }
+
+    /// Ein Takt einer Schiffsgranate. false, wenn sie einschlägt.
+    pub(super) fn step_shell(&mut self, n: usize) -> bool {
+        let d = &self.devices[n];
+        let (owner, team, pos, vel, ship) = (d.owner, d.team, d.pos, d.vel, d.rounds as usize);
+        let len = vel.len() * DT;
+        let dir = vel.norm();
+        let shot = Shot { shooter: owner, team, origin: pos, dir, range: len, damage: CRUISER_SHELL, rewind: 0.0, vehicle_damage: CRUISER_SHELL * SHELL_BASE, kind: Damage::Shell };
+        let (target, dist) = self.trace_except(&shot, ship);
+        // Wie die Bombe zündet sie am Wasserspiegel.
+        let water = if dir.y < 0.0 && pos.y > 0.0 { pos.y / -dir.y } else { f32::INFINITY };
+        let stop = dist.min(water);
+        if stop < len || d.age > 15.0 {
+            let center = pos.add(dir.scale((stop.min(len) - 0.3).max(0.0)));
+            // Fuhr das getroffene Ziel weg und die Granate fliegt weiter ins gegnerische HQ, verpufft sie dort.
+            if self.hq_closed(team, center) {
+                self.event(EV_EXPLOSION, owner, SHOT_NAVAL, center, center);
+                return false;
+            }
+            let direct = if let (Target::Vehicle(t), true) = (target, dist <= water) { Some(t) } else { None };
+            if let Some(t) = direct {
+                self.hit_vehicle(t, shot.vehicle_damage, Damage::Shell, owner, center);
+            }
+            self.detonate(center, CRUISER_SPLASH, CRUISER_SHELL, team, owner, direct, true);
+            return false;
+        }
+        let d = &mut self.devices[n];
+        d.pos = pos.add(dir.scale(len));
+        d.vel.y -= NAVAL_FALL * DT;
+        true
     }
 
     fn step_boat(&mut self, k: usize) {
@@ -1824,4 +1939,20 @@ fn drive(v: &mut Vehicle, buttons: u8, yaw: f32, pitch: f32, shot: bool) {
 
 fn approach(current: f32, target: f32, step: f32) -> f32 {
     current + (target - current).clamp(-step, step)
+}
+
+/// Richtung, Erhöhung und Mündungsgeschwindigkeit, mit der eine Schiffsgranate am Ziel ankommt: im flachen Bogen
+/// (außer Reichweite 45°) oder als Bogenschuss mit fester Erhöhung. Gegenstück: `naval_aim` in client/scripts/naval.gd
+fn naval_aim(from: V3, to: V3, lob: bool) -> (f32, f32, f32) {
+    let (yaw, _) = yaw_pitch_to(from, to);
+    let (d, h) = (to.sub(from).len_xz().max(0.1), to.y - from.y);
+    if lob {
+        let rise = (d * LOB_LIFT.tan() - h).max(1.0);
+        let speed = (NAVAL_FALL * d * d / (2.0 * LOB_LIFT.cos().powi(2) * rise)).sqrt();
+        return (yaw, LOB_LIFT, speed.min(NAVAL_SPEED));
+    }
+    let v2 = NAVAL_SPEED * NAVAL_SPEED;
+    let root = v2 * v2 - NAVAL_FALL * (NAVAL_FALL * d * d + 2.0 * h * v2);
+    let up = if root < 0.0 { std::f32::consts::FRAC_PI_4 } else { ((v2 - root.sqrt()) / (NAVAL_FALL * d)).atan() };
+    (yaw, up, NAVAL_SPEED)
 }

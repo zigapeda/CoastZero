@@ -129,6 +129,9 @@ func _ready() -> void:
 		"schwimmen_meer":
 			# Von der Deckkante des Trägers ins Wasser und schwimmend an den Strand
 			_steps = [["join", 1], ["walk", -19.0, 140.0], ["swim", 4.0, 140.0, 100], ["shot", "71_meer"], ["swim", 4.0, 84.0, 150]]
+		"schwimmen_leiter":
+			# Vom Träger ins Wasser, zur Leiter mittschiffs und wieder an Deck
+			_steps = [["join", 1], ["walk", -19.0, 140.0], ["swim", 4.0, 140.0, 100], ["swim", -14.0, 174.0, 60], ["shot", "73_leiter"], ["ladder", -19.0, 174.0]]
 		"silo":
 			# Vom Leitstand über die Schachttreppen zwei Ebenen hinunter; "go" zählt Etagen zu 3,25 m über dem Schachtgrund.
 			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_ostkehre"], ["assault", 1], ["shot", "42_bunkertor"],
@@ -572,6 +575,15 @@ func _run_step(step: Array) -> bool:
 				return true
 			_game.yaw = atan2(-(goal.x - here.x), -(goal.y - here.y))
 			_data.buttons = FWD | SPRINT
+			return false
+		"ladder":
+			# Eine Schiffsleiter hinauf, bis man an Deck steht.
+			var here := Vector2(_game._pred.x, _game._pred.y)
+			if me.pos.y > 2.75 and _game.level.height(me.pos.x, me.pos.z) > 2.75:
+				_check(_game.stats.corrections == 0, "Über die Leiter an Deck, Korrekturen %d" % _game.stats.corrections)
+				return true
+			_game.yaw = atan2(-(float(step[1]) - here.x), -(float(step[2]) - here.y))
+			_data.buttons = FWD
 			return false
 		"leave":
 			if not me.in_vehicle:

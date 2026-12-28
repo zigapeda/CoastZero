@@ -2,6 +2,9 @@ extends Node
 ## Startmenü, Kommandozeile und Wechsel zwischen Menü und Spiel.
 
 const Graphics = preload("res://scripts/graphics.gd")
+const MenuStyle = preload("res://scripts/menu_style.gd")
+const Settings = preload("res://scripts/settings.gd")
+const UpdateMenu = preload("res://scripts/update_menu.gd")
 const LanBrowser = preload("res://scripts/lan_browser.gd")
 const HostedServer = preload("res://scripts/hosted_server.gd")
 const HostMenu = preload("res://scripts/host_menu.gd")
@@ -12,12 +15,18 @@ const ServerPrivacy = preload("res://scripts/server_privacy.gd")
 const KeepBox = preload("res://scripts/keep_box.gd")
 const Seal = preload("res://scripts/seal.gd")
 const SETTINGS := "user://settings.cfg"
+enum Tab {JOIN, HOST, SETTINGS}
+const TAB_TITLES := ["Spiel beitreten", "Spiel hosten", "Einstellungen"]
+const TAB_ICONS := ["play", "servers", "gear"]
 
 var _options := {}
 var _menu: CanvasLayer
 var _ip: LineEdit
 var _name: LineEdit
-var _sensitivity: HSlider
+## Seiten des Menüs; gewählt wird links, nicht über Reiter.
+var _tabs := TabContainer.new()
+var _nav: Array[Button] = []
+var _updates: UpdateMenu
 var _message: Label
 var _music: Music
 var _game: Game
@@ -47,6 +56,7 @@ func _ready() -> void:
 		Graphics.path = "user://grafiktest.cfg"
 	elif not _scripted() and not _options.has("menu-shot"):
 		Graphics.restore()
+		Settings.restore()
 	_build_menu()
 	if _options.has("graphics-test"):
 		var probe: Node = load("res://tests/graphics_probe.gd").new()
@@ -102,81 +112,67 @@ func _build_menu() -> void:
 	back.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(back)
-	_solid_tooltips()
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu.add_child(center)
-	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 6)
-	center.add_child(layout)
-	var header := VBoxContainer.new()
-	layout.add_child(header)
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 24)
-	layout.add_child(columns)
-	var column := VBoxContainer.new()
-	column.custom_minimum_size = Vector2(520, 0)
-	column.add_theme_constant_override("separation", 5)
-	_panel(columns).add_child(column)
-
-	var title := Label.new()
-	title.text = "COAST ZERO"
-	title.add_theme_font_size_override("font_size", 44)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_outline(title, 10)
-	header.add_child(title)
-	var sub := Label.new()
-	sub.text = "LAN-Gefechte: gemeinsam gegen Bots oder in zwei Teams"
+	MenuStyle.apply()
+	var frame := MenuStyle.margins(36, 30)
+	_menu.add_child(frame)
+	var sides := HBoxContainer.new()
+	frame.add_child(sides)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 10)
+	sides.add_child(left)
+	left.add_child(MenuStyle.logo(290))
+	var sub := _label("LAN-Gefechte · v%s" % ProjectSettings.get_setting("application/config/version"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(sub, 6)
-	header.add_child(sub)
+	left.add_child(sub)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 14
+	left.add_child(gap)
+	for i in TAB_TITLES.size():
+		var button := MenuStyle.nav(TAB_TITLES[i], TAB_ICONS[i])
+		button.toggle_mode = true
+		button.pressed.connect(func() -> void:
+			_tabs.current_tab = i
+			_show_choice())
+		left.add_child(button)
+		_nav.append(button)
+	var quit := MenuStyle.nav("Beenden", "power")
+	quit.pressed.connect(func() -> void: get_tree().quit())
+	left.add_child(quit)
 
-	_name = _field(column, "Name", config.get_value("player", "name", "Rekrut"))
+	var middle := Control.new()
+	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sides.add_child(middle)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 12)
+	layout.custom_minimum_size.x = 860
+	sides.add_child(layout)
+
+	# Der Name gilt fürs Beitreten und fürs Hosten, also steht er über den Seiten.
+	var card := PanelContainer.new()
+	layout.add_child(card)
+	var player := HBoxContainer.new()
+	player.add_theme_constant_override("separation", 12)
+	card.add_child(player)
+	player.add_child(_label("Name"))
+	_name = LineEdit.new()
+	_name.text = config.get_value("player", "name", "Rekrut")
 	_name.max_length = 16
+	_name.custom_minimum_size.x = 220
+	player.add_child(_name)
+	var hint := _label("Team und Klasse wählst du nach dem Beitritt.")
+	hint.add_theme_color_override("font_color", MenuStyle.DIM)
+	player.add_child(hint)
 
-	column.add_child(_label("Mausempfindlichkeit"))
-	_sensitivity = HSlider.new()
-	_sensitivity.min_value = 0.0008
-	_sensitivity.max_value = 0.006
-	_sensitivity.step = 0.0001
-	_sensitivity.value = config.get_value("player", "sensitivity", 0.0022)
-	column.add_child(_sensitivity)
+	_tabs.tabs_visible = false
+	# Alle Seiten gleich groß, sonst springt das Menü beim Wechseln.
+	_tabs.use_hidden_tabs_for_min_size = true
+	layout.add_child(_tabs)
+	_build_join(_page(Tab.JOIN), config)
+	_build_host(_page(Tab.HOST), config)
+	_build_settings(_page(Tab.SETTINGS))
 
-	column.add_child(_label("Musik"))
-	_music = Music.new()
-	column.add_child(_music)
-
-	column.add_child(Graphics.new())
-
-	var actions := HBoxContainer.new()
-	column.add_child(actions)
-	var licenses := LicenseDialog.new()
-	_menu.add_child(licenses)
-	var license_button := Button.new()
-	license_button.text = "Lizenzen"
-	license_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	license_button.pressed.connect(func() -> void: licenses.popup_centered_clamped(Vector2i(850, 580)))
-	actions.add_child(license_button)
-	var privacy := PrivacyDialog.new()
-	_menu.add_child(privacy)
-	var privacy_button := Button.new()
-	privacy_button.text = "Datenschutz"
-	privacy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	privacy_button.pressed.connect(func() -> void: privacy.popup_centered_clamped(Vector2i(850, 580)))
-	actions.add_child(privacy_button)
-	_forget.text = "Gemerkte Passwörter löschen"
-	_forget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_forget.disabled = not Seal.any_stored()
-	_forget.pressed.connect(func() -> void:
-		Seal.forget_all()
-		_seals.clear()
-		_forget.disabled = not Seal.any_stored()
-		_message.text = "Passwörter konnten nicht gelöscht werden." if Seal.any_stored() else "Gemerkte Passwörter gelöscht.")
-	actions.add_child(_forget)
-	column.add_child(preload("res://scripts/update_menu.gd").new())
-
-	_build_quit()
-	_build_multiplayer(columns, config)
+	_show_choice()
 	_build_password_dialog()
 	_server_privacy.confirmed.connect(func() -> void:
 		ServerPrivacy.remember(_privacy_text)
@@ -188,38 +184,15 @@ func _build_menu() -> void:
 	_message.add_theme_color_override("font_color", Color(1.0, 0.7, 0.5))
 	_outline(_message, 6)
 	layout.add_child(_message)
-
-	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · Strg ducken · C hinlegen\nLinksklick schießen · Rechts halten zum Zielen\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · M Karte mit Klasse und Team\nE ein-/aussteigen · F1–F8 Sitzplatz · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
-	help.add_theme_font_size_override("font_size", 13)
-	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_outline(help, 6)
-	layout.add_child(help)
 	if not _scripted() and not _options.has("connect"):
 		_browser.set_active(true)
 		_music.play()
 
 
-## Für sich in der Ecke oben rechts, abseits der Einstellungen.
-func _build_quit() -> void:
-	var quit := Button.new()
-	quit.text = "Beenden"
-	quit.custom_minimum_size = Vector2(120, 40)
-	quit.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
-	quit.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	quit.pressed.connect(func() -> void: get_tree().quit())
-	_menu.add_child(quit)
-
-
-## Deckend, sonst mischt sich der Hinweis mit der Schrift dahinter. Im Standard-Theme gilt es auch in Dialogen
-## und im Spiel.
-func _solid_tooltips() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.09, 0.13, 0.16)
-	style.border_color = Color(0.45, 0.55, 0.6)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(4)
-	style.set_content_margin_all(8)
-	ThemeDB.get_default_theme().set_stylebox("panel", "TooltipPanel", style)
+func _show_choice() -> void:
+	for i in _nav.size():
+		_nav[i].set_pressed_no_signal(i == _tabs.current_tab)
+		_nav[i].queue_redraw()
 
 
 func _build_password_dialog() -> void:
@@ -257,13 +230,69 @@ func _ask_password(address: String, key: String, title: String) -> void:
 	_password.grab_focus()
 
 
-func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
-	var column := VBoxContainer.new()
-	column.custom_minimum_size.x = 490
-	column.add_theme_constant_override("separation", 6)
-	_panel(parent).add_child(column)
+func _page(tab: Tab) -> VBoxContainer:
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 10)
+	_tabs.add_child(page)
+	page.add_child(MenuStyle.heading(TAB_TITLES[tab]))
+	return page
+
+
+func _build_settings(page: VBoxContainer) -> void:
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 24)
+	page.add_child(columns)
+	var left := VBoxContainer.new()
+	var right := VBoxContainer.new()
+	for side: VBoxContainer in [left, right]:
+		side.add_theme_constant_override("separation", 8)
+		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		columns.add_child(side)
+	left.add_child(Settings.new())
+	var sound := HBoxContainer.new()
+	sound.add_theme_constant_override("separation", 12)
+	sound.add_child(_label("Titelmusik"))
+	_music = Music.new()
+	_music.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_music.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sound.add_child(_music)
+	left.add_child(sound)
+	left.add_child(Graphics.new())
+
+	_updates = UpdateMenu.new()
+	_updates.pending_changed.connect(func() -> void:
+		_nav[Tab.SETTINGS].text = (TAB_TITLES[Tab.SETTINGS] + (" (Update)" if not _updates.pending.is_empty() else "")).to_upper())
+	right.add_child(_updates)
+	_forget.text = "Gemerkte Passwörter löschen"
+	_forget.disabled = not Seal.any_stored()
+	_forget.pressed.connect(func() -> void:
+		Seal.forget_all()
+		_seals.clear()
+		_forget.disabled = not Seal.any_stored()
+		_message.text = "Passwörter konnten nicht gelöscht werden." if Seal.any_stored() else "Gemerkte Passwörter gelöscht.")
+	right.add_child(_forget)
+	var actions := HBoxContainer.new()
+	right.add_child(actions)
+	for entry: Array in [["Lizenzen", LicenseDialog.new()], ["Datenschutz", PrivacyDialog.new()]]:
+		var dialog: Window = entry[1]
+		_menu.add_child(dialog)
+		var button := Button.new()
+		button.text = entry[0]
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(func() -> void: dialog.popup_centered_clamped(Vector2i(850, 580)))
+		actions.add_child(button)
+
+	page.add_child(HSeparator.new())
+	page.add_child(MenuStyle.heading("Tasten", 16))
+	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · Strg ducken · C hinlegen\nLinksklick schießen · Rechts halten zum Zielen\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · M Karte mit Klasse und Team\nE ein-/aussteigen · F1–F8 Sitzplatz · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
+	help.add_theme_font_size_override("font_size", 14)
+	page.add_child(help)
+
+
+func _build_join(column: VBoxContainer, config: ConfigFile) -> void:
 	_browser = LanBrowser.new()
 	_browser.join_requested.connect(_connect_to)
+	_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_browser)
 
 	column.add_child(_label("Direkt beitreten"))
@@ -280,6 +309,8 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 	_ip.text_submitted.connect(_connect_to)
 	direct.add_child(join)
 
+
+func _build_host(column: VBoxContainer, config: ConfigFile) -> void:
 	var kept := {"difficulty": _saved_difficulty(config)}
 	for key: String in HostedServer.OPTIONS:
 		if key != "difficulty" and config.has_section_key("host", key):
@@ -295,6 +326,7 @@ func _build_multiplayer(parent: HBoxContainer, config: ConfigFile) -> void:
 		host.set_busy(true)
 		await _start_host(rotation, settings, password)
 		host.set_busy(false))
+	host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(host)
 
 
@@ -342,18 +374,6 @@ func _exit_tree() -> void:
 	_hosted.stop()
 
 
-## Halbdurchsichtige Fläche, damit die Felder vor dem Hintergrundbild lesbar bleiben.
-func _panel(parent: Node) -> PanelContainer:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.09, 0.11, 0.62)
-	style.set_corner_radius_all(6)
-	style.set_content_margin_all(8)
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", style)
-	parent.add_child(panel)
-	return panel
-
-
 func _outline(label: Label, size: int) -> void:
 	label.add_theme_constant_override("outline_size", size)
 	label.add_theme_color_override("font_outline_color", Color(0.03, 0.06, 0.08, 0.85))
@@ -363,14 +383,6 @@ func _label(text: String) -> Label:
 	var l := Label.new()
 	l.text = text
 	return l
-
-
-func _field(parent: Node, caption: String, value: String) -> LineEdit:
-	parent.add_child(_label(caption))
-	var edit := LineEdit.new()
-	edit.text = value
-	parent.add_child(edit)
-	return edit
 
 
 func _connect_to(address: String, remember_address := true) -> void:
@@ -400,7 +412,6 @@ func _connect_to(address: String, remember_address := true) -> void:
 		if remember_address:
 			config.set_value("net", "server", address)
 		config.set_value("player", "name", _name.text)
-		config.set_value("player", "sensitivity", _sensitivity.value)
 		config.save(SETTINGS)
 
 	_game = Game.new()
@@ -423,7 +434,6 @@ func _connect_to(address: String, remember_address := true) -> void:
 	if _scripted():
 		_game.wanted_team = int(_options.get("side", "1"))
 		_game.quick_start = true
-	_game.sensitivity = _sensitivity.value
 	if scripted:
 		_game.autopilot = Autopilot.new()
 		_game.autopilot.configure(_options)
@@ -435,7 +445,7 @@ func _connect_to(address: String, remember_address := true) -> void:
 	add_child(_game)
 	if _options.has("input-test"):
 		_game.force_captured = true
-		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "hud": "res://tests/hud_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
+		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "hud": "res://tests/hud_probe.gd", "naval": "res://tests/naval_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
 		probe.set("game", _game)
 		_game.add_child(probe)
 

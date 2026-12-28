@@ -38,7 +38,7 @@ func _click(at: Vector2) -> void:
 		event.pressed = down
 		event.position = at
 		event.global_position = at
-		root.push_input(event)
+		root.push_input(event, true)
 	await process_frame
 
 

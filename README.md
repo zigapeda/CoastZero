@@ -16,14 +16,14 @@ Coast Zero ist ein LAN-Egoshooter im Prototypstadium. Erkämpft euch als Team di
 
 Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Archiv für macOS, Windows x64 oder Linux x64 herunter. Entpacke es vollständig und starte das Spiel. Alle verwenden dieselbe Version.
 
-- **Hosten.** Wähle im Hauptmenü Karten, Startseite, Schwierigkeit, Nachschub und Zeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt. Fragt die Windows-Firewall nach `coastzero-server.exe`, wähle **Zugriff zulassen**. Wenn du bereits `cz-server.exe` freigegeben hast, kann die Abfrage beim Namenswechsel erneut erscheinen. Die Freigabe für den neuen Pfad gilt auch nach Updates.
+- **Hosten.** Wähle im Hauptmenü unter **Spiel hosten** Karten, Startseite, Schwierigkeit, Nachschub und Zeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt. Fragt die Windows-Firewall nach `coastzero-server.exe`, wähle **Zugriff zulassen**. Wenn du bereits `cz-server.exe` freigegeben hast, kann die Abfrage beim Namenswechsel erneut erscheinen. Die Freigabe für den neuen Pfad gilt auch nach Updates.
 - **Passwort und Verwaltung.** Das Serverpasswort beim Hosten ist freiwillig. Damit kommt nur herein, wer es kennt. Wer selbst hostet, ist immer und als Einziger Admin. Als Admin hast du im Spiel unter **Esc → Serververwaltung** Knöpfe zum Hinauswerfen und Sperren von Spielern, für Mapwechsel und Rundenneustart sowie für Plätze, Verhältnis und Schwierigkeit der Bots; Nachschub und Zeit gelten ab der nächsten Runde. Bei einem Dedicated Server meldest du dich dort mit dessen Adminpasswort an. Hat er keins, fehlt die Verwaltung. Mit **Auf diesem Gerät merken** musst du ein Passwort je Server-IP nur einmal eingeben. Gespeichert wird nicht das Passwort, sondern ein daraus berechnetes Siegel nur für diesen Server; **Gemerkte Passwörter löschen** im Startmenü entfernt alle.
 - **Beitreten.** Wähle den Server in der LAN-Liste oder gib unter **Direkt beitreten** seine IP-Adresse oder seinen Hostnamen ein, zum Beispiel `192.168.1.20:47800`.
 - **Einsteigen.** Nach dem Beitritt wählst du dein Team, dann auf der Karte Klasse und Einstiegspunkt. Die zuletzt gespielte Klasse ist vorausgewählt. Beides kannst du später über die Karte (**M**) ändern, das Team mit **T**; wer schon im Einsatz ist, steigt dafür gegen einen Nachschub neu ein.
-- **Updates.** Im Hauptmenü sucht **Update suchen** auf GitHub nach einer neuen Version, lädt sie herunter und bereitet sie vor. Stellst du **Updates** auf **Beim Start automatisch suchen**, geschieht das bei jedem Start; ab Werk ist das aus. Bei der Suche erfährt GitHub deine IP-Adresse.
-- **Datenschutz.** Im Hauptmenü zeigt **Datenschutz**, was das Spiel speichert und wohin es etwas sendet. Hat ein Server eine eigene Datenschutzerklärung, erscheint sie vor dem ersten Beitritt und nach jeder Änderung, noch bevor dein Name gesendet wird. Im Spiel steht sie im Esc-Menü.
+- **Updates.** Im Hauptmenü unter **Einstellungen** sucht **Update suchen** auf GitHub nach einer neuen Version, lädt sie herunter und bereitet sie vor. Stellst du **Updates** auf **Beim Start automatisch suchen**, geschieht das bei jedem Start; ab Werk ist das aus. Bei der Suche erfährt GitHub deine IP-Adresse.
+- **Datenschutz.** Im Hauptmenü unter **Einstellungen** zeigt **Datenschutz**, was das Spiel speichert und wohin es etwas sendet. Hat ein Server eine eigene Datenschutzerklärung, erscheint sie vor dem ersten Beitritt und nach jeder Änderung, noch bevor dein Name gesendet wird. Im Spiel steht sie im Esc-Menü.
 
-Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü.
+Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü unter **Einstellungen**. Mausempfindlichkeit, Sichtfeld, Effektlautstärke und umgekehrte Maus kannst du dort und während der Runde im Esc-Menü ändern.
 
 <table>
 <tr>
@@ -235,7 +235,7 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 <td width="50%" valign="top"><img src="docs/screenshots/landungsboot.jpg" alt="Voll besetztes Landungsboot vor dem Strand"><br><b>Landungsboot</b><br>Bringt acht Leute an Land. Der zweite Platz bedient das Buggeschütz.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Nur Menschen können ihn steuern.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Die Zielkarte (rechte Maustaste) lenkt Granaten auch hinter Hügel und Häuser; je weiter weg, desto mehr streuen sie. Das gegnerische Hauptquartier ist gesperrt. Nur Menschen können ihn steuern.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/fallschirm.jpg" alt="Drei Soldaten am Fallschirm über dem Flugplatz"><br><b>Fallschirm</b><br>Wer in der Luft aussteigt, landet am Schirm und lenkt mit WASD.</td>
 </tr>
 </table>
@@ -268,14 +268,14 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/spiel-strand.jpg" alt="Angriff auf den Strandkopf aus der Egoansicht"><br><b>Ziele einnehmen</b><br>Bringt mehr Leute in den Kreis als der Gegner. Ein erobertes Ziel ist euer nächster Einstiegspunkt.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/spiel-haus.jpg" alt="Blick aus einem oberen Stockwerk auf den Platz"><br><b>Häuser</b><br>Treppen, Etagen und Fenster, durch die ihr springen könnt. Granaten, Raketen und Geschütze sprengen Löcher in die Wände; fehlt einem einstöckigen Haus die halbe Wand, stürzt es ein. Auch Wachtürme, Kontrolltürme und Hangars lassen sich zum Einsturz bringen. Die Bunker der Insel haben Schießscharten und halten rund zehn Panzergranaten aus. Auf die hölzernen Wachtürme führt eine Leiter: davorstellen und **W** halten; hinunter geht es, indem ihr von oben auf die Leiter hinauslauft. Zur nächsten Runde steht alles wieder.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/spiel-haus.jpg" alt="Blick aus einem oberen Stockwerk auf den Platz"><br><b>Häuser</b><br>Treppen, Etagen und Fenster, durch die ihr springen könnt. Granaten, Raketen und Geschütze sprengen Löcher in die Wände; fehlt einem einstöckigen Haus die halbe Wand, stürzt es ein. Schiffsgranaten bringen es mit einem Treffer aufs Dach oder zwei an die Wand zum Einsturz. Auch Wachtürme, Kontrolltürme und Hangars lassen sich zum Einsturz bringen. Die Bunker der Insel haben Schießscharten und halten rund zehn Panzergranaten aus. Auf die hölzernen Wachtürme führt eine Leiter: davorstellen und **W** halten; hinunter geht es, indem ihr von oben auf die Leiter hinauslauft. Zur nächsten Runde steht alles wieder.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/rauch.jpg" alt="Trupp rückt hinter einer Rauchwolke vor"><br><b>Rauch</b><br>Nimmt den Bots die Sicht, wenn ihr über offenes Gelände müsst.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/spiel-baum.jpg" alt="Panzer walzt einen Baum um"><br><b>Bäume umfahren</b><br>Umgestürzte Bäume geben die Sicht frei und stehen erst zur nächsten Runde wieder.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/schwimmen.jpg" alt="Drei Soldaten schwimmen durch den Fluss"><br><b>Schwimmen</b><br>Flüsse und Meer sind kein Hindernis, aber im Wasser bleiben die Waffen weg.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/schwimmen.jpg" alt="Drei Soldaten schwimmen durch den Fluss"><br><b>Schwimmen</b><br>Flüsse und Meer sind kein Hindernis, aber im Wasser bleiben die Waffen weg. An den gelben Leitern der Schiffe geht es zurück an Deck.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/spiel-zielfernrohr.jpg" alt="Blick durch das Zielfernrohr"><br><b>Zielfernrohr</b><br>Für Scharfschütze und Mechaniker. Die Kamera schwankt beim Laufen.</td>
 </tr>
 <tr>
@@ -334,4 +334,4 @@ Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.
 
 © 2026 Coast Zero contributors. Code, Karten und Modelle stehen unter der [GNU GPL Version 3](LICENSE). Für Soundeffekte und Titelmusik gelten die Bedingungen von ElevenLabs bzw. Suno.
 
-Die Client-Pakete enthalten die MIT-Lizenz von Godot, Hinweise zu Drittkomponenten und die Namensnennung für das Godot-Symbol (CC BY 4.0). Die Hinweise sind im Hauptmenü unter **Lizenzen** und im Quellbaum verfügbar. Den Server-Binärdateien liegen die Lizenzhinweise der Rust-Standardbibliothek bei. [Lizenzhinweise des Clients](client/licenses/NOTICE.txt)
+Die Client-Pakete enthalten die MIT-Lizenz von Godot, Hinweise zu Drittkomponenten und die Namensnennung für das Godot-Symbol (CC BY 4.0). Die Hinweise sind im Hauptmenü unter **Einstellungen → Lizenzen** und im Quellbaum verfügbar. Den Server-Binärdateien liegen die Lizenzhinweise der Rust-Standardbibliothek bei. [Lizenzhinweise des Clients](client/licenses/NOTICE.txt)

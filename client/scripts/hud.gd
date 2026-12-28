@@ -11,6 +11,7 @@ class Canvas:
 
 
 const Icons := preload("res://scripts/hud_icons.gd")
+const MenuStyle := preload("res://scripts/menu_style.gd")
 const BOARD_WIDTH := 520.0
 const EDGE := 20.0
 const OURS := Color(0.33, 0.69, 0.96)
@@ -28,10 +29,13 @@ const TEAM_CARD := Vector2(340, 184)
 var game: Game
 var menu_open := false
 var _canvas: Canvas
-var _menu: PanelContainer
+var _menu: Control
+var _options: PanelContainer
+var _options_button: Button
+var _map_button: Button
 var _admin: PanelContainer
-var _admin_button := Button.new()
-var _privacy_button := Button.new()
+var _admin_button := MenuStyle.nav("Serververwaltung", "shield")
+var _privacy_button := MenuStyle.nav("Datenschutz", "key")
 var report: PanelContainer
 var _font := _narrow(0.0)
 var _bold := _narrow(0.7)
@@ -59,43 +63,68 @@ func _ready() -> void:
 	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_canvas)
-	_menu = PanelContainer.new()
-	_menu.set_anchors_preset(Control.PRESET_CENTER)
-	_menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_menu.grow_vertical = Control.GROW_DIRECTION_BOTH
+	MenuStyle.apply()
+	_menu = Control.new()
+	_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu.visible = false
+	var frame := MenuStyle.margins(36, 30)
+	_menu.add_child(frame)
+	var sides := HBoxContainer.new()
+	frame.add_child(sides)
 	var column := VBoxContainer.new()
-	column.custom_minimum_size = Vector2(280, 0)
-	_menu.add_child(column)
-	var resume := Button.new()
-	resume.text = "Weiterspielen"
+	column.add_theme_constant_override("separation", 10)
+	sides.add_child(column)
+	column.add_child(MenuStyle.logo(150))
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 6
+	column.add_child(gap)
+	var resume := MenuStyle.nav("Weiterspielen", "play")
 	resume.pressed.connect(toggle_menu)
 	column.add_child(resume)
-	_admin_button.text = "Serververwaltung"
+	_map_button = MenuStyle.nav("Karte, Klasse, Team", "map")
+	_map_button.pressed.connect(func() -> void:
+		toggle_menu()
+		if not game.overview:
+			game.toggle_overview())
+	column.add_child(_map_button)
+	_options_button = MenuStyle.nav("Einstellungen", "gear")
+	_options_button.toggle_mode = true
+	_options_button.toggled.connect(func(on: bool) -> void: _options.visible = on)
+	column.add_child(_options_button)
 	_admin_button.pressed.connect(func() -> void:
 		_menu.visible = false
 		_admin.visible = true)
 	column.add_child(_admin_button)
-	column.add_child(preload("res://scripts/graphics.gd").new())
-	var fault := Button.new()
-	fault.text = "Fehler melden (F12)"
+	var fault := MenuStyle.nav("Fehler melden (F12)", "note")
 	fault.pressed.connect(open_report)
 	column.add_child(fault)
 	var privacy := Game.ServerPrivacy.new()
 	add_child(privacy)
-	_privacy_button.text = "Datenschutz dieses Servers"
+	_privacy_button.tooltip_text = "Datenschutzerklärung dieses Servers"
 	_privacy_button.pressed.connect(func() -> void: privacy.show_again(game.privacy_text))
 	column.add_child(_privacy_button)
-	var leave := Button.new()
-	leave.text = "Verbindung trennen"
+	var leave := MenuStyle.nav("Zum Hauptmenü", "exit")
 	leave.pressed.connect(func() -> void: game.disconnect_now())
 	column.add_child(leave)
-	var quit := Button.new()
-	quit.text = "Spiel beenden"
+	var quit := MenuStyle.nav("Spiel beenden", "power")
 	quit.pressed.connect(func() -> void:
 		game.disconnect_now()
 		get_tree().quit())
 	column.add_child(quit)
+	var middle := Control.new()
+	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sides.add_child(middle)
+	_options = PanelContainer.new()
+	_options.custom_minimum_size.x = 500
+	_options.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_options.visible = false
+	sides.add_child(_options)
+	var fields := VBoxContainer.new()
+	fields.add_theme_constant_override("separation", 12)
+	_options.add_child(fields)
+	fields.add_child(MenuStyle.heading("Einstellungen"))
+	fields.add_child(Game.Settings.new())
+	fields.add_child(preload("res://scripts/graphics.gd").new())
 	add_child(_menu)
 	_admin = preload("res://scripts/admin_menu.gd").new(game)
 	_admin.visible = false
@@ -128,6 +157,8 @@ func toggle_menu() -> void:
 	menu_open = not menu_open
 	_menu.visible = menu_open
 	_admin.visible = false
+	_options_button.button_pressed = false
+	_map_button.disabled = not (game.alive() and game.playing())
 	_admin_button.visible = game.admin_available
 	_privacy_button.visible = not game.privacy_text.is_empty()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open or game._map_open else Input.MOUSE_MODE_CAPTURED
@@ -208,6 +239,12 @@ func paint(c: Control) -> void:
 	if game.highlights.showing():
 		_highlight(c, size, s)
 		return
+	if _menu.visible:  # Unter dem Menü nur Spielstand und Rangliste, der Rest störte dahinter.
+		c.draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.04, 0.06, 0.55))
+		_objectives(c, size, s)
+		if not _options.visible:
+			_side_boards(c, Vector2(size.x - BOARD_WIDTH - 36.0 + 16.0, 190.0))
+		return
 	if game._map_open:
 		if game.overview:
 			_overview(c, size, s)
@@ -227,6 +264,8 @@ func paint(c: Control) -> void:
 	if me.alive and not game.scoped and not game.tank_optic():
 		game.minimap.draw(c, self, Vector2.ONE * (EDGE + game.minimap.RADIUS), get_process_delta_time())
 		_order(c, Vector2(EDGE, EDGE + 2.0 * game.minimap.RADIUS + 10.0))
+		if game.captain():
+			_target_map(c, size)
 	_feed(c, size)
 	_notices(c, Vector2(mid.x, size.y * 0.6))
 	_status(c, size, me)
@@ -347,7 +386,7 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 		return
 	var at := mid
 	if outside:
-		if not game.seat_armed():
+		if not game.seat_armed() or game.naval.lob:  # Dann zielt man auf der Karte.
 			return
 		var ray := game.aim_ray()
 		var origin: Vector3 = ray[0]
@@ -637,6 +676,34 @@ func _order_goal() -> int:
 	return best
 
 
+## Zielkarte des Kapitäns: klein am rechten Rand, beim Bogenschuss groß in der Mitte.
+func _target_map(c: Control, size: Vector2) -> void:
+	var naval := game.naval
+	var big := 1.75 if naval.lob else 1.0
+	var half: float = game.minimap.RADIUS * big
+	var mid := size / 2.0 if naval.lob else Vector2(size.x - EDGE - half, size.y * 0.27 + half)
+	game.minimap.draw_target(c, self, mid, big)
+	var note := "Kein Turm kommt dorthin – Schiff drehen"
+	var tone := Color(1.0, 0.6, 0.5)
+	var able := naval.guns.filter(func(gun: Dictionary) -> bool: return gun.get("reach", false))
+	if naval.closed:
+		note = "Gegnerisches HQ – Beschuss gesperrt"
+	elif not able.is_empty():
+		if able.all(func(gun: Dictionary) -> bool: return gun.blocked):
+			note = "Bahn verdeckt" if naval.lob else "Bahn verdeckt – rechts halten"
+		elif not able.all(func(gun: Dictionary) -> bool: return gun.ready):
+			note = "Türme drehen …"
+			tone = Color.WHITE
+		else:
+			note = "Flugzeit %.0f s · Streuung %.0f m · %s" % [maxf(1.0, able[0].secs), able[0].spread, "beide Türme" if able.size() == 2 else "ein Turm"]
+			tone = Color(1.0, 0.88, 0.45)
+	var ship: Vector3 = game.my_vehicle().pos
+	var far := Vector2(naval.target.x - ship.x, naval.target.z - ship.z).length()
+	_text(c, mid + Vector2(-half, -half - 8.0), "EINSCHLAG", 14, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_text(c, mid + Vector2(half, -half - 8.0), "%.0f m" % far, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	_text(c, mid + Vector2(0, half + 19.0), note, 14, tone, HORIZONTAL_ALIGNMENT_CENTER)
+
+
 ## Auftrag unter der Minimap.
 func _order(c: Control, at: Vector2) -> void:
 	var goal := _order_goal()
@@ -849,7 +916,7 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 		help = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
 			"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · Rechts Bombe · E abspringen",
 			"Maus richten · Klick halten feuert · E aussteigen"][v.type] if v.type <= 4 else \
-			"W/S Fahrt · A/D Ruder · Maus zielen · Links Salve (beide Türme) · E verlassen"
+			"W/S Fahrt · A/D Ruder · Maus zielen · Links feuern · Rechts halten: Zielkarte · E verlassen"
 		if me.seat != 0:
 			help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Klick schießen · Rechts zielen · R nachladen · 1/2 Waffe · E aussteigen" if game.rides_ego() else "Maus zielen · Klick schießen · E aussteigen"
 			seat = "Bordschütze" if me.seat == Game.gunner_seat(v.type) else "Mitfahrer"
@@ -1266,9 +1333,21 @@ func _scoreboards(c: Control, top: Vector2) -> void:
 	_scoreboard(c, top + Vector2(24, 0), rivals, "Gegner")
 
 
-func _scoreboard(c: Control, at: Vector2, players: Dictionary, title: String) -> void:
+## Neben dem Esc-Menü ist nur für eine Spalte Platz, dort steht der Gegner darunter.
+func _side_boards(c: Control, at: Vector2) -> void:
+	var mates := game.mates()
+	var rivals := game.rivals()
+	if rivals.is_empty():
+		_scoreboard(c, at, mates, "Name")
+		return
+	var row := minf(28.0, (c.size.y - at.y - 116.0) / maxi(1, mates.size() + rivals.size()))
+	_scoreboard(c, at, mates, "Eure Seite", row)
+	_scoreboard(c, at + Vector2(0, 56.0 + mates.size() * row), rivals, "Gegner", row)
+
+
+func _scoreboard(c: Control, at: Vector2, players: Dictionary, title: String, highest := 28.0) -> void:
 	# Auch lange Listen sollen unter die Überschrift passen.
-	var row := minf(28.0, (c.size.y - at.y - 50.0) / maxi(1, players.size()))
+	var row := minf(highest, (c.size.y - at.y - 50.0) / maxi(1, players.size()))
 	var font := clampi(int(row), 8, 17)
 	var head := Color(0.8, 0.8, 0.8)
 	c.draw_rect(Rect2(at - Vector2(16, 24), Vector2(BOARD_WIDTH, 40 + players.size() * row)), Color(0, 0, 0, 0.6))

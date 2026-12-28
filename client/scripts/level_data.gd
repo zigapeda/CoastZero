@@ -142,6 +142,11 @@ const LADDER_NEAR := 2.2
 const LADDER_FAR := 3.0
 const LADDER_Z := 2.6
 const LADDER_SPEED := 2.4
+## Leitern an beiden Bordwänden: Lage längs als Anteil der halben Schiffslänge, wie im Server.
+const CARRIER_LADDERS: Array[float] = [-0.6, 0.0, 0.6]
+const WARSHIP_LADDERS: Array[float] = [-0.6, 0.372]
+const SHIP_LADDER_REACH := 0.9
+const SHIP_LADDER_HANG := 0.42
 const STURDY_ROOFS := [27, 30]
 ## {min: Vector3, max: Vector3, material: int, top: float}
 var blocks: Array[Dictionary] = []
@@ -159,6 +164,16 @@ var vehicle_homes: Array[Dictionary] = []
 var strips: Array[Dictionary] = []
 ## Gesperrtes Hauptquartier (Zeile "hq"): team, x0, z0, x1, z1; leer, wenn die Map keins hat.
 var hq: Dictionary = {}
+
+
+## Dürfen eigene Schiffsgranaten hier nicht einschlagen? Gegnerisches HQ samt Splitterrand.
+## Gegenstück: hq_closed in server/src/sim/vehicles.rs
+func hq_closed(at: Vector3, margin: float) -> bool:
+	return not hq.is_empty() and hq.team != team and hq_area().grow(margin).has_point(Vector2(at.x, at.z))
+
+
+func hq_area() -> Rect2:
+	return Rect2(hq.x0, hq.z0, hq.x1 - hq.x0, hq.z1 - hq.z0).abs()
 
 
 func in_hq(x: float, z: float) -> bool:
@@ -479,6 +494,11 @@ func step_foot(pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, d
 	for t in lookouts:
 		if absf(pos.x - t.x) < 4.0 and absf(pos.y - t.z) < 4.0 and not walls[t.roof].felled:
 			var done := _step_lookout(t, pos, feet, vy, yaw, buttons, dt, pace, jump)
+			if not done.is_empty():
+				return done
+	for d in decks:
+		if d.hull:
+			var done := _step_ship_ladder(d, pos, feet, vy, yaw, buttons, dt, pace, jump)
 			if not done.is_empty():
 				return done
 	# In der Luft und in engen Öffnungen zieht man die Beine an, so geht es durch Fenster.
@@ -867,10 +887,74 @@ func move_deck(vehicle: int, pos: Vector2, yaw: float, active: bool) -> void:
 			d.active = active
 
 
-## Deck des Kreuzers, auf dem jemand mit Füßen auf `feet` steht oder springt, sonst {}.
+## Längslagen der Leitern eines Schiffs (halbe Länge, Buglänge).
+static func ship_ladders(half_len: float, bow: float) -> Array[float]:
+	var at: Array[float] = []
+	for share in WARSHIP_LADDERS if bow > 0.0 else CARRIER_LADDERS:
+		at.append(share * half_len)
+	return at
+
+
+## Längs- und Querlage im Schiff (Deck::local).
+func _in_ship(d: Dictionary, pos: Vector2) -> Vector2:
+	var dx: float = pos.x - d.x
+	var dz: float = pos.y - d.z
+	return Vector2(dx * d.cos + dz * d.sin, dz * d.cos - dx * d.sin)
+
+
+## Längslage der Leiter, vor der dieser Punkt außen an der Bordwand liegt, sonst NAN (Deck::ladder_at).
+func _ladder_at(d: Dictionary, pos: Vector2) -> float:
+	if not d.hull or not d.active:
+		return NAN
+	var at := _in_ship(d, pos)
+	var out: float = absf(at.y) - d.half_width
+	if out > 0.0 and out <= SHIP_LADDER_REACH:
+		for ladder in ship_ladders(d.half_len, d.bow):
+			if absf(at.x - ladder) <= LADDER_HALF:
+				return ladder
+	return NAN
+
+
+## Klettern an der Bordwand; leer, wenn hier keine Leiter ist. Gegenstück: step_ship_ladder im Server.
+func _step_ship_ladder(d: Dictionary, pos: Vector2, feet: float, vy: float, yaw: float, buttons: int, dt: float, pace: float, jump: bool) -> Array:
+	if feet > d.y + 0.02 or (jump and not swims(pos.x, pos.y, feet)):
+		return []
+	var ladder := _ladder_at(d, pos)
+	if is_nan(ladder):
+		return []
+	var at := _in_ship(d, pos)
+	var side := signf(at.y)
+	var move := _stride(pos, feet, yaw, buttons, dt * pace)
+	var toward: float = -side * (move.y * d.cos - move.x * d.sin) / maxf(move.length(), 1e-6)
+	var low := floor_at(pos.x, pos.y, feet)
+	# Wer eben über die Deckkante getreten ist, fällt schon einen Takt und greift trotzdem noch zu.
+	var slipped: bool = vy < 0.0 and vy > -0.6 and feet > d.y - 0.1
+	var above := (vy == 0.0 or slipped) and feet > low + 0.001
+	var step := LADDER_SPEED * pace * dt
+	var y := feet
+	var out := SHIP_LADDER_HANG
+	if toward > 0.3:
+		y = minf(feet + step, d.y)
+		if feet >= d.y - 0.001:  # oben angekommen über die Kante aufs Deck
+			out = -0.05
+	elif toward < -0.3 and above:
+		y = maxf(feet - step, low)
+	elif above and not slipped:
+		return [pos, feet, 0.0]
+	else:
+		return []
+	var u := at.x + clampf(ladder - at.x, -step, step)
+	var v: float = at.y + clampf(side * (d.half_width + out) - at.y, -step, step)
+	return [Vector2(d.x + u * d.cos - v * d.sin, d.z + u * d.sin + v * d.cos), y, 0.0]
+
+
+## Deck des Kreuzers, der jemanden mit Füßen auf `feet` mitnimmt: an Deck, im Sprung darüber oder über dem Wasser
+## an einer Leiter; sonst {}. Gegenstück: Deck::carries im Server.
 func deck_under(pos: Vector2, feet: float) -> Dictionary:
 	for d in decks:
 		if d.cruiser >= 0 and d.active and feet > d.y - 0.3 and feet < d.y + 4.0 and on_deck(d, pos.x, pos.y, 0.3):
+			return d
+		if d.cruiser >= 0 and feet > SWIM_FEET + 0.01 and feet <= d.y and not is_nan(_ladder_at(d, pos)):
 			return d
 	return {}
 
@@ -930,6 +1014,17 @@ func surface(x: float, z: float) -> float:
 	for k in _solids_near(x, z):
 		if solid_max[k].y > y and _overlaps(k, x, z, HALF):
 			y = solid_max[k].y
+	return y
+
+
+## Was eine Granate hier von oben zuerst trifft: Boden, Wasser, Deck, Dach oder Quader.
+func top_at(x: float, z: float) -> float:
+	var y := maxf(surface(x, z), water(x, z))
+	for b: Dictionary in _buckets.get(Vector2i(floori(x / BUCKET), floori(z / BUCKET)), []):
+		var lo: Vector3 = b.min
+		var hi: Vector3 = b.max
+		if hi.y > y and x > lo.x and x < hi.x and z > lo.z and z < hi.z:
+			y = hi.y
 	return y
 
 
