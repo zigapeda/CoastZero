@@ -6,7 +6,7 @@ use crate::math::V3;
 use crate::sim::Cmd;
 
 pub const MAGIC: u16 = 0x5A43; // "CZ"
-pub const VERSION: u8 = 20;
+pub const VERSION: u8 = 22;
 /// Obergrenze je Datagramm, damit nichts fragmentiert.
 pub const MAX_PACKET: usize = 1400;
 
@@ -15,6 +15,7 @@ pub const INPUT: u8 = 2;
 pub const BYE: u8 = 3;
 pub const DISCOVER: u8 = 4;
 pub const ADMIN: u8 = 5;
+pub const REPORT: u8 = 6;
 pub const WELCOME: u8 = 10;
 pub const REJECT: u8 = 11;
 pub const SNAPSHOT: u8 = 12;
@@ -22,7 +23,19 @@ pub const ROSTER: u8 = 13;
 pub const SERVER_INFO: u8 = 14;
 pub const ADMIN_STATE: u8 = 15;
 pub const CHALLENGE: u8 = 16;
+pub const REPORT_ACK: u8 = 17;
+pub const PRIVACY: u8 = 18;
 pub const DISCOVER_BYTES: usize = 32;
+
+/// Steht im HELLO statt der Klasse: Der Client fragt erst nach der Datenschutzerklärung und nennt noch keinen Namen.
+/// Es bleibt ein HELLO, damit auch Server anderer Versionen mit REJECT antworten.
+pub const ASK_PRIVACY: u8 = 0xFF;
+/// Bytes der Erklärung je Paket.
+pub const PRIVACY_CHUNK: usize = 1200;
+/// So groß ist die Frage mindestens; die Antwort ist nie größer, taugt also nicht zum Verstärken von Angriffen.
+pub const PRIVACY_BYTES: usize = 12 + PRIVACY_CHUNK;
+/// Längste Datenschutzerklärung in Bytes.
+pub const MAX_PRIVACY: usize = 32 * 1024;
 
 pub const REJECT_VERSION: u8 = 1;
 pub const REJECT_FULL: u8 = 2;
@@ -41,7 +54,7 @@ pub const ADMIN_KICK: u8 = 2;
 /// Spieler u8; sperrt dessen IP-Adresse, bis der Server endet
 pub const ADMIN_BAN: u8 = 3;
 pub const ADMIN_UNBAN_ALL: u8 = 4;
-/// Map u8 (Index in `MAPS`), Gegenrichtung u8
+/// Map u8 (Index in `MAPS`), Bit 0 Gegenrichtung, Bit 1 Nacht
 pub const ADMIN_MAP: u8 = 5;
 pub const ADMIN_NEXT: u8 = 6;
 pub const ADMIN_RESTART: u8 = 7;
@@ -59,7 +72,7 @@ pub const ADMIN_DENIED: u8 = 2;
 /// Unbekannter Spieler, ungültiger Wert oder gegen sich selbst gerichtet
 pub const ADMIN_INVALID: u8 = 3;
 
-pub const CMD_BYTES: usize = 27;
+pub const CMD_BYTES: usize = 29;
 pub const MAX_CMDS: usize = 4;
 
 pub struct Writer(pub Vec<u8>);
@@ -157,6 +170,12 @@ impl<'a> Reader<'a> {
         let z = self.i16()? as f32 / 50.0;
         Some(V3 { x, y, z })
     }
+    /// Alles bis zum Paketende.
+    pub fn rest(&mut self) -> &'a [u8] {
+        let out = &self.buf[self.at..];
+        self.at = self.buf.len();
+        out
+    }
     /// (Typ, Version) nach geprüfter Kennung.
     pub fn header(&mut self) -> Option<(u8, u8)> {
         if self.u16()? != MAGIC {
@@ -182,6 +201,16 @@ pub fn hello(nonce: u32, class: u8, name: &str, proof: Option<(Challenge, Id, Pr
     w.0
 }
 
+/// Fragt nach Stück `index` der Datenschutzerklärung.
+pub fn ask_privacy(nonce: u32, index: u16) -> Vec<u8> {
+    let mut w = Writer::packet(HELLO);
+    w.u32(nonce);
+    w.u8(ASK_PRIVACY);
+    w.u16(index);
+    w.0.resize(PRIVACY_BYTES, 0);
+    w.0
+}
+
 pub fn input(session: u32, cmds: &[Cmd]) -> Vec<u8> {
     let mut w = Writer::packet(INPUT);
     w.u32(session);
@@ -193,7 +222,7 @@ pub fn input(session: u32, cmds: &[Cmd]) -> Vec<u8> {
         w.f32(c.yaw);
         w.f32(c.pitch);
         w.f32(c.view_tick);
-        for v in [c.shot, c.use_, c.ability, c.reload, c.restart, c.class, c.stance, c.slot, c.confirm, c.spawn] {
+        for v in [c.shot, c.use_, c.ability, c.reload, c.restart, c.class, c.stance, c.slot, c.confirm, c.spawn, c.lamp, c.flare] {
             w.u8(v);
         }
     }
@@ -217,6 +246,8 @@ pub fn read_cmd(r: &mut Reader) -> Option<Cmd> {
         slot: r.u8()?,
         confirm: r.u8()?,
         spawn: r.u8()?,
+        lamp: r.u8()?,
+        flare: r.u8()?,
     })
 }
 

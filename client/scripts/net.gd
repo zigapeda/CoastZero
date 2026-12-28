@@ -3,8 +3,9 @@ extends RefCounted
 ## UDP-Protokoll, Gegenstück zu server/src/proto.rs. Alles little-endian.
 
 const Seal := preload("res://scripts/seal.gd")
+const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 20
+const VERSION := 22
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -13,6 +14,7 @@ const INPUT := 2
 const BYE := 3
 const DISCOVER := 4
 const ADMIN := 5
+const REPORT := 6
 const WELCOME := 10
 const REJECT := 11
 const SNAPSHOT := 12
@@ -20,8 +22,21 @@ const ROSTER := 13
 const SERVER_INFO := 14
 const ADMIN_STATE := 15
 const CHALLENGE := 16
+const REPORT_ACK := 17
+const PRIVACY := 18
 const DISCOVER_BYTES := 32
+## Statt der Klasse im HELLO: erst nach der Datenschutzerklärung fragen (server/src/proto.rs).
+const ASK_PRIVACY := 0xFF
+const PRIVACY_CHUNK := 1200
+const PRIVACY_BYTES := 12 + PRIVACY_CHUNK
+const MAX_PRIVACY := 32 * 1024
 const CHALLENGE_BYTES := 16
+
+## Ein Kommando im INPUT-Paket (CMD_BYTES im Server)
+const COMMAND_BYTES := 29
+const COUNTERS := ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn", "lamp", "flare"]
+const REPORT_SAVED := 1
+const REPORT_REFUSED := 2
 
 const REJECT_VERSION := 1
 const REJECT_FULL := 2
@@ -59,6 +74,8 @@ const EVENT_BYTES := 18
 const DEVICE_BYTES := 8
 
 var peer := PacketPeerUDP.new()
+## Schreibt für Fehlerberichte mit.
+var recorder: Recorder = Recorder.new()
 
 
 func open(host: String, port: int) -> bool:
@@ -109,6 +126,17 @@ static func _proof(key: PackedByteArray, nonce: int, challenge: PackedByteArray,
 	return Seal.hmac(key, message)
 
 
+## Fragt nach Stück `index` der Datenschutzerklärung, noch ohne Namen. Die Frage ist so groß wie die Antwort.
+func ask_privacy(nonce: int, index: int) -> void:
+	var b := _packet(HELLO)
+	b.put_u32(nonce)
+	b.put_u8(ASK_PRIVACY)
+	b.put_u16(index)
+	var data := b.data_array
+	data.resize(PRIVACY_BYTES)
+	peer.put_packet(data)
+
+
 ## Weder Passwort noch Siegel gehen über die Leitung; ohne Challenge oder fertiges Siegel fragt der Server danach.
 func send_hello(nonce: int, cls: int, player_name: String, seal: Seal = null, challenge := PackedByteArray()) -> void:
 	var b := _packet(HELLO)
@@ -140,13 +168,38 @@ func send_input(session: int, cmds: Array) -> void:
 	b.put_u32(session)
 	b.put_u8(cmds.size())
 	for c: Dictionary in cmds:
-		b.put_u32(c.seq)
-		b.put_u8(c.buttons)
-		b.put_float(c.yaw)
-		b.put_float(c.pitch)
-		b.put_float(c.view_tick)
-		for key: String in ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn"]:
-			b.put_u8(int(c[key]) & 0xFF)
+		put_command(b, c)
+	peer.put_packet(b.data_array)
+
+
+static func put_command(b: StreamPeerBuffer, c: Dictionary) -> void:
+	b.put_u32(c.seq)
+	b.put_u8(c.buttons)
+	b.put_float(c.yaw)
+	b.put_float(c.pitch)
+	b.put_float(c.view_tick)
+	for key: String in COUNTERS:
+		b.put_u8(int(c[key]) & 0xFF)
+
+
+static func get_command(b: StreamPeerBuffer) -> Dictionary:
+	var c := {}
+	c.seq = b.get_u32()
+	c.buttons = b.get_u8()
+	c.yaw = b.get_float()
+	c.pitch = b.get_float()
+	c.view_tick = b.get_float()
+	for key: String in COUNTERS:
+		c[key] = b.get_u8()
+	return c
+
+
+## Stück `index` eines Fehlerberichts mit zusammen `total` Bytes.
+func send_report(session: int, id: int, total: int, index: int, chunk: PackedByteArray) -> void:
+	var b := _packet(REPORT)
+	for v: int in [session, id, total, index]:
+		b.put_u32(v)
+	b.put_data(chunk)
 	peer.put_packet(b.data_array)
 
 
@@ -160,8 +213,13 @@ func send_bye(session: int) -> void:
 func receive() -> Array:
 	var out: Array = []
 	while peer.get_available_packet_count() > 0:
-		var msg := parse(peer.get_packet())
+		var data := peer.get_packet()
+		var msg := parse(data)
 		if not msg.is_empty():
+			# ROSTER nicht: Dort stehen die Namen der Spieler.
+			if msg.kind == SNAPSHOT:
+				recorder.packet(data)
+				msg.raw = data
 			out.append(msg)
 	return out
 
@@ -210,15 +268,29 @@ static func parse(data: PackedByteArray) -> Dictionary:
 		WELCOME:
 			if _left(b) < 16 + CHALLENGE_BYTES:
 				return {}
-			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "player": b.get_u8(), "level_hash": b.get_u32(), "tick_rate": b.get_u8(), "reversed": b.get_u8() != 0, "admin_available": b.get_u8() != 0, "challenge": b.get_data(CHALLENGE_BYTES)[1]}
+			return {"kind": kind, "nonce": b.get_u32(), "session": b.get_u32(), "player": b.get_u8(), "level_hash": b.get_u32(), "tick_rate": b.get_u8(), "how": b.get_u8(), "admin_available": b.get_u8() != 0, "challenge": b.get_data(CHALLENGE_BYTES)[1]}
 		CHALLENGE:
 			if _left(b) < 4 + CHALLENGE_BYTES:
 				return {}
 			return {"kind": kind, "nonce": b.get_u32(), "challenge": b.get_data(CHALLENGE_BYTES)[1]}
+		PRIVACY:
+			if _left(b) < 8:
+				return {}
+			var ask_nonce := b.get_u32()
+			var total := b.get_u16()
+			var index := b.get_u16()
+			# Jedes Stück hat genau die Länge, die aus der Gesamtgröße folgt.
+			if total > MAX_PRIVACY or _left(b) != clampi(total - index * PRIVACY_CHUNK, 0, PRIVACY_CHUNK):
+				return {}
+			return {"kind": kind, "nonce": ask_nonce, "total": total, "index": index, "chunk": data.slice(12)}
 		REJECT:
 			if _left(b) < 5:
 				return {}
 			return {"kind": kind, "nonce": b.get_u32(), "reason": b.get_u8()}
+		REPORT_ACK:
+			if _left(b) < 9:
+				return {}
+			return {"kind": kind, "id": b.get_u32(), "chunks": b.get_u32(), "state": b.get_u8()}
 		ADMIN_STATE:
 			if _left(b) < 14:
 				return {}
@@ -283,9 +355,12 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	s.reversed = (goals & 0x40) != 0
 	s.overtime = (goals & 0x80) != 0
 	s.theirs = b.get_u8()  # Ziele der Bots
+	s.night = (s.theirs & 0x80) != 0
+	s.theirs &= 0x1F
 	s.level_hash = b.get_u32()
 	var next := b.get_u8()
-	s.next_map = next >> 1
+	s.next_map = (next >> 1) & 0x3F
+	s.next_night = (next & 0x80) != 0
 	s.next_reversed = (next & 1) != 0
 	s.tree_window = b.get_u8()
 	s.tree_mask = b.get_u32()
@@ -314,6 +389,8 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	me.cooldown = b.get_u8() / 10.0
 	me.vy = b.get_float()
 	me.slot = b.get_u8()
+	me.flares = int(me.slot) >> 4
+	me.slot = int(me.slot) & 7
 	me.charges = [0, 0]
 	me.recharge = [0, 0]
 	for i in 2:
@@ -349,7 +426,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 			"alive": (f & 1) != 0, "bot": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
 			"alert": (f & 32) != 0, "seated": place >= 0, "vehicle": place >> 3, "seat": place & 7, "rocket": (f & 128) != 0,
 			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "crouching": (extra & 1) != 0,
-			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0, "prone": (extra & 64) != 0,
+			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0, "prone": (extra & 64) != 0, "lamp": (extra & 128) != 0,
 		}
 	s.entities = entities
 

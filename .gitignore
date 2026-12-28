@@ -2,6 +2,7 @@
 server/target/
 client/.godot/
 build/
+bugreports/
 *.log
 
 # Zugangsdaten, niemals einchecken

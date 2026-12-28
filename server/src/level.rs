@@ -541,6 +541,53 @@ const BUILDINGS: [(&str, f32, f32, f32, [f32; 4], u8); 3] = [
 /// Der Schaft eines Kontrollturms bricht unten in 3 x 3 Blöcken dieser Höhe.
 const SHAFT_FOOT: f32 = 4.0;
 
+/// Feste Form eines Dachs, das level_view.gd zeichnet: hält Schüsse, Bomben und Flugzeuge auf, bis das Haus einstürzt.
+/// Gegenstück: `_roof_cover` in level_data.gd
+#[derive(Clone, Debug)]
+pub struct RoofShell {
+    house: usize,
+    first: usize,
+    cover: Vec<Block>,
+    /// Schaft des Kontrollturms: Treffer an jeder Stelle zählen auf dasselbe Konto wie die auf der Kanzel.
+    shaft: Option<Block>,
+    /// So viel hält es aus (Granate 1, Bombe `BOMB_FORCE`), und so viel hat es schon abbekommen.
+    tough: u8,
+    hits: u8,
+}
+const HANGAR_ROOF: u8 = 12;
+/// Der ganze Kontrollturm, egal wo getroffen: drei Bomben. Seine Wandstücke brechen nicht einzeln heraus.
+const CONTROL_ROOF: u8 = 12;
+const CONTROL_FOOT: u8 = u8::MAX;
+const BOMB_FORCE: u8 = 4;
+
+fn hangar_arch(u: f32) -> f32 {
+    7.0 + 5.5 * (1.0 - u * u * 0.92).sqrt()
+}
+
+fn roof_cover(kind: &str, x: f32, base: f32, z: f32, roof: &Block) -> Vec<Block> {
+    if kind != "hangar" {
+        return vec![*roof];
+    }
+    let part = |cx: f32, y: f32, cz: f32, sx: f32, h: f32, sz: f32| Block {
+        min: v3(x + cx - sx / 2.0, base + y - h / 2.0, z + cz - sz / 2.0),
+        max: v3(x + cx + sx / 2.0, base + y + h / 2.0, z + cz + sz / 2.0),
+        overhead: true,
+        vault: false,
+    };
+    let mut out = vec![];
+    for i in 0..11 {
+        let u = (i as f32 + 0.5) / 11.0 * 2.0 - 1.0;
+        let y = hangar_arch(u);
+        out.push(part(0.0, y, u * 22.0, 43.0, 0.5, 4.3));
+        out.extend([-20.5, 20.5].map(|side| part(side, (y + 9.4) / 2.0, u * 22.0, 1.0, (y - 9.4).abs(), 4.2)));
+        if i > 0 {
+            let before = hangar_arch((i as f32 - 0.5) / 11.0 * 2.0 - 1.0);
+            out.push(part(0.0, (y + before) / 2.0, u * 22.0 - 2.0, 43.0, (y - before).abs() + 0.4, 0.4));
+        }
+    }
+    out
+}
+
 /// Wachturm zum Hinaufklettern: Kanzelboden, Brüstung und an der Seite -z eine Leiter; Gegenstück in level_data.gd.
 #[derive(Clone, Debug)]
 pub struct Lookout {
@@ -768,8 +815,25 @@ pub struct Lake {
     pub y: f32,
 }
 
+/// Gesperrtes Hauptquartier: Gegner von `team` haben dort OUTSIDE_SECS, dann sind sie tot (kein Spawnkill).
+#[derive(Clone, Copy, Debug)]
+pub struct Hq {
+    pub team: u8,
+    pub x0: f32,
+    pub z0: f32,
+    pub x1: f32,
+    pub z1: f32,
+}
+
+impl Hq {
+    pub fn contains(&self, x: f32, z: f32) -> bool {
+        x >= self.x0.min(self.x1) && x <= self.x0.max(self.x1) && z >= self.z0.min(self.z1) && z <= self.z0.max(self.z1)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Level {
+    pub hq: Option<Hq>,
     pub xmin: f32,
     pub xmax: f32,
     pub zmin: f32,
@@ -791,6 +855,9 @@ pub struct Level {
     pub walls: Vec<Wall>,
     pub houses: Vec<House>,
     pub lookouts: Vec<Lookout>,
+    pub shells: Vec<RoofShell>,
+    /// Lampen (x, z), die in der Nacht brennen.
+    pub lamps: Vec<(f32, f32)>,
     pub solids: Solids,
     pub objectives: Vec<Objective>,
     pub spawns: Vec<Spot>,
@@ -846,6 +913,7 @@ impl Level {
             grid: None,
             craters: vec![],
             lakes: vec![],
+            hq: None,
             climb: f32::INFINITY,
             decks: vec![],
             blocks: vec![],
@@ -853,6 +921,8 @@ impl Level {
             walls: vec![],
             houses: vec![],
             lookouts: vec![],
+            shells: vec![],
+            lamps: vec![],
             solids: Solids::default(),
             objectives: vec![],
             spawns: vec![],
@@ -936,6 +1006,9 @@ impl Level {
                     if let Some(kind) = BUILDINGS.iter().find(|k| Some(&k.0) == p.get(1)) {
                         buildings.push((kind, num(2)?, num(3)?));
                     }
+                    if p.get(1) == Some(&"lamp") {
+                        l.lamps.push((num(2)?, num(3)?));
+                    }
                 }
                 "box" | "roof" => boxes.push((num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, if p[0] == "roof" { Some(num(7)?) } else { None }, num(6)? as u8)),
                 "solid" => {
@@ -981,6 +1054,7 @@ impl Level {
                     needs: if p[0] == "vehicle" && p.len() > 5 { Some(num(5)? as usize) } else { None },
                 }),
                 // Nur Optik bzw. Anzeige im Client
+                "hq" => l.hq = Some(Hq { team: num(1)? as u8, x0: num(2)?, z0: num(3)?, x1: num(4)?, z1: num(5)? }),
                 "sky" | "deco" | "strip" | "labels" | "paint" | "p" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
             }
@@ -1038,12 +1112,14 @@ impl Level {
             let this = (cx, cz, sx, sz, h, clearance, mat);
             let pieces = split_box(whole, mat, base, h, buildings.iter().any(|(k, x, z)| part_of(k, *x, *z, &this)));
             let split = pieces.len() > 1;
+            let shaft = buildings.iter().any(|(k, x, z)| k.0 == "control" && part_of(k, *x, *z, &this));
+            let tough = if shaft { CONTROL_FOOT } else if is_bunker(&whole, mat) { BUNKER_HITS } else { 1 };
             for (standing, wall) in pieces {
                 if split && !wall {
                     frames.push(l.blocks.len());
                 }
                 if wall {
-                    l.walls.push(Wall { solid: false, index: l.blocks.len(), standing, felled: false, frame: false, hollow: false, house: None, tough: if is_bunker(&whole, mat) { BUNKER_HITS } else { 1 }, hits: 0 });
+                    l.walls.push(Wall { solid: false, index: l.blocks.len(), standing, felled: false, frame: false, hollow: false, house: None, tough, hits: 0 });
                 }
                 l.blocks.push(standing);
             }
@@ -1061,6 +1137,22 @@ impl Level {
             return Err("Boote, Flugzeuge und Kreuzer kennen keine Etagen: neben solid gehen sie nicht".into());
         }
         l.found_houses(&frames, &roofs);
+        for (k, x, z) in buildings.iter().filter(|(k, ..)| k.0 != "tower") {
+            if let Some(house) = l.houses.iter().position(|h| (h.roof.min.x + h.roof.max.x - 2.0 * x).abs() < 0.01 && (h.roof.min.z + h.roof.max.z - 2.0 * z).abs() < 0.01) {
+                let cover = roof_cover(k.0, *x, l.height(*x, *z), *z, &l.houses[house].roof);
+                let shaft = (k.0 == "control").then(|| {
+                    let (top, y) = (l.houses[house].roof, l.height(*x, *z));
+                    let parts = l.houses[house].parts.iter().map(|p| l.walls[*p].standing).filter(|b| b.min.y < top.min.y - 1.0);
+                    parts.fold(Block { min: v3(*x, y, *z), max: v3(*x, y, *z), overhead: false, vault: false }, |a, b| Block {
+                        min: v3(a.min.x.min(b.min.x), a.min.y.min(b.min.y), a.min.z.min(b.min.z)),
+                        max: v3(a.max.x.max(b.max.x), a.max.y.max(b.max.y), a.max.z.max(b.max.z)),
+                        ..a
+                    })
+                });
+                l.shells.push(RoofShell { house, first: l.blocks.len(), cover: cover.clone(), shaft, tough: if k.0 == "hangar" { HANGAR_ROOF } else { CONTROL_ROOF }, hits: 0 });
+                l.blocks.extend(cover);
+            }
+        }
         for (_, x, z) in buildings.iter().filter(|(k, ..)| k.0 == "tower") {
             if let Some(house) = l.houses.iter().position(|h| (h.roof.min.x + h.roof.max.x - 2.0 * x).abs() < 0.01 && (h.roof.min.z + h.roof.max.z - 2.0 * z).abs() < 0.01) {
                 let tower = Lookout::new(*x, *z, l.height(*x, *z), house, l.blocks.len());
@@ -1165,13 +1257,36 @@ impl Level {
         if self.houses[h].fallen || down * 2 < all && down < HOUSE_BREAKS {
             return None;
         }
+        Some(self.bring_down(h))
+    }
+
+    /// Explosion an einem festen Dach; bricht es, stürzt das Haus darunter mit ein: (Dach, gefallene Stücke).
+    pub fn batter(&mut self, center: V3, reach: f32) -> Vec<(Block, Vec<usize>)> {
+        let force = if reach > 3.0 { BOMB_FORCE } else { 1 };
+        let mut down = vec![];
+        for s in &mut self.shells {
+            let near = |b: &Block| v3(center.x.clamp(b.min.x, b.max.x), center.y.clamp(b.min.y, b.max.y), center.z.clamp(b.min.z, b.max.z)).sub(center).len() <= reach;
+            if !self.houses[s.house].fallen && s.cover.iter().chain(&s.shaft).any(near) {
+                s.hits = s.hits.saturating_add(force);
+                if s.hits >= s.tough {
+                    down.push(s.house);
+                }
+            }
+        }
+        down.into_iter().map(|h| self.bring_down(h)).collect()
+    }
+
+    fn bring_down(&mut self, h: usize) -> (Block, Vec<usize>) {
         self.houses[h].fallen = true;
         let rest: Vec<usize> = self.houses[h].parts.iter().copied().filter(|p| !self.walls[*p].felled).collect();
         rest.iter().for_each(|p| self.fell_wall(*p));
+        for s in self.shells.iter().filter(|s| s.house == h) {
+            self.blocks[s.first..s.first + s.cover.len()].fill(GONE);
+        }
         for t in self.lookouts.iter().filter(|t| t.house == h) {
             self.blocks[t.first..t.first + t.cover.len()].fill(GONE);
         }
-        Some((self.houses[h].roof, rest))
+        (self.houses[h].roof, rest)
     }
 
     /// Reißt alle Wandstücke heraus, die näher als `reach` an der Explosion liegen; liefert ihre Nummern.
@@ -1209,6 +1324,10 @@ impl Level {
         }
         for t in &self.lookouts {
             self.blocks[t.first..t.first + t.cover.len()].copy_from_slice(&t.cover);
+        }
+        for s in &mut self.shells {
+            s.hits = 0;
+            self.blocks[s.first..s.first + s.cover.len()].copy_from_slice(&s.cover);
         }
         self.walls.iter_mut().for_each(|w| w.hits = 0);
         for w in self.walls.iter_mut().filter(|w| w.felled) {
@@ -2204,7 +2323,7 @@ mod tests {
             }
         }
         // Vom Deck gefallen und sofort zurückgelenkt: ins Wasser, nicht in den Rumpf und nicht zurück aufs Deck.
-        let (mut pos, mut vy) = (v3(-18.3, 2.8, 170.0), 0.0);
+        let (mut pos, mut vy) = (v3(-18.3, 2.8, 230.0), 0.0);
         for i in 0..300 {
             let yaw = if pos.y > 2.0 && i < 20 { -1.0 } else { 1.0 } * std::f32::consts::FRAC_PI_2;
             (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);
@@ -2234,10 +2353,10 @@ mod tests {
     fn boat_hulls_stop_and_push_people() {
         let l = Level::builtin();
         for turn in 0..8 {
-            let boat = Boat { pos: v3(0.0, 0.0, 120.0), yaw: turn as f32 * 0.4 };
+            let boat = Boat { pos: v3(0.0, 0.0, 180.0), yaw: turn as f32 * 0.4 };
             for k in 0..24 {
                 let yaw = k as f32 * std::f32::consts::TAU / 24.0;
-                let mut pos = v3(yaw.sin() * 6.0, SWIM_FEET, 120.0 + yaw.cos() * 6.0);
+                let mut pos = v3(yaw.sin() * 6.0, SWIM_FEET, 180.0 + yaw.cos() * 6.0);
                 let mut vy = 0.0;
                 for _ in 0..200 {
                     (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD | BTN_SPRINT, 1.0 / 30.0, 1.0, false);
@@ -2247,8 +2366,8 @@ mod tests {
             }
         }
         // Ein fahrendes Boot schiebt einen Schwimmer vor sich her.
-        let mut boat = Boat { pos: v3(0.0, 0.0, 120.0), yaw: 0.0 };
-        let mut pos = v3(0.2, SWIM_FEET, 114.0);
+        let mut boat = Boat { pos: v3(0.0, 0.0, 180.0), yaw: 0.0 };
+        let mut pos = v3(0.2, SWIM_FEET, 174.0);
         for _ in 0..60 {
             boat.pos.z -= 13.0 / 30.0;
             pos = l.push_from_boats(&[boat], pos);
@@ -2265,25 +2384,27 @@ mod tests {
             (x, z) = l.move_infantry(x, z, 2.0, 0.0, BTN_FWD, 1.0 / 30.0);
         }
         // Vom Strand ins Meer geht es schwimmend weiter, am Träger vorbei; mitten davor ist sein Bug im Weg.
-        (x, z) = (-16.0, 70.0);
+        (x, z) = (-16.0, 130.0);
         let mut feet = l.height(x, z);
         for _ in 0..2400 {
             (x, z) = l.move_infantry(x, z, feet, 0.0, BTN_BACK, 1.0 / 30.0);
             feet = l.footing(x, z, feet);
         }
-        assert!(z > 100.0 && feet == SWIM_FEET, "{x} {z} {feet}");
-        (x, z) = (-30.0, 110.0);
+        assert!(z > 160.0 && feet == SWIM_FEET, "{x} {z} {feet}");
+        (x, z) = (-30.0, 170.0);
         for _ in 0..600 {
             (x, z) = l.move_infantry(x, z, feet, 0.0, BTN_BACK, 1.0 / 30.0);
         }
-        assert!((z - 125.6).abs() < 0.01, "{x} {z}");
+        assert!((z - 185.6).abs() < 0.01, "{x} {z}");
     }
 
     /// Unter jedem Dach (`roof`) liegt ein Raum mit Ausgang: von der Mitte kommt man zu Fuß ins Freie.
     #[test]
     fn every_roofed_room_has_a_way_out() {
         for (m, l) in both_directions() {
-            for r in l.blocks.iter().filter(|b| b.overhead) {
+            // Die Dachstreifen der Hangars gehören zu einem Raum, den schon seine Stürze prüfen.
+            let shell = |n: usize| l.shells.iter().any(|s| (s.first..s.first + s.cover.len()).contains(&n));
+            for (_, r) in l.blocks.iter().enumerate().filter(|(n, b)| b.overhead && !shell(*n)) {
                 let (cx, cz) = ((r.min.x + r.max.x) / 2.0, (r.min.z + r.max.z) / 2.0);
                 let reach = (r.max.x - r.min.x).max(r.max.z - r.min.z) / 2.0 + 2.0;
                 const STEP: f32 = 0.25;

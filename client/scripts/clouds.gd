@@ -8,6 +8,13 @@ const COUNT := 34
 const WIND := 2.5
 
 
+var _material := StandardMaterial3D.new()
+
+
+func shade(by: Color) -> void:
+	_material.albedo_color = by
+
+
 func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
@@ -22,7 +29,7 @@ func _ready() -> void:
 			var size := Vector3(width * rng.randf_range(0.35, 0.65), rng.randf_range(6.0, 12.0), depth * rng.randf_range(0.5, 0.85))
 			var off := Vector3((width - size.x) * (rng.randf() - 0.5), size.y / 2.0 + 0.5, (depth - size.z) * (rng.randf() - 0.5))
 			parts.append([at + off, size, Color("f4f8fb")])
-	var material := StandardMaterial3D.new()
+	var material := _material
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.vertex_color_use_as_albedo = true
 	material.vertex_color_is_srgb = true

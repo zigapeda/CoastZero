@@ -72,6 +72,7 @@ const REJECTIONS := {
 const DEV_CLOUD := 2
 const DEV_ROCKET := 3
 const DEV_BOMB := 7
+const DEV_FLARE := 12
 ## Liegende Hauptwaffe eines Gefallenen: DEV_WEAPON + Klasse der Waffe (DEV_WEAPON in server/src/sim/gear.rs)
 const DEV_WEAPON := 8
 
@@ -80,6 +81,7 @@ var port := 47800
 ## Adresse, wie sie eingegeben wurde
 var address := ""
 const Seal := preload("res://scripts/seal.gd")
+const ServerPrivacy := preload("res://scripts/server_privacy.gd")
 ## Siegel des Serverpassworts, null ohne Passwort
 var join_seal: Seal
 ## Meldet gleich nach dem Beitritt als Admin an und weist jeden Adminbefehl nach.
@@ -88,6 +90,12 @@ var admin_seal: Seal
 var seal_address := ""
 ## Der Server hat das Passwort abgelehnt oder verlangt eins.
 var password_needed := false
+## Der Spieler muss erst die Datenschutzerklärung des Servers lesen.
+var privacy_needed := false
+## Datenschutzerklärung des Servers, leer ohne
+var privacy_text := ""
+## Testläufe treten ohne Rückfrage bei.
+var skip_privacy := false
 ## Selbst gehostet: Der Server bietet die Verwaltung dann nur uns an, ohne sie in WELCOME zu nennen.
 var is_host := false
 ## Der Server lässt sich im Spiel verwalten: Er hat ein Adminpasswort, oder es ist der eigene.
@@ -116,7 +124,10 @@ const PLANE_CAM := Vector3(0, 5.5, 14.0)
 const PLANE_TILT := -0.22
 var _plane_look := Vector2.INF
 var sound := preload("res://scripts/sound.gd").new()
+const Replay := preload("res://scripts/replay.gd")
 var net := Net.new()
+## Wiedergabe eines Fehlerberichts statt einer Verbindung
+var replay: Replay = null
 var level: LevelData
 var view: LevelView
 const Barrels := preload("res://scripts/barrels.gd")
@@ -139,6 +150,10 @@ var my_id := 0
 var _nonce := 0
 var _hello_t := 0.0
 var _silence := 0.0
+## Angekommene Stücke der Datenschutzerklärung und ihre Gesamtgröße, -1 bis zur ersten Antwort
+var _privacy := {}
+var _privacy_size := -1
+var _privacy_done := false
 ## Adminbefehle [Nummer, Aktion, Daten]; der vorderste wird wiederholt, bis der Server ihn bestätigt.
 ## Vom Server: vor dem Beitritt für das Serverpasswort, danach für die Adminbefehle dieser Sitzung
 var _challenge := PackedByteArray()
@@ -149,6 +164,7 @@ var _admin_number := 0
 var _admin_t := 0.0
 
 var snapshots: Array[Dictionary] = []
+var highlights := preload("res://scripts/highlights.gd").new()
 var latest: Dictionary = {}
 var me: Dictionary = {}
 var roster: Dictionary = {}
@@ -212,7 +228,10 @@ var _swim_arms: Array[Node3D] = []
 var _stroke := 0.0
 var _fire_held := false
 var _aim_held := false
-var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0, "confirm": 0}
+var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0, "confirm": 0, "flare": 0}
+## Eigene Taschenlampe, nur in der Nacht
+var lamp := false
+var _lights: Node3D
 var _seq := 0
 var _history: Array = []
 var _pending: Array = []
@@ -244,6 +263,8 @@ var _tracer_mesh: BoxMesh
 
 # Anzeigezustand für das HUD
 var feed: Array[Dictionary] = []
+## Eigene Erfolge für die Anzeige: {icon, text, at}
+var notices: Array[Dictionary] = []
 var banner := ""
 var banner_t := 0.0
 var banner_color := Color.WHITE
@@ -255,6 +276,8 @@ var stats := {"corrections": 0, "max_error": 0.0, "snapshots": 0, "shots_seen": 
 
 func _ready() -> void:
 	add_child(sound)
+	_lights = preload("res://scripts/night_lights.gd").new()
+	add_child(_lights)
 	camera = Camera3D.new()
 	camera.fov = 78.0
 	camera.near = 0.04
@@ -270,13 +293,16 @@ func _ready() -> void:
 	hud.game = self
 	add_child(hud)
 	_nonce = randi()
+	if replay != null:
+		net = replay
+		_privacy_done = true  # kein Server, der antworten könnte
 	if not net.open(host, port):
 		_leave.call_deferred("Adresse %s ist nicht erreichbar" % host)
 
 
 ## Der Server bestimmt Map und Richtung; der Client erkennt die Map am Hash.
-func _load_level(wanted: int, from_back: bool) -> bool:
-	var loaded := LevelData.load_by_hash(wanted, from_back)
+func _load_level(wanted: int, from_back: bool, at_night: bool) -> bool:
+	var loaded := LevelData.load_by_hash(wanted, from_back, at_night)
 	if loaded == null:
 		return false
 	level = loaded
@@ -293,17 +319,14 @@ func _load_level(wanted: int, from_back: bool) -> bool:
 
 ## Nächste Map der Reihenfolge: alles verwerfen, was sich auf die alte bezieht.
 func _change_level(s: Dictionary) -> bool:
-	if not _load_level(s.level_hash, s.reversed):
+	if not _load_level(s.level_hash, s.reversed, s.night):
 		return false
 	for node: Node3D in _vehicles.values():
 		node.queue_free()
 	_vehicles.clear()
 	_vehicle_smoke.clear()
 	_tree_windows.clear()
-	for w: Dictionary in _wrecks:
-		w.node.queue_free()
-	_wrecks.clear()
-	_wreck_of.clear()
+	_clear_wrecks()
 	for fx in _effects:
 		fx.node.queue_free()
 	_effects.clear()
@@ -347,6 +370,8 @@ func playing() -> bool:
 func next_round_text() -> String:
 	var id: String = LevelData.TITLES.keys()[clampi(latest.next_map, 0, LevelData.TITLES.size() - 1)]
 	var text := "%s · %s" % [LevelData.TITLES[id], LevelData.side_title(id, latest.next_reversed)]
+	if latest.next_night:
+		text += " · bei Nacht"
 	if id == level.id and latest.next_reversed != level.reversed:
 		return "Seitenwechsel – " + text
 	return text
@@ -373,6 +398,19 @@ func vehicle_livery(id: int) -> String:
 	if home.bot:
 		return "enemy"
 	return "ally"
+
+
+## Anstrich eines Flugzeugs: mit Pilot die Farbe seiner Seite, auch wenn der Stützpunkt inzwischen fällt. Leer in der
+## Luft oder als Wrack bleibt es, wie es war; nur am Boden abgestellte zeigen den Besitzer.
+func plane_livery(id: int, v: Dictionary, painted: String) -> String:
+	if v.driver != 0:
+		if me.get("in_vehicle", false) and me.vehicle == id:
+			return "ally"
+		if latest.entities.has(v.driver):
+			return "enemy" if enemy_vehicle(v) else "ally"
+		return painted if painted != "" else vehicle_livery(id)
+	var parked: bool = v.alive and v.pos.y < maxf(level.height(v.pos.x, v.pos.z), 0.0) + 0.4  # wie `airborne` im Server
+	return vehicle_livery(id) if parked or painted == "" else painted
 
 
 ## Wird um das Ziel gerade gekämpft? Beide Seiten können es einnehmen; frühere Abschnitte sind entschieden,
@@ -462,16 +500,30 @@ func my_vehicle() -> Dictionary:
 # ---------------------------------------------------------------- Netzwerk
 
 func _process(delta: float) -> void:
+	if replay != null:
+		replay.advance(delta)
+		_silence = 0.0
 	_receive(delta)
 	if not connected or latest.is_empty():
 		return
 	_advance_clock(delta)
-	_update_vehicles(delta)
-	_update_soldiers(delta)
-	_update_devices(delta)
 	_update_deploy(delta)
-	_update_camera(delta)
-	sound.update_player(self)
+	var scene := highlights.index
+	var filmed := replay == null and highlights.advance(delta, self)
+	if scene != highlights.index:
+		_clear_wrecks()  # Jede Szene und danach die Runde haben ihre eigenen.
+	if filmed:
+		_show_highlight(delta)
+	else:
+		_update_vehicles(delta)
+		_update_soldiers(delta)
+		_update_devices(delta)
+		_update_camera(delta)
+		_update_lights()
+	if replay != null and not _map_open:
+		replay.aim(camera)
+	if not highlights.showing():
+		sound.update_player(self)
 	sound.update_loops(delta)
 	_update_effects(delta)
 	banner_t -= delta
@@ -484,6 +536,43 @@ func _process(delta: float) -> void:
 			damage_numbers.remove_at(i)
 	while not feed.is_empty() and Time.get_ticks_msec() - int(feed[0].at) > 6000:
 		feed.pop_front()
+	while not notices.is_empty() and Time.get_ticks_msec() - int(notices[0].at) > 2500:
+		notices.pop_front()
+
+
+## Zeigt eine Szene vom Rundenende: Nur für die Darstellung gilt so lange ihr Zustand statt des laufenden.
+func _show_highlight(delta: float) -> void:
+	var live := [latest, me, snapshots, render_tick, my_id]
+	snapshots = highlights.window
+	render_tick = highlights.tick
+	my_id = -1
+	me = me.duplicate()
+	me.alive = false
+	me.in_vehicle = false
+	while true:
+		var s := highlights.due()
+		if s.is_empty():
+			break
+		_complete_snapshot(s)
+		snapshots.append(s)
+		while snapshots.size() > 30:
+			snapshots.pop_front()
+	if not snapshots.is_empty():
+		latest = _bracket()[0]
+		gun.visible = false
+		_update_swim_arms(delta)
+		_update_vehicles(delta)
+		_update_soldiers(delta)
+		_update_devices(delta)
+		for e: Dictionary in highlights.due_events():
+			_on_event(e)
+		highlights.aim(camera, self)
+		_update_lights()
+	latest = live[0]
+	me = live[1]
+	snapshots = live[2]
+	render_tick = live[3]
+	my_id = live[4]
 
 
 func _receive(delta: float) -> void:
@@ -498,7 +587,10 @@ func _receive(delta: float) -> void:
 			_hello_t = 0.0
 		if _hello_t <= 0.0:
 			_hello_t = 0.5
-			net.send_hello(_nonce, wanted_class, player_name, join_seal, _challenge)
+			if _privacy_done:
+				net.send_hello(_nonce, wanted_class, player_name, join_seal, _challenge)
+			else:
+				_ask_privacy()
 		if _silence > 6.0:
 			_leave("Keine Antwort von %s:%d – läuft der Server, stimmt die IP, blockt die Firewall?" % [host, port])
 			return
@@ -510,7 +602,7 @@ func _receive(delta: float) -> void:
 						net.send_bye(msg.session)
 						_leave("Das Spiel wurde aktualisiert – bitte ganz schließen und neu starten.")
 						return
-					if not _load_level(msg.level_hash, msg.reversed):
+					if not _load_level(msg.level_hash, (msg.how & 1) != 0, (msg.how & 2) != 0):
 						# Abmelden, damit der Platz auf dem Server sofort frei wird.
 						net.send_bye(msg.session)
 						_leave("Die Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
@@ -525,6 +617,12 @@ func _receive(delta: float) -> void:
 					admin_available = msg.admin_available or is_host
 					if admin_available and admin_seal != null:
 						admin_command(Net.ADMIN_LOGIN, admin_seal.id)
+			Net.PRIVACY:
+				if msg.nonce == _nonce and not connected and not _privacy_done:
+					_take_privacy(msg)
+					if privacy_needed:
+						_leave("")
+						return
 			Net.CHALLENGE:
 				if msg.nonce == _nonce and not connected:
 					if join_seal == null:
@@ -549,6 +647,8 @@ func _receive(delta: float) -> void:
 					if action == Net.ADMIN_LOGIN and msg.result == Net.ADMIN_OK:
 						admin_seal.settle(seal_address)
 					admin_answered.emit(action, msg.result)
+			Net.REPORT_ACK:
+				hud.report.answer(msg)
 			Net.ROSTER:
 				roster = msg.players
 			Net.SNAPSHOT:
@@ -563,6 +663,32 @@ func _receive(delta: float) -> void:
 		net.send_admin.callv([session, _nonce, _challenge, admin_seal.key()] + _admin_queue[0])
 	if connected and _silence > 5.0:
 		_leave("Verbindung zum Server verloren.")
+
+
+## Fragt nach allen fehlenden Stücken. Erst danach geht der Name an den Server.
+func _ask_privacy() -> void:
+	for i in maxi(1, ceili(_privacy_size / float(Net.PRIVACY_CHUNK))):
+		if not _privacy.has(i):
+			net.ask_privacy(_nonce, i)
+
+
+func _take_privacy(msg: Dictionary) -> void:
+	if _privacy_size < 0:
+		_privacy_size = msg.total
+		_hello_t = 0.0  # die übrigen Stücke gleich holen
+	if msg.total != _privacy_size or _privacy.has(msg.index) or msg.index * Net.PRIVACY_CHUNK > _privacy_size:
+		return
+	_privacy[msg.index] = msg.chunk
+	_silence = 0.0
+	var all := PackedByteArray()
+	for i in ceili(_privacy_size / float(Net.PRIVACY_CHUNK)):
+		if not _privacy.has(i):
+			return
+		all.append_array(_privacy[i])
+	privacy_text = all.get_string_from_utf8()
+	_privacy_done = true
+	_hello_t = 0.0
+	privacy_needed = not privacy_text.is_empty() and not skip_privacy and not ServerPrivacy.known(privacy_text)
 
 
 func admin_login(password: String, keep: bool) -> void:
@@ -590,7 +716,7 @@ func _on_snapshot(s: Dictionary) -> void:
 	var first := latest.is_empty()
 	_silence = 0.0
 	stats.snapshots += 1
-	if (s.level_hash != level.hash_value or s.reversed != level.reversed) and not _change_level(s):
+	if (s.level_hash != level.hash_value or s.reversed != level.reversed or s.night != level.night) and not _change_level(s):
 		_leave("Die nächste Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
 		return
 	_complete_snapshot(s)
@@ -619,12 +745,17 @@ func _on_snapshot(s: Dictionary) -> void:
 			pitch = 0.0
 		if new_round:
 			feed.clear()
+			if highlights.index >= 0:
+				_clear_wrecks()
+			highlights.reset()
 		show_banner("%s · %s – %s" % [level.title(), LevelData.MODE_TITLES[level.mode], order_text()])
 	elif last_stand and s.phase == 0:
 		show_banner("Gegnerischer Nachschub erschöpft – letzte Welle!")
 	# Wiedereinstieg und Einsteigen beginnen mit der Hauptwaffe.
 	if (me.alive and not _was_alive) or (me.in_vehicle and slot > 1):
 		slot = 0
+	if me.alive and not _was_alive and replay == null:
+		net.recorder.mark_life()
 	if me.alive and not _was_alive and s.entities.has(my_id):
 		yaw = s.entities[my_id].yaw
 		pitch = 0.0
@@ -634,6 +765,11 @@ func _on_snapshot(s: Dictionary) -> void:
 		if not _seen_events.has(e.id):
 			_seen_events[e.id] = s.tick
 			_on_event(e)
+			if replay == null:
+				highlights.note(e, self)
+	if s.has("raw"):
+		highlights.watch(s.raw, self)
+		s.erase("raw")
 	if _seen_events.size() > 600:
 		for id: int in _seen_events.keys():
 			if s.tick - int(_seen_events[id]) > 90:
@@ -675,6 +811,7 @@ func _capture_banner(i: int, ours: bool) -> void:
 ## Der Server stellt zur neuen Runde alles wieder hin, ohne es einzeln zu melden.
 func _rebuild() -> void:
 	var walls := PackedInt32Array()
+	view.clear_scars()
 	for n in level.rebuild():
 		if n < level.trees.size():
 			view.raise_tree(n)
@@ -996,7 +1133,7 @@ func predicted_position() -> Vector3:
 # ---------------------------------------------------------------- Eingabe
 
 func _unhandled_input(event: InputEvent) -> void:
-	if autopilot != null or not connected:
+	if autopilot != null or replay != null or not connected or hud.report.visible:
 		return
 	var captured := _captured()
 	if overview and event is InputEventMouse:
@@ -1052,12 +1189,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).physical_keycode
 		match key:
+			KEY_SPACE when highlights.showing():
+				highlights.skip()
 			KEY_SPACE:
 				# Im Liegen steht man mit der Leertaste erst einmal auf.
 				_jump_requested = captured and alive() and not me.in_vehicle and not _prone
 				_prone = false
 			KEY_C:
 				_prone = not _prone and captured and alive() and not me.in_vehicle
+			KEY_F12:
+				hud.open_report()
 			KEY_ESCAPE:
 				hud.toggle_menu()
 			KEY_M:
@@ -1065,6 +1206,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_V:
 				if alive() and me.in_vehicle and not rides_ego():
 					inside = not inside
+			KEY_L:
+				lamp = not lamp and level.night
+			KEY_N:
+				_counters.flare += 1
 			KEY_E:
 				_counters.use += 1
 			KEY_F, KEY_Q:
@@ -1189,6 +1334,10 @@ func _keys() -> int:
 func _physics_process(_delta: float) -> void:
 	if not connected or latest.is_empty():
 		return
+	if replay != null:
+		for step in replay.due_steps():
+			_repeat_step(step)
+		return
 	var buttons := 0
 	if autopilot != null:
 		buttons = autopilot.control(self)
@@ -1217,12 +1366,49 @@ func _physics_process(_delta: float) -> void:
 	_jump_requested = false
 	_seq += 1
 	var f32 := PackedFloat32Array([yaw + sway.x + kick.x, clampf(pitch + sway.y + kick.y, -1.5, 1.5)])
-	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot, "spawn": spawn_choice}
+	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot, "spawn": spawn_choice, "lamp": int(lamp and level.night)}
 	cmd.merge(_counters)
 	_history.append(cmd)
 	while _history.size() > 4:
 		_history.pop_front()
 	net.send_input(session, _history)
+	_run_command(cmd)
+	net.recorder.step(cmd, camera, predicted_position(), inside, overview)
+
+
+## Schritt aus einem Fehlerbericht statt von Maus und Tastatur
+func _repeat_step(step: Dictionary) -> void:
+	var cmd: Dictionary = step.cmd
+	yaw = cmd.yaw
+	pitch = cmd.pitch
+	slot = cmd.slot
+	wanted_class = cmd.cls
+	spawn_choice = cmd.spawn
+	lamp = cmd.lamp != 0
+	inside = step.inside
+	overview = step.overview
+	_aiming = alive() and (not me.in_vehicle and not swimming() or rides_ego()) and (int(cmd.buttons) & LevelData.BTN_UP) != 0
+	scoped = _aiming and SCOPES.has(me.gun) and slot == 0
+	_run_command(cmd)
+
+
+## Springt in der Wiedergabe; rückwärts beginnt der Client mit dem ersten Paket neu.
+func seek_replay(to: float) -> void:
+	if not replay.seek(to):
+		return
+	latest = {}
+	snapshots.clear()
+	_pending.clear()
+	_seen_events.clear()
+	_tree_windows.clear()
+	feed.clear()
+	damage_numbers.clear()
+	_was_alive = false
+	_rebuild()
+
+
+## Rechnet ein Kommando in der Vorhersage mit.
+func _run_command(cmd: Dictionary) -> void:
 	_pending.append(cmd)
 	while _pending.size() > 60:
 		_pending.pop_front()
@@ -1241,6 +1427,9 @@ func _physics_process(_delta: float) -> void:
 # ---------------------------------------------------------------- Darstellung
 
 func _advance_clock(delta: float) -> void:
+	if replay != null:
+		render_tick = replay.view_tick()
+		return
 	var target: float = latest.tick - INTERP_TICKS
 	render_tick += delta * 30.0
 	if absf(target - render_tick) > 8.0:
@@ -1461,16 +1650,19 @@ func _update_vehicles(delta: float) -> void:
 		var a: Dictionary = pair[0]
 		var b: Dictionary = pair[1]
 		var t: float = pair[2]
+		var paint := vehicle_livery(id)
+		if b.type == 3:
+			paint = plane_livery(id, now, _vehicles[id].get_meta("livery", "") if _vehicles.has(id) else "")
 		if not _vehicles.has(id):
-			var node := Models.vehicle(b.type, vehicle_livery(id))
-			node.set_meta("livery", vehicle_livery(id))
+			var node := Models.vehicle(b.type, paint)
+			node.set_meta("livery", paint)
 			add_child(node)
 			_vehicles[id] = node
-		elif b.type == 3 and _vehicles[id].get_meta("livery", "") != vehicle_livery(id):
-			# Stützpunkt hat den Besitzer gewechselt: Flugzeug neu anstreichen.
+		elif b.type == 3 and _vehicles[id].get_meta("livery", "") != paint:
+			# Stützpunkt hat den Besitzer gewechselt: abgestelltes Flugzeug neu anstreichen.
 			var old: Node3D = _vehicles[id]
-			var node := Models.vehicle(b.type, vehicle_livery(id))
-			node.set_meta("livery", vehicle_livery(id))
+			var node := Models.vehicle(b.type, paint)
+			node.set_meta("livery", paint)
 			add_child(node)
 			node.transform = old.transform
 			old.queue_free()
@@ -1625,6 +1817,13 @@ static func _char(n: Node, mat: Material) -> void:
 		_char(c, mat)
 
 
+func _clear_wrecks() -> void:
+	for w: Dictionary in _wrecks:
+		w.node.queue_free()
+	_wrecks.clear()
+	_wreck_of.clear()
+
+
 func _update_wrecks(delta: float) -> void:
 	for w: Dictionary in _wrecks.duplicate():
 		var node: Node3D = w.node
@@ -1679,12 +1878,16 @@ func _update_devices(_delta: float) -> void:
 			var node := Models.device(b.type, b.bot)
 			add_child(node)
 			node.position = b.pos
-			rec = {"node": node, "type": b.type, "shift": Vector3.ZERO, "size": 1.0}
+			rec = {"node": node, "type": b.type, "shift": Vector3.ZERO, "size": 1.0, "age": 0.0}
 			if b.type == DEV_ROCKET:
 				_leave_tube(rec, b.pos)
+			elif b.type == DEV_FLARE and br[0].devices.has(id):
+				# Brannte schon, bevor wir dazukamen: Nach 2 s steht sie 25,6 m hoch und sinkt dann 1,1 m/s.
+				rec.age = clampf(2.0 + (level.surface(b.pos.x, b.pos.z) + 25.6 - b.pos.y) / 1.1, 2.0, 25.0)
 			_devices[id] = rec
 			sound.on_device(b.type, b.pos)
 		var node: Node3D = rec.node
+		rec.age += _delta
 		var pair := _samples("devices", id, br[0], br[1])
 		var to: Vector3 = _lerp_pos(pair[0].pos, pair[1].pos, pair[2]) + rec.shift
 		rec.shift *= exp(-_delta * 6.0)
@@ -1703,6 +1906,36 @@ func _update_devices(_delta: float) -> void:
 		if not newer.has(id):
 			_devices[id].node.queue_free()
 			_devices.erase(id)
+
+
+## Taschenlampen und Leuchtraketen; im Fahrzeug scheint die Lampe von seinem Bug.
+func _update_lights() -> void:
+	if not level.night or _map_open:
+		_lights.dark()
+		return
+	var others: Array[Transform3D] = []
+	for id: int in latest.entities:
+		var e: Dictionary = latest.entities[id]
+		if e.lamp and id != my_id and _soldiers.has(id):
+			var node: Node3D = _soldiers[id].node
+			var drop := 1.0 if e.prone else 0.5 if e.crouching else 0.0
+			others.append(_lamp_at(node.position + Vector3(0, 1.35 - drop, 0), node.rotation.y, e.pitch, e.vehicle if e.seated else -1))
+	var own: Variant = null
+	if lamp and alive():
+		own = _lamp_at(camera.position, yaw, pitch, me.vehicle) if me.in_vehicle else camera.global_transform.translated_local(Vector3(-0.25, -0.2, -0.1))
+	var flares := []
+	for rec: Dictionary in _devices.values():
+		if rec.type == DEV_FLARE:
+			flares.append([rec.node.position, rec.age])
+	_lights.show_lights(camera.position, own, others, flares)
+
+
+func _lamp_at(at: Vector3, heading: float, tilt: float, vehicle: int) -> Transform3D:
+	var turn := Basis.from_euler(Vector3(tilt, heading, 0))
+	if vehicle >= 0 and _vehicles.has(vehicle):
+		at = (_vehicles[vehicle] as Node3D).position + Vector3(0, 1.6, 0)
+		return Transform3D(turn, at - turn.z * 4.0)
+	return Transform3D(turn, at - turn.z * 0.45)
 
 
 ## Der Server startet Raketen vor dem Auge; gezeigt wird der Start an der Mündung des Werfers.
@@ -1847,7 +2080,7 @@ func _update_deploy(delta: float) -> void:
 	if (deploying() or overview) == _map_open:
 		return
 	_map_open = not _map_open
-	view.env.fog_enabled = not _map_open
+	view.show_from_above(_map_open)
 	view.clouds.visible = not _map_open
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if _map_open else Camera3D.PROJECTION_PERSPECTIVE
 	if autopilot == null and not force_captured:
@@ -1989,7 +2222,8 @@ func _on_event(e: Dictionary) -> void:
 	sound.on_event(e, self)
 	match e.type:
 		EV_SHOT:
-			stats.shots_seen += 1
+			if not highlights.showing():
+				stats.shots_seen += 1
 			var from: Vector3 = e.from
 			var heavy: bool = e.b == 1 or e.b == 3
 			var own: bool = e.a == my_id and (not me.in_vehicle or rides_ego())
@@ -2035,21 +2269,26 @@ func _on_event(e: Dictionary) -> void:
 			if e.b == my_id:
 				stats.kills += 1
 				kill_t = 0.4
-			var text := "%s ▸ %s" % [display_name(e.b), display_name(e.a)] if e.b != 0 else "%s ausgefallen" % display_name(e.a)
-			feed.append({"text": text, "at": Time.get_ticks_msec()})
-			while feed.size() > 5:
-				feed.pop_front()
+				_notice("skull", "%s ausgeschaltet" % display_name(e.a))
+			var tool: String = hud.Icons.weapon_of(latest.entities.get(e.b, {}), latest.vehicles) if e.b != 0 and e.b != e.a else "skull"
+			_report(0 if e.b == e.a else e.b, tool, e.a)
 		EV_EXPLOSION:
 			# `value` ist der Radius; über dem der Handgranate (5 m) wächst der Feuerball mit, bis gut doppelt so groß (Bombe, 15 m).
 			var big := clampf(float(e.value) / 5.0, 1.0, 2.3)
+			if e.value > 0 and not highlights.showing():  # Ohne Radius ist es nur Schein, etwa ein Wrack oder eine Rakete in der Übung.
+				view.scar_roof(e.to, clampf(float(e.value) * 0.27, 1.2, 4.0))
 			_burst(e.to, 3.2 * big, "fire", 0.45 * sqrt(big))
 			_burst(e.to + Vector3(0, 1.0 * big, 0), 2.0 * big, "smoke", 0.8 * sqrt(big))
 		EV_HEAL:
 			stats.heals += 1
+			if e.a == my_id:
+				_notice("cross", "Team geheilt")
 			_burst(e.from + Vector3(0, 0.5, 0), 9.0, "heal", 0.6)
 		EV_REVIVE:
 			_burst(e.from + Vector3(0, 0.6, 0), 1.6, "heal", 0.5)
-			feed.append({"text": "%s belebt %s wieder" % [display_name(e.a), display_name(e.b)], "at": Time.get_ticks_msec()})
+			_report(e.a, "cross", e.b)
+			if e.a == my_id:
+				_notice("cross", "%s wiederbelebt" % display_name(e.b))
 			if e.b == my_id:
 				show_banner("Wiederbelebt von %s" % display_name(e.a))
 		EV_REPAIR:
@@ -2065,6 +2304,19 @@ func _on_event(e: Dictionary) -> void:
 		EV_MESSAGE:
 			if e.a == my_id:
 				show_banner(["", "Zu tief zum Aussteigen – näher ans Ufer", "Kein Nachschub mehr", "Alle Plätze belegt", "Noch gesperrt – erst das zugehörige Ziel erobern"][clampi(e.b, 0, 4)])
+
+
+## Zeile rechts oben: `who` (0 niemand) mit `icon` gegen oder für `whom`.
+func _report(who: int, icon: String, whom: int) -> void:
+	feed.append({"who": display_name(who), "who_id": who, "icon": icon, "whom": display_name(whom), "whom_id": whom, "at": Time.get_ticks_msec()})
+	while feed.size() > 5:
+		feed.pop_front()
+
+
+func _notice(icon: String, text: String) -> void:
+	notices.append({"icon": icon, "text": text, "at": Time.get_ticks_msec()})
+	while notices.size() > 3:
+		notices.pop_front()
 
 
 func display_name(id: int) -> String:
@@ -2153,7 +2405,7 @@ func _burst(at: Vector3, radius: float, color: String, life: float, rise := 0.0,
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Models.COLORS[color]
+	mat.albedo_color = view.dimmed(color)
 	mesh.material = mat
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh

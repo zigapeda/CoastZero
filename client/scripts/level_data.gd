@@ -110,6 +110,8 @@ var trees: Array[Dictionary] = []
 var walls: Array[Dictionary] = []
 ## Wachtürme: x, z, deck (Oberkante des Bodens), roof (Dach in `walls`)
 var lookouts: Array[Dictionary] = []
+## Feste Dächer von Hangar und Kontrollturm: roof (Dach in `walls`), cover (Quader gegen Schüsse und Sicht)
+var shells: Array[Dictionary] = []
 const MAT_WALLS := [0, 2, 7, 8, 10, 23]
 const SOLID_WALLS := [0, 8, 9]
 const SOLID_SLAB := 1
@@ -122,7 +124,7 @@ const WALL_POST := 0.4
 const WALL_HOLE := 2.6
 const HOUSE_FIELDS := 4
 ## Türme und Hangars: wie BUILDINGS im Server. half: halbe Grundfläche, tall und mat: Quader, die dazugehören,
-## roof: Größe des Dachs, lift: seine Unterkante. Das Dach zeichnet level_view.gd, es hält nichts auf (`hollow`).
+## roof: Größe des Dachs, lift: seine Unterkante. Das Dach zeichnet level_view.gd; was es aufhält, steht in `shells` und `lookouts`.
 const HANGAR_HOLE := 6.0
 const BUILDINGS := {
 	"tower": {"half": Vector2(2.0, 2.0), "tall": 5.0, "mat": 1, "roof": Vector3(4.4, 1.25, 4.4), "lift": 4.85},
@@ -155,11 +157,18 @@ var sky := PackedStringArray()
 var objectives: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
 var strips: Array[Dictionary] = []
+## Gesperrtes Hauptquartier (Zeile "hq"): team, x0, z0, x1, z1; leer, wenn die Map keins hat.
+var hq: Dictionary = {}
+
+
+func in_hq(x: float, z: float) -> bool:
+	return not hq.is_empty() and x >= minf(hq.x0, hq.x1) and x <= maxf(hq.x0, hq.x1) and z >= minf(hq.z0, hq.z1) and z <= maxf(hq.z0, hq.z1)
 var hash_value := 0
 ## Dateiname ohne Endung
 var id := ""
 ## Die Menschen beginnen auf der Gegenseite.
 var reversed := false
+var night := false
 var mode := Mode.BATTLE
 ## Abschnitt je Ziel, ab 0; leer im Gefecht.
 var sections := PackedInt32Array()
@@ -207,7 +216,11 @@ static func side_title(map: String, from_back: bool) -> String:
 	return "%s: %s" % [["Angreifen", "Verteidigen", "Gefecht"][mode_of(map, from_back)], side]
 
 
-static func load_map(map: String, from_back := false) -> LevelData:
+## Maps mit Lampen, auf denen es eine Nacht gibt (NIGHT_MAPS in server/src/rotation.rs).
+const NIGHT_MAPS: Array[String] = ["flugplatz"]
+
+
+static func load_map(map: String, from_back := false, at_night := false) -> LevelData:
 	var path := DIR.path_join(map + ".txt")
 	var text := FileAccess.get_file_as_string(path)
 	if text.is_empty():
@@ -216,15 +229,16 @@ static func load_map(map: String, from_back := false) -> LevelData:
 	var level := LevelData.new()
 	level.id = map
 	level.reversed = from_back
+	level.night = at_night
 	level.parse(text)
 	return level
 
 
 ## Die Map, die der Server gerade spielt; null, wenn sie hier fehlt oder abweicht.
-static func load_by_hash(wanted: int, from_back := false) -> LevelData:
+static func load_by_hash(wanted: int, from_back := false, at_night := false) -> LevelData:
 	for file in DirAccess.get_files_at(DIR):
 		if file.ends_with(".txt") and text_hash(FileAccess.get_file_as_string(DIR.path_join(file))) == wanted:
-			return load_map(file.get_basename(), from_back)
+			return load_map(file.get_basename(), from_back, at_night)
 	return null
 
 
@@ -256,6 +270,8 @@ func parse(text: String) -> void:
 		elif reversed and p[0] == "spawn":
 			continue
 		match p[0]:
+			"hq":
+				hq = {"team": p[1].to_int(), "x0": p[2].to_float(), "z0": p[3].to_float(), "x1": p[4].to_float(), "z1": p[5].to_float()}
 			"bounds":
 				xmin = p[1].to_float()
 				xmax = p[2].to_float()
@@ -367,11 +383,24 @@ func parse(text: String) -> void:
 				if w.frame and w.roof >= 0 and walls[w.roof] == w and absf(w.min.x + w.max.x - 2.0 * p.x) < 0.01 and absf(w.min.z + w.max.z - 2.0 * p.z) < 0.01:
 					lookouts.append({"x": p.x, "z": p.z, "deck": height(p.x, p.z) + LOOKOUT_DECK, "roof": w.roof, "cover": _lookout_cover(Vector3(p.x, height(p.x, p.z), p.z))})
 					break
+	for p in props:
+		if p.kind in ["hangar", "control"]:
+			for w in walls:
+				if w.frame and w.roof >= 0 and walls[w.roof] == w and absf(w.min.x + w.max.x - 2.0 * p.x) < 0.01 and absf(w.min.z + w.max.z - 2.0 * p.z) < 0.01:
+					var shaft: Array[Vector3] = []
+					if p.kind == "control":
+						for part in walls:
+							if part.roof == w.roof and part != w:
+								if shaft.is_empty():
+									shaft.assign([part.min, part.max])
+								shaft.assign([shaft[0].min(part.min), shaft[1].max(part.max)])
+					shells.append({"roof": w.roof, "shaft": shaft, "cover": _roof_cover(p.kind, Vector3(p.x, height(p.x, p.z), p.z), w)})
+					break
 	for b in blocks:
 		if b.has("hollow"):
 			b.min = NOWHERE
 			b.max = NOWHERE
-	for t in lookouts:
+	for t in shells + lookouts:
 		blocks.append_array(t.cover)
 	_fill_buckets()
 	for k in solid_min.size():
@@ -743,7 +772,7 @@ func set_fallen(window: int, mask: int) -> PackedInt32Array:
 				block.min = NOWHERE if gone else t.min
 				block.max = NOWHERE if gone else t.max
 				if block.has("hollow"):
-					for tower in lookouts:
+					for tower: Dictionary in shells + lookouts:
 						if walls[tower.roof] == t:
 							for part: Dictionary in tower.cover:
 								part.min = NOWHERE if down else part.lo
@@ -1077,6 +1106,33 @@ func slide(x: float, z: float, feet: float, dx: float, dz: float, half: float, b
 
 
 ## Boden und Brüstung halten Schüsse und Sicht auf wie `Lookout::cover` im Server; beim Gehen rechnet _step_lookout.
+static func hangar_arch(u: float) -> float:
+	return 7.0 + 5.5 * sqrt(1.0 - u * u * 0.92)
+
+
+## Gegenstück: `roof_cover` im Server; die Maße sind die von `_hangar_roof` in level_view.gd.
+func _roof_cover(kind: String, foot: Vector3, roof: Dictionary) -> Array[Dictionary]:
+	if kind != "hangar":
+		return [_cover_part(roof.min, roof.max)]
+	var cover: Array[Dictionary] = []
+	var part := func(at: Vector3, size: Vector3) -> void:
+		cover.append(_cover_part(foot + at - size / 2.0, foot + at + size / 2.0))
+	for i in 11:
+		var u := (i + 0.5) / 11.0 * 2.0 - 1.0
+		var y := hangar_arch(u)
+		part.call(Vector3(0, y, u * 22.0), Vector3(43.0, 0.5, 4.3))
+		for side: float in [-20.5, 20.5]:
+			part.call(Vector3(side, (y + 9.4) / 2.0, u * 22.0), Vector3(1.0, absf(y - 9.4), 4.2))
+		if i > 0:
+			var before := hangar_arch((i - 0.5) / 11.0 * 2.0 - 1.0)
+			part.call(Vector3(0, (y + before) / 2.0, u * 22.0 - 2.0), Vector3(43.0, absf(y - before) + 0.4, 0.4))
+	return cover
+
+
+func _cover_part(lo: Vector3, hi: Vector3) -> Dictionary:
+	return {"min": lo, "max": hi, "lo": lo, "hi": hi, "material": 1, "overhead": true, "vault": false, "hollow": true, "wall": true}
+
+
 func _lookout_cover(foot: Vector3) -> Array[Dictionary]:
 	var cover: Array[Dictionary] = []
 	for part: Array in [[Vector3(0, 5.0, 0), Vector3(4.4, 0.3, 4.4)], [Vector3(0, 5.6, 2.1), Vector3(4.4, 1.0, 0.15)],
@@ -1084,7 +1140,7 @@ func _lookout_cover(foot: Vector3) -> Array[Dictionary]:
 			[Vector3(-1.45, 5.6, -2.1), Vector3(1.5, 1.0, 0.15)], [Vector3(1.45, 5.6, -2.1), Vector3(1.5, 1.0, 0.15)]]:
 		var lo: Vector3 = foot + part[0] - part[1] / 2.0
 		var hi: Vector3 = foot + part[0] + part[1] / 2.0
-		cover.append({"min": lo, "max": hi, "lo": lo, "hi": hi, "material": 1, "overhead": true, "vault": false, "hollow": true, "wall": true})
+		cover.append(_cover_part(lo, hi))
 	return cover
 
 

@@ -1,6 +1,6 @@
 //! Echter Server auf einem lokalen UDP-Port mit zwei Protokoll-Clients.
 
-use std::net::SocketAddr;
+use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -10,6 +10,7 @@ use coastzero_server::auth::{self, Proof};
 use coastzero_server::client::Client;
 use coastzero_server::level::{Level, BTN_FWD};
 use coastzero_server::proto::*;
+use coastzero_server::report;
 use coastzero_server::server::{Access, NetSim, Server};
 use coastzero_server::sim::{Class, Config, DUMMY};
 
@@ -58,6 +59,47 @@ fn run(mut server: Server) -> Running {
     let flag = stop.clone();
     let handle = thread::spawn(move || server.run(|| flag.load(Ordering::Relaxed)));
     Running { addr, stop, handle: Some(handle) }
+}
+
+/// Fragt wie der Client vor dem Beitritt; liefert Gesamtgröße und Inhalt des Stücks.
+fn privacy_chunk(socket: &UdpSocket, index: u16) -> (usize, Vec<u8>) {
+    let question = ask_privacy(7, index);
+    socket.send(&question).unwrap();
+    let mut buf = [0u8; 2048];
+    let n = socket.recv(&mut buf).unwrap();
+    assert!(n <= question.len(), "die Antwort ist nie größer als die Frage");
+    let mut r = Reader::new(&buf[..n]);
+    assert_eq!((r.header(), r.u32()), (Some((PRIVACY, VERSION)), Some(7)));
+    let total = r.u16().unwrap() as usize;
+    assert_eq!(r.u16(), Some(index));
+    (total, r.rest().to_vec())
+}
+
+#[test]
+fn the_privacy_statement_is_readable_before_joining() {
+    for text in ["", "Kurz", &"Größe ".repeat(MAX_PRIVACY / 8)] {
+        let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, max_players: 1, ..Config::default() }, NetSim::default()).unwrap();
+        server.privacy = text.to_string();
+        // Auch ohne Passwort ist die Erklärung zu lesen.
+        server.access = Access { join: key("geheim"), ..Access::default() };
+        server.verbose = false;
+        let server = run(server);
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.connect(server.addr).unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let (total, mut got) = privacy_chunk(&socket, 0);
+        assert_eq!(total, text.len());
+        for index in 1..total.div_ceil(PRIVACY_CHUNK) {
+            got.extend(privacy_chunk(&socket, index as u16).1);
+        }
+        assert_eq!(String::from_utf8(got).unwrap(), text);
+        assert!(privacy_chunk(&socket, u16::MAX).1.is_empty(), "hinter dem Ende kommt nichts");
+        // Zu kleine Fragen bleiben unbeantwortet, und die Frage belegt keinen Platz.
+        socket.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        socket.send(&ask_privacy(7, 0)[..40]).unwrap();
+        assert!(socket.recv(&mut [0u8; 2048]).is_err());
+        assert!(Client::connect_with(server.addr, "A", Class::Rifle, key("geheim").as_ref()).is_ok());
+    }
 }
 
 /// Sendet im 30-Hz-Takt, bis die Bedingung gilt.
@@ -321,4 +363,66 @@ fn a_banned_address_stays_out_until_it_is_unbanned() {
     assert_eq!((join(2)[3], join(2)[8]), (REJECT, REJECT_BANNED));
     assert_eq!(command(&mut c, 3, |c| c.admin(3, ADMIN_UNBAN_ALL, &[])), ADMIN_OK);
     assert_eq!(join(3)[3], WELCOME);
+}
+
+fn a_report_reaches_the_server(name: &str, netsim: NetSim) {
+    let dir = std::env::temp_dir().join(format!("coastzero-{name}-{}", std::process::id()));
+    let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, ..Config::default() }, netsim).unwrap();
+    server.verbose = false;
+    server.reports = Some(dir.clone());
+    let server = run(server);
+    let mut c = [Client::connect(server.addr, "Melder", Class::Rifle).unwrap()];
+    let data: Vec<u8> = (0..60_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    let chunks: Vec<&[u8]> = data.chunks(1200).collect();
+    let done = drive(&mut c, 20.0, |c| {
+        let (id, have, state) = c[0].report;
+        for (k, chunk) in chunks.iter().enumerate().skip(if id == 9 { have as usize } else { 0 }).take(8) {
+            c[0].report_chunk(9, data.len() as u32, k as u32, chunk);
+        }
+        state == report::SAVED
+    });
+    assert!(done, "Bericht bestätigt");
+    let files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+    assert_eq!(files.len(), 1, "Wiederholungen legen nichts doppelt ab");
+    assert_eq!(std::fs::read(files[0].path()).unwrap(), data);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_running_server_deletes_expired_reports() {
+    let dir = std::env::temp_dir().join(format!("coastzero-alt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (old, other) = (dir.join("bugreport-20200101-000000-spieler0.zip"), dir.join("eigenes.zip"));
+    std::fs::write(&old, b"x").unwrap();
+    std::fs::write(&other, b"x").unwrap();
+    let mut server = Server::bind("127.0.0.1:0", Config { bots: 0, ..Config::default() }, NetSim::default()).unwrap();
+    server.verbose = false;
+    server.reports = Some(dir.clone());
+    let _server = run(server);
+    let started = Instant::now();
+    while old.exists() && started.elapsed().as_secs() < 5 {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!old.exists() && other.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_report_reaches_the_server_over_udp() {
+    a_report_reaches_the_server("bericht", NetSim::default());
+}
+
+#[test]
+fn a_report_reaches_the_server_with_loss_and_jitter() {
+    a_report_reaches_the_server("bericht-verlust", NetSim { loss: 10.0, jitter_ms: 40.0 });
+}
+
+#[test]
+fn a_server_without_a_folder_refuses_reports() {
+    let server = start(Config { bots: 0, ..Config::default() }, NetSim::default());
+    let mut c = [Client::connect(server.addr, "Melder", Class::Rifle).unwrap()];
+    assert!(drive(&mut c, 3.0, |c| {
+        c[0].report_chunk(1, 3, 0, b"abc");
+        c[0].report == (1, 0, report::REFUSED)
+    }));
 }

@@ -16,6 +16,8 @@ pub const HIT_HEAD: u8 = 0x80;
 pub enum Damage {
     /// Handwaffen und MGs
     Bullet,
+    /// Bordkanonen der Jäger: wie Kugeln, nur gegen andere Jäger stark
+    Wing,
     /// Splitter: Granate, Claymore und jeder Einschlag in der Nähe
     Blast,
     /// Direkttreffer von Panzerfaust, Panzerkanone und Festgeschütz
@@ -28,15 +30,23 @@ pub const BULLET_BASE: f32 = 0.25;
 /// Panzerbrechende Geschosse richten an Fahrzeugen so viel mehr an.
 pub const SHELL_BASE: f32 = 1.6;
 
+impl Damage {
+    pub fn is_bullet(self) -> bool {
+        matches!(self, Damage::Bullet | Damage::Wing)
+    }
+}
+
 /// Anteil des Schadens, der durch die Panzerung kommt.
 pub fn pierce(damage: Damage, kind: u8) -> f32 {
     use vehicles::*;
     match (damage, kind) {
         (Damage::Shell, _) => 1.0,
-        (Damage::Bullet, KIND_TANK | KIND_CRUISER) => 0.0,
+        // Rund 60 Treffer: etwa fünf Sekunden genaues Feuer, ähnlich wie bei der Flak.
+        (Damage::Wing, KIND_PLANE) => 3.0,
+        (Damage::Bullet | Damage::Wing, KIND_TANK | KIND_CRUISER) => 0.0,
         (Damage::Bullet, KIND_PLANE) => 0.25,
-        (Damage::Bullet, k) if fixed_gun(k) => 0.375,
-        (Damage::Bullet, _) => 1.0,
+        (Damage::Bullet | Damage::Wing, k) if fixed_gun(k) => 0.375,
+        (Damage::Bullet | Damage::Wing, _) => 1.0,
         (Damage::Blast, KIND_TANK) => 0.5,
         (Damage::Blast, _) => 0.8,
         (Damage::Flak, KIND_PLANE | KIND_HELI) => 1.0,
@@ -114,7 +124,7 @@ impl World {
             }
             let ride = s.vehicle.filter(|_| self.aboard(s)).map(|v| v.0);
             // Granaten und Flak zünden schon am Fahrzeug.
-            if ride.is_some() && shot.kind != Damage::Bullet {
+            if ride.is_some() && !shot.kind.is_bullet() {
                 continue;
             }
             let p = self.rewound(i, shot.rewind);
@@ -373,18 +383,22 @@ impl World {
         if damage > 0.0 {
             let trees = self.level.trees.len();
             let mut gone = vec![];
-            for n in self.level.breach(center, (radius * BREACH_SHARE).clamp(1.2, 4.0)) {
+            let reach = (radius * BREACH_SHARE).clamp(1.2, 4.0);
+            let mut fallen = vec![];
+            for n in self.level.breach(center, reach) {
                 self.mark_fallen(trees + n);
                 gone.push(self.level.walls[n].standing);
-                if let Some((roof, parts)) = self.level.collapse(n) {
-                    // Was in der Kanzel eines Wachturms lag, liegt danach darunter.
-                    for d in self.devices.iter_mut().filter(|d| d.pos.y > roof.min.y && d.pos.x > roof.min.x && d.pos.x < roof.max.x && d.pos.z > roof.min.z && d.pos.z < roof.max.z) {
-                        d.pos.y = self.level.height(d.pos.x, d.pos.z);
-                    }
-                    parts.iter().for_each(|p| self.mark_fallen(trees + p));
-                    gone.extend(parts.iter().map(|p| self.level.walls[*p].standing));
-                    self.bury(roof, team, attacker);
+                fallen.extend(self.level.collapse(n));
+            }
+            fallen.extend(self.level.batter(center, reach));
+            for (roof, parts) in fallen {
+                // Was in der Kanzel eines Wachturms lag, liegt danach darunter.
+                for d in self.devices.iter_mut().filter(|d| d.pos.y > roof.min.y && d.pos.x > roof.min.x && d.pos.x < roof.max.x && d.pos.z > roof.min.z && d.pos.z < roof.max.z) {
+                    d.pos.y = self.level.height(d.pos.x, d.pos.z);
                 }
+                parts.iter().for_each(|p| self.mark_fallen(trees + p));
+                gone.extend(parts.iter().map(|p| self.level.walls[*p].standing));
+                self.bury(roof, team, attacker);
             }
             self.open_ways(&gone);
         }

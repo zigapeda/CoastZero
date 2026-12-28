@@ -15,7 +15,7 @@ const COLORS := {
 	"palm_leaf": Color("4f8f2c"), "palm_trunk": Color("8a6238"), "fir": Color("24502f"), "fir_light": Color("2f6339"), "snow": Color("c3ccd6"),
 	"cont_red": Color("a83a30"), "cont_blue": Color("2f5c9c"), "cont_green": Color("3f7d3a"), "cont_orange": Color("cf6a26"), "crane": Color("e0741c"),
 	"adobe": Color("c79a66"), "adobe_dark": Color("9c5f42"), "temple": Color("7f8279"), "moss": Color("5b7a34"), "ice": Color("6f9fc2"), "ship_red": Color("8c3226"), "ship_blue": Color("26394d"), "ship_deck": Color("5f7466"), "ship_panel": Color("b4bdb8"), "ship_green": Color("5d8271"), "yellow": Color("d9a321"),
-	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "dust": Color(0.76, 0.71, 0.62, 0.65), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "flag_neutral": Color("8c8c86"), "heal": Color(0.3, 1.0, 0.5, 0.35),
+	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "dust": Color(0.76, 0.71, 0.62, 0.65), "soot": Color(0.1, 0.1, 0.1, 0.7), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "flag_neutral": Color("8c8c86"), "lamplight": Color("fff3cf"), "flarelight": Color("ffb35c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
 }
 
 static var _materials := {}
@@ -483,6 +483,13 @@ static func device(kind: int, enemy := false) -> Node3D:
 		3:
 			_place(root, ROCKET)
 			box(root, Vector3(0.1, 0.1, 0.08), Vector3(0, 0, 0.28), "fire", true)
+			return root
+		12:  # Leuchtrakete am kleinen Schirm
+			box(root, Vector3(0.3, 0.3, 0.3), Vector3.ZERO, "lamplight", true)
+			box(root, Vector3(0.5, 0.18, 0.5), Vector3.ZERO, "flarelight", true)
+			box(root, Vector3(1.1, 0.12, 1.1), Vector3(0, 1.7, 0), "white")
+			for side: float in [-0.5, 0.5]:
+				box(root, Vector3(0.03, 1.6, 0.03), Vector3(side, 0.85, side), "dark")
 			return root
 		7:  # Fliegerbombe, Nase nach -z; Leitwerk als Kreuz am Heck
 			box(root, Vector3(0.34, 0.34, 1.0), Vector3(0, 0, 0), "dark")

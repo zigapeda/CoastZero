@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use coastzero_server::level::{Level, MAPS};
 use coastzero_server::rotation::{self, Stop};
-use coastzero_server::proto::MAX_PASSWORD;
+use coastzero_server::proto::{MAX_PASSWORD, MAX_PRIVACY};
 use coastzero_server::server::{Access, NetSim, Server};
 use coastzero_server::sim::{Config, BOTS_PER_PLAYER, MAX_BOTS, MAX_DIFFICULTY, MAX_HUMANS};
 
@@ -47,6 +47,11 @@ const HELP: &str = "Coast Zero – LAN-Server
   --time-defend M    Minuten, die ihr standhalten müsst, 1..240; +40 % je Abschnitt (Standard 8)
   --time-battle M    Minuten je Gefecht, 1..240 (Standard 15)
   --capture-secs S   Einnahmedauer für eine Person (Standard 12)
+  --bug-reports ORDNER  hierhin kommen Fehlerberichte der Spieler (F12 im Spiel) als ZIP,
+                     höchstens 100, je 30 Tage lang (Standard bugreports, leerer Wert = keine)
+  --privacy DATEI    Datenschutzerklärung des Betreibers als Textdatei (UTF-8, höchstens 32 KiB).
+                     Der Client zeigt sie vor dem ersten Beitritt und nach jeder Änderung,
+                     bevor er den Spielernamen sendet (Standard: keine)
   --stats S          alle S Sekunden Messwerte ausgeben (Standard 10, 0 = aus)
   --sim-loss P       Testhilfe: P % Paketverlust je Richtung
   --sim-jitter MS    Testhilfe: eingehende Pakete bis zu MS verzögern
@@ -88,7 +93,8 @@ fn ask_rotation() -> Vec<Stop> {
         if stops.is_empty() {
             maps.insert(0, ("fertig", "Nein, fertig"));
         }
-        stops.push(Stop { map, back, both });
+        let night = rotation::has_night(map) && ask("Bei Tag oder Nacht?", &[("day", "Tag"), ("night", "Nacht")]) == "night";
+        stops.push(Stop { map, back, both, night });
     }
 }
 
@@ -98,6 +104,16 @@ fn lan_ip() -> Option<String> {
     s.connect("192.168.255.254:9").ok()?;
     let ip = s.local_addr().ok()?.ip();
     (!ip.is_unspecified() && !ip.is_loopback()).then(|| ip.to_string())
+}
+
+fn read_privacy(path: &str) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("lässt sich nicht als UTF-8-Text lesen: {e}"))?;
+    let text = text.trim_start_matches('\u{feff}').replace('\r', "").trim().to_string();
+    match text.len() {
+        0 => Err("ist leer".into()),
+        n if n > MAX_PRIVACY => Err(format!("ist mit {n} Bytes zu lang, erlaubt sind {MAX_PRIVACY}")),
+        _ => Ok(text),
+    }
 }
 
 fn main() {
@@ -120,6 +136,8 @@ fn main() {
     let (mut bind, mut port, mut stats) = ("0.0.0.0".to_string(), 47800u16, 10u64);
     let (mut map, mut vectors) = (None, false);
     let mut hosted_ready = None;
+    let mut reports = "bugreports".to_string();
+    let mut privacy = String::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         if a == "--help" || a == "-h" {
@@ -166,6 +184,14 @@ fn main() {
                 cfg.time_s[mode] = num::<u32>(&a, &value).clamp(1, 240) * 60;
             }
             "--capture-secs" => cfg.capture_secs = num::<f32>(&a, &value).max(0.5),
+            "--bug-reports" => reports = value,
+            // Lieber nicht starten als ohne die gewünschte Erklärung.
+            "--privacy" => {
+                privacy = read_privacy(&value).unwrap_or_else(|e| {
+                    eprintln!("--privacy: '{value}' {e}");
+                    exit(2)
+                })
+            }
             "--stats" => stats = num(&a, &value),
             "--sim-loss" => netsim.loss = num(&a, &value),
             "--sim-jitter" => netsim.jitter_ms = num(&a, &value),
@@ -197,9 +223,9 @@ fn main() {
         format!("{bind}:{port}")
     };
     let bots = cfg.bots_per_player.map_or(cfg.bots.to_string(), |n| format!("{n} je Spieler"));
-    let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}", l.id(), l.side())).collect();
+    let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}{}", l.id(), l.side(), if l.night { " bei Nacht" } else { "" })).collect();
     let yes = |text: &str| if text.is_empty() { "nein" } else { "ja" };
-    let summary = format!("Maps {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Nachschub {} und {} je Bot · Zeit {} min · Passwort {} · Verwaltung im Client {}", rounds.join(" → "), cfg.max_players, cfg.difficulty, cfg.tickets, cfg.bot_tickets, cfg.time_s.map(|s| (s / 60).to_string()).join("/"), yes(&password), yes(&admin_password));
+    let summary = format!("Maps {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Nachschub {} und {} je Bot · Zeit {} min · Passwort {} · Verwaltung im Client {} · Datenschutzerklärung {}", rounds.join(" → "), cfg.max_players, cfg.difficulty, cfg.tickets, cfg.bot_tickets, cfg.time_s.map(|s| (s / 60).to_string()).join("/"), yes(&password), yes(&admin_password), yes(&privacy));
     let mut server = match Server::bind(&addr, cfg, netsim) {
         Ok(s) => s,
         Err(e) => {
@@ -208,6 +234,8 @@ fn main() {
         }
     };
     server.access = Access { host_only: hosted_ready.is_some(), ..Access::new(&password, &admin_password) };
+    server.reports = (!reports.is_empty()).then(|| reports.into());
+    server.privacy = privacy;
     if let Some(path) = hosted_ready {
         let stopped = Arc::new(AtomicBool::new(false));
         let pipe_closed = Arc::clone(&stopped);

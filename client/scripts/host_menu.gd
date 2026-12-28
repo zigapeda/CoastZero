@@ -80,7 +80,7 @@ func _init(rotation := "", settings := {}) -> void:
 	for entry in rotation.split(",", false):
 		var parts := entry.split(":")
 		if LevelData.TITLES.has(parts[0]):
-			_add(parts[0], parts.has("back"), not parts.has("once"))
+			_add(parts[0], parts.has("back"), not parts.has("once"), parts.has("night"))
 	if _rows.get_child_count() == 0:
 		_add(LevelData.DEFAULT, false, true)
 
@@ -99,7 +99,8 @@ func rotation_text() -> String:
 		var map: OptionButton = row.get_node("Map")
 		var start: OptionButton = row.get_node("Start")
 		var both: CheckBox = row.get_node("Both")
-		out.append("%s:%s:%s" % [LevelData.TITLES.keys()[map.selected], ["front", "back"][start.selected], "both" if both.button_pressed else "once"])
+		var night: CheckBox = row.get_node("Night")
+		out.append("%s:%s:%s%s" % [LevelData.TITLES.keys()[map.selected], ["front", "back"][start.selected], "both" if both.button_pressed else "once", ":night" if night.button_pressed else ""])
 	return ",".join(out)
 
 
@@ -112,7 +113,7 @@ func _add_next() -> void:
 	(_rows.get_child(-1).get_node("Map") as Control).grab_focus()
 
 
-func _add(id: String, back: bool, both: bool) -> void:
+func _add(id: String, back: bool, both: bool, at_night := false) -> void:
 	var row := HBoxContainer.new()
 	var map := OptionButton.new()
 	map.name = "Map"
@@ -127,8 +128,12 @@ func _add(id: String, back: bool, both: bool) -> void:
 	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(start)
 	_fill_sides(start, id, int(back))
+	var night := CheckBox.new()
+	night.name = "Night"
+	night.text = "Nacht"
 	map.item_selected.connect(func(index: int) -> void:
 		_fill_sides(start, LevelData.TITLES.keys()[index], start.selected)
+		offer_night(night, LevelData.TITLES.keys()[index])
 		_refresh_dummies())
 	start.item_selected.connect(func(_index: int) -> void: _refresh_dummies())
 	var twice := CheckBox.new()
@@ -138,11 +143,22 @@ func _add(id: String, back: bool, both: bool) -> void:
 	twice.button_pressed = both
 	twice.toggled.connect(func(_on: bool) -> void: _refresh_dummies())
 	row.add_child(twice)
+	night.button_pressed = at_night
+	offer_night(night, id)
+	row.add_child(night)
 	row.add_child(_button("↑", "Früher spielen", func() -> void: _move(row, -1)))
 	row.add_child(_button("↓", "Später spielen", func() -> void: _move(row, 1)))
 	row.add_child(_button("×", "Entfernen", func() -> void: _remove(row)))
 	_rows.add_child(row)
 	_refresh()
+
+
+## Nacht gibt es nur auf Maps mit Lampen.
+static func offer_night(box: CheckBox, id: String) -> void:
+	box.disabled = not LevelData.NIGHT_MAPS.has(id)
+	box.tooltip_text = "Bei Nacht spielen: mit Taschenlampe und Leuchtraketen" if not box.disabled else "Diese Map gibt es nur bei Tag"
+	if box.disabled:
+		box.button_pressed = false
 
 
 func _button(text: String, hint: String, action: Callable) -> Button:
@@ -176,9 +192,9 @@ func _remove(row: Node) -> void:
 func _refresh() -> void:
 	var count := _rows.get_child_count()
 	for row in _rows.get_children():
-		(row.get_child(3) as Button).disabled = row.get_index() == 0
-		(row.get_child(4) as Button).disabled = row.get_index() == count - 1
-		(row.get_child(5) as Button).disabled = count == 1
+		(row.get_child(-3) as Button).disabled = row.get_index() == 0
+		(row.get_child(-2) as Button).disabled = row.get_index() == count - 1
+		(row.get_child(-1) as Button).disabled = count == 1
 	_refresh_dummies()
 
 

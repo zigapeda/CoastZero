@@ -4,6 +4,7 @@ pub mod bots;
 pub mod combat;
 pub mod cover;
 pub mod gear;
+mod night;
 pub mod goals;
 pub mod round;
 pub mod routes;
@@ -25,6 +26,8 @@ pub const TICK_RATE: u32 = 30;
 pub const DT: f32 = 1.0 / TICK_RATE as f32;
 pub const TEAM_PLAYERS: u8 = 0;
 pub const TEAM_BOTS: u8 = 1;
+/// Bis zu dieser Höhe über Grund zählt das gegnerische Hauptquartier; darüber fliegt man nur vorbei.
+const HQ_CEILING: f32 = 15.0;
 /// Keiner Seite: ein Flugzeug, dessen Stützpunkt gerade neutral ist. Beide Seiten können es beschädigen.
 pub const TEAM_NONE: u8 = 255;
 pub const MAX_HUMANS: usize = 16;
@@ -108,7 +111,7 @@ impl Default for Config {
             time_s: [10 * 60, 8 * 60, 15 * 60],
             capture_secs: 12.0,
             seed: 1944,
-            rotation: vec![Stop { map: 0, back: false, both: true }],
+            rotation: vec![Stop { map: 0, back: false, both: true, night: false }],
         }
     }
 }
@@ -154,6 +157,10 @@ pub struct Cmd {
     pub confirm: u8,
     /// Gewünschter Einstiegspunkt, siehe `SPAWN_BASE`.
     pub spawn: u8,
+    /// Taschenlampe an (1) oder aus.
+    pub lamp: u8,
+    /// Zähler: Leuchtrakete abschießen.
+    pub flare: u8,
 }
 
 #[derive(Default)]
@@ -163,7 +170,7 @@ pub struct Human {
     pub ack_seq: u32,
     pub credit: f32,
     /// Zählerstände (shot, use, ability, reload, restart, confirm); None bis zum ersten Kommando.
-    pub counters: Option<[u8; 6]>,
+    pub counters: Option<[u8; 7]>,
     pub wanted_class: u8,
     pub wanted_spawn: u8,
     /// Ticks in Folge mit mehr als einem wartenden Kommando.
@@ -192,6 +199,8 @@ pub struct Soldier {
     pub spawned: u32,
     /// Restliche Liegezeit, in der ein Sanitäter des eigenen Teams helfen kann.
     pub down_t: f32,
+    /// Sekunden im gegnerischen Hauptquartier; nach OUTSIDE_SECS ist man tot.
+    pub hq_t: f32,
     pub slot: u8,
     /// Magazine von Hauptwaffe und Pistole.
     pub ammo: [u16; 2],
@@ -204,6 +213,10 @@ pub struct Soldier {
     /// Vorrat der Ausrüstung und Sekunden bis zum nächsten Stück.
     pub charges: [u8; 2],
     pub recharge: [f32; 2],
+    /// Übrige Leuchtraketen und die Zeit bis zur nächsten.
+    pub flares: u8,
+    pub flare_cd: f32,
+    pub lamp: bool,
     /// Restliche Kadenzzeit der weggesteckten Hauptwaffe.
     pub stowed_cd: f32,
     /// Von einem Bewegungssensor erfasst.
@@ -511,6 +524,7 @@ impl World {
             alive: false,
             respawn_t: 0.0,
             down_t: 0.0,
+            hq_t: 0.0,
             spawned: 0,
             slot: 0,
             ammo: [weapon(class).magazine, gun(class, 1).magazine],
@@ -519,6 +533,9 @@ impl World {
             dropped: false,
             charges: [0; 2],
             recharge: [0.0; 2],
+            flares: 0,
+            flare_cd: 0.0,
+            lamp: false,
             stowed_cd: 0.0,
             spotted: false,
             exposed: false,
@@ -589,6 +606,7 @@ impl World {
             s.cooldown -= DT;
             s.ability_cd = (s.ability_cd - DT).max(0.0);
             s.fired_t += DT;
+            s.flare_cd = (s.flare_cd - DT).max(0.0);
             s.queued_shot = (s.queued_shot - DT).max(0.0);
             if s.reload_t > 0.0 {
                 s.reload_t -= DT;
@@ -634,6 +652,7 @@ impl World {
             }
         }
         self.step_vehicles();
+        self.step_hq();
         self.step_devices();
         self.step_round();
         if std::mem::take(&mut self.restart_pending) {
@@ -645,6 +664,24 @@ impl World {
             s.history[slot] = s.pos;
         }
         self.note_changes();
+    }
+
+    /// Wer ins gegnerische Hauptquartier geht oder fährt, hat OUTSIDE_SECS Zeit umzukehren, wie ein Flugzeug
+    /// außerhalb des Kampfgebiets. Was hoch darüber fliegt, zählt nicht.
+    fn step_hq(&mut self) {
+        let Some(hq) = self.level.hq else { return };
+        for i in 0..self.soldiers.len() {
+            let s = &self.soldiers[i];
+            let low = s.pos.y < self.level.height(s.pos.x, s.pos.z).max(0.0) + HQ_CEILING;
+            let inside = s.alive && s.team != hq.team && low && hq.contains(s.pos.x, s.pos.z);
+            let s = &mut self.soldiers[i];
+            s.hq_t = if inside { s.hq_t + DT } else { 0.0 };
+            if s.hq_t >= vehicles::OUTSIDE_SECS - DT / 2.0 {  // aufsummiertes DT liegt nach 240 Ticks knapp unter 8 s
+                s.hq_t = 0.0;
+                let id = s.id;
+                self.kill(i, id);
+            }
+        }
     }
 
     fn run_human(&mut self, i: usize) {
@@ -670,7 +707,7 @@ impl World {
     }
 
     fn apply_cmd(&mut self, i: usize, cmd: Cmd) {
-        let now = [cmd.shot, cmd.use_, cmd.ability, cmd.reload, cmd.restart, cmd.confirm];
+        let now = [cmd.shot, cmd.use_, cmd.ability, cmd.reload, cmd.restart, cmd.confirm, cmd.flare];
         let h = self.soldiers[i].human.as_mut().unwrap();
         h.ack_seq = cmd.seq;
         let new_class = h.wanted_class != cmd.class;
@@ -688,6 +725,7 @@ impl World {
         s.yaw = wrap_angle(cmd.yaw);
         s.pitch = cmd.pitch.clamp(-1.5, 1.5);
         s.buttons = cmd.buttons;
+        s.lamp = cmd.lamp != 0;
         if !s.alive && edge(5) && self.round.tickets_left() > 0 {
             s.down_t = 0.0;
         }
@@ -710,6 +748,9 @@ impl World {
         }
         if ability {
             self.heal_pulse(i);
+        }
+        if edge(6) {
+            self.fire_flare(i);
         }
         let s = &mut self.soldiers[i];
         if reload && s.slot < 2 && s.reload_t <= 0.0 && s.ammo[s.slot as usize] < gun(s.primary, s.slot).magazine && s.can_reload() {

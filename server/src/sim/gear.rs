@@ -60,6 +60,8 @@ pub const DEV_SENSOR: u8 = 6;
 pub const DEV_BOMB: u8 = 7;
 /// Liegengebliebene Hauptwaffe eines Gefallenen: `DEV_WEAPON` + Klasse der Waffe (8 bis 11).
 pub const DEV_WEAPON: u8 = 8;
+/// Leuchtrakete: steigt auf und sinkt dann brennend an einem Schirm.
+pub const DEV_FLARE: u8 = 12;
 /// So lange liegt eine Waffe, und höchstens so viele liegen zugleich.
 const WEAPON_SECS: f32 = 60.0;
 const MAX_WEAPONS: usize = 12;
@@ -118,6 +120,7 @@ impl Soldier {
         self.reserve = [spare(self.class, 0), spare(self.class, 1)];
         self.reload_t = 0.0;
         self.stowed_cd = 0.0;
+        (self.flares, self.flare_cd) = (night::FLARES, 0.0);
         for k in 0..2 {
             (self.charges[k], self.recharge[k]) = supply(gadget(self.class, k as u8 + 2));
         }
@@ -485,6 +488,7 @@ impl World {
                         s.ammo = [gun(s.primary, 0).magazine, gun(s.primary, 1).magazine];
                         s.reserve = [spare(s.primary, 0), spare(s.primary, 1)];
                         s.reload_t = 0.0;
+                        s.flares = (s.flares + 1).min(night::FLARES);
                         for k in 0..2 {
                             let g = gadget(s.class, k as u8 + 2);
                             // Die Kiste füllt keine Kisten nach, sonst stünden endlos welche.
@@ -506,6 +510,7 @@ impl World {
                 // Bot-Claymores verfallen, damit alte Stellungen nicht vermint bleiben.
                 !near && (team == TEAM_PLAYERS || age < 90.0)
             }
+            DEV_FLARE => self.step_flare(n),
             k if is_weapon(k) => age < WEAPON_SECS,
             _ => {
                 for s in &mut self.soldiers {
