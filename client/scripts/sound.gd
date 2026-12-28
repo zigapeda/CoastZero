@@ -169,6 +169,8 @@ func on_device(type: int, at: Vector3) -> void:
 			_world("smoke", at, -10.0)
 		Game.DEV_ROCKET:
 			_world("launch", at, -7.0)
+		Game.DEV_FLARE:
+			_world("launch", at, -15.0)
 		8, 9, 10, 11:  # liegen gebliebene Waffe: kein eigenes Geräusch
 			pass
 		_:

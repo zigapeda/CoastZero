@@ -27,11 +27,11 @@ func _run() -> void:
 	(rows.get_child(1).get_node("Start") as OptionButton).select(1)
 	(rows.get_child(1).get_node("Both") as CheckBox).button_pressed = false
 	_expect(menu.rotation_text(), "coast:front:both,flusstal:back:once")
-	(rows.get_child(1).get_child(3) as Button).pressed.emit()  # nach oben
+	(rows.get_child(1).get_child(-3) as Button).pressed.emit()  # nach oben
 	_expect(menu.rotation_text(), "flusstal:back:once,coast:front:both")
-	(rows.get_child(1).get_child(5) as Button).pressed.emit()  # entfernen
+	(rows.get_child(1).get_child(-1) as Button).pressed.emit()  # entfernen
 	_expect(menu.rotation_text(), "flusstal:back:once")
-	if not (rows.get_child(0).get_child(5) as Button).disabled:
+	if not (rows.get_child(0).get_child(-1) as Button).disabled:
 		_expect("letzte Map entfernbar", "gesperrt")
 	# Gespeicherte Listen kommen unverändert zurück, unbekannte Maps fallen weg.
 	var saved: Node = script.new("flugplatz:back:both,mond:front:both,coast:front:once", {"players": 48, "ratio": "1:3", "difficulty": 2, "supply": 40, "battle": 20})
@@ -52,6 +52,14 @@ func _run() -> void:
 	crew._bots.button_pressed = false
 	_expect(str([crew.settings().bots, crew._ratio.visible, saved._difficulty.disabled]), str(["off", false, true]))
 	_expect(str(menu._crew.settings()), str({"players": 32, "bots": "on", "ratio": "16:16"}))
+	# Nacht nur auf dem Flugplatz; beim Wechsel der Map fällt sie weg.
+	var dark: Node = script.new("flugplatz:front:once:night,coast:front:once:night", {})
+	root.add_child(dark)
+	_expect(dark.rotation_text(), "flugplatz:front:once:night,coast:front:once")
+	var map: OptionButton = dark._rows.get_child(0).get_node("Map")
+	map.select(0)
+	map.item_selected.emit(0)
+	_expect(dark.rotation_text(), "coast:front:once,coast:front:once")
 	var start: OptionButton = saved._rows.get_child(1).get_node("Start")
 	_expect(start.get_item_text(0) + ", " + start.get_item_text(1), "Angreifen: Flugzeugträger, Verteidigen: Festland")
 	if not _failed:

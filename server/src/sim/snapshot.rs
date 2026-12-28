@@ -162,14 +162,14 @@ impl World {
             w.u8((if flipped { 1.0 - p } else { p } * 255.0) as u8);
         }
         w.u8(r.contested[team as usize]);
-        // Bit 0..4: eigene Ziele, Bit 6: Gegenrichtung, Bit 7: Verlängerung; danach die Ziele des Gegners
+        // Bit 0..4: eigene Ziele, Bit 6: Gegenrichtung, Bit 7: Verlängerung; danach die Ziele des Gegners, Bit 7: Nacht
         let held = |team: u8| (0..r.stages).map(|k| (r.owns(team, k) as u8) << k).sum::<u8>();
         w.u8(held(team) | (self.leg().reversed as u8) << 6 | (r.overtime as u8) << 7);
-        w.u8(held(foes));
+        w.u8(held(foes) | (self.leg().night as u8) << 7);
         w.u32(self.level.hash);
-        // Nächste Runde: Bit 0 Gegenrichtung, darüber der Index in `MAPS`.
+        // Nächste Runde: Bit 0 Gegenrichtung, Bit 1..6 der Index in `MAPS`, Bit 7 Nacht.
         let next = self.next_leg();
-        w.u8((next.map as u8) << 1 | next.reversed as u8);
+        w.u8((next.map as u8) << 1 | next.reversed as u8 | (next.night as u8) << 7);
 
         // Umgefallene Bäume und herausgerissene Wände: Nummer des Fensters und ein Bit je Stück darin.
         let window = self.fallen_window();
@@ -203,7 +203,8 @@ impl World {
         w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
 
         w.f32(me.vy);
-        w.u8(me.slot);
+        // Bit 0..1: Slot, darüber die übrigen Leuchtraketen
+        w.u8(me.slot | me.flares << 4);
         for k in 0..2 {
             w.u8(me.charges[k]);
             w.u8(me.recharge[k].ceil().clamp(0.0, 255.0) as u8);
@@ -211,7 +212,9 @@ impl World {
         w.u8((me.down_t * 10.0).ceil().min(255.0) as u8);
         // Bomben im eigenen Flugzeug, sonst 0; Zehntelsekunden außerhalb des Kampfgebiets.
         w.u8(me.vehicle.map_or(0, |(v, _)| self.vehicles[v].bombs));
-        w.u8(me.vehicle.map_or(0, |(v, _)| (self.vehicles[v].outside_t * 10.0).ceil().min(255.0) as u8));
+        // Auch zu Fuß: die Zeit im gegnerischen Hauptquartier läuft über dasselbe Feld.
+        let outside = me.vehicle.map_or(0.0, |(v, _)| self.vehicles[v].outside_t).max(me.hq_t);
+        w.u8((outside * 10.0).ceil().min(255.0) as u8);
         // Ersatzmunition der Waffe in der Hand (255 = unbegrenzt) und Klasse der Hauptwaffe.
         let reserve = if me.slot >= 2 { 0 } else if me.bot.is_some() { 255 } else { me.reserve[(me.slot == 1) as usize].min(254) };
         w.u8(reserve as u8);
@@ -236,8 +239,8 @@ impl World {
             }
             w.angle(s.yaw);
             w.tilt(s.pitch);
-            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom eigenen Sensor erfasster Gegner, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm, Bit 6: liegt, Bit 7: Bot
-            w.u8(s.crouching as u8 | s.slot << 1 | ((s.spotted && s.team != team) as u8) << 3 | ((!s.alive && s.team == team && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5 | (s.prone as u8) << 6 | (s.bot.is_some() as u8) << 7);
+            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm, Bit 6: liegt, Bit 7: Taschenlampe an
+            w.u8(s.crouching as u8 | s.slot << 1 | ((s.spotted && s.team != team) as u8) << 3 | ((!s.alive && s.team == team && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5 | (s.prone as u8) << 6 | (self.lamp_on(s) as u8) << 7);
         }
 
         let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;

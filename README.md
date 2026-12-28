@@ -4,7 +4,13 @@ Coast Zero ist ein LAN-Egoshooter im Prototypstadium. Erkämpft euch als Team di
 
 ![Jäger im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)
 
-**[Herunterladen](https://github.com/zigapeda/CoastZero/releases)** · [Spielen](#spielen) · [Maps](#maps) · [Fahrzeuge](#fahrzeuge) · [Klassen](#klassen) · [Im Gefecht](#im-gefecht) · [Steuerung](#steuerung) · [Dedicated Server](#dedicated-server)
+**[Herunterladen](https://github.com/zigapeda/CoastZero/releases)** · [Trailer](#trailer) · [Spielen](#spielen) · [Maps](#maps) · [Fahrzeuge](#fahrzeuge) · [Klassen](#klassen) · [Im Gefecht](#im-gefecht) · [Steuerung](#steuerung) · [Dedicated Server](#dedicated-server)
+
+## Trailer
+
+[![Trailer zur Map Insel: Landung, Luftkampf und einstürzende Gebäude](docs/trailer/insel-vorschau.webp)](docs/trailer/insel.mp4)
+
+48 Sekunden auf der Map Insel, gestellt mit den Modellen und Effekten aus dem Spiel. Klicke auf das Bild, um das [Video mit Ton](docs/trailer/insel.mp4) zu öffnen.
 
 ## Spielen
 
@@ -15,7 +21,7 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client
 - **Beitreten.** Wähle den Server in der LAN-Liste oder gib unter **Direkt beitreten** seine IP-Adresse oder seinen Hostnamen ein, zum Beispiel `192.168.1.20:47800`.
 - **Einsteigen.** Nach dem Beitritt wählst du dein Team, dann auf der Karte Klasse und Einstiegspunkt. Die zuletzt gespielte Klasse ist vorausgewählt. Beides kannst du später über die Karte (**M**) ändern, das Team mit **T**; wer schon im Einsatz ist, steigt dafür gegen einen Nachschub neu ein.
 - **Updates.** Im Hauptmenü sucht **Update suchen** auf GitHub nach einer neuen Version, lädt sie herunter und bereitet sie vor. Stellst du **Updates** auf **Beim Start automatisch suchen**, geschieht das bei jedem Start; ab Werk ist das aus. Bei der Suche erfährt GitHub deine IP-Adresse.
-- **Datenschutz.** Im Hauptmenü zeigt **Datenschutz**, was das Spiel speichert und wohin es etwas sendet.
+- **Datenschutz.** Im Hauptmenü zeigt **Datenschutz**, was das Spiel speichert und wohin es etwas sendet. Hat ein Server eine eigene Datenschutzerklärung, erscheint sie vor dem ersten Beitritt und nach jeder Änderung, noch bevor dein Name gesendet wird. Im Spiel steht sie im Esc-Menü.
 
 Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü.
 
@@ -84,7 +90,7 @@ Ein Fluss teilt das Tal. Drei Brücken führen hinüber, die mittlere ist selbst
 
 ### Flugplatz
 
-Offenes Gelände rund um Startbahn und Hangars. Wer das Rollfeld hält, darf die Jäger fliegen.
+Offenes Gelände rund um Startbahn und Hangars. Wer das Rollfeld hält, darf die Jäger fliegen. Diese Map gibt es auch **bei Nacht**: Nur die Ziele, Basen und Hangars sind beleuchtet, dazu habt ihr Taschenlampen und Leuchtraketen. Bots sehen im Dunkeln schlechter, bemerken aber Licht und Mündungsfeuer.
 
 <table>
 <tr>
@@ -290,7 +296,8 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 | 1 bis 4 oder Mausrad | Hauptwaffe, Pistole, Ausrüstung |
 | R, F | Nachladen, heilen (Sanitäter) |
 | E | Ein- und aussteigen, Waffe aufheben |
-| M | Karte und Klassenwahl; die Minimap oben rechts ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |
+| M | Karte und Klassenwahl; die Minimap oben links ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |
+| L, N | Bei Nacht: Taschenlampe, Leuchtrakete (zwei je Einsatz, die Munitionskiste füllt auf) |
 | F1 bis F8 | Sitzplatz im Fahrzeug wechseln |
 | V im Fahrzeug | Zwischen Außen- und Innenansicht wechseln (Mitfahrer in Boot und Hubschrauber sehen immer aus den eigenen Augen) |
 | Mausrad im Fahrzeug | Kamera näher heran oder weiter weg; in der Zieloptik des Panzers Vergrößerung bis 4× |
@@ -298,6 +305,8 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 | F12 (am Mac meist fn+F12) | Fehler melden, auch im Menü unter Esc |
 
 Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
+
+Am Rundenende laufen bis zu drei kurze Szenen: der weiteste Treffer, ein zerstörtes Fahrzeug und die entscheidende Eroberung. Die Leertaste überspringt eine Szene, Enter startet gleich die nächste Runde.
 
 ## Dedicated Server
 
@@ -311,10 +320,10 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das passen
 
 Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.exe` aus. Ohne `--map` fragt der Server im Terminal nach der Kartenrotation. Mit **Strg+C** beendest du ihn.
 
-- **Karten.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. Standard ist `front:both`. Auf Karten mit Angriff und Verteidigung heißt `front` angreifen und `back` verteidigen.
+- **Karten.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. `night` spielt bei Nacht, bisher nur auf dem Flugplatz: `flugplatz:night`. Standard ist `front:both` bei Tag. Auf Karten mit Angriff und Verteidigung heißt `front` angreifen und `back` verteidigen.
 - **Nachschub und Zeit.** Beides gilt für den ganzen Server, nicht je Karte. `--supply` ist der Nachschub der Angreifer je Kopf ihres Teams (Standard 5). `--time-attack`, `--time-defend` und `--time-battle` setzen die Minuten für Angriff (10), Verteidigung (8) und Gefecht (15).
 - **Fehlerberichte.** Was Spieler mit F12 melden, landet als ZIP im Ordner `bugreports` im Startverzeichnis des Servers, höchstens 100 Dateien. Nach 30 Tagen löscht der laufende Server sie. `--bug-reports` wählt einen anderen Ordner. Wer selbst hostet, findet sie im Datenordner des Spiels unter `bugreports`. Im Projekt zeigt `tools/bugreport.sh DATEI.zip` zu jedem Schuss, was ihn aufhielt, und `tools/bugreport.sh --play DATEI.zip` spielt die Szene ab.
-- **Datenschutz.** Der Server verarbeitet IP-Adressen und Spielernamen im Arbeitsspeicher und gibt sie nicht aus. Betreibst du ihn öffentlich, bist du dafür verantwortlich und brauchst in der Regel eine eigene Datenschutzerklärung.
+- **Datenschutz.** Der Server verarbeitet IP-Adressen und Spielernamen im Arbeitsspeicher und gibt sie nicht aus. Betreibst du ihn öffentlich, bist du dafür verantwortlich und brauchst in der Regel eine eigene Datenschutzerklärung. Mit `--privacy datenschutz.txt` zeigt der Client sie vor dem Beitritt. Die Datei ist reiner Text in UTF-8, höchstens 32 KiB. Änderungen gelten nach einem Neustart des Servers.
 - **Verbindung.** Gib eingehenden UDP-Verkehr für Port 47800 in der Server-Firewall frei. Die Gäste treten über die LAN-Liste oder die im Terminal ausgegebene Verbindungsadresse bei. Bei einem abweichenden `--port` geben sie den Port beim Direktbeitritt mit an oder stellen den LAN-Suchport darauf ein.
 - **Plätze und Bots.** `--players 32` setzt die Plätze für Menschen und Bots zusammen (2 bis 64), `--bots off` schaltet die Bots ab, und `--ratio 1:3` teilt sie auf Team 1 und Team 2 auf (Standard 1:1). `--ratio 0:1` heißt alle Menschen gemeinsam gegen Bots. Ist niemand da, braucht der Server kaum Rechenzeit.
 - **Einstellungen.** `--difficulty` geht von `0` bis `5`: `0` Dummys (Bots bleiben auf ihren Posten, kein Schaden), `1` Übung (volle Bot-KI, kein Schaden), `2` Einfach, `3` Normal (Standard), `4` Schwer und `5` Extrem. `--help` listet alle Karten-IDs und Optionen.

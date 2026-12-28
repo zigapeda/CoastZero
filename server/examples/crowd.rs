@@ -243,7 +243,7 @@ fn main() {
                     team_one: humans,
                     supply: 500,
                     seed: 1944 + seed,
-                    rotation: vec![Stop { map, back: false, both: false }],
+                    rotation: vec![Stop { map, back: false, both: false, night: false }],
                     ..Config::default()
                 });
                 let mut rng = Rng::new(77 + seed);

@@ -10,7 +10,7 @@ use crate::level::MAPS;
 use crate::math::Rng;
 use crate::proto::*;
 use crate::report::{self, Upload};
-use crate::rotation::Leg;
+use crate::rotation::{has_night, Leg};
 use crate::sim::{Class, Config, World, DT, MAX_DIFFICULTY, TEAM_BOTS, TEAM_PLAYERS, TICK_RATE};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -105,6 +105,8 @@ pub struct Server {
     pub access: Access,
     /// Ordner für Fehlerberichte der Spieler; None nimmt keine an.
     pub reports: Option<PathBuf>,
+    /// Datenschutzerklärung des Betreibers, die Clients vor dem Beitritt zeigen; leer: keine.
+    pub privacy: String,
     sessions: Vec<Session>,
     removed: Vec<Removed>,
     banned: Vec<IpAddr>,
@@ -129,6 +131,7 @@ impl Server {
             world: World::new(cfg),
             access: Access::default(),
             reports: None,
+            privacy: String::new(),
             sessions: vec![],
             removed: vec![],
             banned: vec![],
@@ -234,7 +237,15 @@ impl Server {
                 }
             }
             HELLO => {
-                let (Some(nonce), Some(name)) = (r.u32(), r.str()) else { return };
+                let Some(nonce) = r.u32() else { return };
+                // Kein Name ist so lang; an dieser Stelle steht sonst seine Länge.
+                if data.get(8) == Some(&ASK_PRIVACY) {
+                    if let (Some(_), Some(index), true) = (r.u8(), r.u16(), data.len() >= PRIVACY_BYTES) {
+                        self.send_privacy(addr, nonce, index);
+                    }
+                    return;
+                }
+                let Some(name) = r.str() else { return };
                 if let Some(s) = self.sessions.iter().find(|s| s.addr == addr) {
                     if s.nonce == nonce {
                         let token = s.token;
@@ -361,6 +372,17 @@ impl Server {
         }
     }
 
+    /// Ein Stück der Datenschutzerklärung; ohne Erklärung ist die Gesamtgröße 0. Merkt sich nichts über den Fragenden.
+    fn send_privacy(&mut self, addr: SocketAddr, nonce: u32, index: u16) {
+        let text = self.privacy.as_bytes();
+        let mut w = Writer::packet(PRIVACY);
+        w.u32(nonce);
+        w.u16(text.len() as u16);
+        w.u16(index);
+        w.0.extend_from_slice(text.chunks(PRIVACY_CHUNK).nth(index as usize).unwrap_or_default());
+        self.send(addr, &w.0);
+    }
+
     /// Prüft den Nachweis eines Beitritts und antwortet selbst, wenn er fehlt oder nicht stimmt.
     fn may_join(&mut self, base: &Proof, addr: SocketAddr, nonce: u32, proof: Option<(Challenge, Id, Proof)>) -> bool {
         self.asked.retain(|a| a.at.elapsed() < CHALLENGE_TTL);
@@ -432,8 +454,8 @@ impl Server {
                 Some("hebt alle Sperren auf".to_string())
             }
             ADMIN_MAP => match (r.u8(), r.u8()) {
-                (Some(map), Some(reversed)) if (map as usize) < MAPS.len() => {
-                    let leg = Leg { map: map as usize, reversed: reversed != 0 };
+                (Some(map), Some(how)) if (map as usize) < MAPS.len() && (how & 2 == 0 || has_night(map as usize)) => {
+                    let leg = Leg { map: map as usize, reversed: how & 1 != 0, night: how & 2 != 0 };
                     self.world.change_map(leg);
                     Some(format!("wechselt zu {} · Start {}", leg.id(), leg.side()))
                 }
@@ -536,7 +558,7 @@ impl Server {
         w.u32(token);
         w.u32(self.world.level.hash);
         w.u8(TICK_RATE as u8);
-        w.u8(self.world.leg().reversed as u8);
+        w.u8(self.world.leg().reversed as u8 | (self.world.leg().night as u8) << 1);
         w.u8((self.access.admin.is_some() && !self.access.host_only) as u8);
         let Some(s) = self.sessions.iter().find(|s| s.token == token) else { return };
         w.0.extend_from_slice(&s.challenge);
@@ -547,7 +569,7 @@ impl Server {
     fn lobby(&self) -> Vec<u8> {
         let mut w = Writer::packet(LOBBY);
         w.u32(self.world.level.hash);
-        w.u8(self.world.leg().reversed as u8);
+        w.u8(self.world.leg().reversed as u8 | (self.world.leg().night as u8) << 1);
         for team in [TEAM_PLAYERS, TEAM_BOTS] {
             w.u8(self.world.humans_in(team) as u8);
             w.u8(self.world.target_bots(team) as u8);

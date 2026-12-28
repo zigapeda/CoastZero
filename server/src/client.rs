@@ -209,7 +209,7 @@ pub struct Lobby {
 }
 
 fn parse_lobby(r: &mut Reader) -> Option<Lobby> {
-    let (level_hash, reversed) = (r.u32()?, r.u8()? != 0);
+    let (level_hash, reversed) = (r.u32()?, r.u8()? & 1 != 0);
     let [one, two] = [(r.u8()?, r.u8()?), (r.u8()?, r.u8()?)];
     Some(Lobby { level_hash, reversed, humans: [one.0, two.0], bots: [one.1, two.1] })
 }

@@ -1,6 +1,6 @@
 //! Echter Server auf einem lokalen UDP-Port mit zwei Protokoll-Clients.
 
-use std::net::SocketAddr;
+use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -59,6 +59,47 @@ fn run(mut server: Server) -> Running {
     let flag = stop.clone();
     let handle = thread::spawn(move || server.run(|| flag.load(Ordering::Relaxed)));
     Running { addr, stop, handle: Some(handle) }
+}
+
+/// Fragt wie der Client vor dem Beitritt; liefert Gesamtgröße und Inhalt des Stücks.
+fn privacy_chunk(socket: &UdpSocket, index: u16) -> (usize, Vec<u8>) {
+    let question = ask_privacy(7, index);
+    socket.send(&question).unwrap();
+    let mut buf = [0u8; 2048];
+    let n = socket.recv(&mut buf).unwrap();
+    assert!(n <= question.len(), "die Antwort ist nie größer als die Frage");
+    let mut r = Reader::new(&buf[..n]);
+    assert_eq!((r.header(), r.u32()), (Some((PRIVACY, VERSION)), Some(7)));
+    let total = r.u16().unwrap() as usize;
+    assert_eq!(r.u16(), Some(index));
+    (total, r.rest().to_vec())
+}
+
+#[test]
+fn the_privacy_statement_is_readable_before_joining() {
+    for text in ["", "Kurz", &"Größe ".repeat(MAX_PRIVACY / 8)] {
+        let mut server = Server::bind("127.0.0.1:0", Config { players: 2, bots: false, ..Config::default() }, NetSim::default()).unwrap();
+        server.privacy = text.to_string();
+        // Auch ohne Passwort ist die Erklärung zu lesen.
+        server.access = Access { join: key("geheim"), ..Access::default() };
+        server.verbose = false;
+        let server = run(server);
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.connect(server.addr).unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let (total, mut got) = privacy_chunk(&socket, 0);
+        assert_eq!(total, text.len());
+        for index in 1..total.div_ceil(PRIVACY_CHUNK) {
+            got.extend(privacy_chunk(&socket, index as u16).1);
+        }
+        assert_eq!(String::from_utf8(got).unwrap(), text);
+        assert!(privacy_chunk(&socket, u16::MAX).1.is_empty(), "hinter dem Ende kommt nichts");
+        // Zu kleine Fragen bleiben unbeantwortet, und die Frage belegt keinen Platz.
+        socket.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        socket.send(&ask_privacy(7, 0)[..40]).unwrap();
+        assert!(socket.recv(&mut [0u8; 2048]).is_err());
+        assert!(Client::connect_with(server.addr, "A", Class::Rifle, key("geheim").as_ref()).is_ok());
+    }
 }
 
 /// Sendet im 30-Hz-Takt, bis die Bedingung gilt.

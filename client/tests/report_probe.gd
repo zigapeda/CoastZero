@@ -113,7 +113,7 @@ func _run() -> void:
 		DirAccess.copy_absolute(report._path, copy)
 	print("Bericht: %d Bytes" % report._data.size())
 	_check(await _until(func() -> bool: return not report.busy(), 20.0) and not FileAccess.file_exists(report._path), "Server bestätigt, lokale Datei ist weg")
-	_check(game.feed.any(func(f: Dictionary) -> bool: return f.text.contains("gesendet")), "Meldung im Spiel")
+	_check(game.feed.any(func(f: Dictionary) -> bool: return String(f.get("text", "")).contains("gesendet")), "Meldung im Spiel")
 
 	var zip := ZIPReader.new()
 	zip.open(copy)
@@ -175,7 +175,7 @@ func _check_fight() -> void:
 	report._refresh()
 	report._submit()
 	_check(await _until(func() -> bool: return not report.busy(), 10.0) and FileAccess.file_exists(report._path), "abgelehnter Bericht bleibt auf dem Rechner")
-	_check(game.feed.any(func(f: Dictionary) -> bool: return f.text.contains("Er liegt unter")), "Meldung nennt die Datei")
+	_check(game.feed.any(func(f: Dictionary) -> bool: return String(f.get("text", "")).contains("Er liegt unter")), "Meldung nennt die Datei")
 	DirAccess.remove_absolute(report._path)
 	print("RESULT ", "ok" if failed == 0 else "FAIL")
 	get_tree().quit(int(failed > 0))

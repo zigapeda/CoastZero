@@ -31,6 +31,7 @@ var _listed := {}
 var _unban := Button.new()
 var _map := OptionButton.new()
 var _start := OptionButton.new()
+var _night := CheckBox.new()
 var _change := Button.new()
 var _next := Button.new()
 var _restart := Button.new()
@@ -101,9 +102,11 @@ func _build_controls() -> void:
 	for option: OptionButton in [_map, _start]:
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.add_child(option)
+	_night.text = "Nacht"
+	choice.add_child(_night)
 	_map.item_selected.connect(func(_index: int) -> void: _refresh_map(_start.selected))
 	_controls.add_child(_button(_change, "Jetzt auf diese Map wechseln", func() -> void:
-		game.admin_command(Net.ADMIN_MAP, PackedByteArray([_map.selected, _start.selected]))))
+		game.admin_command(Net.ADMIN_MAP, PackedByteArray([_map.selected, _start.selected | int(_night.button_pressed) << 1]))))
 	var round_row := HBoxContainer.new()
 	_controls.add_child(round_row)
 	round_row.add_child(_button(_restart, "Runde neu starten", func() -> void: game.admin_command(Net.ADMIN_RESTART)))
@@ -143,6 +146,7 @@ func _open() -> void:
 	if game.level != null:
 		_map.select(LevelData.TITLES.keys().find(game.level.id))
 		_refresh_map(int(game.level.reversed))
+		_night.button_pressed = game.level.night
 	_process(0.0)
 	if _login.visible:
 		_password.grab_focus()
@@ -176,6 +180,7 @@ func _refresh_map(side: int) -> void:
 	for back: bool in [false, true]:
 		_start.add_item(LevelData.side_title(id, back))
 	_start.select(maxi(0, side))
+	preload("res://scripts/host_menu.gd").offer_night(_night, id)
 
 
 func _process(delta: float) -> void:
