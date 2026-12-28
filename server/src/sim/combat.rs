@@ -59,6 +59,7 @@ pub fn pierce(damage: Damage, kind: u8) -> f32 {
 const CREW_COVER: f32 = 0.5;
 /// So weit reißt eine Explosion Hauswände auf, als Anteil ihres Radius.
 const BREACH_SHARE: f32 = 0.27;
+const BREACH_MAX: f32 = 4.0;
 /// Ein einstürzendes Haus trifft Gegner tödlich; das eigene Team kommt angeschlagen davon.
 const COLLAPSE_DAMAGE: f32 = 150.0;
 const COLLAPSE_OWN: f32 = 50.0;
@@ -350,7 +351,14 @@ impl World {
 
     /// Jede Explosion mit Schaden reißt nahe Hauswände auf, Kugeln nie.
     pub fn explode(&mut self, center: V3, radius: f32, damage: f32, team: u8, attacker: u8, direct: Option<usize>) {
-        self.event(EV_EXPLOSION, attacker, 0, center, center);
+        self.detonate(center, radius, damage, team, attacker, direct, false);
+    }
+
+    /// `naval`: Schiffsgranate. Sie reißt Wände so weit auf wie eine Bombe und bringt Häuser mit wenigen Treffern zum Einsturz.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn detonate(&mut self, center: V3, radius: f32, damage: f32, team: u8, attacker: u8, direct: Option<usize>, naval: bool) {
+        // Am Kennzeichen erkennt der Client die Schiffsgranate und zeigt eine größere Wolke.
+        self.event(EV_EXPLOSION, attacker, if naval { super::vehicles::SHOT_NAVAL } else { 0 }, center, center);
         // Radius in Metern, damit der Client den Feuerball passend groß zeigt.
         self.events.back_mut().unwrap().value = radius.round().clamp(0.0, 255.0) as u8;
         let probe = center.add(v3(0.0, 0.3, 0.0));
@@ -383,7 +391,7 @@ impl World {
         if damage > 0.0 {
             let trees = self.level.trees.len();
             let mut gone = vec![];
-            let reach = (radius * BREACH_SHARE).clamp(1.2, 4.0);
+            let reach = if naval { BREACH_MAX } else { (radius * BREACH_SHARE).clamp(1.2, BREACH_MAX) };
             let mut fallen = vec![];
             for n in self.level.breach(center, reach) {
                 self.mark_fallen(trees + n);
@@ -391,6 +399,9 @@ impl World {
                 fallen.extend(self.level.collapse(n));
             }
             fallen.extend(self.level.batter(center, reach));
+            if naval {
+                fallen.extend(self.level.bombard(center));
+            }
             for (roof, parts) in fallen {
                 // Was in der Kanzel eines Wachturms lag, liegt danach darunter.
                 for d in self.devices.iter_mut().filter(|d| d.pos.y > roof.min.y && d.pos.x > roof.min.x && d.pos.x < roof.max.x && d.pos.z > roof.min.z && d.pos.z < roof.max.z) {

@@ -2,6 +2,7 @@ extends Node
 ## Aufnahmen aus res://sounds (tools/make_sounds.py) abspielen; kurze Signaltöne entstehen im Code.
 ## Eigene Aktionen bleiben mittig, fremde Schüsse und Explosionen liegen im Raum.
 
+const Settings = preload("res://scripts/settings.gd")
 const RATE := 22050
 const SOUNDS := [
 	"step1", "step2", "step3", "step4", "splash1", "splash2", "land", "reload",
@@ -25,6 +26,7 @@ var _voices: Array[AudioStreamPlayer3D] = []
 
 
 func _ready() -> void:
+	Settings.apply_volume()  # legt die Tonspur an
 	_rng.seed = 4267
 	for key: String in SOUNDS + LOOPS:
 		var clip: AudioStreamWAV = load("res://sounds/%s.wav" % key)
@@ -74,6 +76,7 @@ func _make(key: String, layers: Array) -> void:
 
 func _local(key: String, db: float, pitch := 1.0) -> void:
 	var voice := AudioStreamPlayer.new()
+	voice.bus = Settings.BUS
 	voice.stream = _clips[key]
 	voice.volume_db = db
 	voice.pitch_scale = pitch
@@ -84,6 +87,7 @@ func _local(key: String, db: float, pitch := 1.0) -> void:
 
 func _speaker() -> AudioStreamPlayer3D:
 	var voice := AudioStreamPlayer3D.new()
+	voice.bus = Settings.BUS
 	voice.unit_size = 12.0
 	voice.max_distance = 200.0
 	voice.max_db = -6.0
@@ -171,7 +175,7 @@ func on_device(type: int, at: Vector3) -> void:
 			_world("launch", at, -7.0)
 		Game.DEV_FLARE:
 			_world("launch", at, -15.0)
-		8, 9, 10, 11:  # liegen gebliebene Waffe: kein eigenes Geräusch
+		8, 9, 10, 11, Game.DEV_SHELL:  # Waffe am Boden: kein eigenes Geräusch; Schiffsgranate: knallt schon beim Abschuss
 			pass
 		_:
 			_world("place", at, -12.0)

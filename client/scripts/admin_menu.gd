@@ -48,11 +48,6 @@ func _init(for_game: Game) -> void:
 	set_anchors_preset(Control.PRESET_CENTER)
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BOTH
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.09, 0.11, 0.88)
-	style.set_corner_radius_all(6)
-	style.set_content_margin_all(12)
-	add_theme_stylebox_override("panel", style)
 	var column := VBoxContainer.new()
 	column.custom_minimum_size.x = 600
 	add_child(column)

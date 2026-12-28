@@ -4,7 +4,7 @@ extends AcceptDialog
 const TEXT := """Coast Zero braucht kein Konto und enthält keine Werbung und keine Nutzungsstatistik. Die Entwickler erhalten vom Spiel keine Daten. Hier steht, was es speichert und wohin es etwas sendet.
 
 [b]Auf deinem Gerät[/b]
-Das Spiel speichert deinen Spielernamen, deine Einstellungen und die zuletzt eingegebene Serveradresse. Merkst du dir ein Passwort, liegt statt des Passworts ein daraus berechnetes Siegel zusammen mit der Serveradresse in einer Datei. „Gemerkte Passwörter löschen“ im Hauptmenü entfernt diese Datei. Hast du die Datenschutzerklärung eines Servers gelesen, merkt sich das Spiel deren Prüfsumme ohne die Serveradresse. Technische Protokolle der Spiel-Engine bleiben ebenfalls auf deinem Gerät. Alles liegt in diesem Ordner, den du jederzeit löschen kannst:
+Das Spiel speichert deinen Spielernamen, deine Einstellungen und die zuletzt eingegebene Serveradresse. Merkst du dir ein Passwort, liegt statt des Passworts ein daraus berechnetes Siegel zusammen mit der Serveradresse in einer Datei. „Gemerkte Passwörter löschen“ in den Einstellungen des Hauptmenüs entfernt diese Datei. Hast du die Datenschutzerklärung eines Servers gelesen, merkt sich das Spiel deren Prüfsumme ohne die Serveradresse. Technische Protokolle der Spiel-Engine bleiben ebenfalls auf deinem Gerät. Alles liegt in diesem Ordner, den du jederzeit löschen kannst:
 %s
 
 [b]Im lokalen Netz[/b]

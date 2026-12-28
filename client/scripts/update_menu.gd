@@ -1,5 +1,8 @@
 extends VBoxContainer
 
+## Ein Update wartet auf den Spieler, siehe `pending`, oder nicht mehr.
+signal pending_changed
+
 const REPO := "zigapeda/CoastZero"
 const API := "https://api.github.com/repos/" + REPO + "/releases/latest"
 const RELEASES := "https://github.com/" + REPO + "/releases"
@@ -99,6 +102,7 @@ func _check() -> void:
 			status.text = "Update-Hilfsprogramm ist nicht mehr verfügbar."
 			pending = ""
 			button.text = "Update suchen"
+			pending_changed.emit()
 		return
 	if pending == "manual":
 		OS.shell_open(RELEASES + "/latest")
@@ -108,6 +112,7 @@ func _check() -> void:
 	status.text = "v" + current + " · Suche nach Updates …"
 	await _fetch()
 	button.disabled = false
+	pending_changed.emit()
 
 
 func _request(url: String, limit: int, file := "") -> Dictionary:
