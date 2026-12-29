@@ -55,6 +55,13 @@ func dark() -> void:
 		light.visible = false
 
 
+## Lampe an der Waffe statt in der Hand: leuchtet weiter und breiter.
+func mounted(on: bool) -> void:
+	_own.spot_range = BEAM * (1.5 if on else 1.0)
+	_own.spot_angle = 32.0 if on else 24.0
+	_own.light_energy = 14.0 if on else 10.0
+
+
 ## `own`: Lage der eigenen Lampe oder null. `others`: Lagen der fremden Lampen, `flares`: [Ort, Alter].
 func show_lights(eye: Vector3, own: Variant, others: Array[Transform3D], flares: Array) -> void:
 	_own.visible = own != null

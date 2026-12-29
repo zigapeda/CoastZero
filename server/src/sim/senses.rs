@@ -28,6 +28,8 @@ const HEAR_SNEAK: f32 = 1.5;
 /// Schüsse hört man weit, aber nur ungefähr woher; unterwegs achtet man nur auf nähere.
 const HEAR_SHOT: f32 = 90.0;
 const HEAR_SHOT_WALKING: f32 = 45.0;
+/// Mit Schalldämpfer hört man den Schuss nur in der Nähe.
+const HEAR_QUIET: f32 = 20.0;
 const SHOT_BLUR: f32 = 0.26;
 /// So nahen Schüssen geht ein Bot auf Posten nach.
 const CHECK_SHOT: f32 = 25.0;
@@ -127,7 +129,7 @@ impl World {
             }
             let (foe, p) = (Foe::Soldier(o.id), o.chest());
             let d = p.sub(eye).len();
-            if d > self.seen_at_night(far, p, self.lamp_on(o), o.fired_t) {
+            if d > self.seen_at_night(far, p, self.lamp_on(o), if o.fired_quiet { f32::MAX } else { o.fired_t }) {
                 continue;
             }
             let Some(focus) = focus(foe, p) else { continue };
@@ -140,7 +142,7 @@ impl World {
                     continue;
                 }
                 let pace = self.pace_of(o);
-                let stir = if o.fired_t < 0.5 { 3.0 } else if o.spotted { 2.5 } else if pace > 6.0 { 1.5 } else if pace < 0.5 { 0.8 } else { 1.0 };
+                let stir = if o.fired_t < 0.5 && !o.fired_quiet { 3.0 } else if o.spotted { 2.5 } else if pace > 6.0 { 1.5 } else if pace < 0.5 { 0.8 } else { 1.0 };
                 notice_rate(d, area) * focus * stir * keen
             };
             found.push(Sight { foe, rate, rank: d });
@@ -218,7 +220,8 @@ impl World {
             return;
         }
         let loud = if b.mode == Mode::Move { HEAR_SHOT_WALKING } else { HEAR_SHOT };
-        let shot = foes().filter(|o| o.fired_t < 0.25).map(|o| (o.pos.sub(s.pos).len(), o.pos)).filter(|n| n.0 <= loud).min_by(near);
+        let shot = foes().filter(|o| o.fired_t < 0.25).map(|o| (o.pos.sub(s.pos).len(), o.pos, if o.fired_quiet { HEAR_QUIET } else { loud }))
+            .filter(|(d, _, range)| d <= range).map(|(d, at, _)| (d, at)).min_by(near);
         let engine = || self.vehicles.iter().enumerate()
             .filter(|(k, v)| v.alive && !fixed_gun(v.kind) && self.vehicle_team(*k) == Some(enemy_of(s.team)))
             .map(|(_, v)| (v.pos.sub(s.pos).len(), v.pos, if matches!(v.kind, KIND_HELI | KIND_PLANE) { HEAR_AIRCRAFT } else { HEAR_ENGINE }))

@@ -111,4 +111,39 @@ func _run() -> void:
 	for i in 80:
 		naval.update(game.level, ship, game.my_vehicle().yaw, [0.0, 0.0], Game.CRUISER_EYE, game.yaw, game.pitch, 0.0)
 	print("Zielrechnung %.2f ms je Bild (Blick)" % ((Time.get_ticks_usec() - started) / 80000.0))
+	await _flak()
 	_finish()
+
+
+## Bordflak: mit F3 und F2 ans Geschütz, feuern, über die Mittellinie schweigt sie, F1 zurück ans Steuer.
+func _flak() -> void:
+	for seat in [2, 1]:
+		await _tap(KEY_F1 + seat)
+		await _wait(0.5)
+		var ship: Dictionary = game.my_vehicle()
+		_check(game.me.seat == seat and not game.captain(), "Platz F%d ist die Flak" % (seat + 1))
+		var abeam: float = ship.yaw + (PI / 2.0 if seat == 1 else -PI / 2.0)
+		game.yaw = abeam + 0.4
+		game.pitch = 0.35
+		_button(MOUSE_BUTTON_LEFT, true)
+		var fired := 0.0
+		for i in 30:
+			await get_tree().physics_frame
+			fired = maxf(fired, game.me.cooldown)
+		await _shot("flak_%d" % seat)
+		_check(fired > 0.05 and not game.off_arc(), "Flak %d feuert (%.1f s)" % [seat, fired])
+		var gun := game._vehicles[game.me.vehicle].get_node("Body/Flak%d/Gun" % seat) as Node3D
+		var off := (-gun.global_basis.z).angle_to(Game.dir_from(game.yaw, game.pitch))
+		_check(off < 0.05, "Rohre zeigen zum Fadenkreuz (%.3f rad)" % off)
+		game.yaw = abeam + PI
+		await _wait(0.6)
+		_check(game.off_arc() and game.me.cooldown < 0.05, "über die Mittellinie schweigt sie")
+		_button(MOUSE_BUTTON_LEFT, false)
+		game.yaw = abeam
+		game.inside = true
+		await _wait(0.4)
+		await _shot("flak_%d_innen" % seat)
+		game.inside = false
+	await _tap(KEY_F1)
+	await _wait(0.5)
+	_check(game.captain(), "F1 führt zurück ans Steuer")

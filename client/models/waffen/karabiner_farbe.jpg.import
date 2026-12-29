@@ -2,13 +2,13 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b3uhmiwxeqb7m"
+uid="uid://cp4fdav6cm81q"
 path="res://.godot/imported/karabiner_farbe.jpg-d9110fd3cc712732e9cda9a2f6a83c0b.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "64cadc189041f6ea3056ab900859ac2b"
+"md5": "e3e1479be702ecefa43bb527fbdf2979"
 }
 
 [deps]
@@ -18,10 +18,10 @@ dest_files=["res://.godot/imported/karabiner_farbe.jpg-d9110fd3cc712732e9cda9a2f
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.95
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

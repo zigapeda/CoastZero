@@ -1,5 +1,7 @@
 # Coast Zero
 
+**Ab 16 Jahren** · Gewalt, Kriegsthematik (Einstufung durch Anbieter)
+
 Coast Zero ist ein LAN-Egoshooter im Prototypstadium. Erkämpft euch als Team die Ziele auf elf Karten, vom Flugzeugträger vor der Küste bis zum Tempel im Dschungel. Auf einem Server ist Platz für bis zu 64, und Bots füllen auf, was frei ist. Ihr könnt [gemeinsam gegen Bots oder in zwei Teams](#teams-und-bots) gegeneinander spielen, auch allein.
 
 ![Jäger im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)
@@ -16,7 +18,7 @@ Coast Zero ist ein LAN-Egoshooter im Prototypstadium. Erkämpft euch als Team di
 
 Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client-Archiv für macOS, Windows x64 oder Linux x64 herunter. Entpacke es vollständig und starte das Spiel. Alle verwenden dieselbe Version.
 
-- **Hosten.** Wähle im Hauptmenü unter **Spiel hosten** Karten, Startseite, Schwierigkeit, Nachschub und Zeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt. Fragt die Windows-Firewall nach `coastzero-server.exe`, wähle **Zugriff zulassen**. Wenn du bereits `cz-server.exe` freigegeben hast, kann die Abfrage beim Namenswechsel erneut erscheinen. Die Freigabe für den neuen Pfad gilt auch nach Updates.
+- **Hosten.** Wähle im Hauptmenü unter **Spiel hosten** Karten, Startseite, Wetter (klar, Nebel, Regen oder zufällig), Schwierigkeit, Nachschub und Zeit und klicke auf **Server starten & beitreten**. Die Sitzung läuft, solange der Host im Spiel bleibt. Fragt die Windows-Firewall nach `coastzero-server.exe`, wähle **Zugriff zulassen**. Wenn du bereits `cz-server.exe` freigegeben hast, kann die Abfrage beim Namenswechsel erneut erscheinen. Die Freigabe für den neuen Pfad gilt auch nach Updates.
 - **Passwort und Verwaltung.** Das Serverpasswort beim Hosten ist freiwillig. Damit kommt nur herein, wer es kennt. Wer selbst hostet, ist immer und als Einziger Admin. Als Admin hast du im Spiel unter **Esc → Serververwaltung** Knöpfe zum Hinauswerfen und Sperren von Spielern, für Mapwechsel und Rundenneustart sowie für Plätze, Verhältnis und Schwierigkeit der Bots; Nachschub und Zeit gelten ab der nächsten Runde. Bei einem Dedicated Server meldest du dich dort mit dessen Adminpasswort an. Hat er keins, fehlt die Verwaltung. Mit **Auf diesem Gerät merken** musst du ein Passwort je Server-IP nur einmal eingeben. Gespeichert wird nicht das Passwort, sondern ein daraus berechnetes Siegel nur für diesen Server; **Gemerkte Passwörter löschen** im Startmenü entfernt alle.
 - **Beitreten.** Wähle den Server in der LAN-Liste oder gib unter **Direkt beitreten** seine IP-Adresse oder seinen Hostnamen ein, zum Beispiel `192.168.1.20:47800`.
 - **Einsteigen.** Nach dem Beitritt wählst du dein Team, dann auf der Karte Klasse und Einstiegspunkt. Die zuletzt gespielte Klasse ist vorausgewählt. Beides kannst du später über die Karte (**M**) ändern, das Team mit **T**; wer schon im Einsatz ist, steigt dafür gegen einen Nachschub neu ein.
@@ -56,7 +58,7 @@ Ein Server hat drei Einstellungen dafür:
 
 Kommt jemand dazu, geht dafür ein Bot, spätestens wenn er das nächste Mal fällt. Mit 0 : 32 spielt Team 1 ohne Bots, also ihr gemeinsam gegen alle. Team 1 beginnt auf der gewählten Startseite, Team 2 gegenüber. Ist kein Mensch auf dem Server, ruht das Gefecht, und wer als Erster kommt, beginnt eine neue Runde.
 
-Bots sehen etwa so viel wie ihr: rund 110° nach vorn, und wer nur um die Ecke schaut, fällt später auf als jemand auf freiem Feld. Rennende hören sie auf 8 m, Gehende auf 5 m, Schüsse weiter weg nur ungefähr. Auf Küste und Insel beginnen angreifende Bots auf den Schiffen und setzen gemeinsam in Landungsbooten über. Ein Platz bleibt für euch frei; sind alle Bots an Bord, legt das Boot nach etwa 5 Sekunden ab.
+Bots sehen etwa so viel wie ihr: rund 110° nach vorn, und wer nur um die Ecke schaut, fällt später auf als jemand auf freiem Feld. Rennende hören sie auf 8 m, Gehende auf 5 m, Schüsse weiter weg nur ungefähr, mit Schalldämpfer nur auf 20 m. Auf Küste und Insel beginnen angreifende Bots auf den Schiffen und setzen gemeinsam in Landungsbooten über. Ein Platz bleibt für euch frei; sind alle Bots an Bord, legt das Boot nach etwa 5 Sekunden ab.
 
 Der **Nachschub** der Angreifer richtet sich nach der Hälfte aller Kämpfer beider Teams, gerechnet wird mindestens mit 6. Bei 32 Kämpfern und 5 je Kopf sind das 80, egal ob 16 : 16 oder 4 : 28.
 
@@ -267,6 +269,10 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 </tr>
 </table>
 
+**Klassen anpassen.** Im Hauptmenü unter „Klassen“ oder im Spiel mit Esc baust du die Waffe jeder Klasse um: Visier, Mündung, Unterlauf, Magazin und Seite.
+Jedes Teil ist von Anfang an frei, die meisten haben Vor- und Nachteile. Schalldämpfer etwa schießen leise und ohne Leuchtspur, tragen aber nicht so weit.
+Je Klasse gibt es drei Loadouts, zwischen denen du auf der Karte (M) mit 1, 2 und 3 auf der Klassenkarte wählst.
+
 ## Im Gefecht
 
 <table>
@@ -302,7 +308,7 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 | E | Ein- und aussteigen, Waffe aufheben |
 | M | Karte und Klassenwahl; die Minimap oben links ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |
 | L, N | Bei Nacht: Taschenlampe, Leuchtrakete (zwei je Einsatz, die Munitionskiste füllt auf) |
-| F1 bis F8 | Sitzplatz im Fahrzeug wechseln |
+| F1 bis F8 | Sitzplatz im Fahrzeug wechseln (Kreuzer: F1 Steuer, F2 und F3 Flak) |
 | V im Fahrzeug | Zwischen Außen- und Innenansicht wechseln (Mitfahrer in Boot und Hubschrauber sehen immer aus den eigenen Augen) |
 | Mausrad im Fahrzeug | Kamera näher heran oder weiter weg; in der Zieloptik des Panzers Vergrößerung bis 4× |
 | Tab, Esc, F11 | Rangliste, Menü, Vollbild |
@@ -324,7 +330,7 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das passen
 
 Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.exe` aus. Ohne `--map` fragt der Server im Terminal nach der Kartenrotation. Mit **Strg+C** beendest du ihn.
 
-- **Karten.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. `night` spielt bei Nacht, bisher nur auf dem Flugplatz: `flugplatz:night`. Standard ist `front:both` bei Tag. Auf Karten mit Angriff und Verteidigung heißt `front` angreifen und `back` verteidigen.
+- **Karten.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. `night` spielt bei Nacht, bisher nur auf dem Flugplatz: `flugplatz:night`. `fog` bringt Nebel, `rain` Regen, auf jeder Karte und auch bei Nacht: `insel:fog`, `flugplatz:night:rain`. `random` würfelt das Wetter bei jedem Start der Karte neu aus. Standard ist `front:both` bei Tag und klarem Wetter. Auf Karten mit Angriff und Verteidigung heißt `front` angreifen und `back` verteidigen.
 - **Nachschub und Zeit.** Beides gilt für den ganzen Server, nicht je Karte. `--supply` ist der Nachschub der Angreifer je Kopf (Standard 5), gerechnet mit der Hälfte aller Kämpfer beider Teams, mindestens mit 6. `--time` ist das Zeitlimit je Runde in Minuten (Standard 15).
 - **Fehlerberichte.** Was Spieler mit F12 melden, landet als ZIP im Ordner `bugreports` im Startverzeichnis des Servers, höchstens 100 Dateien. Nach 30 Tagen löscht der laufende Server sie. `--bug-reports` wählt einen anderen Ordner. Wer selbst hostet, findet sie im Datenordner des Spiels unter `bugreports`. Im Projekt zeigt `tools/bugreport.sh DATEI.zip` zu jedem Schuss, was ihn aufhielt, und `tools/bugreport.sh --play DATEI.zip` spielt die Szene ab.
 - **Datenschutz.** Der Server verarbeitet IP-Adressen und Spielernamen im Arbeitsspeicher und gibt sie nicht aus. Betreibst du ihn öffentlich, bist du dafür verantwortlich und brauchst in der Regel eine eigene Datenschutzerklärung. Mit `--privacy datenschutz.txt` zeigt der Client sie vor dem Beitritt. Die Datei ist reiner Text in UTF-8, höchstens 32 KiB. Änderungen gelten nach einem Neustart des Servers.

@@ -2,13 +2,13 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dsrlihjdsqrdb"
+uid="uid://c6nd0drqnfohb"
 path="res://.godot/imported/bewegungsmelder_farbe.jpg-802d5ea08dc8e7dfbdc478190331349d.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "2334ba82ff38117b0910cba79d8c79f9"
+"md5": "bc7d5e1920796e5f917d84ece795cdf0"
 }
 
 [deps]
@@ -18,10 +18,10 @@ dest_files=["res://.godot/imported/bewegungsmelder_farbe.jpg-802d5ea08dc8e7dfbdc
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.95
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

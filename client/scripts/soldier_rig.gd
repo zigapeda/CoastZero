@@ -1,8 +1,7 @@
 extends Node3D
-## Geriggte Figur (models/soldat.glb, Mixamo-Knochen). Das Modell bringt keine Animationen mit:
+## Geriggte Figur (models/figuren, Mixamo-Knochen). Die Modelle bringen keine Animationen mit:
 ## Arme und Beine werden aus Zielpunkten berechnet. Finger bleiben in Ruhestellung.
 
-const SCENE := preload("res://models/soldat.glb")
 ## Modell ist 1 m hoch; so passt es zur Trefferbox im Server.
 const SIZE := 1.85
 const CROUCH_DROP := 0.5
@@ -26,10 +25,10 @@ uniform vec3 cloth : source_color = vec3(1.0);
 uniform float amount = 0.0;
 void fragment() {
 	vec3 c = texture(albedo, UV).rgb;
-	// Haut ist deutlich röter als grün und behält ihre Farbe, Grau und Schwarz ebenso.
-	float green = smoothstep(0.0, 0.03, c.g - c.b) * (1.0 - smoothstep(0.02, 0.1, c.r - c.g));
+	// Haut ist deutlich röter als grün und behält ihre Farbe, Grau und Schwarz ebenso. Kräftiges Grün (Sanitätskreuz) auch.
+	float green = smoothstep(0.0, 0.03, c.g - c.b) * (1.0 - smoothstep(0.02, 0.1, c.r - c.g)) * (1.0 - smoothstep(0.1, 0.16, c.g - c.r));
 	float light = dot(c, vec3(0.25, 0.65, 0.1));
-	ALBEDO = mix(c, cloth * light * 3.6, green * amount);
+	ALBEDO = mix(c, cloth * light * 2.2, green * amount);
 	ROUGHNESS = 1.0;
 }"
 
@@ -59,10 +58,10 @@ var _hands: Array = []
 
 
 ## `cloth` färbt die Uniform um; ohne Angabe bleibt sie wie im Modell.
-func build(cloth: Variant = null) -> void:
+func build(figure: PackedScene, cloth: Variant = null) -> void:
 	name = "Body"
 	add_child(upper)
-	var model: Node3D = SCENE.instantiate()
+	var model: Node3D = figure.instantiate()
 	model.scale = Vector3.ONE * SIZE
 	model.rotation.y = PI
 	upper.add_child(model)
@@ -76,17 +75,19 @@ func build(cloth: Variant = null) -> void:
 
 
 static func _material(mesh: MeshInstance3D, cloth: Variant) -> ShaderMaterial:
-	if not _materials.has(cloth):
+	var albedo := (mesh.mesh.surface_get_material(0) as BaseMaterial3D).albedo_texture
+	var key := [albedo, cloth]
+	if not _materials.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = Shader.new() if _materials.is_empty() else (_materials.values()[0] as ShaderMaterial).shader
 		if _materials.is_empty():
 			m.shader.code = RECOLOR
-		m.set_shader_parameter("albedo", (mesh.mesh.surface_get_material(0) as BaseMaterial3D).albedo_texture)
+		m.set_shader_parameter("albedo", albedo)
 		if cloth != null:
 			m.set_shader_parameter("cloth", cloth)
 			m.set_shader_parameter("amount", 1.0)
-		_materials[cloth] = m
-	return _materials[cloth]
+		_materials[key] = m
+	return _materials[key]
 
 
 ## Godot ersetzt den Doppelpunkt im Knochennamen beim Import.
@@ -269,7 +270,7 @@ func _dangle() -> void:
 	var turn := Basis(Vector3.UP, legs_turn)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
-		var foot := turn * Vector3(0.13 * side, 0.06 + 0.05 * i, -0.52 - 0.06 * i) - Vector3(0, -CROUCH_DROP, 0)
+		var foot := turn * Vector3(0.13 * side, -0.09 + 0.05 * i, -0.52 - 0.06 * i) - Vector3(0, -CROUCH_DROP, 0)
 		_reach(_legs[i], _to_model(foot), _to_model(turn * Vector3(0.12 * side, 0.9, -1.0)), false)
 
 

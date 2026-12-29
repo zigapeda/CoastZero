@@ -112,6 +112,8 @@ pub struct Device {
     /// Patronen einer liegenden Waffe im Magazin und als Ersatz.
     pub rounds: u16,
     pub spare: u16,
+    /// Anbauteile einer liegenden Waffe.
+    pub kit: kit::Kit,
     pub news: snapshot::News,
 }
 
@@ -121,7 +123,8 @@ impl Soldier {
         self.slot = 0;
         self.dropped = false;
         self.primary = self.class;
-        self.ammo = [gun(self.class, 0).magazine, gun(self.class, 1).magazine];
+        self.kit = self.human.as_ref().map_or(kit::Kit::default(), |h| kit::Kit(h.wanted_kit).fitting(self.class));
+        self.ammo = [self.weapon_in(0).magazine, self.weapon_in(1).magazine];
         self.reserve = [spare(self.class, 0), spare(self.class, 1)];
         self.reload_t = 0.0;
         self.stowed_cd = 0.0;
@@ -139,7 +142,7 @@ impl Soldier {
     /// Nachladen beendet: Das Magazin füllt sich aus der Ersatzmunition, bei Bots ganz.
     pub fn finish_reload(&mut self) {
         let k = (self.slot != 0) as usize;
-        let need = gun(self.primary, self.slot).magazine.saturating_sub(self.ammo[k]);
+        let need = self.weapon_in(self.slot).magazine.saturating_sub(self.ammo[k]);
         let take = if self.bot.is_some() { need } else { need.min(self.reserve[k]) };
         self.ammo[k] += take;
         if self.bot.is_none() {
@@ -149,7 +152,7 @@ impl Soldier {
 
     /// Magazin und Ersatz der Hauptwaffe, für eine Waffe, die liegen bleibt.
     pub fn primary_rounds(&self) -> (u16, u16) {
-        (self.ammo[0].min(gun(self.primary, 0).magazine), if self.bot.is_some() { spare(self.primary, 0) } else { self.reserve[0] })
+        (self.ammo[0].min(self.weapon_in(0).magazine), if self.bot.is_some() { spare(self.primary, 0) } else { self.reserve[0] })
     }
 
     pub fn select_slot(&mut self, slot: u8) {
@@ -232,7 +235,7 @@ impl World {
         }
         let s = &mut self.soldiers[i];
         s.queued_shot = 0.0;
-        s.fired_t = 0.0;
+        (s.fired_t, s.fired_quiet) = (0.0, false);
         s.cooldown = 0.8;
         if supply(g).0 > 0 {
             s.charges[k] -= 1;
@@ -266,13 +269,13 @@ impl World {
         while self.devices.iter().any(|d| d.id == self.next_device) {
             self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
         }
-        self.devices.push(Device { id: self.next_device, kind, owner, team, by_bot, power, pos, vel, age: 0.0, timer: 0.0, rounds: 0, spare: 0, news: Default::default() });
+        self.devices.push(Device { id: self.next_device, kind, owner, team, by_bot, power, pos, vel, age: 0.0, timer: 0.0, rounds: 0, spare: 0, kit: Default::default(), news: Default::default() });
         self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
     }
 
     /// Legt eine Hauptwaffe mit Magazin und Ersatz auf den Boden; die älteste weicht, wenn zu viele liegen.
     /// `owner` ist der Gefallene, dem sie gehört (0 = getauscht): Steht er wieder auf, nimmt er sie zurück.
-    pub(super) fn drop_weapon(&mut self, class: Class, (rounds, spare): (u16, u16), pos: V3, owner: u8) {
+    pub(super) fn drop_weapon(&mut self, class: Class, kit: kit::Kit, (rounds, spare): (u16, u16), pos: V3, owner: u8) {
         if rounds + spare == 0 || self.level.too_deep_at(pos.x, pos.z, pos.y) {
             return;
         }
@@ -284,7 +287,7 @@ impl World {
         let ground = v3(pos.x, if !self.level.solids.boxes.is_empty() || pos.y > low + 2.0 && !self.level.lookouts.is_empty() { self.level.rest_at(pos.x, pos.z, pos.y) } else { low }, pos.z);
         self.spawn_device(DEV_WEAPON + class as u8, 0, ground, v3(0.0, 0.0, 0.0));
         let d = self.devices.last_mut().unwrap();
-        (d.rounds, d.spare, d.owner, d.team) = (rounds, spare, owner, TEAM_NONE);
+        (d.rounds, d.spare, d.owner, d.team, d.kit) = (rounds, spare, owner, TEAM_NONE, kit);
     }
 
     /// Benutzen-Taste neben einer liegenden Waffe: tauschen gegen die eigene Hauptwaffe. true, wenn getauscht.
@@ -307,15 +310,16 @@ impl World {
         };
         let d = self.devices.remove(n);
         let s = &mut self.soldiers[i];
-        let (own, own_rounds) = (s.primary, (s.ammo[0], s.reserve[0]));
+        let (own, own_kit, own_rounds) = (s.primary, s.kit, (s.ammo[0], s.reserve[0]));
         s.primary = Class::from_u8(d.kind - DEV_WEAPON);
+        s.kit = d.kit;
         // Magazin und Ersatz bleiben, wie sie lagen: Tauschen ersetzt kein Nachladen.
         (s.ammo[0], s.reserve[0]) = (d.rounds, d.spare);
         s.select_slot(0);
         s.reload_t = 0.0;
         s.cooldown = DRAW;
         s.stowed_cd = 0.0;
-        self.drop_weapon(own, own_rounds, d.pos, 0);
+        self.drop_weapon(own, own_kit, own_rounds, d.pos, 0);
         true
     }
 
@@ -377,7 +381,7 @@ impl World {
         let to = v.aim_point();
         let s = &mut self.soldiers[i];
         s.cooldown = WELD_INTERVAL + s.cooldown.max(-DT);
-        s.fired_t = 0.0;
+        (s.fired_t, s.fired_quiet) = (0.0, false);
         self.event(EV_REPAIR, id, k as u8, pos.add(v3(0.0, 1.2, 0.0)), to);
     }
 
@@ -495,7 +499,7 @@ impl World {
                         if s.team != team || !s.alive || s.vehicle.is_some() || s.pos.sub(pos).len() > AMMO_RADIUS {
                             continue;
                         }
-                        s.ammo = [gun(s.primary, 0).magazine, gun(s.primary, 1).magazine];
+                        s.ammo = [s.weapon_in(0).magazine, s.weapon_in(1).magazine];
                         s.reserve = [spare(s.primary, 0), spare(s.primary, 1)];
                         s.reload_t = 0.0;
                         s.flares = (s.flares + 1).min(night::FLARES);

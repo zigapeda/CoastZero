@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 25
+const VERSION := 28
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -38,7 +38,7 @@ const FIRST_BOT_ID := 68
 const FIRST_ALLY_ID := 132
 
 ## Ein Kommando im INPUT-Paket (CMD_BYTES im Server)
-const COMMAND_BYTES := 30
+const COMMAND_BYTES := 32
 const COUNTERS := ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn", "team", "lamp", "flare"]
 ## Einstiegspunkt nach Wahl des Servers, für Testläufe (SPAWN_ANY im Server)
 const SPAWN_ANY := 255
@@ -73,7 +73,7 @@ const ADMIN_DENIED := 2
 
 ## Ein Insasse nennt statt der Position (6 Byte) nur Fahrzeug und Sitz (1 Byte).
 const ENTITY_BYTES := 13
-const SEATED_BYTES := 8
+const SEATED_BYTES := 9
 const VEHICLE_BYTES := 16
 ## Kreuzer: Fahrzeugart und Bereich der Rohrerhöhung (CRUISER_PITCH im Server)
 const CRUISER := 8
@@ -187,6 +187,7 @@ static func put_command(b: StreamPeerBuffer, c: Dictionary) -> void:
 	b.put_float(c.view_tick)
 	for key: String in COUNTERS:
 		b.put_u8(int(c[key]) & 0xFF)
+	b.put_u16(c.kit)
 
 
 static func get_command(b: StreamPeerBuffer) -> Dictionary:
@@ -198,6 +199,7 @@ static func get_command(b: StreamPeerBuffer) -> Dictionary:
 	c.view_tick = b.get_float()
 	for key: String in COUNTERS:
 		c[key] = b.get_u8()
+	c.kit = b.get_u16()
 	return c
 
 
@@ -281,7 +283,7 @@ static func parse(data: PackedByteArray) -> Dictionary:
 				return {}
 			var hash_value := b.get_u32()
 			var how := b.get_u8()
-			return {"kind": kind, "level_hash": hash_value, "reversed": (how & 1) != 0, "night": (how & 2) != 0,
+			return {"kind": kind, "level_hash": hash_value, "reversed": (how & 1) != 0, "night": (how & 2) != 0, "weather": (how >> 2) & 3,
 				"teams": [{"humans": b.get_u8(), "bots": b.get_u8()}, {"humans": b.get_u8(), "bots": b.get_u8()}]}
 		CHALLENGE:
 			if _left(b) < 4 + CHALLENGE_BYTES:
@@ -341,20 +343,21 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 	var part := b.get_u8()
 	var parts := b.get_u8()
 	for i in b.get_u8():
-		if _left(b) < 7:
+		if _left(b) < 9:
 			return {}
 		var id := b.get_u8()
 		var cls := b.get_u8()
 		var kills := b.get_u16()
 		var deaths := b.get_u16()
-		players[id] = {"cls": cls & 0x7F, "team": cls >> 7, "kills": kills, "deaths": deaths, "name": _str(b)}
+		var kit := b.get_u16()
+		players[id] = {"cls": cls & 0x7F, "team": cls >> 7, "kills": kills, "deaths": deaths, "kit": kit, "name": _str(b)}
 	return {"kind": ROSTER, "part": part, "parts": parts, "players": players}
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (32 + Fortschritt) + Eigenzustand (38) + vier Zähler; Fahrzeuge und Geräte sind
+	# Kopf (34 + Fortschritt) + Eigenzustand (44) + vier Zähler + Gerätemaske (8); Fahrzeuge und Geräte sind
 	# unvollständig, _complete_snapshot in game.gd ergänzt sie.
-	if _left(b) < 74 + MAX_OBJECTIVES:
+	if _left(b) < 90 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
@@ -381,6 +384,9 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	s.next_map = (next >> 1) & 0x3F
 	s.next_night = (next & 0x80) != 0
 	s.next_reversed = (next & 1) != 0
+	var sky := b.get_u8()
+	s.weather = sky & 3
+	s.next_weather = (sky >> 2) & 3
 	s.tree_window = b.get_u16()
 	s.tree_mask = b.get_u32()
 	s.tree_mask |= b.get_u32() << 32
@@ -422,6 +428,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	me.outside = b.get_u8() / 10.0
 	me.reserve = b.get_u8()  # Ersatzmunition der Waffe in der Hand, 255 = unbegrenzt
 	me.gun = b.get_u8()  # Klasse der Hauptwaffe in der Hand; nach dem Aufheben nicht mehr die eigene
+	me.kit = b.get_u16()  # Anbauteile daran, siehe kit.gd
 	s.me = me
 
 	var entities := {}
@@ -433,9 +440,11 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		var f := b.get_u8()
 		var hp := b.get_u8()
 		var pos := Vector3.ZERO
-		var place := -1
+		var vehicle := -1
+		var seat := 0
 		if (f & 64) != 0:
-			place = b.get_u8()
+			vehicle = b.get_u8()
+			seat = b.get_u8()
 		elif _left(b) < ENTITY_BYTES - 3:
 			return {}
 		else:
@@ -445,7 +454,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		var extra := b.get_u8()
 		entities[id] = {
 			"alive": (f & 1) != 0, "foe": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
-			"alert": (f & 32) != 0, "seated": place >= 0, "vehicle": place >> 3, "seat": place & 7, "rocket": (f & 128) != 0,
+			"alert": (f & 32) != 0, "seated": vehicle >= 0, "vehicle": vehicle, "seat": seat, "rocket": (f & 128) != 0,
 			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "crouching": (extra & 1) != 0,
 			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0, "prone": (extra & 64) != 0, "lamp": (extra & 128) != 0,
 			"bot": id >= FIRST_BOT_ID,

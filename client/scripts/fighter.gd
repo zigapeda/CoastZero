@@ -8,6 +8,8 @@ const M := preload("res://scripts/models.gd")
 const SCALE := 1.3
 ## Füße des Piloten im Cockpit, in Modellkoordinaten vor der Vergrößerung (Gegenstück zu SEATS in game.gd).
 const PILOT_SEAT := Vector3(0, 0.9, 0.55)  # sitzend ragt die Figur 1,35 m auf: Kopf knapp unter dem Glas
+## So viel tiefer wird die Figur gezeichnet, damit Helme und Hüte unter die Haube passen; der Blick des Piloten bleibt.
+const PILOT_DROP := 0.1
 ## Haltung am Boden: Die Räder stehen 0,21 m unter dem Modellursprung, das Heck sitzt auf dem Spornrad.
 const WHEEL_DROP := 0.21
 const CONTACT := Vector3(0, -0.21, -0.62)

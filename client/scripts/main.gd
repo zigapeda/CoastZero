@@ -4,20 +4,23 @@ extends Node
 const Graphics = preload("res://scripts/graphics.gd")
 const MenuStyle = preload("res://scripts/menu_style.gd")
 const Settings = preload("res://scripts/settings.gd")
+const Kit = preload("res://scripts/kit.gd")
+const LoadoutMenu = preload("res://scripts/loadout_menu.gd")
 const UpdateMenu = preload("res://scripts/update_menu.gd")
 const LanBrowser = preload("res://scripts/lan_browser.gd")
 const HostedServer = preload("res://scripts/hosted_server.gd")
 const HostMenu = preload("res://scripts/host_menu.gd")
 const Music = preload("res://scripts/music.gd")
 const LicenseDialog = preload("res://scripts/license_dialog.gd")
+const AgeLabel = preload("res://scripts/age_label.gd")
 const PrivacyDialog = preload("res://scripts/privacy_dialog.gd")
 const ServerPrivacy = preload("res://scripts/server_privacy.gd")
 const KeepBox = preload("res://scripts/keep_box.gd")
 const Seal = preload("res://scripts/seal.gd")
 const SETTINGS := "user://settings.cfg"
-enum Tab {JOIN, HOST, SETTINGS}
-const TAB_TITLES := ["Spiel beitreten", "Spiel hosten", "Einstellungen"]
-const TAB_ICONS := ["play", "servers", "gear"]
+enum Tab {JOIN, HOST, CLASSES, SETTINGS}
+const TAB_TITLES := ["Spiel beitreten", "Spiel hosten", "Klassen", "Einstellungen"]
+const TAB_ICONS := ["play", "servers", "rifleman", "gear"]
 
 var _options := {}
 var _menu: CanvasLayer
@@ -57,6 +60,8 @@ func _ready() -> void:
 	elif not _scripted() and not _options.has("menu-shot"):
 		Graphics.restore()
 		Settings.restore()
+		Kit.restore()
+	Kit.frozen = _scripted()
 	_build_menu()
 	if _options.has("graphics-test"):
 		var probe: Node = load("res://tests/graphics_probe.gd").new()
@@ -120,7 +125,7 @@ func _build_menu() -> void:
 	var left := VBoxContainer.new()
 	left.add_theme_constant_override("separation", 10)
 	sides.add_child(left)
-	left.add_child(MenuStyle.logo(290))
+	left.add_child(MenuStyle.logo(228))
 	var sub := _label("LAN-Gefechte · v%s" % ProjectSettings.get_setting("application/config/version"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(sub, 6)
@@ -139,6 +144,7 @@ func _build_menu() -> void:
 	var quit := MenuStyle.nav("Beenden", "power")
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	left.add_child(quit)
+	left.add_child(AgeLabel.new())
 
 	var middle := Control.new()
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -170,6 +176,10 @@ func _build_menu() -> void:
 	layout.add_child(_tabs)
 	_build_join(_page(Tab.JOIN), config)
 	_build_host(_page(Tab.HOST), config)
+	var loadouts := LoadoutMenu.new()
+	loadouts.cls = _saved_class()
+	loadouts.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_page(Tab.CLASSES).add_child(loadouts)
 	_build_settings(_page(Tab.SETTINGS))
 
 	_show_choice()
@@ -431,6 +441,7 @@ func _connect_to(address: String, remember_address := true) -> void:
 	_game.player_name = _options.get("name", _name.text)
 	var classes := {"rifle": 0, "sniper": 1, "medic": 2, "engineer": 3}
 	_game.wanted_class = classes.get(_options.get("class", ""), _saved_class())
+	_game.forced_kit = int(_options.get("kit", "0" if _scripted() else "-1"))
 	if _scripted():
 		_game.wanted_team = int(_options.get("side", "1"))
 		_game.quick_start = true
@@ -445,7 +456,7 @@ func _connect_to(address: String, remember_address := true) -> void:
 	add_child(_game)
 	if _options.has("input-test"):
 		_game.force_captured = true
-		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "hud": "res://tests/hud_probe.gd", "naval": "res://tests/naval_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
+		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "weather": "res://tests/weather_probe.gd", "hud": "res://tests/hud_probe.gd", "naval": "res://tests/naval_probe.gd", "kit": "res://tests/kit_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
 		probe.set("game", _game)
 		_game.add_child(probe)
 

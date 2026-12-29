@@ -934,7 +934,7 @@ impl World {
         }
         b.burst -= 1;
         b.pause = if b.burst == 0 { self.rng.range(how.pause.0, how.pause.1) } else { how.interval };
-        s.fired_t = 0.0;
+        (s.fired_t, s.fired_quiet) = (0.0, false);
         s.ammo[s.slot as usize] -= 1;
         let set = skill(self.cfg.difficulty);
         let (spread, damage) = (set.spread * how.spread, set.bullet * how.damage);

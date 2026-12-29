@@ -2,13 +2,13 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://4p6eatoqkaqh"
+uid="uid://csnf1eo58r8yp"
 path="res://.godot/imported/rauchgranate_farbe.jpg-57fbe64f4d537b276b24c75b8108b009.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "8749ce25be6377af17de12419b1b1d2b"
+"md5": "e3718af7d6e14a970c4bacaaa27d9878"
 }
 
 [deps]
@@ -18,10 +18,10 @@ dest_files=["res://.godot/imported/rauchgranate_farbe.jpg-57fbe64f4d537b276b24c7
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.95
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

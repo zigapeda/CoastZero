@@ -134,3 +134,15 @@ fn a_shot_or_hit_from_behind_turns_a_bot_around_without_a_jump() {
         assert!(wrap_angle(last - to).abs() < 0.3, "Treffer {hit}: blickt nicht zum Schützen");
     }
 }
+
+#[test]
+fn a_silencer_hides_a_shot_from_all_but_close_bots() {
+    for (d, quiet, heard) in [(60.0, false, true), (60.0, true, false), (15.0, true, true)] {
+        let (mut w, mut p, bot) = field();
+        face(&mut w, &mut p, bot, d, std::f32::consts::PI);
+        let i = p.i(&w);
+        (w.soldiers[i].fired_t, w.soldiers[i].fired_quiet) = (0.0, quiet);
+        w.listen(bot);
+        assert_eq!(w.soldiers[bot].bot.as_ref().unwrap().senses.noise().is_some(), heard, "{d} m, Schalldämpfer: {quiet}");
+    }
+}

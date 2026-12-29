@@ -30,6 +30,23 @@ func _menu() -> Node:
 	return menu
 
 
+## Beim Herunterladen bleibt der ganze Text lesbar, auch in einer schmalen Spalte.
+func _fits(menu: Node) -> void:
+	menu.set_process(false)
+	menu.bar.visible = true
+	menu._label = "Lade v10.33.10"
+	menu._show_progress(123_000_000, 456_000_000)
+	_check(menu.status.text == "Lade v10.33.10 · 123 von 456 MB", "Text nennt Version und Megabyte")
+	menu.size = Vector2(420, 0)
+	await process_frame
+	await process_frame
+	var label: Label = menu.status
+	for text: String in [label.text, "Update-Hilfsprogramm ist nicht mehr verfügbar.", "Client-Download fehlgeschlagen · v10.33.10", "v10.33.10 · Updatesuche nicht möglich"]:
+		var wide := label.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
+		_check(label.size.x >= wide, "„%s“ passt in die Zeile: %d von %d Pixeln" % [text, wide, label.size.x])
+	_check(not label.get_global_rect().intersects(menu.bar.get_global_rect()) and menu.bar.size.x >= 150.0, "Balken steht darunter")
+
+
 func _run() -> void:
 	var file := ProjectSettings.globalize_path("user://updatetest.cfg")
 	var config := ConfigFile.new()
@@ -57,6 +74,8 @@ func _run() -> void:
 	menu = _menu()
 	await process_frame
 	_check(menu.auto.selected == 0 and menu.get_meta("searches", 0) == 0, "wieder ausgeschaltet")
+
+	await _fits(menu)
 
 	DirAccess.remove_absolute(file)
 	print("RESULT ", "FAIL" if _failed else "ok")

@@ -42,7 +42,7 @@ func _run() -> void:
 		for slot in 2:
 			var hand := Node3D.new()
 			root.add_child(hand)
-			Models.weapon(hand, cls, Models.WEAPON_AT, false, slot)
+			Models.hold(hand, cls, slot)
 			_measure("Klasse %d Waffe %d" % [cls, slot], Barrels.of_soldier(hand, cls, slot, false), false)
 			hand.free()
 	print("RESULT ", "pass" if ok else "FAIL")

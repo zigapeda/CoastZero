@@ -4,6 +4,8 @@
 Dreht den Lauf nach -z, setzt echte Maße, legt den Ursprung an den Abzug und verkleinert die
 Textur. Das Netz bleibt vollständig: Godot vereinfacht es beim Import selbst für die Ferne.
 Braucht numpy und Pillow; Ergebnis in client/models/waffen.
+Achtung: Gilt nur für die alten Vorlagen und überschreibt die jetzigen Waffen aus docs/waffen/neu;
+die bekommen ihre Textur mit tools/detail_weapons.py.
 """
 import io, json, struct, sys
 from pathlib import Path
