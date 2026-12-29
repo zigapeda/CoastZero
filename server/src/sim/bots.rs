@@ -3,15 +3,11 @@
 
 use super::combat::Shot;
 use super::goals::{Goal, GUN_USEFUL};
+use super::senses::{Senses, LONG_RANGE, TURN};
 use super::tactics::{burst, skill, Job, Use};
 use super::vehicles::{fixed_gun, muzzle_height, KIND_HELI, KIND_PLANE, KIND_TANK};
 use super::*;
 
-const VIEW_RANGE: f32 = 65.0;
-const SNIPER_VIEW_RANGE: f32 = 85.0;
-/// Sicht und Schussweite eines Postens auf einem Ausguck (`lookout` in der Map).
-const LOOKOUT_RANGE: f32 = 135.0;
-const VEHICLE_VIEW_RANGE: f32 = 90.0;
 const LEASH: f32 = 28.0;
 const BOT_SPEED: f32 = 3.6;
 /// Laufschritt zu Verteidigung, Sturm und Fahrzeug.
@@ -88,6 +84,7 @@ pub struct Bot {
     pub post: (f32, f32),
     pub mode: Mode,
     pub foe: Option<Foe>,
+    pub senses: Senses,
     pub reaction: f32,
     pub unseen_t: f32,
     pub burst: u8,
@@ -104,6 +101,8 @@ pub struct Bot {
     pub using: Option<(u8, Use)>,
     pub gadget_cd: f32,
     pub vehicle_retry: f32,
+    /// Sekunden im tiefen Wasser
+    pub swim_t: f32,
     /// Jäger: Restzeit, in der er nach Abwurf oder Überflug geradeaus wegfliegt, um neu anzufliegen.
     extend_t: f32,
 }
@@ -121,11 +120,13 @@ impl Bot {
         self.spot = (self.guard, self.post);
         self.mode = Mode::Move;
         self.foe = None;
+        self.senses = Senses::default();
         self.job = None;
         self.using = None;
         self.stuck_t = 0.0;
         self.stuck_pos = pos;
         self.vehicle_retry = 0.0;
+        self.swim_t = 0.0;
     }
 }
 
@@ -171,8 +172,12 @@ impl World {
     }
 
     /// Wo angreifende Bots ins Spiel kommen: im Gefecht an ihrer Basis oder einem ruhigen eigenen Ziel, sonst
-    /// vor einem Ziel des laufenden Abschnitts. Möglichst nicht vor den Füßen eines Gegners.
+    /// vor einem Ziel des laufenden Abschnitts; auf Küste und Insel an Deck der Schiffe. Möglichst nicht vor den Füßen eines Gegners.
     fn attack_spots(&self, team: u8, pick: usize) -> Vec<Spot> {
+        if self.seaborne(team) {
+            // Die Landungstruppe kommt immer vom Schiff, nie direkt an Land.
+            return self.deck_spots(team);
+        }
         let near = |x: f32, z: f32, r: f32| {
             self.soldiers.iter().any(|s| s.team != team && s.alive && (s.pos.x - x).hypot(s.pos.z - z) < r)
         };
@@ -224,7 +229,7 @@ impl World {
     }
 
     /// Freier Platz um einen Startpunkt, in wachsenden Ringen, damit auch viele Angreifer nebeneinander passen.
-    fn room_at(&self, spot: Spot) -> (f32, f32) {
+    pub(super) fn room_at(&self, spot: Spot) -> (f32, f32) {
         let at = v3(spot.x, spot.y, spot.z);
         let floors = !self.level.solids.boxes.is_empty();
         (0..=6).flat_map(|ring: i32| (-ring..=ring).flat_map(move |a| (-ring..=ring).map(move |b| (ring, a, b))))
@@ -289,6 +294,7 @@ impl World {
             post,
             mode: Mode::Guard,
             foe: None,
+            senses: Senses::default(),
             reaction: 0.0,
             unseen_t: 0.0,
             burst: 0,
@@ -305,6 +311,7 @@ impl World {
             // Versetzt, damit nicht alle zugleich werfen und legen.
             gadget_cd: 2.0 + (k % 5) as f32,
             vehicle_retry: 0.0,
+            swim_t: 0.0,
             extend_t: 0.0,
         });
         s
@@ -371,6 +378,7 @@ impl World {
             let Some(b) = self.soldiers[i].bot.as_ref() else { continue };
             let team = self.soldiers[i].team;
             let k = (self.soldiers[i].id - first_bot(team)) as usize;
+            let waiting = self.at_sea(i);
             let homes = self.homes(team, k);
             let mustering = b.goal == Goal::Muster;
             if homes.contains(&b.stage) && !mustering {
@@ -395,7 +403,7 @@ impl World {
             b.stage = stage;
             b.guard = guard;
             b.post = post;
-            if matches!(b.goal, Goal::Position | Goal::Muster) {
+            if matches!(b.goal, Goal::Position | Goal::Muster) && !waiting {
                 b.goal = Goal::Position;
                 b.goal_t = 0.0;
                 b.spot = (guard, post);
@@ -472,7 +480,7 @@ impl World {
                 b.mode = Mode::Search;
                 b.mode_t = 0.0;
                 b.last_known = from;
-                s.yaw = yaw_pitch_to(s.pos, from).0;
+                b.senses.look_at(from);
             }
         }
     }
@@ -493,7 +501,7 @@ impl World {
 
     /// Was ein Bot mit dem Auge bei `eye` vom Gegner sieht: die Brust, hinter niedriger Deckung nur den Kopf.
     /// Sonst wäre unsichtbar, wer geduckt über Sandsäcke hinweg schießt.
-    fn foe_in_sight(&self, team: u8, eye: V3, foe: Foe) -> Option<V3> {
+    pub(super) fn foe_in_sight(&self, team: u8, eye: V3, foe: Foe) -> Option<V3> {
         let body = self.foe_point(team, foe)?;
         let head = match foe {
             Foe::Soldier(id) => self.index_of(id).map(|k| self.soldiers[k].head()),
@@ -517,7 +525,7 @@ impl World {
     }
 
     /// An der eigenen Basis unbehelligt, solange er nicht schießt.
-    fn sheltered(&self, o: &Soldier) -> bool {
+    pub(super) fn sheltered(&self, o: &Soldier) -> bool {
         o.fired_t > 3.0 && self.level.base(o.team).iter().any(|p| {
             (p.x - o.pos.x).hypot(p.z - o.pos.z) < SPAWN_SHELTER
         })
@@ -534,61 +542,12 @@ impl World {
     }
 
     /// Steht der Bot auf seinem Posten und ist das ein Ausguck?
-    fn on_lookout(&self, i: usize) -> bool {
+    pub(super) fn on_lookout(&self, i: usize) -> bool {
         let s = &self.soldiers[i];
         s.bot.as_ref().is_some_and(|b| {
             let post = &self.level.guards[b.spot.0];
             post.lookout && post.stage == b.stage && s.pos.sub(v3(post.x, post.y, post.z)).len() < 4.0
         })
-    }
-
-    /// Nächstes sichtbares Ziel; außerhalb des Gefechts nur im Sichtfeld oder ganz nah.
-    pub(super) fn sense(&self, i: usize) -> Option<Foe> {
-        let s = &self.soldiers[i];
-        let eye = s.pos.add(v3(0.0, EYE, 0.0));
-        let b = s.bot.as_ref().unwrap();
-        let alert = b.mode != Mode::Guard;
-        let rocket = s.class == Class::Engineer && s.charges[1] > 0;
-        let view = if self.on_lookout(i) { LOOKOUT_RANGE } else if s.class == Class::Sniper { SNIPER_VIEW_RANGE } else { VIEW_RANGE };
-        let sneaks = self.sneaks(i);
-        let view = sneaks.map_or(view, |v| view.min(v));
-        let mut found: Vec<(f32, Foe)> = vec![];
-        for o in &self.soldiers {
-            if o.team == s.team || !o.alive || self.aboard(o) || self.sheltered(o) {
-                continue;
-            }
-            let p = o.chest();
-            let d = p.sub(eye).len();
-            if d > self.seen_at_night(view, p, self.lamp_on(o), o.fired_t) {
-                continue;
-            }
-            let off = wrap_angle(yaw_pitch_to(eye, p).0 - s.yaw).abs();
-            if !alert && !o.spotted && d > 12.0 && off > 1.75 {
-                continue;
-            }
-            found.push((d, Foe::Soldier(o.id)));
-        }
-        for (k, v) in self.vehicles.iter().enumerate() {
-            if !v.alive || !v.occupied() || self.vehicle_team(k) != Some(enemy_of(s.team)) {
-                continue;
-            }
-            let p = v.aim_point();
-            let d = p.sub(eye).len();
-            if d <= self.vehicle_seen_at_night(k, sneaks.unwrap_or(VEHICLE_VIEW_RANGE)) {
-                // Raketenschützen bevorzugen Fahrzeuge; ohne geladene Granate
-                // lohnt ein Panzer für die anderen kaum.
-                let weight = if rocket {
-                    0.3
-                } else if v.kind == vehicles::KIND_TANK && b.rocket_cd > 0.0 {
-                    3.0
-                } else {
-                    1.2
-                };
-                found.push((d * weight, Foe::Vehicle(k)));
-            }
-        }
-        found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        found.into_iter().map(|f| f.1).find(|f| self.foe_in_sight(s.team, eye, *f).is_some())
     }
 
     pub fn run_bot(&mut self, i: usize) {
@@ -610,11 +569,13 @@ impl World {
         b.job_cd -= DT;
         b.gadget_cd -= DT;
         b.startled -= DT;
+        b.senses.tick();
         b.cover_t -= DT;
         b.goal_t += DT;
         b.raid_t += DT;
         if (self.tick + id as u32) % SENSE_EVERY == 0 {
-            let seen = self.sense(i);
+            let seen = self.notice(i, SENSE_EVERY as f32 * DT);
+            self.listen(i);
             // Ein Scharfschütze zielt länger.
             let steady = if self.soldiers[i].class == Class::Sniper { 0.5 } else { 0.0 };
             let reaction = skill(self.cfg.difficulty).reaction + steady + self.rng.range(0.0, 0.3);
@@ -656,6 +617,12 @@ impl World {
                 }
             }
         }
+        if let Some((vehicle, seat)) = self.soldiers[i].vehicle.filter(|v| self.vehicles[v.0].kind == vehicles::KIND_BOAT) {
+            return self.bot_aboard(i, vehicle, seat);
+        }
+        if self.bot_swim(i) {
+            return;
+        }
         if let Some((vehicle, 0)) = self.soldiers[i].vehicle {
             if self.vehicles[vehicle].kind != vehicles::KIND_FLAK {
                 self.bot_drive(i, vehicle);
@@ -669,6 +636,7 @@ impl World {
         if mode != Mode::Combat {
             self.bot_tidy(i);
         }
+        let before = self.soldiers[i].yaw;
         match mode {
             Mode::Guard => {
                 let b = self.soldiers[i].bot.as_mut().unwrap();
@@ -684,6 +652,7 @@ impl World {
             Mode::Search => self.bot_search(i),
             Mode::Move => self.bot_move(i),
         }
+        self.face_noise(i, before);
     }
 
     fn bot_drive(&mut self, i: usize, k: usize) {
@@ -709,7 +678,8 @@ impl World {
         let origin = pos.add(v3(0.0, muzzle_height(kind), 0.0));
         let target = b.foe.filter(|_| b.unseen_t == 0.0).and_then(|f| self.foe_in_sight(s.team, origin, f));
         let flight_heading = yaw_pitch_to(pos, v3(goal_x, pos.y, goal_z)).0;
-        let heading = if kind == KIND_HELI { flight_heading } else { v.turret_yaw };
+        // Ohne Ziel dreht sich das Rohr zum letzten Geräusch.
+        let heading = if kind == KIND_HELI { flight_heading } else { b.senses.noise().map_or(v.turret_yaw, |at| yaw_pitch_to(pos, at).0) };
         let (aim, pitch) = target.map_or((heading, 0.0), |p| yaw_pitch_to(origin, p));
         let turret = if kind == KIND_HELI { yaw } else { v.turret_yaw };
         let aligned = wrap_angle(aim - turret).abs() < 0.13;
@@ -912,7 +882,7 @@ impl World {
         let low = self.soldiers[i].crouching || self.soldiers[i].prone;
         let eye = pos.add(v3(0.0, EYE - self.soldiers[i].stance_drop(), 0.0));
         let (ty, tp) = yaw_pitch_to(eye, point);
-        let yaw = turn_towards(yaw, ty, 5.0 * DT);
+        let yaw = turn_towards(yaw, ty, TURN * DT);
         if let Some(((x, z), left)) = cover {
             self.bot_walk_straight(i, x, z, 0.5);
             self.soldiers[i].bot.as_mut().unwrap().cover = Some(((x, z), left - DT)).filter(|c| c.1 > 0.0);
@@ -974,7 +944,7 @@ impl World {
             _ => 0.0,
         };
         let dir = dir_from(ty + self.rng.range(-spread, spread), tp + self.rng.range(-spread, spread));
-        let range = if self.on_lookout(i) { LOOKOUT_RANGE } else { 100.0 };
+        let range = if self.on_lookout(i) || self.soldiers[i].class == Class::Sniper { LONG_RANGE } else { 100.0 };
         self.fire(Shot { shooter: id, team, origin: eye, dir, range, damage, rewind: 0.0, vehicle_damage, kind: combat::Damage::Bullet });
     }
 
@@ -1145,7 +1115,7 @@ impl World {
             b.goal_t = 0.0;
             b.stuck_t = 0.0;
             b.stuck_pos = pos;
-        } else if let Some(p) = self.nav.to_berth(k, self.soldiers[i].pos) {
+        } else if let Some(p) = self.nav.to_berth(self.berth_of(k), self.soldiers[i].pos) {
             let p = self.keep_way(i, p);
             self.bot_walk(i, p.x, p.z, if self.level.solids.boxes.is_empty() { 0.6 } else { 0.1 });
             self.unstick(i, p);
@@ -1158,7 +1128,7 @@ impl World {
     /// Weiter zum Auftrag; am Aufenthalt angekommen beginnt die Wache.
     fn bot_move(&mut self, i: usize) {
         match self.soldiers[i].bot.as_ref().unwrap().goal {
-            Goal::Vehicle(k) => return self.bot_fetch(i, k),
+            Goal::Vehicle(k) | Goal::Ferry(k) => return self.bot_fetch(i, k),
             // Gewartet wird, wo man gerade steht.
             Goal::Muster => {
                 self.soldiers[i].bot.as_mut().unwrap().mode = Mode::Guard;

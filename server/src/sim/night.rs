@@ -105,7 +105,7 @@ mod tests {
         let (i, me) = (p.i(w), p.me(w).pos);
         w.soldiers[bot].yaw = yaw_pitch_to(v3(x, y, z), me).0;
         assert!(w.level.line_of_sight(v3(x, y + EYE, z), w.soldiers[i].chest()), "freie Sicht auf {d} m");
-        w.sense(bot).is_some()
+        !w.sense(bot).is_empty()
     }
 
     #[test]

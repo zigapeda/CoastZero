@@ -2,8 +2,10 @@ use super::*;
 use crate::level::Mode;
 use crate::proto::MAX_PACKET;
 
+mod ferry;
 mod goals;
 mod modes;
+mod senses;
 mod sides;
 
 pub(super) fn world(cfg: Config) -> World {
@@ -275,9 +277,18 @@ fn defender_bots_drive_a_tank_and_fly_a_helicopter_on_both_maps() {
         let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: NORMAL, rotation: on(map, back), ..base() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let tank = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_TANK).unwrap();
-        let heli = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_HELI && v.home.restock_secs == 0.0).unwrap();
+        let landing = w.seaborne(TEAM_BOTS);
+        // Von See aus nehmen sie den an Deck, der als Ersatzfahrzeug wiederkommt.
+        let heli = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_HELI && (v.home.restock_secs > 0.0) == landing).unwrap();
         let start = w.vehicles[tank].pos;
-        p.run(&mut w, 30 * 30); // wer unterwegs einen Gegner sieht, kämpft erst
+        // Wer unterwegs einen Gegner sieht, kämpft erst; auf der Küste setzen die Angreifer vorher über.
+        for _ in 0..if landing { 90 } else { 0 } {
+            if w.vehicle_team(tank).is_some() && w.vehicle_team(heli).is_some() {
+                break;
+            }
+            p.run(&mut w, 30);
+        }
+        p.run(&mut w, 30 * if landing { 10 } else { 30 });
         assert_eq!(w.vehicle_team(tank), Some(TEAM_BOTS), "{map}: kein Bot im Panzer");
         assert!(w.vehicles[tank].pos.sub(start).len_xz() > 8.0, "{map}: Panzer fährt nicht, {:?} / {:?}", start, w.vehicles[tank].pos);
         assert_eq!(w.vehicle_team(heli), Some(TEAM_BOTS), "{map}: kein Bot im Hubschrauber");
@@ -1403,6 +1414,10 @@ fn boat_helicopter_and_plane_guns_hit_bots_and_passengers_can_shoot() {
         let yaw = w.vehicles[k].yaw;
         let dir = if kind == vehicles::KIND_HELI { v3(-1.0, 0.0, 0.0) } else { dir_from(yaw, 0.0) };
         let bot = add_bot_at(&mut w, at.x + dir.x * 14.0, at.z + dir.z * 14.0);
+        if w.level.swims(w.soldiers[bot].pos) {
+            w.soldiers[bot].pos.y = SWIM_FEET;
+            w.soldiers[bot].history = [w.soldiers[bot].pos; HISTORY];
+        }
         let target = w.soldiers[bot].pos.add(v3(0.0, 1.0, 0.0));
         let muzzle = w.vehicles[k].muzzle();
         let (ay, ap) = yaw_pitch_to(muzzle, target);
@@ -1414,7 +1429,11 @@ fn boat_helicopter_and_plane_guns_hit_bots_and_passengers_can_shoot() {
         p.cmd.yaw = ay;
         p.cmd.pitch = ap;
         p.cmd.buttons = BTN_FIRE;
-        p.run(&mut w, 20);
+        let at = w.soldiers[bot].pos;
+        for _ in 0..20 {
+            p.run(&mut w, 1);
+            w.soldiers[bot].pos = at; // im Wasser schwämme er davon
+        }
         assert!(w.soldiers[bot].hp < 100.0, "Bordwaffe {kind}");
     }
 
@@ -3504,7 +3523,7 @@ fn bot_grenades_hurt_people_but_not_in_practice_mode() {
 fn a_bot_sniper_secures_its_post_and_its_sensor_calls_the_others() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    p.place(&mut w, -100.0, 90.0);
+    p.place(&mut w, -140.0, 90.0);
     let bot = bot_of(&mut w, Class::Sniper, 20.0, 50.0);
     p.run(&mut w, 30 * 45);
     let kinds: Vec<u8> = w.devices.iter().filter(|d| d.team == TEAM_BOTS && d.owner == w.soldiers[bot].id).map(|d| d.kind).collect();
