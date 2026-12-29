@@ -1772,17 +1772,8 @@ func _update_soldiers(delta: float) -> void:
 		if rec.is_empty() or rec.cls != b.cls or rec.foe != b.foe or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed or rec.kit != kit:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.soldier(b.foe, b.cls, b.rocket, b.slot, armed, kit)
+			var node := Models.soldier(b.foe, b.cls, b.rocket, b.slot, armed, kit, level.camo())
 			add_child(node)
-			var mark := Label3D.new()
-			mark.text = "!"
-			mark.font_size = 96
-			mark.pixel_size = 0.008
-			mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			mark.modulate = Color(1.0, 0.75, 0.1)
-			mark.outline_size = 16
-			mark.position = Vector3(0, 2.35, 0)
-			node.add_child(mark)
 			var spot := Label3D.new()
 			spot.text = "◆"
 			spot.font_size = 64
@@ -1793,7 +1784,7 @@ func _update_soldiers(delta: float) -> void:
 			spot.modulate = Color(1.0, 0.3, 0.2)
 			spot.position = Vector3(0, 1.2, 0)
 			node.add_child(spot)
-			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "foe": b.foe, "rocket": b.rocket, "armed": armed, "kit": kit, "last": b.pos}
+			rec = {"node": node, "slot": b.slot, "spot": spot, "cls": b.cls, "foe": b.foe, "rocket": b.rocket, "armed": armed, "kit": kit, "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
@@ -1830,7 +1821,6 @@ func _update_soldiers(delta: float) -> void:
 		var lies: bool = b.prone and b.alive
 		body.rotation.x = _slope_under(pos, node.rotation.y) if lies else 0.0 if b.alive else PI / 2.0
 		body.position.y = 0.0 if b.alive else 0.2
-		rec.mark.visible = b.alive and b.alert
 		rec.spot.visible = b.alive and b.spotted
 		var moved: Vector3 = (pos - rec.last) / maxf(delta, 0.001)
 		rec.last = pos
@@ -1871,7 +1861,7 @@ func _show_chute(id: int, open: bool, enemy: bool, at: Vector3, heading: float) 
 			_chutes.erase(id)
 		return
 	if not _chutes.has(id):
-		_chutes[id] = Models.parachute(enemy)
+		_chutes[id] = Models.parachute(enemy, level.camo())
 		add_child(_chutes[id])
 	# Den eigenen führt die Kamera nach.
 	if id != my_id:

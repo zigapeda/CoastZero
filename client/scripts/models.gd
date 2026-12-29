@@ -7,7 +7,7 @@ const COLORS := {
 	"sand": Color("b59c66"), "grass": Color("5f7040"), "turf": Color("437829"), "rock": Color("77736b"), "water": Color(0.16, 0.36, 0.48, 0.82),
 	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "deck_wood": Color("6a6156"), "flight_deck": Color("4c5054"), "plaster": Color("cfc3a8"), "sandbag": Color("927d57"), "linen": Color("a89263"),
 	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
-	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"), "mark": Color("c0261d"),
+	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"), "mark": Color("c0261d"), "camo_snow": Color("e4ebf0"), "camo_sand": Color("c9a96c"), "camo_urban": Color("878d86"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "pane": Color(0.62, 0.82, 0.88, 0.28), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"), "laser": Color(1.0, 0.12, 0.08, 0.35),
 	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
@@ -589,12 +589,17 @@ static func hold(parent: Node3D, cls: int, slot: int, kit := 0) -> void:
 	weapon(parent, cls, how[1], false, slot, kit).scale = Vector3.ONE * (how[0] as float)
 
 
-## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten an Kopfbedeckung, Rucksack und Waffe.
-static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true, kit := 0) -> Node3D:
+## Helligkeit der umgefärbten Kleidung; Schnee, Sand und Beton sind heller als der Stoff im Bild.
+const CAMO_GAIN := {"camo_snow": 4.5, "camo_sand": 3.6, "camo_urban": 2.8}
+
+
+## Geriggte Figur. Das eigene Team trägt Blau, Gegner Tarnfarben: `camo` aus LevelData.camo(), leer für Grün. Die Klassen erkennt man auf beiden Seiten an Kopfbedeckung, Rucksack und Waffe.
+static func soldier(foe: bool, cls: int, rocket: bool, slot := 0, armed := true, kit := 0, camo := "") -> Node3D:
 	var root := Node3D.new()
 	var body := SoldierRig.new()
 	root.add_child(body)
-	body.build(FIGURES[cls], COLORS["enemy"] if bot else null)
+	var cloth := camo if foe else "ally"
+	body.build(FIGURES[cls], COLORS[cloth] if cloth != "" else null, CAMO_GAIN.get(cloth, 2.2))
 	var gear := pivot(body.upper, Vector3.ZERO, "Gear")
 	if rocket and slot != 3:
 		_place(gear, LAUNCHER, Vector3(0.12, 1.25, 0.56), 0.9).rotation = Vector3(PI / 2, 0, 0.5)
@@ -612,11 +617,12 @@ static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true,
 
 
 ## Fallschirm über einer Figur; der Ursprung liegt an ihren Füßen.
-static func parachute(enemy: bool) -> Node3D:
+static func parachute(enemy: bool, camo := "") -> Node3D:
 	var root := Node3D.new()
+	var cloth := "ally" if not enemy else camo if camo != "" else "canvas"
 	for i in 7:
 		var a := (i - 3) * 0.3
-		var panel := box(root, Vector3(0.85, 0.1, 2.3 - absf(i - 3) * 0.28), Vector3(sin(a) * 2.6, 3.3 + cos(a) * 2.4, 0), ("enemy" if enemy else "canvas") if i % 2 == 0 else "white")
+		var panel := box(root, Vector3(0.85, 0.1, 2.3 - absf(i - 3) * 0.28), Vector3(sin(a) * 2.6, 3.3 + cos(a) * 2.4, 0), cloth if enemy or i % 2 == 0 else "white")
 		panel.rotation.z = -a
 	for x: float in [-1.0, 1.0]:
 		for z: float in [-1.0, 1.0]:
@@ -631,7 +637,7 @@ static func parachute(enemy: bool) -> Node3D:
 ## Eigener Arm beim Schwimmen, vom Ellbogen (Ursprung) nach vorn.
 static func swim_arm() -> Node3D:
 	var root := Node3D.new()
-	box(root, Vector3(0.12, 0.12, 1.1), Vector3(0, 0, 0.05), "hull")
+	box(root, Vector3(0.12, 0.12, 1.1), Vector3(0, 0, 0.05), "ally")
 	box(root, Vector3(0.11, 0.07, 0.2), Vector3(0, 0, -0.58), "skin")
 	return root
 

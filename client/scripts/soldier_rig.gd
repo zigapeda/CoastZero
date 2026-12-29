@@ -23,12 +23,13 @@ render_mode cull_disabled;
 uniform sampler2D albedo : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec3 cloth : source_color = vec3(1.0);
 uniform float amount = 0.0;
+uniform float gain = 2.2;
 void fragment() {
 	vec3 c = texture(albedo, UV).rgb;
 	// Haut ist deutlich röter als grün und behält ihre Farbe, Grau und Schwarz ebenso. Kräftiges Grün (Sanitätskreuz) auch.
 	float green = smoothstep(0.0, 0.03, c.g - c.b) * (1.0 - smoothstep(0.02, 0.1, c.r - c.g)) * (1.0 - smoothstep(0.1, 0.16, c.g - c.r));
 	float light = dot(c, vec3(0.25, 0.65, 0.1));
-	ALBEDO = mix(c, cloth * light * 2.2, green * amount);
+	ALBEDO = mix(c, cloth * min(light * gain, 1.0), green * amount);
 	ROUGHNESS = 1.0;
 }"
 
@@ -58,7 +59,7 @@ var _hands: Array = []
 
 
 ## `cloth` färbt die Uniform um; ohne Angabe bleibt sie wie im Modell.
-func build(figure: PackedScene, cloth: Variant = null) -> void:
+func build(figure: PackedScene, cloth: Variant = null, gain := 2.2) -> void:
 	name = "Body"
 	add_child(upper)
 	var model: Node3D = figure.instantiate()
@@ -67,16 +68,16 @@ func build(figure: PackedScene, cloth: Variant = null) -> void:
 	upper.add_child(model)
 	_skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
 	var mesh: MeshInstance3D = _skeleton.find_children("*", "MeshInstance3D", true, false)[0]
-	mesh.material_override = _material(mesh, cloth)
+	mesh.material_override = _material(mesh, cloth, gain)
 	_head = _bone("Head")
 	for side: String in ["Left", "Right"]:
 		_legs.append(_chain([side + "UpLeg", side + "Leg", side + "Foot"]))
 		_arms.append(_chain([side + "Arm", side + "ForeArm", side + "Hand"]))
 
 
-static func _material(mesh: MeshInstance3D, cloth: Variant) -> ShaderMaterial:
+static func _material(mesh: MeshInstance3D, cloth: Variant, gain: float) -> ShaderMaterial:
 	var albedo := (mesh.mesh.surface_get_material(0) as BaseMaterial3D).albedo_texture
-	var key := [albedo, cloth]
+	var key := [albedo, cloth, gain]
 	if not _materials.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = Shader.new() if _materials.is_empty() else (_materials.values()[0] as ShaderMaterial).shader
@@ -85,6 +86,7 @@ static func _material(mesh: MeshInstance3D, cloth: Variant) -> ShaderMaterial:
 		m.set_shader_parameter("albedo", albedo)
 		if cloth != null:
 			m.set_shader_parameter("cloth", cloth)
+			m.set_shader_parameter("gain", gain)
 			m.set_shader_parameter("amount", 1.0)
 		_materials[key] = m
 	return _materials[key]

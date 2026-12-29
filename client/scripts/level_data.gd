@@ -274,6 +274,11 @@ static func load_map(map: String, back := false, at_night := false, own_team := 
 	return level
 
 
+## Tarnfarbe der Gegner, passend zum Gelände; leer für das Grün der Figuren.
+func camo() -> String:
+	return {"polar": "camo_snow", "oelfeld": "camo_sand", "stadt": "camo_urban", "hafen": "camo_urban"}.get(id, "")
+
+
 ## Die Map, die der Server gerade spielt; null, wenn sie hier fehlt oder abweicht.
 static func load_by_hash(wanted: int, back := false, at_night := false, own_team := 0, in_weather := Weather.CLEAR) -> LevelData:
 	for file in DirAccess.get_files_at(DIR):
