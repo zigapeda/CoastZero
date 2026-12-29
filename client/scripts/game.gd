@@ -378,6 +378,9 @@ func _change_level(s: Dictionary) -> bool:
 	_vehicle_smoke.clear()
 	_tree_windows.clear()
 	_clear_wrecks()
+	for chute: Node3D in _chutes.values():  # Farbe der alten Map
+		chute.queue_free()
+	_chutes.clear()
 	for fx in _effects:
 		fx.node.queue_free()
 	_effects.clear()
@@ -1769,7 +1772,7 @@ func _update_soldiers(delta: float) -> void:
 		var armed: bool = not gunner and not swims and not (ride != null and (b.seat in [0, gunner_seat(kind)] or deck_flak(kind, b.seat)))
 		var kit: int = roster.get(id, {}).get("kit", 0)
 		var rec: Dictionary = _soldiers.get(id, {})
-		if rec.is_empty() or rec.cls != b.cls or rec.foe != b.foe or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed or rec.kit != kit:
+		if rec.is_empty() or rec.cls != b.cls or rec.foe != b.foe or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed or rec.kit != kit or rec.camo != level.camo():
 			if not rec.is_empty():
 				rec.node.queue_free()
 			var node := Models.soldier(b.foe, b.cls, b.rocket, b.slot, armed, kit, level.camo())
@@ -1784,7 +1787,7 @@ func _update_soldiers(delta: float) -> void:
 			spot.modulate = Color(1.0, 0.3, 0.2)
 			spot.position = Vector3(0, 1.2, 0)
 			node.add_child(spot)
-			rec = {"node": node, "slot": b.slot, "spot": spot, "cls": b.cls, "foe": b.foe, "rocket": b.rocket, "armed": armed, "kit": kit, "last": b.pos}
+			rec = {"node": node, "slot": b.slot, "spot": spot, "cls": b.cls, "foe": b.foe, "rocket": b.rocket, "armed": armed, "kit": kit, "camo": level.camo(), "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
