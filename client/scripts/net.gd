@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 27
+const VERSION := 28
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -38,7 +38,7 @@ const FIRST_BOT_ID := 68
 const FIRST_ALLY_ID := 132
 
 ## Ein Kommando im INPUT-Paket (CMD_BYTES im Server)
-const COMMAND_BYTES := 30
+const COMMAND_BYTES := 32
 const COUNTERS := ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn", "team", "lamp", "flare"]
 ## Einstiegspunkt nach Wahl des Servers, für Testläufe (SPAWN_ANY im Server)
 const SPAWN_ANY := 255
@@ -187,6 +187,7 @@ static func put_command(b: StreamPeerBuffer, c: Dictionary) -> void:
 	b.put_float(c.view_tick)
 	for key: String in COUNTERS:
 		b.put_u8(int(c[key]) & 0xFF)
+	b.put_u16(c.kit)
 
 
 static func get_command(b: StreamPeerBuffer) -> Dictionary:
@@ -198,6 +199,7 @@ static func get_command(b: StreamPeerBuffer) -> Dictionary:
 	c.view_tick = b.get_float()
 	for key: String in COUNTERS:
 		c[key] = b.get_u8()
+	c.kit = b.get_u16()
 	return c
 
 
@@ -341,20 +343,21 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 	var part := b.get_u8()
 	var parts := b.get_u8()
 	for i in b.get_u8():
-		if _left(b) < 7:
+		if _left(b) < 9:
 			return {}
 		var id := b.get_u8()
 		var cls := b.get_u8()
 		var kills := b.get_u16()
 		var deaths := b.get_u16()
-		players[id] = {"cls": cls & 0x7F, "team": cls >> 7, "kills": kills, "deaths": deaths, "name": _str(b)}
+		var kit := b.get_u16()
+		players[id] = {"cls": cls & 0x7F, "team": cls >> 7, "kills": kills, "deaths": deaths, "kit": kit, "name": _str(b)}
 	return {"kind": ROSTER, "part": part, "parts": parts, "players": players}
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (34 + Fortschritt) + Eigenzustand (42) + vier Zähler + Gerätemaske (8); Fahrzeuge und Geräte sind
+	# Kopf (34 + Fortschritt) + Eigenzustand (44) + vier Zähler + Gerätemaske (8); Fahrzeuge und Geräte sind
 	# unvollständig, _complete_snapshot in game.gd ergänzt sie.
-	if _left(b) < 88 + MAX_OBJECTIVES:
+	if _left(b) < 90 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
@@ -425,6 +428,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	me.outside = b.get_u8() / 10.0
 	me.reserve = b.get_u8()  # Ersatzmunition der Waffe in der Hand, 255 = unbegrenzt
 	me.gun = b.get_u8()  # Klasse der Hauptwaffe in der Hand; nach dem Aufheben nicht mehr die eigene
+	me.kit = b.get_u16()  # Anbauteile daran, siehe kit.gd
 	s.me = me
 
 	var entities := {}

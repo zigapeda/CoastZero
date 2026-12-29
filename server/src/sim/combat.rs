@@ -8,6 +8,10 @@ pub const HEAD_FACTOR: f32 = 1.6;
 pub const PRONE_SPREAD: f32 = 0.6;
 /// So weit liegt der Kopf vor der Position.
 const PRONE_HEAD: f32 = 0.33;
+/// Schuss mit Schalldämpfer in `Event::b` von EV_SHOT, neben 1 bis 3 in vehicles.rs.
+pub const SHOT_QUIET: u8 = 4;
+/// So weit daneben vermuten Bots einen Schützen mit Schalldämpfer, je Achse.
+const QUIET_MISS: f32 = 12.0;
 /// Kennzeichen für einen Kopftreffer in `Event::value`; die übrigen Bits sind der Schaden.
 pub const HIT_HEAD: u8 = 0x80;
 
@@ -222,7 +226,7 @@ impl World {
     }
 
     /// Schuss einer Handwaffe: Schaden nach Entfernung, Durchschlag durch bis zu zwei Personen.
-    fn fire_gun(&mut self, shot: Shot, w: &Weapon) {
+    fn fire_gun(&mut self, shot: Shot, w: &Weapon, style: u8) {
         let mut passed = vec![];
         let mut hits = vec![];
         let mut left = 1.0;
@@ -240,7 +244,7 @@ impl World {
             left *= w.through;
         };
         let end = shot.origin.add(shot.dir.scale(dist));
-        self.event(EV_SHOT, shot.shooter, 0, shot.origin, end);
+        self.event(EV_SHOT, shot.shooter, style, shot.origin, end);
         for (i, dmg, at, head) in hits {
             self.hit_soldier(i, dmg, shot.shooter, shot.origin, at, head);
         }
@@ -291,7 +295,10 @@ impl World {
         self.events.back_mut().unwrap().value = dealt;
         // Auch ein tödlicher Treffer alarmiert die Nachbarn.
         if self.soldiers[i].bot.is_some() {
-            self.alert_bot(i, from);
+            // Einen Schützen mit Schalldämpfer vermutet er nur ungefähr.
+            let muffled = self.index_of(attacker).is_some_and(|a| self.soldiers[a].fired_quiet && self.soldiers[a].vehicle.is_none());
+            let guess = if muffled { from.add(v3(self.rng.range(-QUIET_MISS, QUIET_MISS), 0.0, self.rng.range(-QUIET_MISS, QUIET_MISS))) } else { from };
+            self.alert_bot(i, guess);
         }
         if dead {
             self.kill(i, attacker);
@@ -313,8 +320,8 @@ impl World {
         // Wer zu Fuß fällt, lässt seine Hauptwaffe liegen.
         let s = &self.soldiers[i];
         if s.alive && s.vehicle.is_none() && !s.chute {
-            let (class, rounds, pos, id) = (s.primary, s.primary_rounds(), s.pos, s.id);
-            self.drop_weapon(class, rounds, pos, id);
+            let (class, kit, rounds, pos, id) = (s.primary, s.kit, s.primary_rounds(), s.pos, s.id);
+            self.drop_weapon(class, kit, rounds, pos, id);
             self.soldiers[i].dropped = true;
         }
         self.take_out(i);
@@ -426,7 +433,9 @@ impl World {
         }
         let s = &self.soldiers[i];
         let slot = s.slot as usize;
-        let w = gun(s.primary, s.slot);
+        let w = s.weapon_in(s.slot);
+        let bipod = if s.prone && slot == 0 { s.kit.effect(s.primary).prone } else { 1.0 };
+        let style = if s.quiet() { SHOT_QUIET } else { 0 };
         let held = s.buttons & BTN_FIRE != 0;
         if !(s.queued_shot > 0.0 || (w.auto && held)) || s.cooldown > 0.0 || s.reload_t > 0.0 {
             return;
@@ -440,7 +449,7 @@ impl World {
             return;
         }
         let aiming = s.buttons & BTN_UP != 0;
-        let spread = if aiming { w.spread_aim } else { w.spread_hip } * if s.prone { PRONE_SPREAD } else { 1.0 };
+        let spread = if aiming { w.spread_aim } else { w.spread_hip } * if s.prone { PRONE_SPREAD * bipod } else { 1.0 };
         let (yaw, pitch, pos, id, team) = (s.yaw, s.pitch, s.pos, s.id, s.team);
         let origin = pos.add(v3(0.0, EYE - s.stance_drop(), 0.0));
         let yaw = yaw + self.rng.range(-spread, spread);
@@ -450,11 +459,11 @@ impl World {
         s.ammo[slot] -= 1;
         // Restzeit mitführen, damit die Kadenz nicht auf ganze Ticks aufgerundet wird.
         s.cooldown = w.interval + s.cooldown.max(-DT);
-        s.fired_t = 0.0;
+        (s.fired_t, s.fired_quiet) = (0.0, style == SHOT_QUIET);
         s.queued_shot = 0.0;
         if s.ammo[slot] == 0 && s.can_reload() {
             s.reload_t = w.reload;
         }
-        self.fire_gun(Shot { shooter: id, team, origin, dir: dir_from(yaw, pitch), range: w.range, damage: w.damage, rewind, vehicle_damage: w.damage * BULLET_BASE, kind: Damage::Bullet }, &w);
+        self.fire_gun(Shot { shooter: id, team, origin, dir: dir_from(yaw, pitch), range: w.range, damage: w.damage, rewind, vehicle_damage: w.damage * BULLET_BASE, kind: Damage::Bullet }, &w, style);
     }
 }

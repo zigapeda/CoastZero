@@ -6,7 +6,7 @@ use crate::math::V3;
 use crate::sim::Cmd;
 
 pub const MAGIC: u16 = 0x5A43; // "CZ"
-pub const VERSION: u8 = 27;
+pub const VERSION: u8 = 28;
 /// Obergrenze je Datagramm, damit nichts fragmentiert.
 pub const MAX_PACKET: usize = 1400;
 
@@ -73,7 +73,7 @@ pub const ADMIN_DENIED: u8 = 2;
 /// Unbekannter Spieler, ungültiger Wert oder gegen sich selbst gerichtet
 pub const ADMIN_INVALID: u8 = 3;
 
-pub const CMD_BYTES: usize = 30;
+pub const CMD_BYTES: usize = 32;
 pub const MAX_CMDS: usize = 4;
 
 pub struct Writer(pub Vec<u8>);
@@ -225,6 +225,7 @@ pub fn input(session: u32, cmds: &[Cmd]) -> Vec<u8> {
         for v in [c.shot, c.use_, c.ability, c.reload, c.restart, c.class, c.stance, c.slot, c.confirm, c.spawn, c.team, c.lamp, c.flare] {
             w.u8(v);
         }
+        w.u16(c.kit);
     }
     w.0
 }
@@ -249,6 +250,7 @@ pub fn read_cmd(r: &mut Reader) -> Option<Cmd> {
         team: r.u8()?,
         lamp: r.u8()?,
         flare: r.u8()?,
+        kit: r.u16()?,
     })
 }
 

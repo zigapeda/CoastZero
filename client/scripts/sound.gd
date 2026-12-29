@@ -20,6 +20,8 @@ const STEP := 1.65
 const STROKE := 2.4
 const LOOPS := ["weld", "tank", "boat", "heli", "plane"]
 const GUNS := ["rifle", "sniper", "smg", "carbine"]
+## So weit hört man einen Schuss mit Schalldämpfer.
+const QUIET_REACH := 35.0
 ## Je Fahrzeugtyp: Schleife, Tempo für die volle Drehzahl, Tonhöhe im Stand und bei vollem Tempo.
 const ENGINES := [["boat", 9.0, 0.75, 1.1], ["tank", 9.0, 0.7, 1.15], ["heli", 25.0, 0.92, 1.08], ["plane", 50.0, 0.85, 1.1]]
 const VOICES := 32
@@ -217,7 +219,12 @@ func on_event(e: Dictionary, game: Game) -> void:
 			elif shooter.get("slot", 0) == 1:
 				key = "pistol"
 			var pitch := _rng.randf_range(0.96, 1.04)
-			if mine:
+			if e.b == Game.SHOT_QUIET:  # Schalldämpfer: dumpf und nur in der Nähe zu hören
+				if mine:
+					_local(key, -23, pitch * 1.25)
+				elif game.camera.position.distance_to(e.from) < QUIET_REACH:
+					_world(key, e.from, -25.0, pitch * 1.25)
+			elif mine:
 				_local(key, {"cannon": -6, "naval": -4}.get(key, -10), pitch)
 			else:
 				_world(key, e.from, {"cannon": -6.0, "naval": -2.0, "flak": -8.0}.get(key, -11.0), pitch)

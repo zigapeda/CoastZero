@@ -9,7 +9,7 @@ const COLORS := {
 	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
 	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"), "mark": Color("c0261d"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
-	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "pane": Color(0.62, 0.82, 0.88, 0.28), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"),
+	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "pane": Color(0.62, 0.82, 0.88, 0.28), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"), "laser": Color(1.0, 0.12, 0.08, 0.35),
 	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
 	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "olive": Color("6b7257"), "brass": Color("c29a48"), "burlap": Color("b3945f"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "bush": Color("4a8a24"), "bush_dark": Color("336b19"), "bark": Color("6e5238"), "canvas": Color("5b6440"),
 	"palm_leaf": Color("4f8f2c"), "palm_trunk": Color("8a6238"), "fir": Color("24502f"), "fir_light": Color("2f6339"), "snow": Color("c3ccd6"),
@@ -367,8 +367,19 @@ static func gun_position(ads_blend: float, recoil: float) -> Vector3:
 	return (hip.lerp(aimed, ads_blend) + Vector3.BACK * recoil * 0.4) * VIEW_SCALE
 
 
+const Kit := preload("res://scripts/kit.gd")
+## Laufende der Hauptwaffen (Punkt_Muendung im Modell) und Länge der Mündungsteile bis zu ihrer Spitze.
+const BARREL_ENDS := [Vector3(0, -0.024, -0.5), Vector3(0, 0, -0.88), Vector3(0, 0.03, -0.34), Vector3(0, 0.01, -0.455)]
+const MUZZLE_LENGTHS := [0.0, 0.14, 0.24, 0.084, 0.07]
+## Ein Laserstrahl reicht sichtbar so weit.
+const LASER_REACH := 7.0
+
+
 ## Mündung der Waffe in der Hand; Maße wie in tools/make_weapons.py.
-static func muzzle_offset(cls: int, slot := 0) -> Vector3:
+static func muzzle_offset(cls: int, slot := 0, kit := 0) -> Vector3:
+	var end := Kit.number(kit, Kit.MUZZLE)
+	if slot == 0 and end > 0 and end < MUZZLE_LENGTHS.size():
+		return (BARREL_ENDS[cls] + Vector3.FORWARD * MUZZLE_LENGTHS[end]) * VIEW_SCALE
 	if slot == 1:
 		return Vector3(0, 0.07, -0.22) * VIEW_SCALE
 	if slot > 1:
@@ -408,13 +419,13 @@ static func _place(parent: Node3D, scene: PackedScene, at := Vector3.ZERO, size 
 
 
 ## Waffenmodell; Ursprung am Abzug.
-static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false, slot := 0) -> Node3D:
+static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false, slot := 0, kit := 0) -> Node3D:
 	var g := pivot(parent, at, "Weapon")
 	if slot > 0:
 		_held(g, cls, slot, first_person)
 	else:
-		_place(g, GUNS[cls])
-		if first_person and cls == 0:
+		_fit(_place(g, GUNS[cls]), cls, kit)
+		if first_person and cls == 0 and Kit.number(kit, Kit.SIGHT) == 0:
 			# Leuchtkorn zwischen den Backen des Korns.
 			box(g, Vector3(0.004, 0.014, 0.004), Vector3(0, SIGHT_HEIGHT - 0.007, -0.29), "fire", true)
 	if first_person:
@@ -424,6 +435,21 @@ static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false,
 		for part: GeometryInstance3D in g.find_children("*", "GeometryInstance3D", true, false):
 			part.lod_bias = 100.0
 	return g
+
+
+## Tauscht Standardteile gegen Anbauteile, siehe docs/waffen/neu/LIESMICH.md.
+static func _fit(gun: Node3D, cls: int, kit: int) -> void:
+	for place in Kit.PLACES.size():
+		var part := Kit.part(cls, kit, place)
+		if part.is_empty() or part.model.is_empty():
+			continue
+		var plain := gun.find_child(Kit.PLACES[place][5], true, false) if Kit.PLACES[place][5] != "" else null
+		if plain != null:
+			plain.free()
+		var mount := gun.find_child(Kit.PLACES[place][4], true, false) as Node3D
+		_place(mount, load(Kit.MODELS % part.model))
+		if place == Kit.SIDE and part.number == Kit.LASER:
+			box(mount, Vector3(0.004, 0.004, LASER_REACH), Vector3(-0.018, 0, -0.045 - LASER_REACH / 2.0), "laser", true)
 
 
 ## Pistole oder Ausrüstung in der Hand.
@@ -558,13 +584,13 @@ static func grip(cls: int, slot: int) -> Array:
 
 
 ## Waffe oder Ausrüstung in den Händen einer Figur.
-static func hold(parent: Node3D, cls: int, slot: int) -> void:
+static func hold(parent: Node3D, cls: int, slot: int, kit := 0) -> void:
 	var how := grip(cls, slot)
-	weapon(parent, cls, how[1], false, slot).scale = Vector3.ONE * (how[0] as float)
+	weapon(parent, cls, how[1], false, slot, kit).scale = Vector3.ONE * (how[0] as float)
 
 
 ## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten an Kopfbedeckung, Rucksack und Waffe.
-static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true) -> Node3D:
+static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true, kit := 0) -> Node3D:
 	var root := Node3D.new()
 	var body := SoldierRig.new()
 	root.add_child(body)
@@ -574,7 +600,7 @@ static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true)
 		_place(gear, LAUNCHER, Vector3(0.12, 1.25, 0.56), 0.9).rotation = Vector3(PI / 2, 0, 0.5)
 	if armed:
 		body.weapon = pivot(body.upper, Vector3.ZERO, "Weapon")
-		hold(body.weapon, cls, slot)
+		hold(body.weapon, cls, slot, kit)
 		bake(body.weapon)
 	bake(gear)
 	if armed:

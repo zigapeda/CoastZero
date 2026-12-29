@@ -16,7 +16,9 @@ const EYE := 1.6
 const INTERP_TICKS := 3.0
 const CLASS_NAMES := ["Schütze", "Scharfschütze", "Sanitäter", "Mechaniker"]
 ## Entfernung mit vollem Schaden in Metern, wie `sweet` in server/src/sim/mod.rs; zuletzt die Pistole.
-const GUN_SWEET := ["10–55 m", "bis 220 m", "bis 18 m", "35–90 m", "bis 15 m"]
+const GUN_SWEET := [Vector2(10, 55), Vector2(0, 220), Vector2(0, 18), Vector2(35, 90), Vector2(0, 15)]
+## Schuss mit Schalldämpfer (SHOT_QUIET im Server)
+const SHOT_QUIET := 4
 const GUN_NAMES := ["Sturmgewehr", "Scharfschützengewehr", "Maschinenpistole", "Karabiner"]
 ## Ausrüstung je Klasse (Slot 3 und 4) und ihr Vorrat; 0 = unbegrenzt. Gegenstück: server/src/sim/gear.rs
 const GADGET_NAMES := [["Splittergranate", "Munitionskiste"], ["Claymore", "Bewegungssensor"], ["Defibrillator", "Rauchgranate"], ["Schweißgerät", "Panzerfaust"]]
@@ -201,8 +203,12 @@ var render_tick := 0.0
 var yaw := 0.0
 var pitch := 0.0
 var scoped := false
-# Bildwinkel und Mausfaktor im Zielfernrohr je Klasse: Scharfschütze und Mechaniker (Karabiner).
-const SCOPES := {1: [16.0, 0.25], 3: [34.0, 0.5]}
+const Kit := preload("res://scripts/kit.gd")
+const LoadoutMenu := preload("res://scripts/loadout_menu.gd")
+## Anbauteile für Testläufe (--kit), sonst gilt das gewählte Loadout.
+var forced_kit := -1
+## So lange bittet das Spiel um den Wiedereinstieg mit neuem Loadout.
+var _kit_now_until := 0
 ## Gewählter Slot: 0 Hauptwaffe, 1 Pistole, 2 und 3 Ausrüstung.
 var slot := 0
 var _was_alive := false
@@ -1234,7 +1240,7 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var buttons: int = cmd.buttons
 	var aiming := (buttons & LevelData.BTN_UP) != 0
 	var swims := level.swims(pos.x, pos.y, _feet)
-	var locked: bool = aiming and me.gun == 1 and cmd.slot == 0 and not swims
+	var locked: bool = aiming and cmd.slot == 0 and not swims and gun_effect().heavy
 	var prone: bool = (cmd.stance & PRONE) != 0 and (cmd.stance & JUMP) == 0 and not _chute and _vy == 0.0 and _feet > level.water(pos.x, pos.y) + PRONE_MIN
 	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims and not _chute and not prone
 	if _chute:
@@ -1270,8 +1276,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		var click := event as InputEventMouseButton
 		if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and not hud.menu_open:
 			var card := hud.class_at(click.position)
+			hud.pick_loadout(click.position)
 			if card >= 0:
 				picked_class = card
+			elif hud.loadout_button(hud._canvas.size).has_point(click.position):
+				hud.open_loadouts(picked_class)
 			elif hud.team_button(hud._canvas.size).has_point(click.position):
 				open_teams()
 			elif hud.redeploy_rect(hud._canvas.size).has_point(click.position):
@@ -1279,7 +1288,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and captured:
 		var motion := event as InputEventMouseMotion
-		var factor: float = Settings.sensitivity * (SCOPES[me.gun][1] if scoped and SCOPES.has(me.gun) else (PLANE_MOUSE if flying() else 1.0 / _magnified if tank_optic() else 1.0))
+		var factor: float = Settings.sensitivity * (0.028 + 0.0139 * gun_effect().fov if scoped else (PLANE_MOUSE if flying() else 1.0 / _magnified if tank_optic() else 1.0))
 		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
 		# Im Flugzeug wie ein Steuerknüppel: Maus zurückziehen hebt die Nase.
 		var stick := -1.0 if flying() or Settings.invert else 1.0
@@ -1296,6 +1305,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not captured:
 			if button.pressed and button.button_index == MOUSE_BUTTON_LEFT and not hud.menu_open:
 				var card := hud.class_at(button.position)
+				hud.pick_loadout(button.position)
+				if hud.loadout_button(hud._canvas.size).has_point(button.position) and _map_open:
+					hud.open_loadouts(wanted_class)
+					return
 				if card >= 0:
 					wanted_class = card
 				elif _map_open and hud.team_button(hud._canvas.size).has_point(button.position):
@@ -1464,13 +1477,37 @@ func pilotless() -> bool:
 	return not v.is_empty() and v.type == 2 and seat_owner(0) == 0 and _aloft(v)
 
 
+## Wirkung der Teile an der Hauptwaffe in der Hand.
+func gun_effect() -> Dictionary:
+	return Kit.effect(me.gun, me.kit)
+
+
+## Anbauteile für den nächsten Einstieg.
+func wanted_kit() -> int:
+	var kit: int = Kit.fitting(wanted_class, forced_kit) if forced_kit >= 0 else Kit.chosen(wanted_class)
+	return kit | Kit.NOW if Time.get_ticks_msec() < _kit_now_until else kit
+
+
+## Entfernung mit vollem Schaden als Text, `reach` vom Schalldämpfer.
+static func sweet_text(gun_: int, reach := 1.0) -> String:
+	var far := roundi(GUN_SWEET[gun_].y * reach)
+	return "bis %d m" % far if GUN_SWEET[gun_].x == 0.0 else "%d–%d m" % [GUN_SWEET[gun_].x, far]
+
+
 func can_redeploy() -> bool:
-	return overview and picked_class != me.cls and latest.tickets > 0
+	return overview and (picked_class != me.cls or other_loadout()) and latest.tickets > 0
+
+
+## Ist für die eigene Klasse ein anderes Loadout gewählt, als man gerade trägt?
+func other_loadout() -> bool:
+	return me.gun != me.cls or Kit.fitting(me.cls, Kit.chosen(me.cls) if forced_kit < 0 else forced_kit) != me.kit
 
 
 ## Mit der angeklickten Klasse neu einsteigen: Der Server nimmt den Spieler heraus, die Karte bleibt offen.
 func redeploy() -> void:
 	if can_redeploy():
+		if picked_class == me.cls:
+			_kit_now_until = Time.get_ticks_msec() + 1000
 		wanted_class = picked_class
 
 
@@ -1544,7 +1581,7 @@ func _physics_process(_delta: float) -> void:
 		buttons = _keys()
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
 	_aiming = (on_foot and not swimming() or rides_ego()) and (buttons & LevelData.BTN_UP) != 0
-	scoped = _aiming and SCOPES.has(me.gun) and slot == 0
+	scoped = _aiming and slot == 0 and gun_effect().fov > 0.0
 	_switch_lob((buttons & LevelData.BTN_UP) != 0)
 	var stance := 0
 	if on_foot:
@@ -1566,7 +1603,7 @@ func _physics_process(_delta: float) -> void:
 	_jump_requested = false
 	_seq += 1
 	var f32 := PackedFloat32Array([yaw + sway.x + kick.x, clampf(pitch + sway.y + kick.y, -1.5, 1.5)])
-	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot, "spawn": _wanted_spawn(), "team": wanted_team, "lamp": int(lamp and level.night)}
+	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot, "spawn": _wanted_spawn(), "team": wanted_team, "kit": wanted_kit(), "lamp": int(lamp and level.night)}
 	cmd.merge(_counters)
 	_history.append(cmd)
 	while _history.size() > 4:
@@ -1579,7 +1616,7 @@ func _physics_process(_delta: float) -> void:
 ## Vor dem ersten Snapshot: hält die Verbindung wach und überbringt die Teamwahl.
 func _send_choice() -> void:
 	_seq += 1
-	var cmd := {"seq": _seq, "stance": 0, "buttons": 0, "yaw": 0.0, "pitch": 0.0, "view_tick": 0.0, "cls": wanted_class, "slot": 0, "spawn": _wanted_spawn(), "team": wanted_team, "lamp": 0}
+	var cmd := {"seq": _seq, "stance": 0, "buttons": 0, "yaw": 0.0, "pitch": 0.0, "view_tick": 0.0, "cls": wanted_class, "slot": 0, "spawn": _wanted_spawn(), "team": wanted_team, "kit": wanted_kit(), "lamp": 0}
 	cmd.merge(_counters)
 	_history.append(cmd)
 	while _history.size() > 4:
@@ -1628,7 +1665,7 @@ func _repeat_step(step: Dictionary) -> void:
 	inside = step.inside
 	overview = step.overview
 	_aiming = alive() and (not me.in_vehicle and not swimming() or rides_ego()) and (int(cmd.buttons) & LevelData.BTN_UP) != 0
-	scoped = _aiming and SCOPES.has(me.gun) and slot == 0
+	scoped = _aiming and slot == 0 and gun_effect().fov > 0.0
 	_run_command(cmd)
 
 
@@ -1730,11 +1767,12 @@ func _update_soldiers(delta: float) -> void:
 		var ride := _open_ride(newer, b)
 		var kind: int = newer.vehicles[b.vehicle].type if ride != null else -1
 		var armed: bool = not gunner and not swims and not (ride != null and (b.seat in [0, gunner_seat(kind)] or deck_flak(kind, b.seat)))
+		var kit: int = roster.get(id, {}).get("kit", 0)
 		var rec: Dictionary = _soldiers.get(id, {})
-		if rec.is_empty() or rec.cls != b.cls or rec.foe != b.foe or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed:
+		if rec.is_empty() or rec.cls != b.cls or rec.foe != b.foe or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed or rec.kit != kit:
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.soldier(b.foe, b.cls, b.rocket, b.slot, armed)
+			var node := Models.soldier(b.foe, b.cls, b.rocket, b.slot, armed, kit)
 			add_child(node)
 			var mark := Label3D.new()
 			mark.text = "!"
@@ -1755,7 +1793,7 @@ func _update_soldiers(delta: float) -> void:
 			spot.modulate = Color(1.0, 0.3, 0.2)
 			spot.position = Vector3(0, 1.2, 0)
 			node.add_child(spot)
-			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "foe": b.foe, "rocket": b.rocket, "armed": armed, "last": b.pos}
+			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "foe": b.foe, "rocket": b.rocket, "armed": armed, "kit": kit, "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
@@ -2185,6 +2223,7 @@ func _update_lights() -> void:
 	for rec: Dictionary in _devices.values():
 		if rec.type == DEV_FLARE:
 			flares.append([rec.node.position, rec.age])
+	_lights.mounted(not me.in_vehicle and slot == 0 and Kit.number(me.kit, Kit.SIDE) == Kit.TORCH)
 	_lights.show_lights(camera.position, own, others, flares)
 
 
@@ -2374,10 +2413,10 @@ func _update_camera(delta: float) -> void:
 	var mine: Dictionary = latest.entities.get(my_id, {})
 	var v := my_vehicle()
 	var fov := Settings.fov
-	if (me.in_vehicle and not rides_ego()) or not me.alive or slot > 1 or (SCOPES.has(me.gun) and slot == 0):
+	if (me.in_vehicle and not rides_ego()) or not me.alive or slot > 1 or (slot == 0 and gun_effect().fov > 0.0):
 		ads_blend = 0.0
 	else:
-		ads_blend = move_toward(ads_blend, 1.0 if _aiming else 0.0, delta * 6.0)
+		ads_blend = move_toward(ads_blend, 1.0 if _aiming else 0.0, delta * 6.0 / (gun_effect().ads if slot == 0 else 1.0))
 	gun.visible = false
 	_update_swim_arms(delta)
 	if _map_open:
@@ -2455,11 +2494,11 @@ func _update_camera(delta: float) -> void:
 
 ## Zeigt die Waffe aus der eigenen Sicht und liefert den Bildwinkel.
 func _hold_gun() -> float:
-	_show_gun(me.gun if slot == 0 else me.cls, slot)  # Ausrüstung bleibt die der Klasse
+	_show_gun(me.gun if slot == 0 else me.cls, slot, me.kit if slot == 0 else 0)  # Ausrüstung bleibt die der Klasse
 	var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0
 	gun.visible = not scoped and not empty and not swimming()
 	gun.position = Models.gun_position(ads_blend, _recoil)
-	return SCOPES[me.gun][0] if scoped and SCOPES.has(me.gun) else lerpf(Settings.fov, Settings.aimed_fov(), ads_blend)
+	return gun_effect().fov if scoped else lerpf(Settings.fov, Settings.aimed_fov(), ads_blend)
 
 
 ## Im Fenster oder im Sprung kurz davor: Kopf rechtzeitig einziehen.
@@ -2474,20 +2513,20 @@ func _ducks_through(at: Vector2, feet: float) -> bool:
 
 ## Wer im Scharfschützen-Zoom läuft, zielt unruhig; im Stehen beruhigt es sich wieder.
 func _update_sway(delta: float) -> void:
-	var speed := (_pred - _prev_pred).length() / DT if scoped and me.gun == 1 else 0.0
+	var speed := (_pred - _prev_pred).length() / DT if scoped and gun_effect().heavy else 0.0
 	_sway_blend = move_toward(_sway_blend, clampf(speed / 1.2, 0.0, 1.0), delta * 3.0)
 	_sway_t = fmod(_sway_t + delta * 5.5, TAU)
 	sway = Vector2(sin(_sway_t), sin(_sway_t * 2.0 + 0.6)) * SWAY * _sway_blend
 
 
-func _show_gun(cls: int, at_slot: int) -> void:
-	var key := cls * 4 + at_slot
+func _show_gun(cls: int, at_slot: int, kit: int) -> void:
+	var key := (cls * 4 + at_slot) << 16 | kit
 	if gun.get_child_count() > 0 and gun.get_meta("key", -1) == key:
 		return
 	for c in gun.get_children():
 		gun.remove_child(c)
 		c.queue_free()
-	Models.weapon(gun, cls, Vector3.ZERO, true, at_slot)
+	Models.weapon(gun, cls, Vector3.ZERO, true, at_slot, kit)
 	gun.set_meta("key", key)
 
 
@@ -2505,7 +2544,7 @@ func _on_event(e: Dictionary) -> void:
 				_recoil = 0.12 if me.gun == 1 and slot == 0 else 0.035
 				if autopilot == null:
 					var push: Vector2 = KICK[me.gun if slot == 0 else 4]
-					kick += Vector2(randf_range(-push.x, push.x), push.y) * (0.5 if me.prone else 0.75 if me.crouching else 1.0)
+					kick += Vector2(randf_range(-push.x, push.x), push.y) * (0.5 if me.prone else 0.75 if me.crouching else 1.0) * (gun_effect().kick if slot == 0 else 1.0)
 			var barrel: Array = [] if own else _barrel_of(e.a, heavy, from)
 			if not barrel.is_empty():
 				from = _tip(barrel)
@@ -2521,7 +2560,8 @@ func _on_event(e: Dictionary) -> void:
 				_burst(from, 2.4, "fire", 0.16)
 				_burst(from + out * 2.0, 3.0, "haze", 1.1, 0.5)
 				return
-			_tracer(from, e.to, heavy, own, barrel)
+			if e.b != SHOT_QUIET or own:  # Mit Schalldämpfer sehen andere keine Leuchtspur.
+				_tracer(from, e.to, heavy, own, barrel)
 			if e.b == 2:  # Sprengwolke der Flak
 				_burst(e.to, 1.1, "soot", 0.9, 0.4)
 		EV_HIT:
@@ -2635,7 +2675,7 @@ func _driven_by(id: int, kind: int) -> Node3D:
 
 ## Mündung der eigenen Waffe in der Welt.
 func muzzle() -> Vector3:
-	return camera.global_transform * (gun.position + Models.muzzle_offset(me.gun if slot == 0 else me.cls, slot))
+	return camera.global_transform * (gun.position + Models.muzzle_offset(me.gun if slot == 0 else me.cls, slot, me.kit))
 
 
 ## Rohr, aus dem `id` gerade schießt, als [Knoten, Mündung darin]; leer, wenn es nicht zu sehen ist.
@@ -2651,7 +2691,7 @@ func _barrel_of(id: int, heavy: bool, from: Vector3) -> Array:
 	if rec.is_empty() or not rec.node.visible:
 		return []
 	var held: Node3D = (rec.node.get_node("Body") as Models.SoldierRig).weapon
-	return [] if held == null else Barrels.of_soldier(held, rec.cls, rec.slot, heavy)
+	return [] if held == null else Barrels.of_soldier(held, rec.cls, rec.slot, heavy, rec.kit)
 
 
 static func _tip(barrel: Array) -> Vector3:
