@@ -134,7 +134,7 @@ impl World {
         }
         let plan = match mode {
             Mode::Combat => self.plan_combat(i),
-            Mode::Guard => self.plan_guard(i),
+            Mode::Guard if !self.at_sea(i) => self.plan_guard(i),
             _ => None,
         };
         if plan.is_some() {
