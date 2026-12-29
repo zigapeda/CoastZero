@@ -383,6 +383,8 @@ func _blocks(scenery: Node3D) -> void:
 		var mat: int = b.material
 		if mat in LevelData.TREES and not b.overhead:
 			continue  # _plant_trees
+		if not _on_carrier(b).is_empty():
+			continue  # _carrier
 		if b.has("wall"):
 			if not fields.has(i) and not b.has("hollow"):  # Die herausreißbaren Felder zeichnet _bake_bay.
 				Models.box(scenery, size, center, BOX_COLORS[mat])
@@ -1388,7 +1390,10 @@ func _decks(scenery: Node3D) -> void:
 		var root := Models.pivot(scenery, Vector3(d.x, d.y, d.z))
 		root.rotation.y = -d.angle
 		if d.hull:
-			_ship(root, length, width, d.style == "carrier", d.bow)
+			if d.style == "carrier":
+				_carrier(d)
+			else:
+				_ship(root, length, width, d.bow)
 			continue
 		if d.style == "hidden":  # gezeichnet wird das Bauteil (`solid`) darunter
 			continue
@@ -1434,9 +1439,41 @@ func _hull_layer(root: Node3D, length: float, width: float, y: float, h: float, 
 		Models.box(root, Vector3(b - a, h, maxf(w, 0.2)), Vector3((a + b) / 2.0, y, 0), color)
 
 
-func _ship(root: Node3D, length: float, width: float, carrier: bool, bow: float) -> void:
+## Träger (carrier.gd): Turm, Geschütze und Hubschrauber stehen, wo die Karte sie hat.
+func _carrier(d: Dictionary) -> void:
+	var spot := func(x: float, z: float) -> Vector2:
+		var at: Vector2 = level._in_ship(d, Vector2(x, z))
+		return Vector2(-at.y, at.x)
+	var tower := Vector2(10, 0)
+	for b in level.blocks:
+		if _on_carrier(b) == d and b.max.x - b.min.x + b.max.z - b.min.z > 10.0:
+			tower = spot.call((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0)
+	var guns := []
+	var pads := []
+	for v in level.vehicle_homes:
+		if level._on_deck(d, v.x, v.z):
+			if v.type in [5, 6]:
+				guns.append(spot.call(v.x, v.z))
+			elif v.type == 2:
+				pads.append(spot.call(v.x, v.z))
+	var ship: Node3D = preload("res://scripts/carrier.gd").build(d.half_len, d.half_width, tower, guns, pads, "flag_theirs" if level.from_back else "flag_ours")
+	ship.position = Vector3(d.x, d.y, d.z)
+	ship.rotation.y = PI / 2.0 - d.angle  # Bug am Ende -x, dorthin starten die Jäger
+	add_child(ship)
+
+
+## Träger, zu dessen Turm dieser Quader gehört, sonst leer. Gezeichnet wird er mit dem Schiff.
+func _on_carrier(b: Dictionary) -> Dictionary:
+	if b.material in [7, 8] and not b.overhead:
+		for d in level.decks:
+			if d.style == "carrier" and level._on_deck(d, (b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0):
+				return d
+	return {}
+
+
+func _ship(root: Node3D, length: float, width: float, bow: float) -> void:
 	# Bei spitzem Bug kürzen die inneren Lagen vorn mit, damit sie nicht aus der schrägen Bordwand ragen.
-	_hull_layer(root, length, width, -0.25, 0.5, "asphalt" if carrier else "steel", bow)
+	_hull_layer(root, length, width, -0.25, 0.5, "steel", bow)
 	# Die Bordwand steht fast senkrecht unter der Deckkante, genau dort hält der Rumpf Schwimmer auf.
 	_hull_layer(root, length - 0.4, width - 0.4, -1.45, 2.0, "steel", bow)
 	_hull_layer(root, length - 0.6, width - 0.6, -2.72, 1.0, "enemy_dark", bow)
@@ -1448,20 +1485,8 @@ func _ship(root: Node3D, length: float, width: float, carrier: bool, bow: float)
 			Models.box(root, Vector3(0.36, 0.38, 0.42), Vector3(-length / 2 + 3 + i * 6, 0.19, side * (width / 2 - 0.37)), "dark")
 		for ladder in LevelData.ship_ladders(length / 2.0, bow):
 			Models.ship_ladder(root, Vector3(ladder, 0, side * width / 2.0), 0.0 if side > 0.0 else PI)
-	if carrier:
-		for i in 12:
-			Models.box(root, Vector3(4.0, 0.035, 0.25), Vector3(-42 + i * 7.5, 0.02, 2), "white")
-		for x: float in [-42.0, 40.0]:
-			for i in 8:
-				Models.box(root, Vector3(1.6, 0.035, 0.26), Vector3(x, 0.02, -7.0 + i * 1.4), "white")
-		for side: float in [-1.0, 1.0]:
-			Models.box(root, Vector3(9.0, 0.04, 0.16), Vector3(27, 0.02, -8 + side * 4), "white")
-			Models.box(root, Vector3(0.16, 0.04, 8.0), Vector3(27 + side * 4.5, 0.02, -8), "white")
-			Models.box(root, Vector3(4.0, 0.04, 0.22), Vector3(27, 0.02, -8 + side * 1.8), "white")
-		Models.box(root, Vector3(0.22, 0.04, 3.6), Vector3(27, 0.02, -8), "white")
-	else:
-		for side: float in [-1.0, 1.0]:
-			Models.box(root, Vector3(17, 0.75, 0.17), Vector3(0, 0.37, side * (width / 2 - 0.3)), "steel")
+	for side: float in [-1.0, 1.0]:
+		Models.box(root, Vector3(17, 0.75, 0.17), Vector3(0, 0.37, side * (width / 2 - 0.3)), "steel")
 
 
 func _props(scenery: Node3D) -> void:

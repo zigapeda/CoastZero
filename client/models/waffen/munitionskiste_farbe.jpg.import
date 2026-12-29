@@ -2,13 +2,13 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://civpna13oo02w"
+uid="uid://oq7rxy0qqvp4"
 path="res://.godot/imported/munitionskiste_farbe.jpg-b8cb49640258d491bf6057dfe22f2161.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "c350eeab6e31c966bd2ac769f3bca276"
+"md5": "ec0f1715a828d436236526528cebe959"
 }
 
 [deps]
@@ -18,10 +18,10 @@ dest_files=["res://.godot/imported/munitionskiste_farbe.jpg-b8cb49640258d491bf60
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.95
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

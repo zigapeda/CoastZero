@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bapuxwwd6di6f"
-path="res://.godot/imported/soldat.glb-d27eb6555b75dfa4e28e16a8ad1ac7b8.scn"
+uid="uid://1cr1ynnnrkc4"
+path="res://.godot/imported/sanitaeter.glb-0ae6593a0f7eac6192aac29ddfaf755f.scn"
 
 [deps]
 
-source_file="res://models/soldat.glb"
-dest_files=["res://.godot/imported/soldat.glb-d27eb6555b75dfa4e28e16a8ad1ac7b8.scn"]
+source_file="res://models/figuren/sanitaeter.glb"
+dest_files=["res://.godot/imported/sanitaeter.glb-0ae6593a0f7eac6192aac29ddfaf755f.scn"]
 
 [params]
 

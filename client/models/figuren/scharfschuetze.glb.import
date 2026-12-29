@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cgsqib82e8j28"
-path="res://.godot/imported/rucksack_medic.glb-adf3ddaa1ce85392aceedf759b90c7cc.scn"
+uid="uid://dt2bngqbhcmln"
+path="res://.godot/imported/scharfschuetze.glb-d2ecc7fce8b58120012f4b749128685b.scn"
 
 [deps]
 
-source_file="res://models/rucksack_medic.glb"
-dest_files=["res://.godot/imported/rucksack_medic.glb-adf3ddaa1ce85392aceedf759b90c7cc.scn"]
+source_file="res://models/figuren/scharfschuetze.glb"
+dest_files=["res://.godot/imported/scharfschuetze.glb-d2ecc7fce8b58120012f4b749128685b.scn"]
 
 [params]
 

@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cr6ww5miyrgxa"
-path="res://.godot/imported/rucksack_mechaniker_basecolor.jpg-7e71e9e85c7a4cde6b4914a8a7e129b6.ctex"
+uid="uid://dejpdn6nhi77v"
+path="res://.godot/imported/sanitaeter_farbe.png-6622c6b61b2f410d6f8eca70de2944a5.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "736d2a5472b736ef9e25819f107115f0"
+"md5": "faf0275334e8608557d590208c7a7761"
 }
 
 [deps]
 
-source_file="res://models/rucksack_mechaniker_basecolor.jpg"
-dest_files=["res://.godot/imported/rucksack_mechaniker_basecolor.jpg-7e71e9e85c7a4cde6b4914a8a7e129b6.ctex"]
+source_file="res://models/figuren/sanitaeter_farbe.png"
+dest_files=["res://.godot/imported/sanitaeter_farbe.png-6622c6b61b2f410d6f8eca70de2944a5.ctex"]
 
 [params]
 

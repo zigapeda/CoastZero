@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bauag17t86k2f"
-path="res://.godot/imported/rucksack_mechaniker.glb-a93fc8d8a20c35e6830472a21b63acdd.scn"
+uid="uid://bbu0l4h27sqs5"
+path="res://.godot/imported/schuetze.glb-07c2859621f924179bc0a313b2b9a494.scn"
 
 [deps]
 
-source_file="res://models/rucksack_mechaniker.glb"
-dest_files=["res://.godot/imported/rucksack_mechaniker.glb-a93fc8d8a20c35e6830472a21b63acdd.scn"]
+source_file="res://models/figuren/schuetze.glb"
+dest_files=["res://.godot/imported/schuetze.glb-07c2859621f924179bc0a313b2b9a494.scn"]
 
 [params]
 

@@ -118,7 +118,7 @@ impl World {
         let mut best = self.level.raycast(shot.origin, shot.dir, shot.range);
         let mut target = Target::None;
         // Fahrzeuge, an deren Wand die Kugel vorbei einen Insassen trifft.
-        let mut open = 0u32;
+        let mut open = 0u64;
         for (i, s) in self.soldiers.iter().enumerate() {
             if !s.alive || s.team == shot.team || self.protected_occupant(s) || passed.contains(&i) {
                 continue;
@@ -202,7 +202,12 @@ impl World {
 
     /// `style` sagt dem Client, wie der Schuss aussieht (0 Kugel, 2 Flak).
     pub fn fire_as(&mut self, shot: Shot, style: u8) {
-        let (target, dist) = self.trace(&shot);
+        self.fire_past(shot, style, None);
+    }
+
+    /// Wie `fire_as`, aber am eigenen Fahrzeug `own` vorbei.
+    pub fn fire_past(&mut self, shot: Shot, style: u8, own: Option<usize>) {
+        let (target, dist) = self.trace_full(&shot, &[], own);
         let end = shot.origin.add(shot.dir.scale(dist));
         self.event(EV_SHOT, shot.shooter, style, shot.origin, end);
         match target {

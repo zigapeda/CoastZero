@@ -200,6 +200,7 @@ impl World {
         // Restzeit bis zum nächsten Schuss, für die Anzeige.
         let wait = match me.vehicle {
             Some((v, seat)) if seat == vehicles::gunner_seat(self.vehicles[v].kind) => self.vehicles[v].cooldown,
+            Some((v, seat)) if vehicles::deck_flak(self.vehicles[v].kind, seat).is_some() => self.vehicles[v].flak[seat - 1].cooldown,
             _ => me.cooldown,
         };
         w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
@@ -234,9 +235,12 @@ impl World {
                 | (s.vehicle.is_some() as u8) << 6
                 | (rocket as u8) << 7);
             w.u8(s.hp.ceil().clamp(0.0, 255.0) as u8);
-            // Insassen: statt der Position nur Fahrzeug (Bit 3..7) und Sitz (Bit 0..2).
+            // Insassen: statt der Position nur Fahrzeug und Sitz, je ein Byte.
             match s.vehicle {
-                Some((v, seat)) => w.u8((v as u8) << 3 | seat as u8),
+                Some((v, seat)) => {
+                    w.u8(v as u8);
+                    w.u8(seat as u8);
+                }
                 None => w.pos(s.pos),
             }
             w.angle(s.yaw);

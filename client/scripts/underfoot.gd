@@ -37,7 +37,7 @@ static func _wading(level: LevelData, pos: Vector3) -> bool:
 
 static func _dry(level: LevelData, pos: Vector3) -> String:
 	if not level.deck_under(Vector2(pos.x, pos.z), pos.y).is_empty():
-		return "metal"
+		return "wood"  # Kreuzer; der Träger ist weiter unten Metall
 	for t in level.lookouts:
 		if absf(pos.x - t.x) < 2.3 and absf(pos.z - t.z) < 2.3 and pos.y > t.deck - 0.3:
 			return "wood"

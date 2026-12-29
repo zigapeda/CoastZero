@@ -5,7 +5,7 @@ extends RefCounted
 const Surfaces = preload("res://scripts/surfaces.gd")
 const COLORS := {
 	"sand": Color("b59c66"), "grass": Color("5f7040"), "turf": Color("437829"), "rock": Color("77736b"), "water": Color(0.16, 0.36, 0.48, 0.82),
-	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "plaster": Color("cfc3a8"), "sandbag": Color("927d57"), "linen": Color("a89263"),
+	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "deck_wood": Color("6a6156"), "flight_deck": Color("4c5054"), "plaster": Color("cfc3a8"), "sandbag": Color("927d57"), "linen": Color("a89263"),
 	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
 	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"), "mark": Color("c0261d"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
@@ -446,7 +446,7 @@ static func _held(g: Node3D, cls: int, slot: int, first_person: bool) -> void:
 			# Vor dem Auge mittig statt an der rechten Hüfte wie die Gewehre.
 			var middle := -gun_position(0.0, 0.0).x / VIEW_SCALE if first_person else 0.0
 			for side: float in [-1.0, 1.0]:
-				_place(g, PADDLE, Vector3(middle + side * PADDLE_GAP, 0, -0.2)).basis = Basis(Vector3.BACK, -PI / 2) * Basis(Vector3.RIGHT, PI / 2)
+				_place(g, PADDLE, Vector3(middle + side * PADDLE_GAP, 0, -0.2)).basis = Basis(Vector3.BACK, PI / 2) * Basis(Vector3.RIGHT, PI / 2)
 		5:
 			_place(g, SMOKE, at, 0.7)
 		6:
@@ -456,7 +456,7 @@ static func _held(g: Node3D, cls: int, slot: int, first_person: bool) -> void:
 				torch.rotation.y = 0.45
 		7:
 			# Auf der rechten Schulter: vor dem Auge läuft das Rohr seitlich am Kopf vorbei.
-			_place(g, LAUNCHER, LAUNCHER_VIEW if first_person else LAUNCHER_AT - WEAPON_AT, 1.0 if first_person else 0.9)
+			_place(g, LAUNCHER, LAUNCHER_VIEW if first_person else Vector3.ZERO)
 
 
 ## Was in der Welt liegt oder fliegt; Typen wie in server/src/sim/gear.rs.
@@ -520,50 +520,66 @@ static func device(kind: int, enemy := false) -> Node3D:
 
 
 const SoldierRig := preload("res://scripts/soldier_rig.gd")
-const MEDIC_PACK := preload("res://models/rucksack_medic.glb")
-const ENGINEER_PACK := preload("res://models/rucksack_mechaniker.glb")
-const WEAPON_AT := Vector3(0.12, 1.2, -0.4)
+## Figur je Klasse, Rucksack und Ausrüstung gehören zum Modell.
+const FIGURES := [
+	preload("res://models/figuren/schuetze.glb"),
+	preload("res://models/figuren/scharfschuetze.glb"),
+	preload("res://models/figuren/sanitaeter.glb"),
+	preload("res://models/figuren/mechaniker.glb"),
+]
+const WEAPON_AT := Vector3(0.07, 1.17, -0.42)
 const PADDLE_GAP := 0.17
 ## Werfer vor dem Auge, an der Figur und seine Mündung (im Modell).
 const LAUNCHER_VIEW := Vector3(0.16, 0.0, -0.08)
-const LAUNCHER_AT := Vector3(0.36, 1.45, -0.2)
+const LAUNCHER_AT := Vector3(0.42, 1.36, -0.36)
+const LAUNCHER_SIZE := 1.35
 const LAUNCHER_TIP := Vector3(0, 0.07, -0.6)
 
 
-## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten am Rucksack (Sanitäter, Mechaniker) und an der Waffe.
+## Wie eine Figur hält, was sie trägt: [Größe, Ort, rechte Hand, linke Hand].
+## Größer als vor dem Auge, sonst wirkt es in den Blockhänden wie Spielzeug.
+static func grip(cls: int, slot: int) -> Array:
+	var size := 1.5 if slot == 0 and cls == 1 else 1.6
+	var right := WEAPON_AT + Vector3(0, -0.05, 0.04) * size
+	match [cls, slot]:
+		[_, 0]:
+			return [size, WEAPON_AT, right, WEAPON_AT + Vector3(-0.04, -0.06, -0.14) * size]
+		[0, 2], [2, 3]:  # Granaten in der rechten Hand
+			return [1.8, Vector3(0.146, 1.38, -0.42), Vector3(0.2, 1.12, -0.42), Vector3(-0.2, 1.05, -0.36)]
+		[0, 3]:  # Munitionskiste zwischen beiden Händen
+			return [2.4, Vector3(-0.072, 1.3, -0.42), Vector3(0.27, 1.1, -0.42), Vector3(-0.27, 1.1, -0.42)]
+		[1, 2], [1, 3]:  # Claymore, Bewegungsmelder
+			return [2.4, Vector3(-0.072, 1.26, -0.42), Vector3(0.18, 1.1, -0.42), Vector3(-0.18, 1.1, -0.42)]
+		[2, 2]:  # Defibrillator
+			return [1.5, Vector3(0, 1.17, -0.25), Vector3(PADDLE_GAP * 1.5, 1.17, -0.5), Vector3(-PADDLE_GAP * 1.5, 1.17, -0.5)]
+		[3, 3]:
+			return [LAUNCHER_SIZE, LAUNCHER_AT, LAUNCHER_AT + Vector3(0, -0.11, 0.02) * LAUNCHER_SIZE, LAUNCHER_AT + Vector3(0, -0.11, -0.22) * LAUNCHER_SIZE]
+	return [size, WEAPON_AT, right, right + Vector3(-0.08, -0.03, 0)]
+
+
+## Waffe oder Ausrüstung in den Händen einer Figur.
+static func hold(parent: Node3D, cls: int, slot: int) -> void:
+	var how := grip(cls, slot)
+	weapon(parent, cls, how[1], false, slot).scale = Vector3.ONE * (how[0] as float)
+
+
+## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten an Kopfbedeckung, Rucksack und Waffe.
 static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true) -> Node3D:
 	var root := Node3D.new()
 	var body := SoldierRig.new()
 	root.add_child(body)
-	body.build(COLORS["enemy"] if bot else null)
+	body.build(FIGURES[cls], COLORS["enemy"] if bot else null)
 	var gear := pivot(body.upper, Vector3.ZERO, "Gear")
 	if rocket and slot != 3:
-		_place(gear, LAUNCHER, Vector3(0.12, 1.25, 0.66), 0.9).rotation = Vector3(PI / 2, 0, 0.5)
-	match cls:
-		2, 3:
-			var pack: Node3D = (MEDIC_PACK if cls == 2 else ENGINEER_PACK).instantiate()
-			pack.scale = Vector3.ONE * 0.72
-			pack.position = Vector3(0, 0.76, 0.38)
-			body.upper.add_child(pack)
+		_place(gear, LAUNCHER, Vector3(0.12, 1.25, 0.56), 0.9).rotation = Vector3(PI / 2, 0, 0.5)
 	if armed:
 		body.weapon = pivot(body.upper, Vector3.ZERO, "Weapon")
-		weapon(body.weapon, cls, WEAPON_AT, false, slot)
+		hold(body.weapon, cls, slot)
 		bake(body.weapon)
 	bake(gear)
-	var grip := WEAPON_AT + Vector3(0, -0.05, 0.04)
-	var front := Vector3(-0.02, -0.02, -0.26)
-	if slot == 1:
-		front = Vector3(-0.05, -0.05, 0.0)
-	elif cls == 2 and slot == 2:
-		grip += Vector3(PADDLE_GAP, 0.05, -0.12)
-		front = Vector3(-PADDLE_GAP, 0.0, -0.12)
-	elif cls == 3 and slot == 3:
-		grip = LAUNCHER_AT + Vector3(0, -0.11, 0.05)
-		front = LAUNCHER_AT + Vector3(0, -0.11, -0.13) - WEAPON_AT
-	elif slot > 1:
-		front = Vector3(-0.1, -0.06, -0.06)
 	if armed:
-		body.hold(grip, WEAPON_AT + front)
+		var how := grip(cls, slot)
+		body.hold(how[2], how[3])
 	else:
 		body.hold(Vector3(0.22, 1.1, -0.42), Vector3(-0.22, 1.1, -0.42))
 	return root
@@ -606,54 +622,6 @@ static func ship_ladder(parent: Node3D, at: Vector3, turn: float) -> void:
 		box(ladder, Vector3(0.66, 0.06, 0.07), Vector3(0, -0.15 - i * 0.3, 0.1), "yellow")
 
 
-## Eine Lage des Kreuzerrumpfs, vorn (-z) in Stufen spitz wie das Deck (LevelData.half_width_at).
-static func _cruiser_layer(body: Node3D, length: float, width: float, y: float, h: float, color: String, bow: float) -> void:
-	var straight := length - bow
-	box(body, Vector3(width, h, straight), Vector3(0, y, bow / 2.0), color)
-	var steps := int(ceil(bow / 1.2))
-	for i in steps:
-		var a := length / 2.0 - straight - bow * i / steps
-		var b := length / 2.0 - straight - bow * (i + 1) / steps
-		var w := width * (1.0 - (i + 0.5) / steps)
-		box(body, Vector3(maxf(w, 0.2), h, a - b), Vector3(0, y, (a + b) / 2.0), color)
-
-
-## Kreuzer, 58 × 16 m, Mitte auf Deckhöhe, Bug nach -z. Aufbauten wie footprint_parts(8) im Server.
-static func _cruiser(body: Node3D) -> void:
-	var length := 58.0
-	var width := 16.0
-	var bow := length * LevelData.BOW_SHARE
-	_cruiser_layer(body, length, width, -0.25, 0.5, "steel", bow)
-	_cruiser_layer(body, length - 0.4, width - 0.4, -1.45, 2.0, "steel", bow)
-	_cruiser_layer(body, length - 0.6, width - 0.6, -2.72, 1.0, "enemy_dark", bow)
-	_cruiser_layer(body, length * 0.93, width * 0.86, -3.9, 1.8, "dark", bow * 0.93)
-	for side: float in [-1.0, 1.0]:
-		box(body, Vector3(0.16, 0.035, length - 2 - bow), Vector3(side * (width / 2 - 0.85), 0.02, bow / 2.0), "white")
-		box(body, Vector3(0.17, 0.75, 17), Vector3(side * (width / 2 - 0.3), 0.37, 6.0), "steel")
-		for ladder in LevelData.ship_ladders(length / 2.0, bow):
-			ship_ladder(body, Vector3(side * width / 2.0, 0, -ladder), side * PI / 2.0)
-	# Brücke, Brückenhaus mit Fenstern, Schornstein, Mast, Ankerspill
-	box(body, Vector3(8.0, 4.5, 11.6), Vector3(0, 2.25, 3.48), "stone")
-	box(body, Vector3(5.12, 2.5, 3.0), Vector3(0, 5.75, 1.98), "steel")
-	box(body, Vector3(4.6, 0.7, 0.06), Vector3(0, 6.2, 0.47), "dark")
-	for i in 4:
-		box(body, Vector3(1.3, 0.8, 0.06), Vector3(-2.4 + i * 1.6, 3.0, -2.35), "dark")
-	box(body, Vector3(3.0, 8.5, 3.0), Vector3(0, 4.25, 11.6), "stone")
-	box(body, Vector3(3.2, 0.5, 3.2), Vector3(0, 8.3, 11.6), "dark")
-	box(body, Vector3(0.6, 12.0, 0.6), Vector3(0, 6.0, -4.64), "steel")
-	box(body, Vector3(5.0, 0.2, 0.2), Vector3(0, 10.5, -4.64), "steel")
-	box(body, Vector3(3.2, 1.0, 1.6), Vector3(0, 0.5, -24.0), "steel")
-	# Zwei Türme: vorn und achtern, Rohre zeigen in Ruhe nach außen; der Client dreht "Turret" und "Turret2".
-	for n in 2:
-		var at := -16.0 if n == 0 else 18.56
-		var turret := pivot(body, Vector3(0, 0, at), "Turret" if n == 0 else "Turret2")
-		box(turret, Vector3(4.2, 1.8, 4.2), Vector3(0, 0.9, 0), "steel")
-		box(turret, Vector3(3.4, 0.4, 3.0), Vector3(0, 1.95, 0.2), "dark")
-		var gun := pivot(turret, Vector3(0, 1.3, -1.6), "Gun")
-		for side: float in [-0.5, 0.5]:
-			box(gun, Vector3(0.32, 0.32, 5.0), Vector3(side, 0, -2.5), "dark")
-
-
 ## `livery`: "ally", "enemy" oder "neutral" (Anstrich der Flugzeuge).
 static func vehicle(kind: int, livery := "ally") -> Node3D:
 	if kind == 0:
@@ -664,30 +632,13 @@ static func vehicle(kind: int, livery := "ally") -> Node3D:
 		return load("res://scripts/heli.gd").build()
 	if kind == 3:
 		return load("res://scripts/fighter.gd").build(livery)
+	if kind == 8:
+		return load("res://scripts/cruiser.gd").build()
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO, "Body")
-	if kind == 8:
-		_cruiser(body)
-		bake(body, ["Turret", "Turret2"], true)
-		for name in ["Turret", "Turret2"]:
-			var t := body.get_node(name) as Node3D
-			bake(t, ["Gun"], true)
-			bake(t.get_node("Gun"), [], true)
-		return root
 	match kind:
 		5, 6:
-			cylinder(body, 1.4, 0.35, Vector3(0, 0.18, 0), "dark", 10)
-			cylinder(body, 0.9, 0.95, Vector3(0, 0.65, 0), "steel", 10)
-			var turret := pivot(body, Vector3(0, 1.05, 0), "Turret")
-			box(turret, Vector3(0.9, 0.14, 1.2), Vector3(0, -0.75, 1.25), "dark")
-			box(turret, Vector3(1.8, 0.65, 1.55), Vector3(0, 0.3, 0.18), "hull")
-			var gun := pivot(turret, Vector3(0, 0.65, 0), "Gun")
-			if kind == 5:
-				box(gun, Vector3(0.35, 0.35, 3.7), Vector3(0, 0, -1.85), "steel")
-				box(gun, Vector3(0.52, 0.52, 0.45), Vector3(0, 0, -3.55), "dark")
-			else:
-				for side: float in [-0.38, 0.38]:
-					box(gun, Vector3(0.2, 0.2, 2.8), Vector3(side, 0, -1.4), "steel")
+			load("res://scripts/deck_gun.gd").build(body, kind == 6)
 		7:  # Schweres MG mit Wassermantel auf Dreibein, daneben die Munitionskiste
 			var head := Vector3(0, 1.02, 0)
 			for foot: Vector3 in [Vector3(-0.62, 0.04, -0.5), Vector3(0.62, 0.04, -0.5), Vector3(0, 0.04, 0.72)]:

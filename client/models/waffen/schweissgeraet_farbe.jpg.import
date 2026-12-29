@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c4i05ga3sg6fh"
-path="res://.godot/imported/schweissgeraet_farbe.png-e153d1f3c359f196b3c77181d67dbb7e.ctex"
+uid="uid://cakgp2eg4kj4x"
+path="res://.godot/imported/schweissgeraet_farbe.jpg-b908e2029adb6c5f27f99f95b222fbed.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "288cf785fa68433a76efa874dcfd36c1"
+"md5": "97eba47ff055a233adabb59b0ba22630"
 }
 
 [deps]
 
-source_file="res://models/waffen/schweissgeraet_farbe.png"
-dest_files=["res://.godot/imported/schweissgeraet_farbe.png-e153d1f3c359f196b3c77181d67dbb7e.ctex"]
+source_file="res://models/waffen/schweissgeraet_farbe.jpg"
+dest_files=["res://.godot/imported/schweissgeraet_farbe.jpg-b908e2029adb6c5f27f99f95b222fbed.ctex"]
 
 [params]
 

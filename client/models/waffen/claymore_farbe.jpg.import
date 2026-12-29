@@ -2,10 +2,13 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://i7omnjndp0ky"
+uid="uid://mseksduoac7v"
 path="res://.godot/imported/claymore_farbe.jpg-2b58f90a760263529549c305a67b472b.ctex"
 metadata={
 "vram_texture": false
+}
+generator_parameters={
+"md5": "47c0e3fa9822be0de3797a77560a8c4e"
 }
 
 [deps]
@@ -24,7 +27,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5

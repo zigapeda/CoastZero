@@ -2,13 +2,13 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dtsjyxe6gbdbq"
+uid="uid://c64twy5hxi1rt"
 path="res://.godot/imported/sturmgewehr_farbe.jpg-d9ca101aabbeabfed6907605501ac704.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "99c7f1dd3e483d5ecf41c01bb34d5c5f"
+"md5": "bdac749439a538b4b3f50f3efbfa925d"
 }
 
 [deps]
@@ -18,10 +18,10 @@ dest_files=["res://.godot/imported/sturmgewehr_farbe.jpg-d9ca101aabbeabfed690760
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.95
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cesvmvphpqf3q"
-path="res://.godot/imported/rucksack_medic_basecolor.jpg-ac53d52b21daab07f26df5fedca456e8.ctex"
+uid="uid://bs4itwnq0m881"
+path="res://.godot/imported/scharfschuetze_farbe.png-93cd4e85f4562782235a18ca44faf7a3.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "6dd5b7ad0e16279f9ebf20d3818abf04"
+"md5": "d786ef47111cf5ecfec6017060f0eb7e"
 }
 
 [deps]
 
-source_file="res://models/rucksack_medic_basecolor.jpg"
-dest_files=["res://.godot/imported/rucksack_medic_basecolor.jpg-ac53d52b21daab07f26df5fedca456e8.ctex"]
+source_file="res://models/figuren/scharfschuetze_farbe.png"
+dest_files=["res://.godot/imported/scharfschuetze_farbe.png-93cd4e85f4562782235a18ca44faf7a3.ctex"]
 
 [params]
 
