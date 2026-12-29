@@ -258,13 +258,13 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 
 Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waffe eines Gefallenen aufheben oder sie am Munitionsschrank auffüllen.
 
-An jedem Ziel stehen ein **Munitionsschrank** (olivgrün) und ein **Sanitätsschrank** (weiß mit grünem Kreuz). Stellt euch davor und drückt **E**: Der eine füllt eure Waffen und gibt alle paar Sekunden ein Stück Ausrüstung dazu, der andere heilt euch ganz. Beide gehen nur, solange das Ziel eurem Team gehört und kein Gegner im Kreis steht; dann leuchtet ihre Lampe grün, sonst rot.
+An jedem Ziel stehen ein **Munitionsschrank** (olivgrün) und ein **Sanitätsschrank** (weiß mit grünem Kreuz). Stellt euch davor und drückt **E**: Der eine füllt eure Ersatzmunition auf und gibt alle paar Sekunden ein Stück Ausrüstung dazu, der andere heilt euch ganz. Beides dauert 2,5 Sekunden; wer schießt, sich abwendet oder weggeht, bricht ab. Das Magazin füllt der Schrank nicht: Ladet vorher mit R nach, dann nehmt ihr am meisten mit. Beide gehen nur, solange das Ziel eurem Team gehört und kein Gegner im Kreis steht; dann leuchtet ihre Lampe grün, sonst rot.
 
 <table>
 <tr>
 <td width="25%" valign="top"><img src="docs/screenshots/klasse-schuetze.jpg" alt="Schütze"><br><b>Schütze</b><br>Sturmgewehr<br>Splittergranaten, Munitionskiste</td>
 <td width="25%" valign="top"><img src="docs/screenshots/klasse-scharfschuetze.jpg" alt="Scharfschütze"><br><b>Scharfschütze</b><br>Scharfschützengewehr mit Zielfernrohr<br>Claymores, Bewegungssensor</td>
-<td width="25%" valign="top"><img src="docs/screenshots/klasse-sanitaeter.jpg" alt="Sanitäter"><br><b>Sanitäter</b><br>Maschinenpistole<br>Defibrillator, Rauchgranaten; heilt mit F alle im Umkreis</td>
+<td width="25%" valign="top"><img src="docs/screenshots/klasse-sanitaeter.jpg" alt="Sanitäter"><br><b>Sanitäter</b><br>Maschinenpistole<br>Defibrillator, Rauchgranaten; heilt mit F alle im Umkreis; Heilen und Wiederbeleben dauern je 2,5 Sekunden</td>
 <td width="25%" valign="top"><img src="docs/screenshots/klasse-mechaniker.jpg" alt="Mechaniker"><br><b>Mechaniker</b><br>Karabiner mit Zielfernrohr<br>Schweißgerät für Fahrzeuge, Panzerfaust</td>
 </tr>
 </table>

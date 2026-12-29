@@ -127,6 +127,7 @@ impl Soldier {
         self.ammo = [self.weapon_in(0).magazine, self.weapon_in(1).magazine];
         self.reserve = [spare(self.class, 0), spare(self.class, 1)];
         self.reload_t = 0.0;
+        self.work = None;
         self.stowed_cd = 0.0;
         (self.flares, self.flare_cd) = (night::FLARES, 0.0);
         for k in 0..2 {
@@ -134,11 +135,10 @@ impl Soldier {
         }
     }
 
-    /// Waffen ganz auffüllen, bei `gadgets` auch eine Leuchtrakete und je Gerät ein Stück.
+    /// Ersatzmunition ganz auffüllen, bei `gadgets` auch eine Leuchtrakete und je Gerät ein Stück.
+    /// Das Magazin bleibt, wie es ist: Wer vorher nachlädt, nimmt am meisten mit.
     pub fn resupply(&mut self, gadgets: bool) {
-        self.ammo = [self.weapon_in(0).magazine, self.weapon_in(1).magazine];
         self.reserve = [spare(self.primary, 0), spare(self.primary, 1)];
-        self.reload_t = 0.0;
         if !gadgets {
             return;
         }
@@ -227,7 +227,7 @@ impl World {
         if s.queued_shot <= 0.0 || (supply(g).0 > 0 && s.charges[k] == 0) {
             return;
         }
-        let (id, team, pos) = (s.id, s.team, s.pos);
+        let (id, pos) = (s.id, s.pos);
         let dir = dir_from(s.yaw, s.pitch);
         let eye = pos.add(v3(0.0, EYE - s.stance_drop(), 0.0));
         // Nicht durch die Wand werfen, vor der man steht.
@@ -247,9 +247,7 @@ impl World {
                 }
                 self.spawn_device(DEV_CLAYMORE, id, ground, V3::default());
             }
-            Gadget::Defib => {
-                self.revive_nearby(id, team, pos);
-            }
+            Gadget::Defib => self.start_revive(i),
             Gadget::Welder => {}
         }
         let s = &mut self.soldiers[i];
@@ -289,6 +287,10 @@ impl World {
             self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
         }
         self.devices.push(Device { id: self.next_device, kind, owner, team, by_bot, power, pos, vel, age: 0.0, timer: 0.0, rounds: 0, spare: 0, kit: Default::default(), news: Default::default() });
+        if kind == DEV_AMMO {
+            // Auch die Kiste braucht ihre Zeit bis zur ersten Ausgabe.
+            self.devices.last_mut().unwrap().timer = WORK_SECS;
+        }
         self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
     }
 
@@ -309,20 +311,30 @@ impl World {
         (d.rounds, d.spare, d.owner, d.team, d.kit) = (rounds, spare, owner, TEAM_NONE, kit);
     }
 
-    /// Benutzen-Taste vor einem Schrank: Er versorgt nur, solange das Ziel dem eigenen Team gehört und dort
-    /// kein Gegner steht. true, wenn er etwas ausgegeben hat. Gegenstück: `locker_in_reach` in game.gd
+    /// Versorgt dieser Schrank den Soldaten gerade? Nur solange das Ziel dem eigenen Team gehört und dort kein
+    /// Gegner steht. Gegenstück: `locker_in_reach` in game.gd
+    pub(super) fn locker_serves(&self, i: usize, k: usize) -> bool {
+        let (s, l) = (&self.soldiers[i], &self.level.lockers[k]);
+        s.vehicle.is_none() && l.serves(s.pos, s.yaw) && self.round.owns(s.team, l.goal) && !self.round.is_contested(s.team, l.goal)
+    }
+
+    /// Benutzen-Taste vor einem Schrank: beginnt das Auffüllen oder Heilen. true, wenn die Taste dem Schrank galt.
     pub fn use_locker(&mut self, i: usize) -> bool {
-        let s = &self.soldiers[i];
         // Wie beim Aufheben geht ein Fahrzeug in Reichweite vor.
-        if !s.alive || s.vehicle.is_some() || self.vehicle_in_reach(i).is_some() {
+        if !self.soldiers[i].alive || self.soldiers[i].vehicle.is_some() || self.vehicle_in_reach(i).is_some() {
             return false;
         }
-        let (id, team, pos) = (s.id, s.team, s.pos);
-        let open = |goal: usize| self.round.owns(team, goal) && !self.round.is_contested(team, goal);
-        let Some(locker) = self.level.lockers.iter().find(|l| l.serves(pos, s.yaw) && open(l.goal)).copied() else {
+        let Some(k) = (0..self.level.lockers.len()).find(|k| self.locker_serves(i, *k)) else {
             return false;
         };
+        self.start_work(i, Work::Locker(k));
+        true
+    }
+
+    pub(super) fn open_locker(&mut self, i: usize, k: usize) {
+        let locker = self.level.lockers[k];
         let s = &mut self.soldiers[i];
+        let id = s.id;
         if locker.medical {
             s.hp = 100.0;
         } else {
@@ -334,7 +346,6 @@ impl World {
             }
         }
         self.event(EV_LOCKER, id, locker.medical as u8, locker.pos, locker.pos);
-        true
     }
 
     /// Benutzen-Taste neben einer liegenden Waffe: tauschen gegen die eigene Hauptwaffe. true, wenn getauscht.
@@ -370,18 +381,26 @@ impl World {
         true
     }
 
-    pub(super) fn revive_nearby(&mut self, medic: u8, team: u8, pos: V3) {
+    /// Liegt dieser Soldat so, dass ein Sanitäter des Teams an dieser Stelle ihm helfen kann?
+    pub(super) fn revivable(&self, team: u8, pos: V3, k: usize) -> bool {
         // Ohne Nachschub bleibt Hilfe jederzeit möglich, einen anderen Weg zurück gibt es nicht.
         let last_hope = self.round.tickets_left(team) == 0;
-        let found = self
-            .soldiers
-            .iter()
-            .enumerate()
-            .filter(|(_, o)| o.team == team && !o.alive && (o.down_t > 0.0 || (last_hope && o.human.is_some())))
-            .map(|(k, o)| (o.pos.sub(pos).len(), k))
-            .filter(|(d, _)| *d <= REVIVE_REACH)
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, k)) = found else { return };
+        let o = &self.soldiers[k];
+        o.team == team && !o.alive && (o.down_t > 0.0 || (last_hope && o.human.is_some())) && o.pos.sub(pos).len() <= REVIVE_REACH
+    }
+
+    /// Defibrillator: beginnt, den nächsten Gefallenen in Reichweite wiederzubeleben.
+    fn start_revive(&mut self, i: usize) {
+        let (team, pos) = (self.soldiers[i].team, self.soldiers[i].pos);
+        let found = (0..self.soldiers.len())
+            .filter(|k| self.revivable(team, pos, *k))
+            .min_by(|a, b| self.soldiers[*a].pos.sub(pos).len().total_cmp(&self.soldiers[*b].pos.sub(pos).len()));
+        if let Some(k) = found {
+            self.start_work(i, Work::Revive(self.soldiers[k].id));
+        }
+    }
+
+    pub(super) fn revive(&mut self, medic: u8, k: usize) {
         let o = &mut self.soldiers[k];
         o.alive = true;
         o.hp = REVIVE_HP;

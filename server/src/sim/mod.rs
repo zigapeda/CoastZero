@@ -12,6 +12,7 @@ pub mod routes;
 pub mod snapshot;
 pub mod tactics;
 pub mod vehicles;
+pub mod work;
 
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ use std::collections::VecDeque;
 use crate::level::*;
 use crate::math::*;
 use crate::nav::Nav;
+use work::{Work, WORK_SECS};
 use crate::rotation::{self, Leg, Stop, Weather};
 
 pub const TICK_RATE: u32 = 30;
@@ -261,6 +263,8 @@ pub struct Soldier {
     pub reload_t: f32,
     pub cooldown: f32,
     pub ability_cd: f32,
+    /// Laufende Tätigkeit und ihre Restzeit, siehe work.rs.
+    pub work: Option<(Work, f32)>,
     pub fired_t: f32,
     /// Der letzte Schuss kam aus einem Schalldämpfer: kein Mündungsfeuer.
     pub fired_quiet: bool,
@@ -607,6 +611,7 @@ impl World {
             reload_t: 0.0,
             cooldown: 0.0,
             ability_cd: 0.0,
+            work: None,
             fired_t: 10.0,
             fired_quiet: false,
             queued_shot: 0.0,
@@ -744,6 +749,7 @@ impl World {
                 }
             }
         }
+        self.step_work();
         self.step_vehicles();
         self.step_hq();
         self.step_devices();
@@ -857,6 +863,9 @@ impl World {
         if (new_class || new_kit) && self.switch_class(i) {
             return;
         }
+        if shot || cmd.buttons & BTN_FIRE != 0 {
+            self.drop_work(i);
+        }
         self.soldiers[i].select_slot(cmd.slot);
         if let Some(seat) = (cmd.stance >> STANCE_SEAT_SHIFT).checked_sub(1) {
             self.change_seat(i, seat as usize);
@@ -869,7 +878,7 @@ impl World {
             self.soldiers[i].move_on_foot(&self.level, &boats, cmd.stance);
         }
         if ability {
-            self.heal_pulse(i);
+            self.start_heal(i);
         }
         if edge(6) {
             self.fire_flare(i);
@@ -991,13 +1000,18 @@ impl World {
         s.history = [s.pos; HISTORY];
     }
 
-    pub fn heal_pulse(&mut self, i: usize) {
+    /// Teamheilung beginnen; sie wirkt nach WORK_SECS.
+    pub fn start_heal(&mut self, i: usize) {
         let s = &self.soldiers[i];
-        if s.class != Class::Medic || s.ability_cd > 0.0 || !s.alive {
-            return;
+        if s.class == Class::Medic && s.ability_cd <= 0.0 && s.alive {
+            self.start_work(i, Work::Heal);
         }
+    }
+
+    fn heal_pulse(&mut self, i: usize) {
+        let s = &self.soldiers[i];
         let (pos, id, team) = (s.pos, s.id, s.team);
-        self.soldiers[i].ability_cd = HEAL_COOLDOWN;
+        self.soldiers[i].ability_cd = if s.bot.is_some() { tactics::skill(self.cfg.difficulty).heal_pause } else { HEAL_COOLDOWN };
         for o in &mut self.soldiers {
             if o.alive && o.team == team && o.pos.sub(pos).len_xz() <= HEAL_RADIUS && (o.pos.y - pos.y).abs() < 4.0 {
                 o.hp = (o.hp + HEAL_AMOUNT).min(100.0);

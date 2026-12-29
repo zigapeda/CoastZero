@@ -74,6 +74,10 @@ const EV_REVIVE := 8
 const EV_REPAIR := 9
 const EV_VEHICLE_HIT := 10
 const EV_LOCKER := 11
+## Tätigkeiten, die Zeit kosten. Gegenstück: server/src/sim/work.rs
+const WORK_SECS := 2.5
+const WORK_BEING_REVIVED := 5
+const WORK_NAMES := ["", "Munition auffüllen", "Heilen", "Team heilen", "Wiederbeleben", "Ein Sanitäter hilft dir"]
 
 const REJECTIONS := {
 	Net.REJECT_FULL: "Server ist voll.",

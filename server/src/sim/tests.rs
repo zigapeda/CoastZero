@@ -7,6 +7,9 @@ mod lockers;
 mod modes;
 mod sides;
 
+/// So viele Ticks dauern Heilen, Wiederbeleben und Auffüllen.
+pub(super) const WORK: usize = (WORK_SECS * TICK_RATE as f32) as usize;
+
 pub(super) fn world(cfg: Config) -> World {
     World::new(cfg)
 }
@@ -154,15 +157,17 @@ fn medic_heals_nearby_allies_with_cooldown() {
         w.soldiers[i].hp = 30.0;
     }
     medic.cmd.ability += 1;
-    medic.run(&mut w, 1);
+    medic.run(&mut w, WORK - 2);
+    assert_eq!(friend.me(&w).hp, 30.0, "Heilen braucht Zeit");
+    medic.run(&mut w, 4);
     assert_eq!(friend.me(&w).hp, 85.0);
     assert_eq!(medic.me(&w).hp, 85.0);
     assert_eq!(far.me(&w).hp, 30.0);
     medic.cmd.ability += 1;
-    medic.run(&mut w, 1);
+    medic.run(&mut w, WORK + 2);
     assert_eq!(friend.me(&w).hp, 85.0, "Abklingzeit");
     friend.cmd.ability += 1;
-    friend.run(&mut w, 1);
+    friend.run(&mut w, WORK + 2);
     assert_eq!(far.me(&w).hp, 30.0, "nur Sanitäter heilen");
 }
 
@@ -713,6 +718,7 @@ fn without_tickets_the_fallen_can_always_be_revived() {
     p.run(&mut w, 30 * 40);
     assert!(!p.me(&w).alive);
     trigger(&mut m, &mut w, 2);
+    m.run(&mut w, WORK + 2);
     assert!(p.me(&w).alive);
 }
 
@@ -2687,10 +2693,12 @@ fn an_ammo_box_restocks_teammates_but_not_ammo_boxes() {
     let pos = a.me(&w).pos;
     w.soldiers[bi].pos = pos;
     w.soldiers[bi].charges[1] = 0;
-    w.soldiers[bi].ammo = [1, 1];
+    (w.soldiers[bi].ammo, w.soldiers[bi].reserve) = ([1, 1], [0, 0]);
     trigger(&mut a, &mut w, 3);
-    a.run(&mut w, 3);
-    assert_eq!((w.soldiers[bi].charges[1], w.soldiers[bi].ammo), (1, [25, 12]));
+    a.run(&mut w, WORK + 3);
+    let s = &w.soldiers[bi];
+    assert_eq!((s.charges[1], s.reserve), (1, [spare(s.primary, 0), spare(s.primary, 1)]));
+    assert_eq!(s.ammo, [1, 1], "nachladen muss jeder selbst");
     assert_eq!(a.me(&w).charges[1], 0);
 }
 
@@ -2724,6 +2732,9 @@ fn a_medic_revives_the_fallen_without_a_ticket() {
     w.damage_soldier(fi, 500.0, 0, at, at);
     assert!(!f.me(&w).alive);
     trigger(&mut m, &mut w, 2);
+    m.run(&mut w, WORK - 5);
+    assert!(!f.me(&w).alive, "Wiederbeleben braucht Zeit");
+    m.run(&mut w, 7);
     f.run(&mut w, 1);
     assert!(f.me(&w).alive && f.me(&w).hp == 60.0);
     assert_eq!(w.round.used[0], 0);
@@ -3424,9 +3435,11 @@ fn a_bot_medic_heals_and_revives_its_comrades() {
     let mate = mate_of(&mut w, medic, 5.0);
     w.soldiers[mate].hp = 30.0;
     p.run(&mut w, 12);
+    assert_eq!(w.soldiers[mate].hp, 30.0, "auch Bots brauchen Zeit");
+    p.run(&mut w, WORK);
     assert_eq!(w.soldiers[mate].hp, 85.0);
     w.kill(mate, p.id);
-    p.run(&mut w, 30 * 6);
+    p.run(&mut w, 30 * 6 + WORK);
     assert!(w.soldiers[mate].alive, "liegt noch: {:?}", w.soldiers[medic].bot.as_ref().unwrap().job);
     assert_eq!(w.soldiers[mate].hp, 60.0);
 }
@@ -4055,7 +4068,7 @@ fn a_revived_soldier_takes_back_his_weapon_or_stands_up_empty() {
     w.kill(ia, 0);
     assert!(w.devices.iter().any(|d| gear::is_weapon(d.kind) && d.owner == a.id));
     let medic = w.soldiers[b.i(&w)].id;
-    w.revive_nearby(medic, w.soldiers[ia].team, w.soldiers[ia].pos);
+    w.revive(medic, ia);
     assert!(w.soldiers[ia].alive && !w.devices.iter().any(|d| gear::is_weapon(d.kind)), "Waffe zurückgenommen, keine Kopie");
     assert_eq!(w.soldiers[ia].reserve[0], 120);
     // Diesmal tauscht jemand vorher: Dann steht er ohne Munition auf, und keine Waffe entsteht doppelt.
@@ -4065,7 +4078,7 @@ fn a_revived_soldier_takes_back_his_weapon_or_stands_up_empty() {
     b.cmd.use_ += 1;
     b.run(&mut w, 1);
     assert_eq!(b.me(&w).primary, Class::Rifle);
-    w.revive_nearby(medic, w.soldiers[ia].team, at);
+    w.revive(medic, ia);
     let s = &w.soldiers[ia];
     assert!(s.alive && s.ammo[0] == 0 && s.reserve[0] == 0);
     assert_eq!(w.devices.iter().filter(|d| gear::is_weapon(d.kind)).count(), 1, "nur der getauschte Karabiner liegt");

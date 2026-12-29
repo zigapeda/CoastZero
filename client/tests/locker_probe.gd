@@ -57,11 +57,21 @@ func _run() -> void:
 			await _wait(3.0)
 			var before: int = game.me.reserve
 			game.notices.clear()
+			var loaded: int = game.me.ammo
 			await _tap(KEY_E)
+			await _wait(1.0)
+			_check(game.me.work == 1 and game.me.reserve == before, "Auffüllen braucht Zeit")
+			await _shot(name + "_balken")
+			await _wait(2.2)
+			_check(game.me.ammo == loaded, "Das Magazin bleibt, wie es war")
 			_check(game.me.reserve > before, "E füllt die Ersatzmunition auf (%d auf %d)" % [before, game.me.reserve])
 		else:
 			game.notices.clear()
 			await _tap(KEY_E)
+			await _wait(1.0)
+			_check(game.me.work == 2 and game.notices.is_empty(), "Heilen braucht Zeit")
+			await _shot(name + "_balken")
+			await _wait(2.2)
 		_check(game.me.hp == 100 and game.notices.size() == 1, "Der Server bestätigt die Benutzung")
 		game.yaw += PI
 		await _wait(0.2)
