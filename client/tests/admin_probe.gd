@@ -70,7 +70,7 @@ func _join(nonce: int, password: String) -> Dictionary:
 
 ## Befehl des Gastes, der nur Team 2 wählt.
 func _choice() -> Dictionary:
-	var cmd := {"seq": Time.get_ticks_msec(), "stance": 0, "buttons": 0, "yaw": 0.0, "pitch": 0.0, "view_tick": 0.0, "cls": 0, "slot": 0, "spawn": 0, "team": 2}
+	var cmd := {"seq": Time.get_ticks_msec(), "stance": 0, "buttons": 0, "yaw": 0.0, "pitch": 0.0, "view_tick": 0.0, "cls": 0, "slot": 0, "spawn": 0, "team": 2, "kit": 0}
 	for key: String in Net.COUNTERS:
 		cmd[key] = cmd.get(key, 0)
 	return cmd

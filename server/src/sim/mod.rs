@@ -260,6 +260,8 @@ pub struct Soldier {
     pub cooldown: f32,
     pub ability_cd: f32,
     pub fired_t: f32,
+    /// Der letzte Schuss kam aus einem Schalldämpfer: kein Mündungsfeuer.
+    pub fired_quiet: bool,
     pub queued_shot: f32,
     /// (Fahrzeugindex, Sitz)
     pub vehicle: Option<(usize, usize)>,
@@ -601,6 +603,7 @@ impl World {
             cooldown: 0.0,
             ability_cd: 0.0,
             fired_t: 10.0,
+            fired_quiet: false,
             queued_shot: 0.0,
             vehicle: None,
             kills: 0,

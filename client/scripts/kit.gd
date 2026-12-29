@@ -26,6 +26,8 @@ const SECTION := "loadouts"
 static var _parts: Array = []
 static var _effects := {}
 static var path := "user://settings.cfg"
+## Testläufe lesen und schreiben keine Einstellungen.
+static var frozen := false
 ## Je Klasse die gespeicherten Loadouts und der gewählte Platz.
 static var saved := [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]
 static var active := [0, 0, 0, 0]
@@ -123,6 +125,8 @@ static func restore() -> void:
 
 
 static func store() -> void:
+	if frozen:
+		return
 	var config := ConfigFile.new()
 	config.load(path)
 	for cls in saved.size():

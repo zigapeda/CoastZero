@@ -61,6 +61,7 @@ func _ready() -> void:
 		Graphics.restore()
 		Settings.restore()
 		Kit.restore()
+	Kit.frozen = _scripted()
 	_build_menu()
 	if _options.has("graphics-test"):
 		var probe: Node = load("res://tests/graphics_probe.gd").new()

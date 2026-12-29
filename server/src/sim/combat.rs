@@ -296,7 +296,7 @@ impl World {
         // Auch ein tödlicher Treffer alarmiert die Nachbarn.
         if self.soldiers[i].bot.is_some() {
             // Einen Schützen mit Schalldämpfer vermutet er nur ungefähr.
-            let muffled = self.index_of(attacker).is_some_and(|a| self.soldiers[a].quiet() && self.soldiers[a].vehicle.is_none());
+            let muffled = self.index_of(attacker).is_some_and(|a| self.soldiers[a].fired_quiet && self.soldiers[a].vehicle.is_none());
             let guess = if muffled { from.add(v3(self.rng.range(-QUIET_MISS, QUIET_MISS), 0.0, self.rng.range(-QUIET_MISS, QUIET_MISS))) } else { from };
             self.alert_bot(i, guess);
         }
@@ -459,7 +459,7 @@ impl World {
         s.ammo[slot] -= 1;
         // Restzeit mitführen, damit die Kadenz nicht auf ganze Ticks aufgerundet wird.
         s.cooldown = w.interval + s.cooldown.max(-DT);
-        s.fired_t = 0.0;
+        (s.fired_t, s.fired_quiet) = (0.0, style == SHOT_QUIET);
         s.queued_shot = 0.0;
         if s.ammo[slot] == 0 && s.can_reload() {
             s.reload_t = w.reload;

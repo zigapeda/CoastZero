@@ -206,6 +206,7 @@ run() {
 		"$GODOT" --headless --path client --script res://tests/minimap_test.gd >"$OUT/minimap.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/settings_test.gd >"$OUT/settings.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/barrel_test.gd >"$OUT/barrel.log" 2>&1 || status=1
+		"$GODOT" --headless --path client --script res://tests/kit_test.gd >"$OUT/kit.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/collapse_test.gd >"$OUT/collapse.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/plane_test.gd >"$OUT/plane.log" 2>&1 || status=1
 		# Eigenes Heimverzeichnis: Die Probe spielt wie ein Mensch und merkt sich dabei Einstellungen.

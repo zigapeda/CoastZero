@@ -1181,8 +1181,8 @@ func pick_loadout(at: Vector2) -> void:
 		for n in Game.Kit.SLOTS:
 			if game._map_open and loadout_rect(_canvas.size, k, n).has_point(at):
 				Game.Kit.active[k] = n
-				if game.forced_kit < 0:
-					Game.Kit.store()
+				Game.Kit.store()
+				get_tree().call_group(Game.LoadoutMenu.GROUP, "refresh")
 
 
 ## Knopf neben der Teamwahl auf beiden Karten.

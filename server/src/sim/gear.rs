@@ -235,7 +235,7 @@ impl World {
         }
         let s = &mut self.soldiers[i];
         s.queued_shot = 0.0;
-        s.fired_t = 0.0;
+        (s.fired_t, s.fired_quiet) = (0.0, false);
         s.cooldown = 0.8;
         if supply(g).0 > 0 {
             s.charges[k] -= 1;
@@ -381,7 +381,7 @@ impl World {
         let to = v.aim_point();
         let s = &mut self.soldiers[i];
         s.cooldown = WELD_INTERVAL + s.cooldown.max(-DT);
-        s.fired_t = 0.0;
+        (s.fired_t, s.fired_quiet) = (0.0, false);
         self.event(EV_REPAIR, id, k as u8, pos.add(v3(0.0, 1.2, 0.0)), to);
     }
 

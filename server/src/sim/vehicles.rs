@@ -1295,7 +1295,7 @@ impl World {
         let dir = dir_from(yaw + self.rng.range(-GUN_SPREAD, GUN_SPREAD), pitch + self.rng.range(-GUN_SPREAD, GUN_SPREAD));
         let shot = Shot { shooter: gunner, team: self.soldiers[i].team, origin, dir, range: 200.0, damage: CRUISER_AA_DAMAGE * FLAK_VS_SOLDIER, rewind: 0.0, vehicle_damage: CRUISER_AA_DAMAGE, kind: Damage::Flak };
         self.fire_past(shot, SHOT_FLAK, Some(k));
-        self.soldiers[i].fired_t = 0.0;
+        (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
     }
 
     /// Ob der Rumpf an dieser Stelle tief genug im Wasser liegt, in der Karte bleibt und kein anderes Deck berührt.
@@ -1523,7 +1523,7 @@ impl World {
             self.spawn_device(gear::DEV_SHELL, captain, origin, vel);
             self.devices.last_mut().unwrap().rounds = k as u16;
         }
-        self.soldiers[i].fired_t = 0.0;
+        (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
     }
 
     /// Träfe eine Schiffsgranate dieses Teams hier das gegnerische HQ, auch nur mit Splittern?
@@ -1938,7 +1938,7 @@ impl World {
             let team = self.soldiers[i].team;
             let power = self.vehicle_power(i);
             self.fire(Shot { shooter: driver, team, origin, dir, range: 200.0, damage: MG_DAMAGE * power, rewind: 0.0, vehicle_damage: MG_DAMAGE * power * BULLET_BASE, kind: Damage::Bullet });
-            self.soldiers[i].fired_t = 0.0;
+            (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
         }
     }
 
@@ -1991,7 +1991,7 @@ impl World {
             let dir = dir_from(yaw + self.rng.range(-spread, spread), pitch + self.rng.range(-spread, spread));
             self.fire_as(Shot { dir, ..shot }, if kind == KIND_FLAK { SHOT_FLAK } else { 0 });
         }
-        self.soldiers[i].fired_t = 0.0;
+        (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
     }
 
     /// Anteil des vollen Schadens von Fahrzeugwaffen; Bots je nach Schwierigkeit weniger.

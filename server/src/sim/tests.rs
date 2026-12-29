@@ -5820,6 +5820,10 @@ fn weapon_parts_come_with_the_next_spawn_and_stay_on_the_weapon() {
     w.events.clear();
     trigger(&mut p, &mut w, 1);
     assert_eq!(w.events.iter().find(|e| e.kind == EV_SHOT).map(|e| e.b), Some(0));
+    // Zurück zur leisen Waffe: Der laute Schuss bleibt ein lauter.
+    p.cmd.slot = 0;
+    p.run(&mut w, 2);
+    assert!(p.me(&w).quiet() && !p.me(&w).fired_quiet);
     // Ein anderer hebt die Waffe samt Teilen auf.
     p.place(&mut w, 22.0, 66.0);
     let i = p.i(&w);

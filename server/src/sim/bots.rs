@@ -559,7 +559,7 @@ impl World {
             }
             let p = o.chest();
             let d = p.sub(eye).len();
-            if d > self.seen_at_night(view, p, self.lamp_on(o), if o.quiet() { f32::MAX } else { o.fired_t }) {
+            if d > self.seen_at_night(view, p, self.lamp_on(o), if o.fired_quiet { f32::MAX } else { o.fired_t }) {
                 continue;
             }
             let off = wrap_angle(yaw_pitch_to(eye, p).0 - s.yaw).abs();
@@ -964,7 +964,7 @@ impl World {
         }
         b.burst -= 1;
         b.pause = if b.burst == 0 { self.rng.range(how.pause.0, how.pause.1) } else { how.interval };
-        s.fired_t = 0.0;
+        (s.fired_t, s.fired_quiet) = (0.0, false);
         s.ammo[s.slot as usize] -= 1;
         let set = skill(self.cfg.difficulty);
         let (spread, damage) = (set.spread * how.spread, set.bullet * how.damage);
