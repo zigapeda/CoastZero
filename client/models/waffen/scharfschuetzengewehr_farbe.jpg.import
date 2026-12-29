@@ -2,13 +2,13 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dad2j7nkn4pvq"
+uid="uid://c76o6o2sa5r36"
 path="res://.godot/imported/scharfschuetzengewehr_farbe.jpg-4396aaef8d52c5db9f0304aff09f987c.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "32dd04e0d2dfad56ae5cc8aa5e6c9b0d"
+"md5": "17834ec38d94e9925acb4e6bc88c02e5"
 }
 
 [deps]
@@ -18,10 +18,10 @@ dest_files=["res://.godot/imported/scharfschuetzengewehr_farbe.jpg-4396aaef8d52c
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.95
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

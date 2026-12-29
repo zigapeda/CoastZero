@@ -34,6 +34,9 @@ var _canvas: Canvas
 var _menu: Control
 var _options: PanelContainer
 var _options_button: Button
+var _loadouts: PanelContainer
+var _loadout_menu: Game.LoadoutMenu
+var _loadouts_button: Button
 var _map_button: Button
 var _admin: PanelContainer
 var _admin_button := MenuStyle.nav("Serververwaltung", "shield")
@@ -91,7 +94,17 @@ func _ready() -> void:
 	column.add_child(_map_button)
 	_options_button = MenuStyle.nav("Einstellungen", "gear")
 	_options_button.toggle_mode = true
-	_options_button.toggled.connect(func(on: bool) -> void: _options.visible = on)
+	_options_button.toggled.connect(func(on: bool) -> void:
+		_options.visible = on
+		if on:
+			_loadouts_button.button_pressed = false)
+	_loadouts_button = MenuStyle.nav("Klassen anpassen", "rifleman")
+	_loadouts_button.toggle_mode = true
+	_loadouts_button.toggled.connect(func(on: bool) -> void:
+		_loadouts.visible = on
+		if on:
+			_options_button.button_pressed = false)
+	column.add_child(_loadouts_button)
 	column.add_child(_options_button)
 	_admin_button.pressed.connect(func() -> void:
 		_menu.visible = false
@@ -127,6 +140,16 @@ func _ready() -> void:
 	fields.add_child(MenuStyle.heading("Einstellungen"))
 	fields.add_child(Game.Settings.new())
 	fields.add_child(preload("res://scripts/graphics.gd").new())
+	_loadouts = PanelContainer.new()
+	_loadouts.custom_minimum_size.x = 820
+	_loadouts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_loadouts.visible = false
+	sides.add_child(_loadouts)
+	var page := VBoxContainer.new()
+	_loadouts.add_child(page)
+	page.add_child(MenuStyle.heading("Klassen anpassen"))
+	_loadout_menu = Game.LoadoutMenu.new()
+	page.add_child(_loadout_menu)
 	add_child(_menu)
 	_admin = preload("res://scripts/admin_menu.gd").new(game)
 	_admin.visible = false
@@ -155,11 +178,23 @@ func open_report() -> void:
 	report.open()
 
 
+## Öffnet das Esc-Menü gleich auf der Seite mit den Loadouts.
+func open_loadouts(cls: int) -> void:
+	if not menu_open:
+		toggle_menu()
+	_loadout_menu.cls = cls
+	_loadout_menu.refresh()
+	_loadouts_button.button_pressed = true
+
+
 func toggle_menu() -> void:
 	menu_open = not menu_open
 	_menu.visible = menu_open
 	_admin.visible = false
 	_options_button.button_pressed = false
+	_loadouts_button.button_pressed = false
+	_loadout_menu.cls = game.wanted_class
+	_loadout_menu.refresh()
 	_map_button.disabled = not (game.alive() and game.playing())
 	_admin_button.visible = game.admin_available
 	_privacy_button.visible = not game.privacy_text.is_empty()
@@ -427,7 +462,7 @@ func _reload_ring(c: Control, mid: Vector2, me: Dictionary) -> void:
 	var v := game.my_vehicle()
 	var full := 0.0
 	if not v.is_empty():
-		full = Game.CRUISER_RELOAD if v.type == Game.CRUISER else 2.5 if v.type in [1, Game.CANNON] and me.seat == 0 else 0.0
+		full = Game.CRUISER_RELOAD if v.type == Game.CRUISER and me.seat == 0 else 2.5 if v.type in [1, Game.CANNON] and me.seat == 0 else 0.0
 	elif me.cls == 1 and game.slot == 0:
 		full = 1.2
 	if not me.alive or full == 0.0 or me.cooldown <= 0.05:
@@ -500,6 +535,8 @@ const SEAT_PLANS := {
 		[Vector2(0, -14), Vector2(-9, 11), Vector2(9, 11)]],
 	2: [[Vector2(-9, -32), Vector2(9, -32), Vector2(17, -20), Vector2(17, 10), Vector2(8, 20), Vector2(3, 24), Vector2(3, 47), Vector2(-3, 47), Vector2(-3, 24), Vector2(-8, 20), Vector2(-17, 10), Vector2(-17, -20)],
 		[Vector2(0, -18), Vector2(-14, 2), Vector2(14, 2)]],
+	8: [[Vector2(0, -46), Vector2(10, -29), Vector2(18, -18), Vector2(18, 36), Vector2(12, 44), Vector2(-12, 44), Vector2(-18, 36), Vector2(-18, -18), Vector2(-10, -29)],
+		[Vector2(0, 9), Vector2(-9, -8), Vector2(9, -8)]],
 }
 
 
@@ -518,6 +555,12 @@ func _seat_plan(c: Control, at: Vector2, me: Dictionary) -> void:
 		var turret := Transform2D(game.yaw - float(v.turret), at)
 		c.draw_line(turret * Vector2(0, -14), turret * Vector2(0, -42), line, 3.0, true)
 		c.draw_arc(at, 15.0, 0, TAU, 32, Color(line, 0.45), 1.5, true)
+	if v.type == Game.CRUISER:  # beide Geschütztürme, der hintere wie in game.gd entschlüsselt
+		for n in 2:
+			var facing: float = v.turret if n == 0 else v.turret + v.roll * 2.0 + PI
+			var tower := Transform2D(game.yaw - facing, hull * Vector2(0, -25 if n == 0 else 28))
+			c.draw_circle(tower.origin, 5.0, Color(line, 0.45), true, -1.0, true)
+			c.draw_line(tower * Vector2(0, -4), tower * Vector2(0, -15), line, 2.5, true)
 	var places: Array = SEAT_PLANS[v.type][1]
 	for k in places.size():
 		var spot: Vector2 = hull * (places[k] as Vector2)
@@ -911,7 +954,7 @@ func _weapon(c: Control, at: Vector2, me: Dictionary) -> float:
 		_text(c, Vector2(foot.x, rect.position.y + 42.0), rest, 22, Color(0.88, 0.88, 0.88), HORIZONTAL_ALIGNMENT_RIGHT, true)
 		_text(c, Vector2(foot.x - _width(rest, 22, true), rect.position.y + 42.0), str(me.ammo), 42, THEIRS if me.ammo == 0 else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	_text(c, foot + Vector2(0, -26), ("Pistole" if game.slot == 1 else Game.GUN_NAMES[held]).to_upper(), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
-	_text(c, foot + Vector2(0, -9), "am besten " + Game.GUN_SWEET[held if game.slot == 0 else 4], 13, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(c, foot + Vector2(0, -9), "am besten " + Game.sweet_text(held if game.slot == 0 else 4, game.gun_effect().reach if game.slot == 0 else 1.0), 13, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	var top := rect.position.y - 6.0
 	if dry:
 		top = _strip(c, Vector2(at.x, top), "Leer – Waffe eines Gefallenen aufheben (E) oder Munition holen" if game.slot == 0 else "Pistole leer", Color(1.0, 0.6, 0.5))
@@ -926,9 +969,11 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 		help = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
 			"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · Rechts Bombe · E abspringen",
 			"Maus richten · Klick halten feuert · E aussteigen"][v.type] if v.type <= 4 else \
-			"W/S Fahrt · A/D Ruder · Maus zielen · Links feuern · Rechts halten: Zielkarte · E verlassen"
+			"W/S Fahrt · A/D Ruder · Links feuern · Rechts Zielkarte · E verlassen"
 		if me.seat != 0:
 			help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Klick schießen · Rechts zielen · R nachladen · 1/2 Waffe · E aussteigen" if game.rides_ego() else "Maus zielen · Klick schießen · E aussteigen"
+			if Game.deck_flak(v.type, me.seat):
+				help = "Maus zielen · Klick halten feuert · F1 Steuer · E verlassen"
 			seat = "Bordschütze" if me.seat == Game.gunner_seat(v.type) else "Mitfahrer"
 		elif v.type != 4:
 			seat = "Pilot" if v.type in [2, 3] else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
@@ -936,7 +981,9 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 			help += " · V Ansicht · Rad Zoom"
 	var y := _strip(c, at, help, Color(0.88, 0.88, 0.88))
 	var facts := PackedStringArray()
-	if v.type == Game.CRUISER:
+	if Game.deck_flak(v.type, me.seat):
+		facts.append("außerhalb des Schussfelds" if game.off_arc() else "Flak feuerbereit")
+	elif v.type == Game.CRUISER:
 		facts.append("lädt nach %.0f s" % me.cooldown if me.cooldown > 0.05 else "Türme feuerbereit")
 	elif v.type in [2, 3]:
 		facts.append("Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.surface(v.pos.x, v.pos.z))))
@@ -962,7 +1009,9 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 		var owner := game.seat_owner(k)
 		var role := "Mitfahrer"
 		if k == 0:
-			role = "Pilot" if v.type == 2 else "Fahrer"
+			role = "Pilot" if v.type == 2 else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
+		elif v.type == Game.CRUISER:
+			role = "Flak backbord" if k == 1 else "Flak steuerbord"
 		elif k == Game.gunner_seat(v.type):
 			role = "Bordschütze"
 		var color := GOLD if owner == game.my_id else Color(0.6, 0.9, 0.65) if owner == 0 else DIM
@@ -1114,10 +1163,40 @@ func _class_panel(c: Control, size: Vector2, chosen: int) -> void:
 		c.draw_rect(rect, Color(1.0, 0.85, 0.3) if k == chosen else Color(1, 1, 1, 0.8 if k == hover else 0.3), false, 2.0)
 		var at := rect.position + Vector2(12, 0)
 		_text(c, at + Vector2(0, 25), Game.CLASS_NAMES[k], 20, Color(1.0, 0.92, 0.6) if k == chosen else Color.WHITE)
-		_text(c, at + Vector2(0, 47), "%s · %s" % [Game.GUN_NAMES[k], Game.GUN_SWEET[k]], 14)
+		_text(c, at + Vector2(0, 47), "%s · %s" % [Game.GUN_NAMES[k], Game.sweet_text(k, Game.Kit.effect(k, Game.Kit.chosen(k)).reach)], 14)
 		_text(c, at + Vector2(0, 66), "%s · %s" % Game.GADGET_NAMES[k], 14)
-		for i in 2:
-			_text(c, at + Vector2(0, 90 + i * 18), Game.CLASS_HINTS[k][i], 14, Color(0.75, 0.85, 0.9))
+		var kit: int = Game.Kit.chosen(k)
+		if kit != 0:  # Eigene Teile sagen hier mehr als die Beschreibung der Klasse.
+			c.draw_multiline_string(_font, at + Vector2(0, 90), Game.Kit.summary(k, kit), HORIZONTAL_ALIGNMENT_LEFT, CLASS_CARD.x - 20.0, 14, 2, Color(1.0, 0.92, 0.6))
+		else:
+			for i in 2:
+				_text(c, at + Vector2(0, 90 + i * 18), Game.CLASS_HINTS[k][i], 14, Color(0.75, 0.85, 0.9))
+		for n in Game.Kit.SLOTS:
+			var chip := loadout_rect(size, k, n)
+			var own: bool = Game.Kit.active[k] == n
+			c.draw_rect(chip, Color(1.0, 0.85, 0.3) if own else Color(0.3, 0.38, 0.45) if chip.has_point(c.get_local_mouse_position()) else Color(0.17, 0.21, 0.25))
+			_text(c, chip.get_center() + Vector2(0, 5), str(n + 1), 14, Color.BLACK if own else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Kästchen 1 bis 3 rechts oben auf jeder Klassenkarte: das Loadout, mit dem man einsteigt.
+func loadout_rect(size: Vector2, k: int, n: int) -> Rect2:
+	var card := class_rect(size, k)
+	return Rect2(card.end.x - 86.0 + n * 27.0, card.position.y + 8.0, 24, 22)
+
+
+func pick_loadout(at: Vector2) -> void:
+	for k in Game.CLASS_NAMES.size():
+		for n in Game.Kit.SLOTS:
+			if game._map_open and loadout_rect(_canvas.size, k, n).has_point(at):
+				Game.Kit.active[k] = n
+				Game.Kit.store()
+				get_tree().call_group(Game.LoadoutMenu.GROUP, "refresh")
+
+
+## Knopf neben der Teamwahl auf beiden Karten.
+func loadout_button(size: Vector2) -> Rect2:
+	var team := team_button(size)
+	return Rect2(team.position + Vector2(team.size.x + 10.0, 0), team.size)
 
 
 func class_rect(size: Vector2, k: int) -> Rect2:
@@ -1145,8 +1224,8 @@ func _redeploy_button(c: Control, size: Vector2, s: Dictionary) -> void:
 	c.draw_rect(rect, Color(1, 1, 1, 0.9 if on else 0.25), false, 2.0)
 	_text(c, rect.get_center() + Vector2(0, 7), "Wiedereinstieg", 20, Color.WHITE if on else Color(0.6, 0.6, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 	var note := "" if not game.limited_supply() else "kostet 1 Nachschub" if s.tickets > 0 else "kein Nachschub mehr"
-	if game.picked_class == game.me.cls:
-		note = "erst eine andere Klasse wählen"
+	if game.picked_class == game.me.cls and not game.other_loadout():
+		note = "erst Klasse oder Loadout wechseln"
 	_text(c, Vector2(rect.get_center().x, rect.end.y + 20), note, 14, Color(0.85, 0.85, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
 
 
@@ -1161,6 +1240,11 @@ func _team_button(c: Control, size: Vector2) -> void:
 	c.draw_rect(rect, Color(0.2, 0.27, 0.34, 0.92) if hover else Color(0.1, 0.13, 0.16, 0.92))
 	c.draw_rect(rect, Color(1, 1, 1, 0.8 if hover else 0.3), false, 2.0)
 	_text(c, rect.get_center() + Vector2(0, 6), "T – Team wechseln", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	rect = loadout_button(size)
+	hover = rect.has_point(c.get_local_mouse_position())
+	c.draw_rect(rect, Color(0.2, 0.27, 0.34, 0.92) if hover else Color(0.1, 0.13, 0.16, 0.92))
+	c.draw_rect(rect, Color(1, 1, 1, 0.8 if hover else 0.3), false, 2.0)
+	_text(c, rect.get_center() + Vector2(0, 6), "Klassen anpassen", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func team_rect(size: Vector2, t: int) -> Rect2:

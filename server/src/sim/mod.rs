@@ -4,6 +4,7 @@ pub mod bots;
 pub mod combat;
 pub mod cover;
 pub mod gear;
+pub mod kit;
 mod night;
 pub mod goals;
 pub mod round;
@@ -20,7 +21,7 @@ use std::collections::VecDeque;
 use crate::level::*;
 use crate::math::*;
 use crate::nav::Nav;
-use crate::rotation::{self, Leg, Stop};
+use crate::rotation::{self, Leg, Stop, Weather};
 
 pub const TICK_RATE: u32 = 30;
 pub const DT: f32 = 1.0 / TICK_RATE as f32;
@@ -107,6 +108,8 @@ pub struct Config {
     /// Sekunden, die eine einzelne Person zum Einnehmen braucht.
     pub capture_secs: f32,
     pub seed: u64,
+    /// Eigener Startwert für ausgewürfeltes Wetter; der echte Server nimmt die Uhrzeit, sonst begänne er immer gleich.
+    pub weather_seed: u64,
     /// Mapreihenfolge; nach dem letzten Eintrag beginnt sie von vorn.
     pub rotation: Vec<Stop>,
 }
@@ -122,7 +125,8 @@ impl Default for Config {
             time_s: 15 * 60,
             capture_secs: 24.0,
             seed: 1944,
-            rotation: vec![Stop { map: 0, back: false, both: true, night: false }],
+            weather_seed: 1944,
+            rotation: vec![Stop { map: 0, back: false, both: true, night: false, weather: Weather::Clear }],
         }
     }
 }
@@ -182,6 +186,8 @@ pub struct Cmd {
     pub lamp: u8,
     /// Zähler: Leuchtrakete abschießen.
     pub flare: u8,
+    /// Gewünschte Anbauteile der Hauptwaffe, siehe `kit::Kit`; gelten ab dem nächsten Einstieg.
+    pub kit: u16,
 }
 
 #[derive(Default)]
@@ -193,12 +199,15 @@ pub struct Human {
     /// Zählerstände (shot, use, ability, reload, restart, confirm); None bis zum ersten Kommando.
     pub counters: Option<[u8; 7]>,
     pub wanted_class: u8,
+    pub wanted_kit: u16,
     pub wanted_spawn: u8,
     pub wanted_team: u8,
     /// Noch nie eingestiegen: Der erste Einstieg kostet keinen Nachschub.
     pub fresh: bool,
     /// Ticks in Folge mit mehr als einem wartenden Kommando.
     pub backlog: u32,
+    /// Ticks in Folge mit mehr als drei wartenden Kommandos.
+    pub stuck: u32,
     pub sent: snapshot::Sent,
 }
 
@@ -232,6 +241,8 @@ pub struct Soldier {
     pub reserve: [u16; 2],
     /// Hauptwaffe in der Hand: anfangs die der Klasse, nach dem Aufheben die eines Gefallenen.
     pub primary: Class,
+    /// Anbauteile der Hauptwaffe in der Hand.
+    pub kit: kit::Kit,
     /// Hat beim Fallen seine Hauptwaffe liegen lassen.
     pub dropped: bool,
     /// Vorrat der Ausrüstung und Sekunden bis zum nächsten Stück.
@@ -251,6 +262,8 @@ pub struct Soldier {
     pub cooldown: f32,
     pub ability_cd: f32,
     pub fired_t: f32,
+    /// Der letzte Schuss kam aus einem Schalldämpfer: kein Mündungsfeuer.
+    pub fired_quiet: bool,
     pub queued_shot: f32,
     /// (Fahrzeugindex, Sitz)
     pub vehicle: Option<(usize, usize)>,
@@ -264,7 +277,7 @@ pub struct Soldier {
 impl Soldier {
     fn move_on_foot(&mut self, level: &Level, boats: &[Footprint], stance: u8) {
         let swimming = self.swimming(level);
-        let scoped = !swimming && self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
+        let scoped = !swimming && self.heavy_scope();
         self.prone = !self.chute && self.vy == 0.0 && self.pos.y > level.water(self.pos.x, self.pos.z) + PRONE_MIN && stance & STANCE_PRONE != 0 && stance & STANCE_JUMP == 0;
         self.crouching = !swimming && !self.chute && !self.prone && stance & STANCE_CROUCH != 0;
         if self.chute {
@@ -417,6 +430,7 @@ pub struct World {
     pub level: Level,
     pub nav: Nav,
     pub rng: Rng,
+    weather_rng: Rng,
     pub tick: u32,
     pub soldiers: Vec<Soldier>,
     pub vehicles: Vec<vehicles::Vehicle>,
@@ -447,16 +461,19 @@ impl World {
         let level = Level::load(legs[0].map, legs[0].reversed);
         let nav = Nav::build(&level);
         let rng = Rng::new(cfg.seed);
+        let mut weather_rng = Rng::new(cfg.weather_seed);
+        let current = Leg { weather: legs[0].weather.roll(&mut weather_rng), ..legs[0] };
         let vehicles = vehicles::park(&level);
         let round = round::Round::new(&cfg, 0, &level);
         let mut w = World {
             cfg,
-            current: legs[0],
+            current,
             legs,
             leg: 0,
             level,
             nav,
             rng,
+            weather_rng,
             tick: 0,
             soldiers: vec![],
             vehicles,
@@ -498,7 +515,8 @@ impl World {
     /// Wechselt sofort. Steht die Runde in der Reihenfolge, geht es von dort weiter, sonst ist sie ein
     /// Abstecher, nach dem die Reihenfolge an der alten Stelle weiterläuft.
     pub fn change_map(&mut self, to: Leg) {
-        if let Some(k) = self.legs.iter().position(|l| *l == to) {
+        let same = |l: &Leg| Leg { weather: to.weather, ..*l } == to;
+        if let Some(k) = self.legs.iter().position(|l| *l == to).or_else(|| self.legs.iter().position(same)) {
             self.leg = k;
         }
         self.begin(to);
@@ -506,6 +524,7 @@ impl World {
 
     fn begin(&mut self, now: Leg) {
         self.restart_pending = false;
+        let now = Leg { weather: now.weather.roll(&mut self.weather_rng), ..now };
         let before = std::mem::replace(&mut self.current, now);
         if now != before {
             self.level = Level::load(now.map, now.reversed);
@@ -575,6 +594,7 @@ impl World {
             ammo: [weapon(class).magazine, gun(class, 1).magazine],
             reserve: [spare(class, 0), spare(class, 1)],
             primary: class,
+            kit: kit::Kit::default(),
             dropped: false,
             charges: [0; 2],
             recharge: [0.0; 2],
@@ -588,6 +608,7 @@ impl World {
             cooldown: 0.0,
             ability_cd: 0.0,
             fired_t: 10.0,
+            fired_quiet: false,
             queued_shot: 0.0,
             vehicle: None,
             kills: 0,
@@ -760,11 +781,19 @@ impl World {
         let h = self.soldiers[i].human.as_mut().unwrap();
         // Guthaben begrenzt dauerhaft auf 30 Kommandos pro Sekunde, erlaubt aber Aufholen.
         h.credit = (h.credit + 1.0).min(6.0);
+        // Aus der Teamwahl liegen beim Einstieg schon Kommandos ohne Bewegung an; nur das neueste zählt.
+        if h.counters.is_none() && h.queue.len() > 1 {
+            h.queue.drain(..h.queue.len() - 1);
+        }
         // Ein dauerhafter Rückstand (nach einem Netzaussetzer) würde die Eingabe verzögern.
         h.backlog = if h.queue.len() > 1 { h.backlog + 1 } else { 0 };
         let catch_up = h.queue.len() > 3 || h.backlog >= TICK_RATE;
-        if catch_up {
-            h.backlog = 0;
+        // Reicht das Guthaben nie zum Aufholen, etwa wenn ein Mapwechsel den Server kurz aufhielt, bliebe jede
+        // Eingabe bis zum Schluss verspätet. Verworfen geht nur ein Stück Weg verloren, Zähler gelten weiter.
+        h.stuck = if h.queue.len() > 3 { h.stuck + 1 } else { 0 };
+        if h.stuck >= TICK_RATE + 10 {
+            h.queue.drain(..h.queue.len() - 1);
+            (h.backlog, h.stuck) = (0, 0);
         }
         let n = if catch_up { 2 } else { 1 };
         for _ in 0..n {
@@ -776,6 +805,17 @@ impl World {
             h.credit -= 1.0;
             self.apply_cmd(i, cmd);
         }
+        // Wer nur steht, kommt durch Aufholen nicht schneller voran. So ist ein Stau meist vor dem ersten Schritt weg.
+        loop {
+            let s = &self.soldiers[i];
+            let still = s.vehicle.is_none() && s.vy == 0.0 && !s.chute;
+            let h = self.soldiers[i].human.as_mut().unwrap();
+            if !still || h.queue.len() < 2 || h.queue[0].buttons != 0 || h.queue[0].stance != 0 {
+                break;
+            }
+            let Some(cmd) = h.queue.pop_front() else { break };
+            self.apply_cmd(i, cmd);
+        }
     }
 
     fn apply_cmd(&mut self, i: usize, cmd: Cmd) {
@@ -784,6 +824,7 @@ impl World {
         h.ack_seq = cmd.seq;
         let new_class = h.wanted_class != cmd.class;
         h.wanted_class = cmd.class;
+        h.wanted_kit = cmd.kit;
         h.wanted_spawn = cmd.spawn;
         let new_team = h.wanted_team != cmd.team && (1..=2).contains(&cmd.team);
         h.wanted_team = cmd.team;
@@ -809,7 +850,11 @@ impl World {
         if !s.alive || !self.round.playing() {
             return;
         }
-        if new_class && self.switch_class(i) {
+        // Dieselbe Klasse mit anderem Loadout: nur auf ausdrücklichen Wunsch, nicht schon beim Umbauen im Menü.
+        let s = &self.soldiers[i];
+        let new_kit = cmd.kit & kit::KIT_NOW != 0 && cmd.class == s.class as u8 && (s.primary != s.class || kit::Kit(cmd.kit).fitting(s.class) != s.kit);
+        let new_class = new_class && Class::from_u8(cmd.class) != s.class;
+        if (new_class || new_kit) && self.switch_class(i) {
             return;
         }
         self.soldiers[i].select_slot(cmd.slot);
@@ -830,13 +875,13 @@ impl World {
             self.fire_flare(i);
         }
         let s = &mut self.soldiers[i];
-        if reload && s.slot < 2 && s.reload_t <= 0.0 && s.ammo[s.slot as usize] < gun(s.primary, s.slot).magazine && s.can_reload() {
-            s.reload_t = gun(s.primary, s.slot).reload;
+        if reload && s.slot < 2 && s.reload_t <= 0.0 && s.ammo[s.slot as usize] < s.weapon_in(s.slot).magazine && s.can_reload() {
+            s.reload_t = s.weapon_in(s.slot).reload;
         }
         let gadget = s.slot >= 2;
         let swimming = s.swimming(&self.level);
         match s.vehicle {
-            Some((v, seat)) if seat == 0 || seat == vehicles::gunner_seat(self.vehicles[v].kind) => {
+            Some((v, seat)) if seat == 0 || seat == vehicles::gunner_seat(self.vehicles[v].kind) || vehicles::deck_flak(self.vehicles[v].kind, seat).is_some() => {
                 self.crew_input(v, seat, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot)
             }
             Some((v, _)) if self.vehicles[v].kind == vehicles::KIND_TANK => {}
@@ -846,14 +891,11 @@ impl World {
         }
     }
 
-    /// Neue Klasse mitten im Einsatz: raus aus dem Spiel und über die Karte neu einsteigen (kostet wie jeder
+    /// Neue Klasse oder neues Loadout mitten im Einsatz: raus aus dem Spiel und über die Karte neu einsteigen (kostet wie jeder
     /// Einstieg einen Nachschub, zählt aber nicht als Ausfall). Wahr, wenn der Spieler jetzt wartet.
     fn switch_class(&mut self, i: usize) -> bool {
         let s = &self.soldiers[i];
         let want = Class::from_u8(s.human.as_ref().unwrap().wanted_class);
-        if want == s.class {
-            return false;
-        }
         if self.tick.wrapping_sub(s.spawned) < FRESH_TICKS {
             // Auf der Karte geklickt, während der Server ihn schon einsteigen ließ.
             let s = &mut self.soldiers[i];

@@ -56,6 +56,17 @@ const CRUISER_ARC: f32 = 2.6;
 /// Steuerstand vor der Brücke, an dem man an Bord geht, und Augpunkt über dem Schiff fürs Zielen.
 pub const CRUISER_HELM: V3 = v3(0.0, 0.0, -3.3);
 pub const CRUISER_EYE: f32 = 14.0;
+/// Zwillingsflak auf dem Brückenhaus, Sitz 1 backbord und Sitz 2 steuerbord: Standfläche, Höhe der Rohre darüber,
+/// Abstand des Schützen dahinter. Gegenstück: CRUISER_AA in client/scripts/game.gd
+pub const CRUISER_AA: [V3; 2] = [v3(-2.9, 4.6, -0.9), v3(2.9, 4.6, -0.9)];
+const CRUISER_AA_GUN_Y: f32 = 1.25;
+const CRUISER_AA_BACK: f32 = 0.7;
+/// So weit (rad) schwenkt sie von querab nach vorn und achtern, dazu ihre Neigung. Über die Mittellinie schießt sie nicht.
+pub const CRUISER_AA_ARC: f32 = 1.55;
+const CRUISER_AA_PITCH: (f32, f32) = (-0.25, 1.4);
+const CRUISER_AA_INTERVAL: f32 = 0.2;
+/// Schwächer als die Flak an Land (30), dafür sind es zwei.
+const CRUISER_AA_DAMAGE: f32 = 22.0;
 
 /// Was bleibt nach der Zerstörung als Wrack zurück? Der Kreuzer sinkt samt Deck, Geschütze verschwinden.
 fn leaves_wreck(kind: u8) -> bool {
@@ -84,6 +95,11 @@ pub fn open_crew(kind: u8) -> bool {
 /// Dieser Sitz bedient die Bordwaffe. Im Boot ist es der zweite Mann, sonst der Fahrer.
 pub fn gunner_seat(kind: u8) -> usize {
     if kind == KIND_BOAT { 1 } else { 0 }
+}
+
+/// Welche Bordflak des Kreuzers dieser Sitz bedient.
+pub fn deck_flak(kind: u8, seat: usize) -> Option<usize> {
+    (kind == KIND_CRUISER).then(|| seat.checked_sub(1)).flatten()
 }
 
 /// Wer steht, sitzt nicht: Bootsführer und Bordschütze.
@@ -157,7 +173,7 @@ pub fn spec(kind: u8) -> Spec {
         KIND_AA => Spec { hp: 350.0, seats: 1, radius: 1.5, height: 2.0, interval: 0.12, damage: 28.0 },
         KIND_MG => Spec { hp: 300.0, seats: 1, radius: 0.6, height: 1.3, interval: 0.1, damage: 17.0 },
         KIND_FLAK => Spec { hp: 500.0, seats: 1, radius: 1.4, height: 1.8, interval: 0.2, damage: 30.0 },
-        KIND_CRUISER => Spec { hp: 4000.0, seats: 1, radius: 2.5, height: 8.5, interval: CRUISER_RELOAD, damage: CRUISER_SHELL },
+        KIND_CRUISER => Spec { hp: 4000.0, seats: 3, radius: 2.5, height: 8.5, interval: CRUISER_RELOAD, damage: CRUISER_SHELL },
         _ => Spec { hp: 700.0, seats: 1, radius: 2.4, height: 2.9, interval: 0.09, damage: 16.0 },
     }
 }
@@ -255,6 +271,17 @@ const PLANE_EDGES: [V3; 14] = [
     v3(1.2, 1.4, -0.1), v3(1.9, 1.4, -0.1), v3(2.6, 1.4, -0.1), v3(3.3, 1.4, -0.1), v3(4.0, 1.5, -0.1), v3(4.7, 1.5, -0.1),
 ];
 
+/// Eine Bordflak des Kreuzers: Tasten und Blick ihres Schützen, Nachladezeit.
+#[derive(Clone, Copy, Default)]
+pub struct DeckFlak {
+    held: bool,
+    /// Vorgemerkter Klick in Sekunden Restgültigkeit.
+    request: f32,
+    pub cooldown: f32,
+    yaw: f32,
+    pitch: f32,
+}
+
 pub struct Vehicle {
     pub kind: u8,
     pub home: VehicleSpot,
@@ -294,6 +321,7 @@ pub struct Vehicle {
     pub target: V3,
     /// Kreuzer: Bogenschuss statt flacher Bahn
     pub lob: bool,
+    pub flak: [DeckFlak; 2],
     pub news: snapshot::News,
 }
 
@@ -341,6 +369,7 @@ impl Vehicle {
             throttle: 0.0,
             target: v3(home.x, y, home.z),
             lob: false,
+            flak: Default::default(),
             news: Default::default(),
         }
     }
@@ -388,6 +417,10 @@ impl Vehicle {
 
     /// Der Sitz wechselt den Besitzer: gehaltene Tasten des Vorgängers gelten nicht weiter.
     fn release(&mut self, seat: usize) {
+        if let Some(n) = deck_flak(self.kind, seat) {
+            (self.flak[n].held, self.flak[n].request) = (false, 0.0);
+            return;
+        }
         let gunner = gunner_seat(self.kind);
         if seat == 0 {
             self.buttons &= if gunner == 0 { 0 } else { BTN_FIRE };
@@ -467,6 +500,9 @@ impl Vehicle {
 
     /// Wo eine Kugel an der Bordwand hängen bleibt, statt einen Insassen dahinter zu treffen.
     pub fn hull_hit(&self, origin: V3, dir: V3) -> Option<f32> {
+        if self.kind == KIND_CRUISER {
+            return self.ray_hit(origin, dir, Damage::Bullet);
+        }
         let (o, d) = (self.to_local(origin.sub(self.pos)), self.to_local(dir));
         hull_parts(self.kind).iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp)
     }
@@ -488,6 +524,12 @@ impl Vehicle {
         let v = v3(v.x, c * v.y + s * v.z, -s * v.y + c * v.z);
         let (s, c) = self.roll.sin_cos();
         v3(c * v.x + s * v.y, -s * v.x + c * v.y, v.z)
+    }
+
+    /// Richtung der Bordflak `n` gegenüber dem Schiff: dem Blick ihres Schützen nach, begrenzt auf ihre Seite.
+    fn flak_turn(&self, n: usize) -> f32 {
+        let abeam = std::f32::consts::FRAC_PI_2 * if n == 0 { 1.0 } else { -1.0 };
+        abeam + wrap_angle(self.flak[n].yaw - self.yaw - abeam).clamp(-CRUISER_AA_ARC, CRUISER_AA_ARC)
     }
 
     /// Mündung der Bordwaffe.
@@ -527,8 +569,12 @@ impl Vehicle {
             (KIND_BOAT, _) => v3(if seat % 2 == 0 { -0.95 } else { 0.95 }, BOAT_BENCH, -0.5 + 0.9 * (seat / 2 - 1) as f32),
             (KIND_HELI, 0) => v3(0.0, 0.67, -1.24),
             // Mitfahrer sitzen auf der Türkante, die Beine hängen hinaus.
-            (KIND_HELI, _) => v3(if seat == 1 { -0.84 } else { 0.84 }, 0.33, -0.45),
+            (KIND_HELI, _) => v3(if seat == 1 { -0.84 } else { 0.84 }, 0.62, -0.45),
             (KIND_PLANE, _) => v3(0.0, 1.44, 0.72),
+            (KIND_CRUISER, 1 | 2) => {
+                let (n, aim) = (seat - 1, self.flak_turn(seat - 1));
+                CRUISER_AA[n].add(v3(aim.sin() * CRUISER_AA_BACK, 0.0, aim.cos() * CRUISER_AA_BACK))
+            }
             // Der Kommandant steht geschützt im Brückenhaus.
             (KIND_CRUISER, _) => v3(0.0, 4.6, 1.98),
             _ => v3(0.0, 1.2, 0.0),
@@ -641,6 +687,9 @@ impl World {
         if seat == gunner_seat(v.kind) {
             v.aim_yaw = v.yaw;
         }
+        if let Some(n) = deck_flak(v.kind, seat) {
+            (v.flak[n].yaw, v.flak[n].pitch) = (self.soldiers[i].yaw, self.soldiers[i].pitch);
+        }
         let kind = v.kind;
         self.soldiers[i].vehicle = Some((k, seat));
         // Wer sitzt, ist so niedrig wie ein Hockender.
@@ -657,6 +706,14 @@ impl World {
 
     /// Eingaben eines Fahrers oder Bordschützen; im Boot teilen sich zwei Leute die Aufgaben.
     pub fn crew_input(&mut self, v: usize, seat: usize, buttons: u8, yaw: f32, pitch: f32, shot: bool) {
+        if let Some(n) = deck_flak(self.vehicles[v].kind, seat) {
+            let gun = &mut self.vehicles[v].flak[n];
+            (gun.held, gun.yaw, gun.pitch) = (buttons & BTN_FIRE != 0, yaw, pitch);
+            if shot {
+                gun.request = CLICK_BUFFER;
+            }
+            return;
+        }
         let gunner = gunner_seat(self.vehicles[v].kind);
         if gunner == 0 {
             return self.drive_input(v, buttons, yaw, pitch, shot);
@@ -1187,7 +1244,7 @@ impl World {
 
     /// Kreuzer: Fahrt mit Sollgeschwindigkeit (W/S stellen sie ein), Ruder (A/D), dann trägt das Deck mit,
     /// wer und was darauf steht. Zuletzt zielen die Türme und feuern.
-    fn step_cruiser(&mut self, k: usize) {
+    pub(super) fn step_cruiser(&mut self, k: usize) {
         let Some(d) = self.vehicles[k].deck else { return };
         let v = &self.vehicles[k];
         let crewed = v.seats[0].is_some();
@@ -1211,6 +1268,34 @@ impl World {
         self.move_deck(d, (px, pz, old_yaw), (x, z, yaw));
         self.aim_cruiser(k);
         self.fire_cruiser(k);
+        for n in 0..CRUISER_AA.len() {
+            self.fire_deck_flak(k, n);
+        }
+    }
+
+    /// Bordflak: feuert, solange die Taste gehalten wird und der Schütze in ihr Schussfeld zielt.
+    fn fire_deck_flak(&mut self, k: usize, n: usize) {
+        let v = &mut self.vehicles[k];
+        let gun = &mut v.flak[n];
+        gun.cooldown -= DT;
+        let wanted = gun.held || gun.request > 0.0;
+        gun.request = (gun.request - DT).max(0.0);
+        let Some(gunner) = v.seats[n + 1] else { return };
+        let gun = v.flak[n];
+        let yaw = v.yaw + v.flak_turn(n);
+        if !wanted || gun.cooldown > 0.0 || wrap_angle(gun.yaw - yaw).abs() > 0.001 {
+            return;
+        }
+        let Some(i) = self.index_of(gunner) else { return };
+        let v = &mut self.vehicles[k];
+        v.flak[n].cooldown = CRUISER_AA_INTERVAL + gun.cooldown.max(-DT);
+        v.flak[n].request = 0.0;
+        let origin = v.flat_world(CRUISER_AA[n].add(v3(0.0, CRUISER_AA_GUN_Y, 0.0)));
+        let pitch = gun.pitch.clamp(CRUISER_AA_PITCH.0, CRUISER_AA_PITCH.1);
+        let dir = dir_from(yaw + self.rng.range(-GUN_SPREAD, GUN_SPREAD), pitch + self.rng.range(-GUN_SPREAD, GUN_SPREAD));
+        let shot = Shot { shooter: gunner, team: self.soldiers[i].team, origin, dir, range: 200.0, damage: CRUISER_AA_DAMAGE * FLAK_VS_SOLDIER, rewind: 0.0, vehicle_damage: CRUISER_AA_DAMAGE, kind: Damage::Flak };
+        self.fire_past(shot, SHOT_FLAK, Some(k));
+        (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
     }
 
     /// Ob der Rumpf an dieser Stelle tief genug im Wasser liegt, in der Karte bleibt und kein anderes Deck berührt.
@@ -1438,7 +1523,7 @@ impl World {
             self.spawn_device(gear::DEV_SHELL, captain, origin, vel);
             self.devices.last_mut().unwrap().rounds = k as u16;
         }
-        self.soldiers[i].fired_t = 0.0;
+        (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
     }
 
     /// Träfe eine Schiffsgranate dieses Teams hier das gegnerische HQ, auch nur mit Splittern?
@@ -1853,7 +1938,7 @@ impl World {
             let team = self.soldiers[i].team;
             let power = self.vehicle_power(i);
             self.fire(Shot { shooter: driver, team, origin, dir, range: 200.0, damage: MG_DAMAGE * power, rewind: 0.0, vehicle_damage: MG_DAMAGE * power * BULLET_BASE, kind: Damage::Bullet });
-            self.soldiers[i].fired_t = 0.0;
+            (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
         }
     }
 
@@ -1906,7 +1991,7 @@ impl World {
             let dir = dir_from(yaw + self.rng.range(-spread, spread), pitch + self.rng.range(-spread, spread));
             self.fire_as(Shot { dir, ..shot }, if kind == KIND_FLAK { SHOT_FLAK } else { 0 });
         }
-        self.soldiers[i].fired_t = 0.0;
+        (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
     }
 
     /// Anteil des vollen Schadens von Fahrzeugwaffen; Bots je nach Schwierigkeit weniger.

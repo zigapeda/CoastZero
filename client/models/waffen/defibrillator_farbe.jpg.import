@@ -2,13 +2,13 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cjphqrpur0o6c"
+uid="uid://68bgbw1lsp1h"
 path="res://.godot/imported/defibrillator_farbe.jpg-388cf2862d7be7dd751f4bea5a962665.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "574f0edce9b50fcc103a7b5f02687160"
+"md5": "32cfca9e5eae019002d829cb5edaa334"
 }
 
 [deps]
@@ -18,10 +18,10 @@ dest_files=["res://.godot/imported/defibrillator_farbe.jpg-388cf2862d7be7dd751f4
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.95
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

@@ -2,13 +2,13 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://8qqjefqjfs47"
+uid="uid://bm02xl1kjc1kr"
 path="res://.godot/imported/pistole_farbe.jpg-11490b5855cef9b2b3832c4e8c5d2294.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "0ed210a2b8c06cb2de79f802e733fdfa"
+"md5": "2a63eee075ffec361b4de7ecf722e1c2"
 }
 
 [deps]
@@ -18,10 +18,10 @@ dest_files=["res://.godot/imported/pistole_farbe.jpg-11490b5855cef9b2b3832c4e8c5
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.95
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

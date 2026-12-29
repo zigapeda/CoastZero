@@ -109,6 +109,8 @@ var _debris := Node3D.new()
 ## Wasserfläche (water.gd) oder null auf trockenen Maps.
 var water: MeshInstance3D
 var clouds: Node3D = preload("res://scripts/clouds.gd").new()
+## Regen (rain.gd) oder null.
+var rain: Node3D
 
 
 ## Himmel: Verlauf vom Horizont nach oben, dazu eine eckige Sonne wie die Blockwolken mit warmem Schein.
@@ -119,6 +121,9 @@ const SMOKES: Array[String] = ["cloud", "smoke", "haze", "dust", "blast", "spray
 const NIGHT_TILE := 40.0
 const NIGHT_GLOW := Color("5f7aa8")
 const NIGHT_AMBIENT := 0.17
+## Dichte des Dunstes: Bei Nebel verschwindet eine Figur nach etwa 80 m, passend zu FOG_SIGHT in server/src/sim/night.rs.
+const FOG := 0.026
+const RAIN_HAZE := 0.011
 
 const SKY_SHADER := """
 shader_type sky;
@@ -126,18 +131,19 @@ uniform vec3 top_color : source_color;
 uniform vec3 horizon_color : source_color;
 uniform float sun_size = 0.045;
 uniform bool night = false;
+uniform bool overcast = false;
 
 void sky() {
 	float up = clamp(EYEDIR.y, 0.0, 1.0);
 	vec3 color = mix(horizon_color, top_color, 1.0 - pow(1.0 - up, 6.0));
-	if (night && EYEDIR.y > 0.02) {
+	if (night && !overcast && EYEDIR.y > 0.02) {
 		// Sterne: je Himmelszelle höchstens einer
 		vec3 cell = floor(EYEDIR * 90.0);
 		float pick = fract(sin(dot(cell, vec3(12.99, 78.23, 37.72))) * 43758.5);
 		float near = length(fract(EYEDIR * 90.0) - 0.5);
 		color += vec3(0.75, 0.82, 1.0) * step(0.985, pick) * step(near, 0.22) * clamp(EYEDIR.y * 4.0, 0.0, 1.0) * fract(pick * 713.0);
 	}
-	if (LIGHT0_ENABLED) {
+	if (LIGHT0_ENABLED && !overcast) {
 		vec3 s = LIGHT0_DIRECTION;
 		vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), s));
 		vec3 above = cross(s, right);
@@ -177,14 +183,25 @@ func _environment() -> void:
 		env.fog_density = 0.0045
 		env.ambient_light_color = NIGHT_GLOW
 		env.ambient_light_energy = NIGHT_AMBIENT
+	var overcast := level.weather != LevelData.Weather.CLEAR
+	horizon = level.air(horizon)
+	if overcast:
+		env.fog_density = FOG if level.weather == LevelData.Weather.FOG else maxf(env.fog_density, RAIN_HAZE)
+		if not level.night:  # Graues Licht von überall statt Sonne
+			env.ambient_light_color = Color("b4bcc4")
+			env.ambient_light_energy = 0.62
 	for key in SMOKES:  # Rauch leuchtet nicht von selbst; das Material teilen sich alle Maps.
 		Models.material(key, true).albedo_color = dimmed(key)
-	clouds.shade(Color(0.075, 0.095, 0.15) if level.night else Color.WHITE)
+	var shade := Color(0.075, 0.095, 0.15) if level.night else Color.WHITE
+	clouds.shade(shade * Color(0.52, 0.56, 0.61) if overcast else shade)
+	clouds.visible = level.weather != LevelData.Weather.FOG
 	# Himmel mit Verlauf: oben tiefer blau, am Horizont in der Farbe des Dunstes, damit die Ferne in ihm aufgeht.
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = Shader.new()
 	sky_mat.shader.code = SKY_SHADER
-	sky_mat.set_shader_parameter("top_color", Color("060b18") if level.night else Color("5d8fc4"))
+	var top := Color("060b18") if level.night else Color("5d8fc4")
+	sky_mat.set_shader_parameter("top_color", horizon if level.weather == LevelData.Weather.FOG else horizon.darkened(0.22) if overcast else top)
+	sky_mat.set_shader_parameter("overcast", overcast)
 	sky_mat.set_shader_parameter("night", level.night)
 	sky_mat.set_shader_parameter("horizon_color", horizon)
 	var sky := Sky.new()
@@ -228,12 +245,27 @@ func _environment() -> void:
 		sun.light_energy = 0.17
 		env.adjustment_saturation = 0.85
 		env.fog_sun_scatter = 0.0
+	if overcast:
+		sun.light_color = sun.light_color.lerp(Color("c4ccd4"), 0.8)
+		sun.light_energy *= 0.35
+		sun.shadow_opacity = 0.45
+		env.fog_sun_scatter = 0.0
+		env.adjustment_saturation = 0.9
 	add_child(sun)
+	if level.weather == LevelData.Weather.RAIN:
+		rain = preload("res://scripts/rain.gd").new()
+		rain.level = level
+		add_child(rain)
+		Models.Surfaces.soak(rain.map.parameters().merged({"wet": 0.55 if level.night else 1.0, "wet_sky": horizon}))
+	else:
+		Models.Surfaces.soak({"wet": 0.0, "heights": null})
 
 
 ## Die Übersichtskarte zeigt alles ohne Dunst und auch bei Nacht hell.
 func show_from_above(on: bool) -> void:
 	env.fog_enabled = not on
+	if rain != null:
+		rain.visible = not on
 	if level.night:
 		env.ambient_light_color = Color.WHITE if on else NIGHT_GLOW
 		env.ambient_light_energy = 0.85 if on else NIGHT_AMBIENT
@@ -358,6 +390,8 @@ func _blocks(scenery: Node3D) -> void:
 		var mat: int = b.material
 		if mat in LevelData.TREES and not b.overhead:
 			continue  # _plant_trees
+		if not _on_carrier(b).is_empty():
+			continue  # _carrier
 		if b.has("wall"):
 			if not fields.has(i) and not b.has("hollow"):  # Die herausreißbaren Felder zeichnet _bake_bay.
 				Models.box(scenery, size, center, BOX_COLORS[mat])
@@ -1363,7 +1397,10 @@ func _decks(scenery: Node3D) -> void:
 		var root := Models.pivot(scenery, Vector3(d.x, d.y, d.z))
 		root.rotation.y = -d.angle
 		if d.hull:
-			_ship(root, length, width, d.style == "carrier", d.bow)
+			if d.style == "carrier":
+				_carrier(d)
+			else:
+				_ship(root, length, width, d.bow)
 			continue
 		if d.style == "hidden":  # gezeichnet wird das Bauteil (`solid`) darunter
 			continue
@@ -1409,9 +1446,41 @@ func _hull_layer(root: Node3D, length: float, width: float, y: float, h: float, 
 		Models.box(root, Vector3(b - a, h, maxf(w, 0.2)), Vector3((a + b) / 2.0, y, 0), color)
 
 
-func _ship(root: Node3D, length: float, width: float, carrier: bool, bow: float) -> void:
+## Träger (carrier.gd): Turm, Geschütze und Hubschrauber stehen, wo die Karte sie hat.
+func _carrier(d: Dictionary) -> void:
+	var spot := func(x: float, z: float) -> Vector2:
+		var at: Vector2 = level._in_ship(d, Vector2(x, z))
+		return Vector2(-at.y, at.x)
+	var tower := Vector2(10, 0)
+	for b in level.blocks:
+		if _on_carrier(b) == d and b.max.x - b.min.x + b.max.z - b.min.z > 10.0:
+			tower = spot.call((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0)
+	var guns := []
+	var pads := []
+	for v in level.vehicle_homes:
+		if level._on_deck(d, v.x, v.z):
+			if v.type in [5, 6]:
+				guns.append(spot.call(v.x, v.z))
+			elif v.type == 2:
+				pads.append(spot.call(v.x, v.z))
+	var ship: Node3D = preload("res://scripts/carrier.gd").build(d.half_len, d.half_width, tower, guns, pads, "flag_theirs" if level.from_back else "flag_ours")
+	ship.position = Vector3(d.x, d.y, d.z)
+	ship.rotation.y = PI / 2.0 - d.angle  # Bug am Ende -x, dorthin starten die Jäger
+	add_child(ship)
+
+
+## Träger, zu dessen Turm dieser Quader gehört, sonst leer. Gezeichnet wird er mit dem Schiff.
+func _on_carrier(b: Dictionary) -> Dictionary:
+	if b.material in [7, 8] and not b.overhead:
+		for d in level.decks:
+			if d.style == "carrier" and level._on_deck(d, (b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0):
+				return d
+	return {}
+
+
+func _ship(root: Node3D, length: float, width: float, bow: float) -> void:
 	# Bei spitzem Bug kürzen die inneren Lagen vorn mit, damit sie nicht aus der schrägen Bordwand ragen.
-	_hull_layer(root, length, width, -0.25, 0.5, "asphalt" if carrier else "steel", bow)
+	_hull_layer(root, length, width, -0.25, 0.5, "steel", bow)
 	# Die Bordwand steht fast senkrecht unter der Deckkante, genau dort hält der Rumpf Schwimmer auf.
 	_hull_layer(root, length - 0.4, width - 0.4, -1.45, 2.0, "steel", bow)
 	_hull_layer(root, length - 0.6, width - 0.6, -2.72, 1.0, "enemy_dark", bow)
@@ -1423,20 +1492,8 @@ func _ship(root: Node3D, length: float, width: float, carrier: bool, bow: float)
 			Models.box(root, Vector3(0.36, 0.38, 0.42), Vector3(-length / 2 + 3 + i * 6, 0.19, side * (width / 2 - 0.37)), "dark")
 		for ladder in LevelData.ship_ladders(length / 2.0, bow):
 			Models.ship_ladder(root, Vector3(ladder, 0, side * width / 2.0), 0.0 if side > 0.0 else PI)
-	if carrier:
-		for i in 12:
-			Models.box(root, Vector3(4.0, 0.035, 0.25), Vector3(-42 + i * 7.5, 0.02, 2), "white")
-		for x: float in [-42.0, 40.0]:
-			for i in 8:
-				Models.box(root, Vector3(1.6, 0.035, 0.26), Vector3(x, 0.02, -7.0 + i * 1.4), "white")
-		for side: float in [-1.0, 1.0]:
-			Models.box(root, Vector3(9.0, 0.04, 0.16), Vector3(27, 0.02, -8 + side * 4), "white")
-			Models.box(root, Vector3(0.16, 0.04, 8.0), Vector3(27 + side * 4.5, 0.02, -8), "white")
-			Models.box(root, Vector3(4.0, 0.04, 0.22), Vector3(27, 0.02, -8 + side * 1.8), "white")
-		Models.box(root, Vector3(0.22, 0.04, 3.6), Vector3(27, 0.02, -8), "white")
-	else:
-		for side: float in [-1.0, 1.0]:
-			Models.box(root, Vector3(17, 0.75, 0.17), Vector3(0, 0.37, side * (width / 2 - 0.3)), "steel")
+	for side: float in [-1.0, 1.0]:
+		Models.box(root, Vector3(17, 0.75, 0.17), Vector3(0, 0.37, side * (width / 2 - 0.3)), "steel")
 
 
 func _props(scenery: Node3D) -> void:

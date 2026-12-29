@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|seiten|nacht|anzeige|zielkarte|schraenke|highlights|verwaltung|bericht|datenschutz|all]
+# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|seiten|nacht|wetter|anzeige|zielkarte|schraenke|loadout|highlights|verwaltung|bericht|datenschutz|all]
 #         sowie [hafen|oelfeld|polar|staudamm|dschungel], jeweils auch mit angehängtem "back"
 #            Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
@@ -174,6 +174,11 @@ run() {
 		start_server nacht --map flugplatz:night $(versus 8) --difficulty 0
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=night >"$OUT/nacht.log" 2>&1 || status=1
 		stop_server; show "$OUT/nacht.log" ;;
+	wetter)
+		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
+		start_server wetter --map insel:once:fog,flugplatz:once:night:rain $(versus 8) --difficulty 0 --time 1
+		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=weather >"$OUT/wetter.log" 2>&1 || status=1
+		stop_server; show "$OUT/wetter.log" ;;
 	anzeige)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		start_server anzeige --map flusstal $(versus 8) --difficulty 0
@@ -189,6 +194,12 @@ run() {
 		start_server schraenke --map coast:back:once --bots off
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=locker >"$OUT/schraenke.log" 2>&1 || status=1
 		stop_server; show "$OUT/schraenke.log" ;;
+	loadout)
+		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
+		start_server loadout --map insel --bots off
+		# Rotpunkt, kurzer Schalldämpfer, Vordergriff, langes Magazin, Laser
+		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --kit=1353 --input-test=kit >"$OUT/loadout.log" 2>&1 || status=1
+		stop_server; show "$OUT/loadout.log" ;;
 	highlights)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		start_server highlights --map flugplatz $(versus 8) --difficulty 0 --time 1
@@ -200,6 +211,7 @@ run() {
 		"$GODOT" --headless --path client --script res://tests/minimap_test.gd >"$OUT/minimap.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/settings_test.gd >"$OUT/settings.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/barrel_test.gd >"$OUT/barrel.log" 2>&1 || status=1
+		"$GODOT" --headless --path client --script res://tests/kit_test.gd >"$OUT/kit.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/collapse_test.gd >"$OUT/collapse.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/plane_test.gd >"$OUT/plane.log" 2>&1 || status=1
 		# Eigenes Heimverzeichnis: Die Probe spielt wie ein Mensch und merkt sich dabei Einstellungen.
@@ -251,7 +263,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run seiten; run nacht; run anzeige; run zielkarte; run schraenke; run highlights; run verwaltung; run bericht; run datenschutz ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run seiten; run nacht; run wetter; run anzeige; run zielkarte; run schraenke; run loadout; run highlights; run verwaltung; run bericht; run datenschutz ;;
 *) for name in "$@"; do run "$name"; done ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

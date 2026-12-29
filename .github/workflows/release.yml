@@ -16,9 +16,32 @@ defaults:
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      # Die Simulationstests laufen optimiert etwa sechsmal so schnell.
+      CARGO_PROFILE_TEST_OPT_LEVEL: 3
+      CARGO_PROFILE_DEV_OPT_LEVEL: 3
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --locked --manifest-path server/Cargo.toml
+      # Nach einem Merge oder beim Tag ist oft genau dieser Dateistand schon getestet.
+      # Schlägt die Abfrage fehl, laufen die Tests normal.
+      - name: Look for a successful run of the same files
+        id: tested
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          url=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?status=success&per_page=50" \
+            --jq ".workflow_runs | map(select(.head_commit.tree_id == \"$tree\")) | .[0].html_url // empty") || url=
+          if [ -n "$url" ]; then
+            echo "Already tested: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.tested.outputs.skip != 'true'
+        run: cargo test --locked --manifest-path server/Cargo.toml
       - name: Validate release tag
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -182,8 +205,11 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          notes=$(printf '%s\n\n%s' \
+            '**Ab 16 Jahren** · Gewalt, Kriegsthematik (Einstufung durch Anbieter)' \
+            'Zum Spielen das Client-Archiv für dein System entpacken. Der Client aktualisiert sich ab v0.9.0 mit demselben Archiv. Die macOS-Pakete werden nach erfolgreichem Build ergänzt.')
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --notes "Zum Spielen das Client-Archiv für dein System entpacken. Der Client aktualisiert sich ab v0.9.0 mit demselben Archiv. Die macOS-Pakete werden nach erfolgreichem Build ergänzt."
+            --verify-tag --generate-notes --notes "$notes"
 
   publish-macos:
     needs: [release, macos]

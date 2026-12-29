@@ -96,6 +96,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     r.u8()?; // Ziele der Bots
     s.level_hash = r.u32()?;
     r.u8()?; // nächste Runde
+    r.u8()?; // Wetter
     s.trees = (r.u16()?, r.u32()? as u64 | (r.u32()? as u64) << 32);
     (s.player, s.team) = (r.u8()?, r.u8()?);
     s.ack = r.u32()?;
@@ -117,9 +118,10 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     for _ in 0..10 {
         r.u8()?; // Slot, Ausrüstung, Liegezeit, Bomben, Zeit außerhalb, Ersatzmunition, Hauptwaffe
     }
+    r.u16()?; // Anbauteile
     for _ in 0..r.u8()? {
         let (id, flags, hp) = (r.u8()?, r.u8()?, r.u8()?);
-        let seat = if flags & 0x40 != 0 { Some(r.u8()?).map(|b| (b >> 3, b & 7)) } else { None };
+        let seat = if flags & 0x40 != 0 { Some((r.u8()?, r.u8()?)) } else { None };
         let pos = if seat.is_none() { r.pos()? } else { V3::default() };
         r.u16()?;
         r.i8()?;

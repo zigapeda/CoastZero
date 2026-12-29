@@ -65,18 +65,19 @@ func _run() -> void:
 	var menu: Node = load("res://menu.tscn").instantiate()
 	root.add_child(menu)
 	var tabs: TabContainer = menu._tabs
-	_check(tabs.get_tab_count() == 3 and tabs.current_tab == 0, "das Menü öffnet mit „Spiel beitreten“")
+	_check(tabs.get_tab_count() == 4 and tabs.current_tab == 0, "das Menü öffnet mit „Spiel beitreten“")
 	await process_frame
 	await process_frame
 	var size := tabs.size
-	for i in 3:
+	_check(size.y + 30 <= root.get_visible_rect().size.y, "die Seiten passen ins Fenster")
+	for i in 4:
 		tabs.current_tab = i
 		await process_frame
 		await process_frame
 		_check(tabs.size == size, "Seite %d ist gleich groß" % i)
 	menu._updates.pending = "manual"
 	menu._updates.pending_changed.emit()
-	_check(menu._nav[2].text.contains("UPDATE"), "ein gefundenes Update steht am Knopf")
+	_check(menu._nav[3].text.contains("UPDATE"), "ein gefundenes Update steht am Knopf")
 	menu._nav[1].pressed.emit()
 	_check(tabs.current_tab == 1 and menu._nav[1].button_pressed and not menu._nav[0].button_pressed, "die Knöpfe links wechseln die Seite")
 	for n: Node in [one, two, sound, menu]:

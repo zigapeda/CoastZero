@@ -170,6 +170,8 @@ impl World {
         // Nächste Runde: Bit 0 Gegenrichtung, Bit 1..6 der Index in `MAPS`, Bit 7 Nacht.
         let next = self.next_leg();
         w.u8((next.map as u8) << 1 | next.reversed as u8 | (next.night as u8) << 7);
+        // Wetter: Bit 0..1 jetzt, Bit 2..3 in der nächsten Runde, dort auch „zufällig“.
+        w.u8(self.leg().weather as u8 | (next.weather as u8) << 2);
 
         // Umgefallene Bäume und herausgerissene Wände: Nummer des Fensters und ein Bit je Stück darin.
         let window = self.fallen_window();
@@ -198,6 +200,7 @@ impl World {
         // Restzeit bis zum nächsten Schuss, für die Anzeige.
         let wait = match me.vehicle {
             Some((v, seat)) if seat == vehicles::gunner_seat(self.vehicles[v].kind) => self.vehicles[v].cooldown,
+            Some((v, seat)) if vehicles::deck_flak(self.vehicles[v].kind, seat).is_some() => self.vehicles[v].flak[seat - 1].cooldown,
             _ => me.cooldown,
         };
         w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
@@ -219,6 +222,7 @@ impl World {
         let reserve = if me.slot >= 2 { 0 } else if me.bot.is_some() { 255 } else { me.reserve[(me.slot == 1) as usize].min(254) };
         w.u8(reserve as u8);
         w.u8(me.primary as u8);
+        w.u16(me.kit.0);
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);
@@ -232,9 +236,12 @@ impl World {
                 | (s.vehicle.is_some() as u8) << 6
                 | (rocket as u8) << 7);
             w.u8(s.hp.ceil().clamp(0.0, 255.0) as u8);
-            // Insassen: statt der Position nur Fahrzeug (Bit 3..7) und Sitz (Bit 0..2).
+            // Insassen: statt der Position nur Fahrzeug und Sitz, je ein Byte.
             match s.vehicle {
-                Some((v, seat)) => w.u8((v as u8) << 3 | seat as u8),
+                Some((v, seat)) => {
+                    w.u8(v as u8);
+                    w.u8(seat as u8);
+                }
                 None => w.pos(s.pos),
             }
             w.angle(s.yaw);
@@ -329,6 +336,8 @@ impl World {
             w.u8(s.class as u8 | s.team << 7);
             w.u16(s.kills);
             w.u16(s.deaths);
+            // Wer eine fremde Waffe trägt, wird mit der Standardwaffe seiner Klasse gezeichnet.
+            w.u16(if s.primary == s.class { s.kit.0 } else { 0 });
             w.str(&s.name);
             if parts.last().unwrap().1.len() + w.0.len() > ROSTER_ROOM {
                 parts.push((0, vec![]));

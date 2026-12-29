@@ -24,7 +24,8 @@ func _run() -> void:
 	_roof(level)
 	_tower_scars(level)
 	_split_collapse(level)
-	_check(checks == 26, "alle Prüfungen gelaufen (%d)" % checks)  # Ein Skriptfehler bricht nur seine Funktion ab.
+	_stance()
+	_check(checks == 28, "alle Prüfungen gelaufen (%d)" % checks)  # Ein Skriptfehler bricht nur seine Funktion ab.
 	print("RESULT %s" % ("pass" if ok else "FAIL"))
 	quit(0 if ok else 1)
 
@@ -54,6 +55,26 @@ func _livery(level: LevelData) -> void:
 	_check(see.call(false, 0, ground + Vector3(0, 0.7, 0), true, "ally") == "ally", "abgesprungen, knapp über dem Boden: behält seine Farbe")
 	_check(see.call(false, 0, ground, false, "ally") == "ally", "Wrack behält seine Farbe")
 	_check(see.call(true, 200, sky, true, "") == "enemy", "neu im Spiel: Farbe nach dem Piloten")
+	game.free()
+
+
+## Abgestellt sitzt das Heck auf dem Spornrad, auch auf dem Deck des Flugzeugträgers, wo tief darunter der Meeresgrund liegt.
+func _stance() -> void:
+	var game: Node = load("res://scripts/game.gd").new()
+	var parked := 0
+	var on_deck := 0
+	var wrong := 0
+	for map: String in ["insel", "coast", "flugplatz"]:
+		game.level = LevelData.load_map(map)
+		for home: Dictionary in game.level.vehicle_homes:
+			if home.type != 3:
+				continue
+			var at := Vector3(home.x, game.level.height(home.x, home.z), home.z)
+			parked += 1
+			on_deck += int(at.y > game.level.ground(home.x, home.z) + 1.5)
+			wrong += int(game.plane_stance(at) != 1.0 or game.plane_stance(at + Vector3.UP * 5.0) != 0.0)
+	_check(wrong == 0, "%d abgestellte Flugzeuge stehen auf dem Spornrad" % parked)
+	_check(on_deck > 0, "davon %d auf einem Schiffsdeck" % on_deck)
 	game.free()
 
 

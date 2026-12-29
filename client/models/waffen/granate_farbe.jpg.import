@@ -2,13 +2,13 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dsuym2v7gygy7"
+uid="uid://bqxquhjvst4jl"
 path="res://.godot/imported/granate_farbe.jpg-9984298edfad2fa730d234d88ad0d876.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "ccf29304c1c8ea2d672c167c2b77689c"
+"md5": "3bc47f6536ea723c0f4ae2397de367c2"
 }
 
 [deps]
@@ -18,10 +18,10 @@ dest_files=["res://.godot/imported/granate_farbe.jpg-9984298edfad2fa730d234d88ad
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
-compress/lossy_quality=0.95
+compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

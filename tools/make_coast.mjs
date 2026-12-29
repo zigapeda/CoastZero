@@ -174,8 +174,8 @@ lines.push(
 );
 vehicle(5, -23, 194, 0);
 vehicle(6, -42, 272, 180);
-vehicle(5, 43, 205, 0);
-vehicle(6, 43, 251, 0);
+// Flak auch am Bug des Trägers, neben der Startbahn. Der Kreuzer hat eigene Türme und Bordflak.
+vehicle(6, -43, 194, 0);
 lines.push(
     'fwd botvehicle 1 -40 6 180',
     'fwd botvehicle 2 38 -4 180',
