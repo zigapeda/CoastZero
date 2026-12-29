@@ -56,5 +56,5 @@ func _run() -> void:
 		for d in level.decks:
 			if d.hull and d.active:
 				var kind := _kind(level, Vector3(d.x, d.y, d.z))
-				_check(kind == "metal", "%s: Schiffsdeck ist %s" % [id, kind])
+				_check(kind == ("wood" if d.cruiser >= 0 else "metal"), "%s: Schiffsdeck ist %s" % [id, kind])
 	quit(1 if failed else 0)

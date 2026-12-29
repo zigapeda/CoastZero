@@ -438,6 +438,8 @@ CARRIER_SPOTS = [(CX + dx, CZ + dz) for dx, dz in [(20, 6), (28, 6), (36, 6), (4
 # Zwei Jäger, Nase nach Westen: einer startet über die ganze Länge an der Landseite,
 # der andere vor der Insel (je rund 40 m Anlauf, nötig sind knapp 20 m).
 CARRIER_PLANES = [(CX + 40, CZ - 7), (CX - 10, CZ + 4)]
+# Flak am Bug und am Heck auf der Turmseite: neben den Startbahnen beider Jäger, Rohre in Ruhe längs nach außen.
+CARRIER_FLAK = [(CX + 45, CZ + 11.8, -90), (CX - 43, CZ + 11.8, 90)]
 # An Deck der Kreuzer: vor dem vorderen und hinter dem hinteren Turm, frei von Brücke und Schornstein.
 CRUISER_SPOTS = [(W(px, py)[0] + du, W(px, py)[1] + dv) for px, py, *_ in SHIPS for du, dv in [(-13.5, -4.5), (13.5, 4.5)]]
 # Vier Landungsboote längsseits an der Landseite des Trägers, Bug zur Insel: So kommt man
@@ -772,6 +774,7 @@ own = VEHICLES[:3]
 out += [f"vehicle 8 {num(W(px, py)[0])} {num(W(px, py)[1])} {-(angle + 90)}" for px, py, _, _, angle in SHIPS]
 out += [f"fwd vehicle 0 {num(x)} {num(z)} 90" for x, z in CARRIER_BOATS + CRUISER_BOATS]
 out += [f"fwd vehicle 3 {num(x)} {num(z)} 90" for x, z in CARRIER_PLANES]
+out += [f"fwd vehicle 6 {num(x)} {num(z)} {a}" for x, z, a in CARRIER_FLAK]
 out += [("fwd " if v in own else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]
 out += [f"rev vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in REV_VEHICLES]
 out += [f"{side} botvehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for side, k, px, py, a in BOT_VEHICLES if side == "fwd"]

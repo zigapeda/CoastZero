@@ -120,7 +120,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     }
     for _ in 0..r.u8()? {
         let (id, flags, hp) = (r.u8()?, r.u8()?, r.u8()?);
-        let seat = if flags & 0x40 != 0 { Some(r.u8()?).map(|b| (b >> 3, b & 7)) } else { None };
+        let seat = if flags & 0x40 != 0 { Some((r.u8()?, r.u8()?)) } else { None };
         let pos = if seat.is_none() { r.pos()? } else { V3::default() };
         r.u16()?;
         r.i8()?;

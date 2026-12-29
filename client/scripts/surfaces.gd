@@ -10,7 +10,7 @@ const METRES: Array[float] = [5.0, 5.0, 5.0, 4.0, 2.5, 5.0, 1.8, 2.5, 2.2, 4.0, 
 const LAYERS := {
 	"grass": GRASS, "turf": GRASS, "sand": SAND, "rock": ROCK, "boulder": ROCK, "rubble": ROCK,
 	"concrete": CONCRETE, "stone": CONCRETE, "slab": CONCRETE, "block": CONCRETE, "church": CONCRETE,
-	"asphalt": ASPHALT, "wood": WOOD, "sandbag": SANDBAGS, "linen": BURLAP, "canvas": BURLAP, "roof": ROOF, "tile": ROOF,
+	"asphalt": ASPHALT, "wood": WOOD, "deck_wood": WOOD, "sandbag": SANDBAGS, "linen": BURLAP, "canvas": BURLAP, "roof": ROOF, "tile": ROOF,
 	"plaster": PLASTER, "facade": PLASTER, "wall_in": PLASTER,
 	"hull": METAL, "steel": METAL, "enemy": METAL, "leaf": LEAF, "leaf_dark": LEAF, "bush": BUSH, "bush_dark": BUSH, "bark": BARK,
 	"palm_leaf": LEAF, "fir": LEAF, "fir_light": LEAF, "moss": GRASS, "palm_trunk": WOOD, "adobe": PLASTER, "adobe_dark": PLASTER, "temple": ROCK,

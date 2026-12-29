@@ -7,6 +7,7 @@ signal left(reason: String)
 signal admin_answered(action: int, result: int)
 
 const Fighter := preload("res://scripts/fighter.gd")
+const Cruiser := preload("res://scripts/cruiser.gd")
 const Tank := preload("res://scripts/tank.gd")
 const Heli := preload("res://scripts/heli.gd")
 const DT := 1.0 / 30.0
@@ -32,13 +33,21 @@ const MG_ARC := Vector2(-0.5, 0.9)
 const CRUISER := 8
 const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak", "Festgeschütz", "Flak", "MG", "Kreuzer"]
 ## Fahrzeuge mit mehreren Plätzen (F1, F2 …), wie `seats` im Server.
-const SEAT_COUNT := {0: 8, 1: 3, 2: 3}
+const SEAT_COUNT := {0: 8, 1: 3, 2: 3, 8: 3}
 const VEHICLE_RADIUS := [2.4, 3.0, 2.5, 2.4, 1.4, 1.5, 1.5, 0.6, 2.5]
 ## Kreuzer (wie im Server): Steuerstand vor der Brücke, Kamera über dem Schiff, Nachladezeit der Türme.
 const VEHICLE_HEIGHT := [1.8, 3.2, 3.0, 2.9, 1.8, 2.0, 2.0, 1.3, 8.5]
 const CRUISER_HELM := Vector3(0, 0, -3.3)
 const CRUISER_EYE := 14.0
 const CRUISER_RELOAD := 9.0
+## Bordflak des Kreuzers auf Sitz 1 und 2 (wie im Server): Standfläche, Rohrhöhe, Schütze dahinter, Schwenk ab querab, Neigung.
+const CRUISER_AA := [Vector3(-2.9, 4.6, -0.9), Vector3(2.9, 4.6, -0.9)]
+const CRUISER_AA_GUN_Y := 1.25
+const CRUISER_AA_BACK := 0.7
+const CRUISER_AA_ARC := 1.55
+const CRUISER_AA_PITCH := Vector2(-0.25, 1.4)
+## Kamera dicht hinter dem Schützen und außenbords versetzt, sonst steht sie in der Brücke (steuerbord; backbord gespiegelt).
+const CRUISER_AA_CAM := Vector3(0.6, 2.3, 2.0)
 const VEHICLE_CAM := [11.0, 12.5, 13.5, 14.0]
 ## Mausrad im Fahrzeug: Kameraabstand als Vielfaches des üblichen, eine Raste ändert ihn um ZOOM_STEP.
 const ZOOM_STEP := 1.12
@@ -1032,8 +1041,22 @@ const BOAT_GUN := Vector3(0, 1.6, -1.8)
 const BOAT_GUNNER_BACK := 0.75
 
 
+## Bedient dieser Platz eine Flak des Kreuzers?
+static func deck_flak(kind: int, seat: int) -> bool:
+	return kind == CRUISER and seat in [1, 2]
+
+
+## Richtung der Bordflak gegenüber dem Schiff, begrenzt auf ihre Seite.
+static func flak_turn(seat: int, aim: float) -> float:
+	var abeam := PI / 2.0 if seat == 1 else -PI / 2.0
+	return abeam + clampf(angle_difference(abeam, aim), -CRUISER_AA_ARC, CRUISER_AA_ARC)
+
+
 ## `aim` ist die Blickrichtung gegenüber dem Fahrzeug.
 static func seat_place(kind: int, seat: int, aim: float) -> Vector3:
+	if deck_flak(kind, seat):
+		var turn := flak_turn(seat, aim)
+		return CRUISER_AA[seat - 1] + Vector3(sin(turn), 0, cos(turn)) * CRUISER_AA_BACK
 	if kind == 0 and seat == 1:
 		return Vector3(BOAT_GUN.x + sin(aim) * BOAT_GUNNER_BACK, 0.4, BOAT_GUN.z + cos(aim) * BOAT_GUNNER_BACK)
 	var places: Array = SEATS.get(kind, [])
@@ -1041,6 +1064,8 @@ static func seat_place(kind: int, seat: int, aim: float) -> Vector3:
 
 
 static func _seat_offset(v: Dictionary, seat: int, aim_yaw: float) -> Vector3:
+	if deck_flak(v.type, seat):
+		return seat_place(CRUISER, seat, aim_yaw - v.yaw).rotated(Vector3.UP, v.yaw)
 	if v.type == CRUISER:
 		return Vector3(0, 4.6, 1.98).rotated(Vector3.UP, v.yaw)
 	if v.type == MG:
@@ -1070,9 +1095,9 @@ static func mobile(kind: int) -> bool:
 	return kind < FLAK
 
 
-## Boote, Hubschrauber und Flugzeug sind offen; im Panzer sieht man niemanden.
-static func open_crew(kind: int) -> bool:
-	return kind in [0, 2, 3]
+## Boote, Hubschrauber, Flugzeug und die Bordflak sind offen; im Panzer und in der Brücke sieht man niemanden.
+static func open_crew(kind: int, seat := 0) -> bool:
+	return kind in [0, 2, 3] or deck_flak(kind, seat)
 
 
 ## Im Boot schießt der zweite Mann mit der Bordwaffe, sonst der Fahrer.
@@ -1114,6 +1139,8 @@ func _inside_camera(kind: int) -> void:
 			var seat := ride.transform * Fighter.pilot((ride.get_node("Body") as Node3D).transform, 0.0)
 			camera.position = seat * Vector3(0, EYE - 0.55, 0)
 			camera.basis = seat.basis.orthonormalized()
+		CRUISER when me.seat > 0:
+			camera.position = ride.transform * seat_place(CRUISER, me.seat, yaw - ride.rotation.y) + Vector3(0, EYE, 0)
 		CRUISER:  # Ausguck über der Brücke, genau auf dem Zielstrahl
 			camera.position = ride.position + Vector3(0, CRUISER_EYE, 0)
 		_:
@@ -1125,6 +1152,12 @@ func _inside_camera(kind: int) -> void:
 func _ride_eye(ride: Node3D, kind: int) -> Vector3:
 	var middle := Vector3(0, (LevelData.BODY_HEIGHT - 0.55) / 2.0, 0)
 	return ride.transform * (seat_place(kind, me.seat, 0.0) + middle) - middle + Vector3(0, EYE - 0.55, 0)
+
+
+## Zeigt der Blick an der Bordflak über deren Schwenkbereich hinaus? Dann schweigt sie.
+func off_arc() -> bool:
+	var v := my_vehicle()
+	return not v.is_empty() and deck_flak(v.type, me.seat) and absf(angle_difference(flak_turn(me.seat, yaw - v.yaw), yaw - v.yaw)) > 0.02
 
 
 ## Hat die eigene Figur auf ihrem Platz etwas zum Schießen?
@@ -1283,7 +1316,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				optic = clampi(optic + (1 if button.button_index == MOUSE_BUTTON_WHEEL_UP else -1), 0, OPTIC_POWERS.size() - 1)
 			elif not inside:
 				var kind: int = my_vehicle().get("type", 0)
-				var near := ZOOM_NEAR if mobile(kind) or kind == CRUISER else ZOOM_NEAR_GUN
+				var near := ZOOM_NEAR if mobile(kind) or captain() else ZOOM_NEAR_GUN
 				zoom = clampf(zoom / ZOOM_STEP if button.button_index == MOUSE_BUTTON_WHEEL_UP else zoom * ZOOM_STEP, near, ZOOM_FAR)
 		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_UP:
 			select_slot(posmod(slot - 1, 4))
@@ -1696,7 +1729,7 @@ func _update_soldiers(delta: float) -> void:
 		var swims: bool = b.alive and not b.seated and level.swims(b.pos.x, b.pos.z, b.pos.y)
 		var ride := _open_ride(newer, b)
 		var kind: int = newer.vehicles[b.vehicle].type if ride != null else -1
-		var armed: bool = not gunner and not swims and not (ride != null and b.seat in [0, gunner_seat(kind)])
+		var armed: bool = not gunner and not swims and not (ride != null and (b.seat in [0, gunner_seat(kind)] or deck_flak(kind, b.seat)))
 		var rec: Dictionary = _soldiers.get(id, {})
 		if rec.is_empty() or rec.cls != b.cls or rec.foe != b.foe or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed:
 			if not rec.is_empty():
@@ -1741,6 +1774,8 @@ func _update_soldiers(delta: float) -> void:
 			if kind == 3:
 				node.transform = ride.transform * Fighter.pilot((ride.get_node("Body") as Node3D).transform, aim)
 			else:
+				if deck_flak(kind, b.seat):
+					aim = flak_turn(b.seat, aim)
 				if on_ledge(kind, b.seat):
 					aim = ledge_aim(b.seat, aim)
 					(node.get_node("Body") as Models.SoldierRig).legs_turn = ledge_side(b.seat) - aim
@@ -1784,7 +1819,7 @@ func _slope_under(at: Vector3, heading: float) -> float:
 
 ## Das Fahrzeugmodell, in dem die Figur sichtbar mitfährt, sonst null.
 func _open_ride(s: Dictionary, e: Dictionary) -> Node3D:
-	if not e.seated or not e.alive or not s.vehicles.has(e.vehicle) or not open_crew(s.vehicles[e.vehicle].type):
+	if not e.seated or not e.alive or not s.vehicles.has(e.vehicle) or not open_crew(s.vehicles[e.vehicle].type, e.seat):
 		return null
 	return _vehicles.get(e.vehicle)
 
@@ -1939,6 +1974,12 @@ func _update_vehicles(delta: float) -> void:
 					var tower: Node3D = body.get_node("Turret" if n == 0 else "Turret2")
 					tower.rotation.y = yaws[n] - node.rotation.y
 					(tower.get_node("Gun") as Node3D).rotation.x = lifts[n]
+				for n in 2:
+					var mount: Node3D = body.get_node("Flak%d" % (n + 1))
+					var look := _crew_view(older, newer, id, n + 1, t)
+					var manned := look != Vector2.INF
+					mount.rotation.y = flak_turn(n + 1, look.x - node.rotation.y) if manned else Cruiser.AA_REST * (1.0 if n == 0 else -1.0)
+					(mount.get_node("Gun") as Node3D).rotation.x = clampf(look.y, CRUISER_AA_PITCH.x, CRUISER_AA_PITCH.y) if manned else Cruiser.AA_REST_UP
 			2:
 				if now.driver != 0 or _aloft(now):
 					(body.get_node("Rotor") as Node3D).rotate_y(delta * 22.0)
@@ -2189,6 +2230,9 @@ func aim_ray() -> Array:
 		origin = v.pos
 	if v.type == 0 and me.seat == 1:
 		return [origin + BOAT_GUN.rotated(Vector3.UP, v.yaw), dir_from(yaw, clampf(pitch, -0.5, 1.0))]
+	if deck_flak(v.type, me.seat):
+		var mount: Vector3 = CRUISER_AA[me.seat - 1] + Vector3(0, CRUISER_AA_GUN_Y, 0)
+		return [origin + mount.rotated(Vector3.UP, v.yaw), dir_from(yaw, clampf(pitch, CRUISER_AA_PITCH.x, CRUISER_AA_PITCH.y))]
 	if me.seat != 0:
 		return [me.pos + Vector3(0, EYE - 0.55, 0), dir_from(yaw, pitch)]
 	var dir := dir_from(yaw, pitch)
@@ -2239,8 +2283,8 @@ func _find_aim_range() -> float:
 
 
 ## Hinter dem Richtschützen; vor Wänden und Gelände rückt die Kamera näher heran.
-func _gunner_camera(center: Vector3, kind: int) -> void:
-	var offset: Vector3 = GUNNER_CAM[kind] * Vector3(1, 1, maxf(_zoomed, ZOOM_NEAR_GUN))
+func _gunner_camera(center: Vector3, behind: Vector3) -> void:
+	var offset := behind * Vector3(1, 1, maxf(_zoomed, ZOOM_NEAR_GUN))
 	var top := center + Vector3(0, offset.y, 0)
 	camera.position = _clear_spot(top, top + Basis(Vector3.UP, yaw) * Vector3(offset.x, 0, offset.z))
 	camera.rotation = Vector3(pitch, yaw, 0)
@@ -2352,7 +2396,11 @@ func _update_camera(delta: float) -> void:
 		var center := vehicle_position(me.vehicle)
 		if center == Vector3.INF:
 			center = v.pos
-		if v.type == CRUISER:
+		if deck_flak(v.type, me.seat):
+			pitch = clampf(pitch, CRUISER_AA_PITCH.x, CRUISER_AA_PITCH.y)
+			_gunner_camera(center + CRUISER_AA[me.seat - 1].rotated(Vector3.UP, v.yaw), CRUISER_AA_CAM * Vector3(-1.0 if me.seat == 1 else 1.0, 1, 1))
+			aim_range = 1.0 / lerpf(1.0 / aim_range, 1.0 / _find_aim_range(), minf(1.0, delta * 15.0))
+		elif v.type == CRUISER:
 			# Kapitän: hoch über dem Schiff, hinter dem Fadenkreuz; beide Türme richten sich auf dessen Ziel.
 			# Die Kamera liegt auf dem Zielstrahl des Servers; flacher als 0,3 bleibt sie über dem Deck.
 			pitch = clampf(pitch, -0.6, 0.3)
@@ -2363,7 +2411,7 @@ func _update_camera(delta: float) -> void:
 		elif not mobile(v.type):
 			if v.type == MG:
 				pitch = clampf(pitch, MG_ARC.x, MG_ARC.y)
-			_gunner_camera(center, v.type)
+			_gunner_camera(center, GUNNER_CAM[v.type])
 			aim_range = 1.0 / lerpf(1.0 / aim_range, 1.0 / _find_aim_range(), minf(1.0, delta * 15.0))
 		else:
 			if tank_optic() and me.seat == 0:  # Das Rohr hebt und senkt sich nur so weit.
@@ -2597,8 +2645,8 @@ func _barrel_of(id: int, heavy: bool, from: Vector3) -> Array:
 		return []
 	if e.seated and latest.vehicles.has(e.vehicle) and _vehicles.has(e.vehicle):
 		var kind: int = latest.vehicles[e.vehicle].type
-		if e.seat == gunner_seat(kind):
-			return Barrels.of_vehicle(_vehicles[e.vehicle], kind, heavy, stats.shots_seen, from)
+		if e.seat == gunner_seat(kind) or deck_flak(kind, e.seat):
+			return Barrels.of_vehicle(_vehicles[e.vehicle], kind, heavy, stats.shots_seen, from, e.seat)
 	var rec: Dictionary = _soldiers.get(id, {})
 	if rec.is_empty() or not rec.node.visible:
 		return []

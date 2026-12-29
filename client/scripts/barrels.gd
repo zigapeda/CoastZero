@@ -15,10 +15,12 @@ const TIPS := {
 	7: [Vector3(0, 0, -1.065)],
 	8: [Vector3(-0.5, 0, -5.0), Vector3(0.5, 0, -5.0)],
 }
+## Bordflak des Kreuzers in "Body/Flak1/Gun" und "Body/Flak2/Gun"
+const AA_TIPS := [Vector3(-0.13, 0, -1.95), Vector3(0.13, 0, -1.95)]
 
 
 ## Bordwaffe eines Fahrzeugs als [Knoten, Mündung]; `turn` wechselt bei Zwillingen das Rohr, `from` wählt den Turm des Kreuzers.
-static func of_vehicle(car: Node3D, kind: int, heavy: bool, turn: int, from: Vector3) -> Array:
+static func of_vehicle(car: Node3D, kind: int, heavy: bool, turn: int, from: Vector3, seat := 0) -> Array:
 	var body := car.get_node("Body") as Node3D
 	match kind:
 		1:
@@ -28,6 +30,8 @@ static func of_vehicle(car: Node3D, kind: int, heavy: bool, turn: int, from: Vec
 		3:
 			var side := -1.0 if turn % 2 == 0 else 1.0
 			return [body, Vector3(2.1 * side, Fighter.gull_y(2.1), -1.4)]
+	if kind == 8 and seat > 0:
+		return [body.get_node("Flak%d/Gun" % seat), AA_TIPS[turn % 2]]
 	var tower := body.get_node("Turret") as Node3D
 	if kind == 8:
 		var aft := body.get_node("Turret2") as Node3D

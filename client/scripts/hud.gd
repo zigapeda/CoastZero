@@ -419,7 +419,7 @@ func _reload_ring(c: Control, mid: Vector2, me: Dictionary) -> void:
 	var v := game.my_vehicle()
 	var full := 0.0
 	if not v.is_empty():
-		full = Game.CRUISER_RELOAD if v.type == Game.CRUISER else 2.5 if v.type in [1, Game.CANNON] and me.seat == 0 else 0.0
+		full = Game.CRUISER_RELOAD if v.type == Game.CRUISER and me.seat == 0 else 2.5 if v.type in [1, Game.CANNON] and me.seat == 0 else 0.0
 	elif me.cls == 1 and game.slot == 0:
 		full = 1.2
 	if not me.alive or full == 0.0 or me.cooldown <= 0.05:
@@ -492,6 +492,8 @@ const SEAT_PLANS := {
 		[Vector2(0, -14), Vector2(-9, 11), Vector2(9, 11)]],
 	2: [[Vector2(-9, -32), Vector2(9, -32), Vector2(17, -20), Vector2(17, 10), Vector2(8, 20), Vector2(3, 24), Vector2(3, 47), Vector2(-3, 47), Vector2(-3, 24), Vector2(-8, 20), Vector2(-17, 10), Vector2(-17, -20)],
 		[Vector2(0, -18), Vector2(-14, 2), Vector2(14, 2)]],
+	8: [[Vector2(0, -46), Vector2(10, -29), Vector2(18, -18), Vector2(18, 36), Vector2(12, 44), Vector2(-12, 44), Vector2(-18, 36), Vector2(-18, -18), Vector2(-10, -29)],
+		[Vector2(0, 9), Vector2(-9, -8), Vector2(9, -8)]],
 }
 
 
@@ -510,6 +512,12 @@ func _seat_plan(c: Control, at: Vector2, me: Dictionary) -> void:
 		var turret := Transform2D(game.yaw - float(v.turret), at)
 		c.draw_line(turret * Vector2(0, -14), turret * Vector2(0, -42), line, 3.0, true)
 		c.draw_arc(at, 15.0, 0, TAU, 32, Color(line, 0.45), 1.5, true)
+	if v.type == Game.CRUISER:  # beide Geschütztürme, der hintere wie in game.gd entschlüsselt
+		for n in 2:
+			var facing: float = v.turret if n == 0 else v.turret + v.roll * 2.0 + PI
+			var tower := Transform2D(game.yaw - facing, hull * Vector2(0, -25 if n == 0 else 28))
+			c.draw_circle(tower.origin, 5.0, Color(line, 0.45), true, -1.0, true)
+			c.draw_line(tower * Vector2(0, -4), tower * Vector2(0, -15), line, 2.5, true)
 	var places: Array = SEAT_PLANS[v.type][1]
 	for k in places.size():
 		var spot: Vector2 = hull * (places[k] as Vector2)
@@ -918,9 +926,11 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 		help = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
 			"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · Rechts Bombe · E abspringen",
 			"Maus richten · Klick halten feuert · E aussteigen"][v.type] if v.type <= 4 else \
-			"W/S Fahrt · A/D Ruder · Maus zielen · Links feuern · Rechts halten: Zielkarte · E verlassen"
+			"W/S Fahrt · A/D Ruder · Links feuern · Rechts Zielkarte · E verlassen"
 		if me.seat != 0:
 			help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Klick schießen · Rechts zielen · R nachladen · 1/2 Waffe · E aussteigen" if game.rides_ego() else "Maus zielen · Klick schießen · E aussteigen"
+			if Game.deck_flak(v.type, me.seat):
+				help = "Maus zielen · Klick halten feuert · F1 Steuer · E verlassen"
 			seat = "Bordschütze" if me.seat == Game.gunner_seat(v.type) else "Mitfahrer"
 		elif v.type != 4:
 			seat = "Pilot" if v.type in [2, 3] else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
@@ -928,7 +938,9 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 			help += " · V Ansicht · Rad Zoom"
 	var y := _strip(c, at, help, Color(0.88, 0.88, 0.88))
 	var facts := PackedStringArray()
-	if v.type == Game.CRUISER:
+	if Game.deck_flak(v.type, me.seat):
+		facts.append("außerhalb des Schussfelds" if game.off_arc() else "Flak feuerbereit")
+	elif v.type == Game.CRUISER:
 		facts.append("lädt nach %.0f s" % me.cooldown if me.cooldown > 0.05 else "Türme feuerbereit")
 	elif v.type in [2, 3]:
 		facts.append("Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.surface(v.pos.x, v.pos.z))))
@@ -954,7 +966,9 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 		var owner := game.seat_owner(k)
 		var role := "Mitfahrer"
 		if k == 0:
-			role = "Pilot" if v.type == 2 else "Fahrer"
+			role = "Pilot" if v.type == 2 else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
+		elif v.type == Game.CRUISER:
+			role = "Flak backbord" if k == 1 else "Flak steuerbord"
 		elif k == Game.gunner_seat(v.type):
 			role = "Bordschütze"
 		var color := GOLD if owner == game.my_id else Color(0.6, 0.9, 0.65) if owner == 0 else DIM

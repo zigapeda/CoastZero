@@ -861,7 +861,7 @@ impl World {
         let gadget = s.slot >= 2;
         let swimming = s.swimming(&self.level);
         match s.vehicle {
-            Some((v, seat)) if seat == 0 || seat == vehicles::gunner_seat(self.vehicles[v].kind) => {
+            Some((v, seat)) if seat == 0 || seat == vehicles::gunner_seat(self.vehicles[v].kind) || vehicles::deck_flak(self.vehicles[v].kind, seat).is_some() => {
                 self.crew_input(v, seat, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot)
             }
             Some((v, _)) if self.vehicles[v].kind == vehicles::KIND_TANK => {}

@@ -302,7 +302,7 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 | E | Ein- und aussteigen, Waffe aufheben |
 | M | Karte und Klassenwahl; die Minimap oben links ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |
 | L, N | Bei Nacht: Taschenlampe, Leuchtrakete (zwei je Einsatz, die Munitionskiste füllt auf) |
-| F1 bis F8 | Sitzplatz im Fahrzeug wechseln |
+| F1 bis F8 | Sitzplatz im Fahrzeug wechseln (Kreuzer: F1 Steuer, F2 und F3 Flak) |
 | V im Fahrzeug | Zwischen Außen- und Innenansicht wechseln (Mitfahrer in Boot und Hubschrauber sehen immer aus den eigenen Augen) |
 | Mausrad im Fahrzeug | Kamera näher heran oder weiter weg; in der Zieloptik des Panzers Vergrößerung bis 4× |
 | Tab, Esc, F11 | Rangliste, Menü, Vollbild |

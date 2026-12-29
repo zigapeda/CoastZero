@@ -433,8 +433,7 @@ rev reservevehicle 2 17 -160 180 22
 rev reservevehicle 3 0 -118 180 25
 vehicle 5 -23 194 0
 vehicle 6 -42 272 180
-vehicle 5 43 205 0
-vehicle 6 43 251 0
+vehicle 6 -43 194 0
 fwd botvehicle 1 -40 6 180
 fwd botvehicle 2 38 -4 180
 rev botvehicle 2 52 100 0
