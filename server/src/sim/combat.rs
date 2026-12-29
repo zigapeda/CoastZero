@@ -118,7 +118,7 @@ impl World {
         let mut best = self.level.raycast(shot.origin, shot.dir, shot.range);
         let mut target = Target::None;
         // Fahrzeuge, an deren Wand die Kugel vorbei einen Insassen trifft.
-        let mut open = 0u32;
+        let mut open = 0u64;
         for (i, s) in self.soldiers.iter().enumerate() {
             if !s.alive || s.team == shot.team || self.protected_occupant(s) || passed.contains(&i) {
                 continue;

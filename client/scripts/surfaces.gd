@@ -3,10 +3,10 @@ extends RefCounted
 ## Die Textur liefert nur die Struktur, der Farbton bleibt der aus Models.COLORS und LevelView.PAINT.
 ## Ohne class_name, damit auch per Update nachgeladene Pakete das Skript finden.
 
-enum {GRASS, SAND, DIRT, ROCK, CONCRETE, ASPHALT, WOOD, BURLAP, ROOF, PLASTER, METAL, LEAF, SANDBAGS, BUSH, BARK}
+enum {GRASS, SAND, DIRT, ROCK, CONCRETE, ASPHALT, WOOD, BURLAP, ROOF, PLASTER, METAL, LEAF, SANDBAGS, BUSH, BARK, DECK}
 const NONE := -1
 ## Kantenlänge einer Kachel in Metern, Reihenfolge wie oben.
-const METRES: Array[float] = [5.0, 5.0, 5.0, 4.0, 2.5, 5.0, 1.8, 2.5, 2.2, 4.0, 2.4, 3.2, 2.4, 1.6, 1.4]
+const METRES: Array[float] = [5.0, 5.0, 5.0, 4.0, 2.5, 5.0, 1.8, 2.5, 2.2, 4.0, 2.4, 3.2, 2.4, 1.6, 1.4, 8.0]
 const LAYERS := {
 	"grass": GRASS, "turf": GRASS, "sand": SAND, "rock": ROCK, "boulder": ROCK, "rubble": ROCK,
 	"concrete": CONCRETE, "stone": CONCRETE, "slab": CONCRETE, "block": CONCRETE, "church": CONCRETE,
@@ -14,7 +14,7 @@ const LAYERS := {
 	"plaster": PLASTER, "facade": PLASTER, "wall_in": PLASTER,
 	"hull": METAL, "steel": METAL, "enemy": METAL, "leaf": LEAF, "leaf_dark": LEAF, "bush": BUSH, "bush_dark": BUSH, "bark": BARK,
 	"palm_leaf": LEAF, "fir": LEAF, "fir_light": LEAF, "moss": GRASS, "palm_trunk": WOOD, "adobe": PLASTER, "adobe_dark": PLASTER, "temple": ROCK,
-	"cont_red": METAL, "cont_blue": METAL, "cont_green": METAL, "cont_orange": METAL, "crane": METAL, "ship_red": METAL, "ship_blue": METAL, "ship_deck": METAL, "ship_panel": METAL, "ship_green": METAL,
+	"cont_red": METAL, "cont_blue": METAL, "cont_green": METAL, "cont_orange": METAL, "crane": METAL, "ship_red": METAL, "ship_blue": METAL, "ship_deck": METAL, "flight_deck": DECK, "ship_panel": METAL, "ship_green": METAL,
 }
 ## Bodenzeichen der Maps wie in LevelView.PAINT.
 const GROUND := {"g": GRASS, "h": GRASS, "e": DIRT, "m": DIRT, "d": DIRT, "s": SAND, "b": SAND, "r": ROCK,
@@ -24,7 +24,7 @@ const GROUND := {"g": GRASS, "h": GRASS, "e": DIRT, "m": DIRT, "d": DIRT, "s": S
 const COMMON := "
 shader_type spatial;
 uniform sampler2DArray blocks : source_color, repeat_enable, filter_nearest_mipmap_anisotropic;
-uniform float metres[15];
+uniform float metres[16];
 varying vec3 spot;
 varying vec3 side;
 

@@ -5,7 +5,7 @@ extends RefCounted
 const Surfaces = preload("res://scripts/surfaces.gd")
 const COLORS := {
 	"sand": Color("b59c66"), "grass": Color("5f7040"), "turf": Color("437829"), "rock": Color("77736b"), "water": Color(0.16, 0.36, 0.48, 0.82),
-	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "deck_wood": Color("6a6156"), "plaster": Color("cfc3a8"), "sandbag": Color("927d57"), "linen": Color("a89263"),
+	"concrete": Color("9a9b95"), "wood": Color("7a5636"), "deck_wood": Color("6a6156"), "flight_deck": Color("4c5054"), "plaster": Color("cfc3a8"), "sandbag": Color("927d57"), "linen": Color("a89263"),
 	"boulder": Color("5f5c55"), "roof": Color("7d3f33"), "dark": Color("2b2d2f"), "asphalt": Color("4a4a46"),
 	"ally": Color("3f6f9e"), "ally_light": Color("8fb8da"), "enemy": Color("8a3a2e"), "enemy_dark": Color("4b2a26"), "mark": Color("c0261d"),
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
@@ -622,18 +622,7 @@ static func vehicle(kind: int, livery := "ally") -> Node3D:
 	var body := pivot(root, Vector3.ZERO, "Body")
 	match kind:
 		5, 6:
-			cylinder(body, 1.4, 0.35, Vector3(0, 0.18, 0), "dark", 10)
-			cylinder(body, 0.9, 0.95, Vector3(0, 0.65, 0), "steel", 10)
-			var turret := pivot(body, Vector3(0, 1.05, 0), "Turret")
-			box(turret, Vector3(0.9, 0.14, 1.2), Vector3(0, -0.75, 1.25), "dark")
-			box(turret, Vector3(1.8, 0.65, 1.55), Vector3(0, 0.3, 0.18), "hull")
-			var gun := pivot(turret, Vector3(0, 0.65, 0), "Gun")
-			if kind == 5:
-				box(gun, Vector3(0.35, 0.35, 3.7), Vector3(0, 0, -1.85), "steel")
-				box(gun, Vector3(0.52, 0.52, 0.45), Vector3(0, 0, -3.55), "dark")
-			else:
-				for side: float in [-0.38, 0.38]:
-					box(gun, Vector3(0.2, 0.2, 2.8), Vector3(side, 0, -1.4), "steel")
+			load("res://scripts/deck_gun.gd").build(body, kind == 6)
 		7:  # Schweres MG mit Wassermantel auf Dreibein, daneben die Munitionskiste
 			var head := Vector3(0, 1.02, 0)
 			for foot: Vector3 in [Vector3(-0.62, 0.04, -0.5), Vector3(0.62, 0.04, -0.5), Vector3(0, 0.04, 0.72)]:

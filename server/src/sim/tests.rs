@@ -1396,11 +1396,11 @@ fn passengers_are_sent_with_vehicle_and_seat() {
 }
 
 #[test]
-fn every_vehicle_and_seat_fits_its_byte() {
+fn every_vehicle_fits_the_hit_mask_and_every_seat_its_key() {
     for map in 0..MAPS.len() {
         for reversed in [false, true] {
             let all = vehicles::park(&Level::load(map, reversed));
-            assert!(all.len() < 255 && all.iter().all(|v| v.seats.len() <= 8), "{}: {} Fahrzeuge", MAPS[map].id, all.len());
+            assert!(all.len() <= 64 && all.iter().all(|v| v.seats.len() <= 8), "{}: {} Fahrzeuge", MAPS[map].id, all.len());
         }
     }
 }
