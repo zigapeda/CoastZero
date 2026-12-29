@@ -601,6 +601,22 @@ pub fn park(level: &Level) -> Vec<Vehicle> {
     all
 }
 
+/// Wie tief zwei Panzer im Grundriss ineinander stecken (kürzester Weg heraus in Metern); 0 oder weniger heißt frei.
+pub fn tank_depth(a: &Vehicle, b: &Vehicle) -> f32 {
+    hull_depth((a.pos.x, a.pos.z, a.yaw), (b.pos.x, b.pos.z, b.yaw))
+}
+
+/// Wie `tank_depth` für Lagen (x, z, Gierwinkel): kleinste Überlappung längs der vier Kantenrichtungen.
+fn hull_depth(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
+    let [_, _, hx, hz, ..] = footprint_parts(KIND_TANK)[0];
+    let sides = |yaw: f32| [(yaw.cos(), -yaw.sin()), (yaw.sin(), yaw.cos())];
+    let (sa, sb) = (sides(a.2), sides(b.2));
+    let reach = |s: &[(f32, f32); 2], n: (f32, f32)| hx * (s[0].0 * n.0 + s[0].1 * n.1).abs() + hz * (s[1].0 * n.0 + s[1].1 * n.1).abs();
+    sa.iter().chain(&sb)
+        .map(|&n| reach(&sa, n) + reach(&sb, n) - ((a.0 - b.0) * n.0 + (a.1 - b.1) * n.1).abs())
+        .fold(f32::MAX, f32::min)
+}
+
 impl World {
     /// Rümpfe aller Boote im Wasser, ohne das Boot `except`; ein Wrack zählt, bis es unter der Oberfläche ist.
     pub fn boats(&self, except: Option<usize>) -> Vec<Boat> {
@@ -1674,6 +1690,31 @@ impl World {
         }
         if (x, z) == (from.x, from.z) && l.deck_ledge((from.x, from.z), (from.x + dx, from.z + dz)) {
             speed = 0.0;
+        }
+        // Andere Panzer und ihre Wracks halten auf. Wer schon in einem steckt (etwa nach dem Wiedereinsetzen), darf heraus,
+        // aber nicht tiefer hinein. Am Hindernis erst ohne Drehung, dann daran entlang, zuletzt nur drehen.
+        let mut yaw = yaw;
+        let others: Vec<(f32, f32, f32)> = self.vehicles.iter().enumerate()
+            .filter(|(n, o)| *n != k && o.kind == KIND_TANK && o.solid() && (o.pos.y - from.y).abs() < spec(KIND_TANK).height && o.pos.sub(from).len_xz() < 10.0)
+            .map(|(_, o)| (o.pos.x, o.pos.z, o.yaw))
+            .collect();
+        let old = (from.x, from.z, v.yaw);
+        let clear = |to: (f32, f32, f32)| others.iter().all(|o| hull_depth(to, *o) <= hull_depth(old, *o).max(0.0) + 0.0001);
+        if !clear((x, z, yaw)) {
+            let (mx, mz) = (x - from.x, z - from.z);
+            let mut along: Vec<(f32, f32)> = others.iter()
+                .flat_map(|o| [(o.2.cos(), -o.2.sin()), (o.2.sin(), o.2.cos())])
+                .map(|(ax, az)| (ax * (mx * ax + mz * az), az * (mx * ax + mz * az)))
+                .map(|(ax, az)| go(ax, az))
+                .collect();
+            along.sort_by(|a, b| gain(*b).total_cmp(&gain(*a)));
+            let turned = yaw;
+            (x, z, yaw) = std::iter::once((x, z)).chain(along).chain([(from.x, from.z)])
+                .flat_map(|(x, z)| [(x, z, turned), (x, z, old.2)])
+                .find(|to| clear(*to))
+                .unwrap_or(old);
+            // Nur die wirkliche Fahrt bleibt übrig.
+            speed = speed.signum() * speed.abs().min((x - from.x).hypot(z - from.z) / DT);
         }
         // Neigung aus der Geländehöhe vorn/hinten und rechts/links; an Brückenrändern und Steilkanten zählt die Mitte.
         let y = l.height(x, z);
