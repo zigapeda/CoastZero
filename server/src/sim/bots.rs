@@ -559,7 +559,7 @@ impl World {
             }
             let p = o.chest();
             let d = p.sub(eye).len();
-            if d > self.seen_at_night(view, p, self.lamp_on(o), o.fired_t) {
+            if d > self.seen_at_night(view, p, self.lamp_on(o), if o.quiet() { f32::MAX } else { o.fired_t }) {
                 continue;
             }
             let off = wrap_angle(yaw_pitch_to(eye, p).0 - s.yaw).abs();

@@ -1,0 +1,36 @@
+# Anbauteile der Hauptwaffen; Server (sim/kit.rs) und Client (kit.gd) lesen dieselbe Datei.
+# Platz Nummer Modell Klassen Name Werte …   (Nummer 0 = Standard, Klassen: 0 Schütze, 1 Scharfschütze, 2 Sanitäter, 3 Mechaniker)
+# Faktoren, 1 = wie Standard: aim Streuung beim Zielen, hip aus der Hüfte, prone im Liegen, reload Nachladezeit,
+#   reach Entfernung mit vollem Schaden und Reichweite, kick Rückstoß, ads Zeit bis zum Anlegen.
+# mag Schuss im Magazin; fov Bildwinkel im Zielfernrohr; heavy=1 bremst beim Zielen; quiet=1 leise, ohne Mündungsfeuer.
+visier 0 - 02 Kimme_und_Korn
+visier 0 - 1 Zielfernrohr fov=16 heavy=1
+visier 0 - 3 Zielfernrohr fov=34
+visier 1 visier_rotpunkt 02 Rotpunkt aim=0.85 hip=1.1
+visier 1 visier_rotpunkt 1 Rotpunkt aim=5 hip=0.5
+visier 1 visier_rotpunkt 3 Rotpunkt aim=1.4 hip=0.85
+visier 2 visier_holo 02 Holovisier aim=0.95 ads=0.75 hip=1.05
+visier 2 visier_holo 1 Holovisier aim=6 hip=0.45 ads=0.75
+visier 2 visier_holo 3 Holovisier aim=1.5 hip=0.8 ads=0.75
+visier 3 visier_4x 02 4-fach fov=24 aim=0.75 hip=1.3
+visier 3 visier_4x 1 4-fach fov=24 aim=2 hip=0.8
+visier 3 visier_4x 3 4-fach fov=24 aim=0.9 hip=1.2
+visier 4 visier_8x 03 8-fach fov=14 aim=0.65 hip=1.6 heavy=1
+muendung 0 - 0123 Standard
+muendung 1 schalldaempfer_kurz 0123 Schalldämpfer_kurz quiet=1 reach=0.85
+muendung 2 schalldaempfer_lang 0123 Schalldämpfer_lang quiet=1 reach=0.75 aim=0.9 hip=1.15
+muendung 3 muendungsbremse 0123 Mündungsbremse kick=0.6 aim=1.1
+muendung 4 kompensator 0123 Kompensator aim=0.85 kick=0.85 hip=1.15
+unterlauf 0 - 0123 Standard
+unterlauf 1 vordergriff 0123 Vordergriff hip=0.85 kick=0.85 reload=1.1
+unterlauf 2 winkelgriff 0123 Winkelgriff aim=0.9 ads=0.7 hip=1.1
+unterlauf 3 zweibein 023 Zweibein prone=0.5 hip=1.2
+magazin 0 - 0123 Standard
+magazin 1 magazin_lang 0 Lang mag=40 reload=1.2
+magazin 1 magazin_lang 3 Lang mag=35 reload=1.2
+magazin 1 magazin_mp_lang 2 Lang mag=44 reload=1.2
+magazin 2 magazin_trommel 0 Trommel mag=60 reload=1.6 hip=1.1 aim=1.1
+magazin 2 magazin_trommel 3 Trommel mag=50 reload=1.6 hip=1.1 aim=1.1
+seite 0 - 0123 Nichts
+seite 1 laser 0123 Laser hip=0.75
+seite 2 taschenlampe 0123 Taschenlampe

@@ -1,4 +1,4 @@
-# Protokoll (Version 27)
+# Protokoll (Version 28)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
@@ -21,16 +21,21 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | 6 REPORT | C→S | Sitzung, Nummer des Berichts u32, Gesamtgröße u32, Stück u32, bis zu 1200 Byte |
 | 17 REPORT_ACK | S→C | Nummer des Berichts u32, lückenlos angekommene Stücke u32, Stand u8 (0 läuft, 1 gespeichert, 2 abgelehnt) |
 | 12 SNAPSHOT | S→C | 30×/s, siehe unten |
-| 13 ROSTER | S→C | 1×/s, bei vielen Menschen in mehreren Paketen: Teil u8, Zahl der Teile u8, Einträge u8; je Eintrag ID u8, Klasse u8 mit Bit 7 = Team 2, Abschüsse u16, Ausfälle u16, Name |
+| 13 ROSTER | S→C | 1×/s, bei vielen Menschen in mehreren Paketen: Teil u8, Zahl der Teile u8, Einträge u8; je Eintrag ID u8, Klasse u8 mit Bit 7 = Team 2, Abschüsse u16, Ausfälle u16, Anbauteile der Hauptwaffe u16 (0 bei einer aufgehobenen fremden), Name |
 
-**Kommando** (30 Byte, eines je 30-Hz-Schritt): Nummer u32, Tasten u8, yaw f32, pitch f32,
+**Kommando** (32 Byte, eines je 30-Hz-Schritt): Nummer u32, Tasten u8, yaw f32, pitch f32,
 dargestellter Server-Tick f32, dann Zähler für Schuss, Einsteigen, Fähigkeit, Nachladen,
-Neustart, gewünschte Klasse, Haltung und Slot (je u8; 0 Hauptwaffe, 1 Pistole, 2/3 Ausrüstung), dann ein Zähler zum Bestätigen des Ausfalls und der gewünschte Einstiegspunkt (0 keiner, 1 Basis, k+2 erobertes Ziel k; mit zweiter Basis ist diese 2 und Ziel k k+3; 255 überlässt dem Server die Wahl, für Testläufe), das gewünschte Team (0 noch keins, 1, 2), Taschenlampe (0 aus, 1 an) und ein Zähler für Leuchtraketen; beides wirkt nur bei Nacht. Haltung enthält den Sprungimpuls (Bit 0)
+Neustart, gewünschte Klasse, Haltung und Slot (je u8; 0 Hauptwaffe, 1 Pistole, 2/3 Ausrüstung), dann ein Zähler zum Bestätigen des Ausfalls und der gewünschte Einstiegspunkt (0 keiner, 1 Basis, k+2 erobertes Ziel k; mit zweiter Basis ist diese 2 und Ziel k k+3; 255 überlässt dem Server die Wahl, für Testläufe), das gewünschte Team (0 noch keins, 1, 2), Taschenlampe (0 aus, 1 an) und ein Zähler für Leuchtraketen; beides wirkt nur bei Nacht. Am Ende stehen die gewünschten Anbauteile (u16). Haltung enthält den Sprungimpuls (Bit 0)
 und Ducken (Bit 1); im Fahrzeug steht in den oberen vier Bits der gewünschte Platz (1 bis 8, 0 keiner). Tastenbit 6 bedeutet zu Fuß Zielen, im Hubschrauber Steigen, im Panzer das Turm-MG, am Steuer des Kreuzers den Bogenschuss über die Zielkarte: Der pitch von -0,6 bis 0,3 gibt dann die Entfernung von 45 bis 500 m an. Beim Schuss des Kreuzers (Schussereignis mit `b` = 3) ist `to` die Mitte des Streukreises, sein Radius 4 % der Entfernung von `from`.
+
+**Anbauteile** (`client/kit/parts.txt`, Server `sim/kit.rs`, Client `kit.gd`): Nummer je Platz, 0 ist Standard. Bit 0–2 Visier, 3–5 Mündung, 6–7 Unterlauf,
+8–9 Magazin, 10–11 Seite. Was nicht an die Waffe passt, macht der Server zum Standard. Der Eigenzustand nennt nach der Hauptwaffe ihre Teile (u16),
+auch die einer aufgehobenen. Ein Schussereignis mit `b` = 4 kommt aus einem Schalldämpfer.
 
 Ändert sich die gewünschte Klasse bei einem lebenden Spieler, nimmt der Server ihn aus dem Einsatz; er wartet
 wie nach einem bestätigten Ausfall und steigt gegen einen Nachschub neu ein (`switch_class`). Reicht der
-Nachschub nicht auch für alle schon Wartenden, bleibt alles beim Alten. In der ersten halben Sekunde nach dem
+Nachschub nicht auch für alle schon Wartenden, bleibt alles beim Alten. Andere Anbauteile allein lösen das nur mit Bit 15 (`KIT_NOW`) aus,
+sonst gelten sie ab dem nächsten Einstieg. In der ersten halben Sekunde nach dem
 Einstieg gilt eine neue Klasse einmal sofort. Ein anderes Team wirkt genauso (`switch_team`).
 
 **Beitritt:** Nach WELCOME schickt der Client INPUT mit Team 0 und bekommt LOBBY. Mit dem ersten Team ungleich 0 wird aus der

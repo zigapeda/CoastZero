@@ -222,6 +222,7 @@ impl World {
         let reserve = if me.slot >= 2 { 0 } else if me.bot.is_some() { 255 } else { me.reserve[(me.slot == 1) as usize].min(254) };
         w.u8(reserve as u8);
         w.u8(me.primary as u8);
+        w.u16(me.kit.0);
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);
@@ -335,6 +336,8 @@ impl World {
             w.u8(s.class as u8 | s.team << 7);
             w.u16(s.kills);
             w.u16(s.deaths);
+            // Wer eine fremde Waffe trägt, wird mit der Standardwaffe seiner Klasse gezeichnet.
+            w.u16(if s.primary == s.class { s.kit.0 } else { 0 });
             w.str(&s.name);
             if parts.last().unwrap().1.len() + w.0.len() > ROSTER_ROOM {
                 parts.push((0, vec![]));

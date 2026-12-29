@@ -34,6 +34,9 @@ var _canvas: Canvas
 var _menu: Control
 var _options: PanelContainer
 var _options_button: Button
+var _loadouts: PanelContainer
+var _loadout_menu: Game.LoadoutMenu
+var _loadouts_button: Button
 var _map_button: Button
 var _admin: PanelContainer
 var _admin_button := MenuStyle.nav("Serververwaltung", "shield")
@@ -91,7 +94,17 @@ func _ready() -> void:
 	column.add_child(_map_button)
 	_options_button = MenuStyle.nav("Einstellungen", "gear")
 	_options_button.toggle_mode = true
-	_options_button.toggled.connect(func(on: bool) -> void: _options.visible = on)
+	_options_button.toggled.connect(func(on: bool) -> void:
+		_options.visible = on
+		if on:
+			_loadouts_button.button_pressed = false)
+	_loadouts_button = MenuStyle.nav("Klassen anpassen", "rifleman")
+	_loadouts_button.toggle_mode = true
+	_loadouts_button.toggled.connect(func(on: bool) -> void:
+		_loadouts.visible = on
+		if on:
+			_options_button.button_pressed = false)
+	column.add_child(_loadouts_button)
 	column.add_child(_options_button)
 	_admin_button.pressed.connect(func() -> void:
 		_menu.visible = false
@@ -127,6 +140,16 @@ func _ready() -> void:
 	fields.add_child(MenuStyle.heading("Einstellungen"))
 	fields.add_child(Game.Settings.new())
 	fields.add_child(preload("res://scripts/graphics.gd").new())
+	_loadouts = PanelContainer.new()
+	_loadouts.custom_minimum_size.x = 820
+	_loadouts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_loadouts.visible = false
+	sides.add_child(_loadouts)
+	var page := VBoxContainer.new()
+	_loadouts.add_child(page)
+	page.add_child(MenuStyle.heading("Klassen anpassen"))
+	_loadout_menu = Game.LoadoutMenu.new()
+	page.add_child(_loadout_menu)
 	add_child(_menu)
 	_admin = preload("res://scripts/admin_menu.gd").new(game)
 	_admin.visible = false
@@ -155,11 +178,23 @@ func open_report() -> void:
 	report.open()
 
 
+## Öffnet das Esc-Menü gleich auf der Seite mit den Loadouts.
+func open_loadouts(cls: int) -> void:
+	if not menu_open:
+		toggle_menu()
+	_loadout_menu.cls = cls
+	_loadout_menu.refresh()
+	_loadouts_button.button_pressed = true
+
+
 func toggle_menu() -> void:
 	menu_open = not menu_open
 	_menu.visible = menu_open
 	_admin.visible = false
 	_options_button.button_pressed = false
+	_loadouts_button.button_pressed = false
+	_loadout_menu.cls = game.wanted_class
+	_loadout_menu.refresh()
 	_map_button.disabled = not (game.alive() and game.playing())
 	_admin_button.visible = game.admin_available
 	_privacy_button.visible = not game.privacy_text.is_empty()
@@ -911,7 +946,7 @@ func _weapon(c: Control, at: Vector2, me: Dictionary) -> float:
 		_text(c, Vector2(foot.x, rect.position.y + 42.0), rest, 22, Color(0.88, 0.88, 0.88), HORIZONTAL_ALIGNMENT_RIGHT, true)
 		_text(c, Vector2(foot.x - _width(rest, 22, true), rect.position.y + 42.0), str(me.ammo), 42, THEIRS if me.ammo == 0 else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	_text(c, foot + Vector2(0, -26), ("Pistole" if game.slot == 1 else Game.GUN_NAMES[held]).to_upper(), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
-	_text(c, foot + Vector2(0, -9), "am besten " + Game.GUN_SWEET[held if game.slot == 0 else 4], 13, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(c, foot + Vector2(0, -9), "am besten " + Game.sweet_text(held if game.slot == 0 else 4, game.gun_effect().reach if game.slot == 0 else 1.0), 13, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	var top := rect.position.y - 6.0
 	if dry:
 		top = _strip(c, Vector2(at.x, top), "Leer – Waffe eines Gefallenen aufheben (E) oder Munitionskiste" if game.slot == 0 else "Pistole leer", Color(1.0, 0.6, 0.5))
@@ -1120,10 +1155,40 @@ func _class_panel(c: Control, size: Vector2, chosen: int) -> void:
 		c.draw_rect(rect, Color(1.0, 0.85, 0.3) if k == chosen else Color(1, 1, 1, 0.8 if k == hover else 0.3), false, 2.0)
 		var at := rect.position + Vector2(12, 0)
 		_text(c, at + Vector2(0, 25), Game.CLASS_NAMES[k], 20, Color(1.0, 0.92, 0.6) if k == chosen else Color.WHITE)
-		_text(c, at + Vector2(0, 47), "%s · %s" % [Game.GUN_NAMES[k], Game.GUN_SWEET[k]], 14)
+		_text(c, at + Vector2(0, 47), "%s · %s" % [Game.GUN_NAMES[k], Game.sweet_text(k, Game.Kit.effect(k, Game.Kit.chosen(k)).reach)], 14)
 		_text(c, at + Vector2(0, 66), "%s · %s" % Game.GADGET_NAMES[k], 14)
-		for i in 2:
-			_text(c, at + Vector2(0, 90 + i * 18), Game.CLASS_HINTS[k][i], 14, Color(0.75, 0.85, 0.9))
+		var kit: int = Game.Kit.chosen(k)
+		if kit != 0:  # Eigene Teile sagen hier mehr als die Beschreibung der Klasse.
+			c.draw_multiline_string(_font, at + Vector2(0, 90), Game.Kit.summary(k, kit), HORIZONTAL_ALIGNMENT_LEFT, CLASS_CARD.x - 20.0, 14, 2, Color(1.0, 0.92, 0.6))
+		else:
+			for i in 2:
+				_text(c, at + Vector2(0, 90 + i * 18), Game.CLASS_HINTS[k][i], 14, Color(0.75, 0.85, 0.9))
+		for n in Game.Kit.SLOTS:
+			var chip := loadout_rect(size, k, n)
+			var own: bool = Game.Kit.active[k] == n
+			c.draw_rect(chip, Color(1.0, 0.85, 0.3) if own else Color(0.3, 0.38, 0.45) if chip.has_point(c.get_local_mouse_position()) else Color(0.17, 0.21, 0.25))
+			_text(c, chip.get_center() + Vector2(0, 5), str(n + 1), 14, Color.BLACK if own else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Kästchen 1 bis 3 rechts oben auf jeder Klassenkarte: das Loadout, mit dem man einsteigt.
+func loadout_rect(size: Vector2, k: int, n: int) -> Rect2:
+	var card := class_rect(size, k)
+	return Rect2(card.end.x - 86.0 + n * 27.0, card.position.y + 8.0, 24, 22)
+
+
+func pick_loadout(at: Vector2) -> void:
+	for k in Game.CLASS_NAMES.size():
+		for n in Game.Kit.SLOTS:
+			if game._map_open and loadout_rect(_canvas.size, k, n).has_point(at):
+				Game.Kit.active[k] = n
+				if game.forced_kit < 0:
+					Game.Kit.store()
+
+
+## Knopf neben der Teamwahl auf beiden Karten.
+func loadout_button(size: Vector2) -> Rect2:
+	var team := team_button(size)
+	return Rect2(team.position + Vector2(team.size.x + 10.0, 0), team.size)
 
 
 func class_rect(size: Vector2, k: int) -> Rect2:
@@ -1151,8 +1216,8 @@ func _redeploy_button(c: Control, size: Vector2, s: Dictionary) -> void:
 	c.draw_rect(rect, Color(1, 1, 1, 0.9 if on else 0.25), false, 2.0)
 	_text(c, rect.get_center() + Vector2(0, 7), "Wiedereinstieg", 20, Color.WHITE if on else Color(0.6, 0.6, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 	var note := "" if not game.limited_supply() else "kostet 1 Nachschub" if s.tickets > 0 else "kein Nachschub mehr"
-	if game.picked_class == game.me.cls:
-		note = "erst eine andere Klasse wählen"
+	if game.picked_class == game.me.cls and not game.other_loadout():
+		note = "erst Klasse oder Loadout wechseln"
 	_text(c, Vector2(rect.get_center().x, rect.end.y + 20), note, 14, Color(0.85, 0.85, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
 
 
@@ -1167,6 +1232,11 @@ func _team_button(c: Control, size: Vector2) -> void:
 	c.draw_rect(rect, Color(0.2, 0.27, 0.34, 0.92) if hover else Color(0.1, 0.13, 0.16, 0.92))
 	c.draw_rect(rect, Color(1, 1, 1, 0.8 if hover else 0.3), false, 2.0)
 	_text(c, rect.get_center() + Vector2(0, 6), "T – Team wechseln", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	rect = loadout_button(size)
+	hover = rect.has_point(c.get_local_mouse_position())
+	c.draw_rect(rect, Color(0.2, 0.27, 0.34, 0.92) if hover else Color(0.1, 0.13, 0.16, 0.92))
+	c.draw_rect(rect, Color(1, 1, 1, 0.8 if hover else 0.3), false, 2.0)
+	_text(c, rect.get_center() + Vector2(0, 6), "Klassen anpassen", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func team_rect(size: Vector2, t: int) -> Rect2:

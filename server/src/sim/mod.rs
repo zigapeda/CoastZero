@@ -4,6 +4,7 @@ pub mod bots;
 pub mod combat;
 pub mod cover;
 pub mod gear;
+pub mod kit;
 mod night;
 pub mod goals;
 pub mod round;
@@ -185,6 +186,8 @@ pub struct Cmd {
     pub lamp: u8,
     /// Zähler: Leuchtrakete abschießen.
     pub flare: u8,
+    /// Gewünschte Anbauteile der Hauptwaffe, siehe `kit::Kit`; gelten ab dem nächsten Einstieg.
+    pub kit: u16,
 }
 
 #[derive(Default)]
@@ -196,6 +199,7 @@ pub struct Human {
     /// Zählerstände (shot, use, ability, reload, restart, confirm); None bis zum ersten Kommando.
     pub counters: Option<[u8; 7]>,
     pub wanted_class: u8,
+    pub wanted_kit: u16,
     pub wanted_spawn: u8,
     pub wanted_team: u8,
     /// Noch nie eingestiegen: Der erste Einstieg kostet keinen Nachschub.
@@ -237,6 +241,8 @@ pub struct Soldier {
     pub reserve: [u16; 2],
     /// Hauptwaffe in der Hand: anfangs die der Klasse, nach dem Aufheben die eines Gefallenen.
     pub primary: Class,
+    /// Anbauteile der Hauptwaffe in der Hand.
+    pub kit: kit::Kit,
     /// Hat beim Fallen seine Hauptwaffe liegen lassen.
     pub dropped: bool,
     /// Vorrat der Ausrüstung und Sekunden bis zum nächsten Stück.
@@ -267,7 +273,7 @@ pub struct Soldier {
 impl Soldier {
     fn move_on_foot(&mut self, level: &Level, boats: &[Footprint], stance: u8) {
         let swimming = self.swimming(level);
-        let scoped = !swimming && self.class == Class::Sniper && self.slot == 0 && self.buttons & BTN_UP != 0;
+        let scoped = !swimming && self.heavy_scope();
         self.prone = !self.chute && self.vy == 0.0 && self.pos.y > level.water(self.pos.x, self.pos.z) + PRONE_MIN && stance & STANCE_PRONE != 0 && stance & STANCE_JUMP == 0;
         self.crouching = !swimming && !self.chute && !self.prone && stance & STANCE_CROUCH != 0;
         if self.chute {
@@ -582,6 +588,7 @@ impl World {
             ammo: [weapon(class).magazine, gun(class, 1).magazine],
             reserve: [spare(class, 0), spare(class, 1)],
             primary: class,
+            kit: kit::Kit::default(),
             dropped: false,
             charges: [0; 2],
             recharge: [0.0; 2],
@@ -809,6 +816,7 @@ impl World {
         h.ack_seq = cmd.seq;
         let new_class = h.wanted_class != cmd.class;
         h.wanted_class = cmd.class;
+        h.wanted_kit = cmd.kit;
         h.wanted_spawn = cmd.spawn;
         let new_team = h.wanted_team != cmd.team && (1..=2).contains(&cmd.team);
         h.wanted_team = cmd.team;
@@ -834,7 +842,11 @@ impl World {
         if !s.alive || !self.round.playing() {
             return;
         }
-        if new_class && self.switch_class(i) {
+        // Dieselbe Klasse mit anderem Loadout: nur auf ausdrücklichen Wunsch, nicht schon beim Umbauen im Menü.
+        let s = &self.soldiers[i];
+        let new_kit = cmd.kit & kit::KIT_NOW != 0 && cmd.class == s.class as u8 && (s.primary != s.class || kit::Kit(cmd.kit).fitting(s.class) != s.kit);
+        let new_class = new_class && Class::from_u8(cmd.class) != s.class;
+        if (new_class || new_kit) && self.switch_class(i) {
             return;
         }
         self.soldiers[i].select_slot(cmd.slot);
@@ -855,8 +867,8 @@ impl World {
             self.fire_flare(i);
         }
         let s = &mut self.soldiers[i];
-        if reload && s.slot < 2 && s.reload_t <= 0.0 && s.ammo[s.slot as usize] < gun(s.primary, s.slot).magazine && s.can_reload() {
-            s.reload_t = gun(s.primary, s.slot).reload;
+        if reload && s.slot < 2 && s.reload_t <= 0.0 && s.ammo[s.slot as usize] < s.weapon_in(s.slot).magazine && s.can_reload() {
+            s.reload_t = s.weapon_in(s.slot).reload;
         }
         let gadget = s.slot >= 2;
         let swimming = s.swimming(&self.level);
@@ -871,14 +883,11 @@ impl World {
         }
     }
 
-    /// Neue Klasse mitten im Einsatz: raus aus dem Spiel und über die Karte neu einsteigen (kostet wie jeder
+    /// Neue Klasse oder neues Loadout mitten im Einsatz: raus aus dem Spiel und über die Karte neu einsteigen (kostet wie jeder
     /// Einstieg einen Nachschub, zählt aber nicht als Ausfall). Wahr, wenn der Spieler jetzt wartet.
     fn switch_class(&mut self, i: usize) -> bool {
         let s = &self.soldiers[i];
         let want = Class::from_u8(s.human.as_ref().unwrap().wanted_class);
-        if want == s.class {
-            return false;
-        }
         if self.tick.wrapping_sub(s.spawned) < FRESH_TICKS {
             // Auf der Karte geklickt, während der Server ihn schon einsteigen ließ.
             let s = &mut self.soldiers[i];

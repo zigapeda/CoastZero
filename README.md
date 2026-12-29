@@ -267,6 +267,10 @@ Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waff
 </tr>
 </table>
 
+**Klassen anpassen.** Im Hauptmenü unter „Klassen“ oder im Spiel mit Esc baust du die Waffe jeder Klasse um: Visier, Mündung, Unterlauf, Magazin und Seite.
+Jedes Teil ist von Anfang an frei, die meisten haben Vor- und Nachteile. Schalldämpfer etwa schießen leise und ohne Leuchtspur, tragen aber nicht so weit.
+Je Klasse gibt es drei Loadouts, zwischen denen du auf der Karte (M) mit 1, 2 und 3 auf der Klassenkarte wählst.
+
 ## Im Gefecht
 
 <table>

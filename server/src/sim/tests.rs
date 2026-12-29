@@ -5401,7 +5401,7 @@ fn watchtowers_can_be_climbed_defended_and_shot_down() {
             let me = Pilot::join(&mut w, "A", Class::Rifle);
             assert_eq!(w.place_ahead(v3(t.x, t.deck, t.z), 1.0).y, t.deck, "{name}: Kiste fällt durch");
             w.devices.clear();
-            w.drop_weapon(Class::Medic, (10, 10), v3(t.x + 0.5, t.deck, t.z), 0);
+            w.drop_weapon(Class::Medic, kit::Kit::default(), (10, 10), v3(t.x + 0.5, t.deck, t.z), 0);
             assert_eq!(w.devices[0].pos.y, t.deck, "{name}: Waffe fällt durch");
             for (x, z) in [(-1.6, -1.6), (1.6, 1.6), (-1.6, 1.6), (1.6, -1.6)] {
                 w.explode(v3(t.x + x, t.deck - 4.0, t.z + z), 3.0, 0.1, TEAM_BOTS, me.id, None);
@@ -5656,7 +5656,7 @@ fn a_shell_explodes_once_even_when_it_makes_weapons_drop() {
     let k = cruiser(&w);
     let me = Pilot::join(&mut w, "K", Class::Rifle);
     for n in 0..12 {
-        w.drop_weapon(Class::Rifle, (10, 10), v3(20.0 + n as f32, w.level.height(20.0, 0.0), 30.0), 0);
+        w.drop_weapon(Class::Rifle, kit::Kit::default(), (10, 10), v3(20.0 + n as f32, w.level.height(20.0, 0.0), 30.0), 0);
     }
     let lying = w.devices.len();
     assert_eq!(lying, 12);
@@ -5786,4 +5786,68 @@ fn whoever_enters_the_enemy_island_hq_has_eight_seconds_to_leave() {
         p.run(&mut w, 30 * 9);
         assert!(!w.soldiers[p.i(&w)].alive, "nach acht Sekunden im gegnerischen HQ ist man tot");
     }
+}
+
+/// Teile gelten erst ab dem nächsten Einstieg, gehen mit der Waffe in andere Hände und kosten nichts außer ihren Nachteilen.
+#[test]
+fn weapon_parts_come_with_the_next_spawn_and_stay_on_the_weapon() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "M", Class::Rifle);
+    let standard = p.me(&w).ammo[0];
+    // Trommel, kurzer Schalldämpfer; die Nummer 7 am Visier gibt es nicht.
+    p.cmd.kit = 7 | 1 << 3 | 2 << 8;
+    p.run(&mut w, 30);
+    assert_eq!((p.me(&w).kit, p.me(&w).ammo[0]), (kit::Kit::default(), standard), "im Einsatz bleibt die Waffe, wie sie ist");
+    // Erst mit dem Wunsch nach Wiedereinstieg nimmt der Server ihn heraus, danach nicht noch einmal.
+    p.cmd.kit |= kit::KIT_NOW;
+    p.cmd.spawn = 1;
+    p.run(&mut w, 1);
+    assert!(!p.me(&w).alive);
+    for _ in 0..30 * 20 {
+        if p.me(&w).alive {
+            break;
+        }
+        p.cmd.confirm = p.cmd.confirm.wrapping_add(1);
+        p.run(&mut w, 1);
+    }
+    p.run(&mut w, 30);
+    assert!(p.me(&w).alive);
+    assert_eq!((p.me(&w).kit, p.me(&w).ammo[0]), (kit::Kit(1 << 3 | 2 << 8), 60));
+    // Der Schuss ist als leise gemeldet, der mit der Pistole nicht.
+    w.events.clear();
+    trigger(&mut p, &mut w, 0);
+    assert_eq!(w.events.iter().find(|e| e.kind == EV_SHOT).map(|e| e.b), Some(combat::SHOT_QUIET));
+    w.events.clear();
+    trigger(&mut p, &mut w, 1);
+    assert_eq!(w.events.iter().find(|e| e.kind == EV_SHOT).map(|e| e.b), Some(0));
+    // Ein anderer hebt die Waffe samt Teilen auf.
+    p.place(&mut w, 22.0, 66.0);
+    let i = p.i(&w);
+    w.kill(i, 0);
+    let mut other = Pilot::join(&mut w, "N", Class::Medic);
+    other.place(&mut w, 22.0, 66.0);
+    other.cmd.use_ += 1;
+    other.run(&mut w, 1);
+    assert_eq!((other.me(&w).primary, other.me(&w).kit), (Class::Rifle, kit::Kit(1 << 3 | 2 << 8)));
+}
+
+/// Mit Rotpunkt statt Zielfernrohr geht der Scharfschütze beim Zielen schneller.
+#[test]
+fn only_the_heavy_scope_slows_the_sniper() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "S", Class::Sniper);
+    let mut walked = |w: &mut World, kit: u16| {
+        p.cmd.kit = kit;
+        p.run(w, 1);
+        let i = p.i(w);
+        w.soldiers[i].equip();
+        p.place(w, 22.0, 66.0);
+        p.cmd.buttons = BTN_UP | BTN_FWD;
+        let from = p.me(w).pos;
+        p.run(w, 15);
+        p.cmd.buttons = 0;
+        p.me(w).pos.sub(from).len()
+    };
+    let (scope, dot) = (walked(&mut w, 0), walked(&mut w, 1));
+    assert!(dot > scope * 1.3, "Rotpunkt {dot}, Zielfernrohr {scope}");
 }
