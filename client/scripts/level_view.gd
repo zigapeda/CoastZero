@@ -21,6 +21,8 @@ enum {SHIP_HULL = 40, SHIP_DECK, SHIP_CABIN, SHIP_STEEL, SHIP_ENGINE, SHIP_GRATE
 ## Stacheldrahtverhau und die unsichtbare Kollision eines Panzerwracks (`deco` mit WRECK) aus `box`-Quadern
 const BOX_WIRE := 34
 const BOX_WRECK := 35
+## Schränke an den Zielen; gezeichnet in _lockers
+const BOX_LOCKER := LevelData.MAT_LOCKER
 ## Bodenfarben der Raster-Maps
 const PAINT := {"g": Color("456b1f"), "h": Color("3b5f1a"), "e": Color("634222"), "s": Color("c4b27c"), "b": Color("4d5a50"),
 	"m": Color("4a3320"), "d": Color("7d4a28"), "a": Color("6c6c68"), "w": Color("e6e6e0"), "y": Color("c79a34"),
@@ -38,6 +40,8 @@ const TankWreck := preload("res://scripts/tank_wreck.gd")
 
 var level: LevelData
 var flags: Array[Dictionary] = []
+## Lampe je Schrank: grün, solange er das eigene Team versorgt
+var _locker_lamps: Array[MeshInstance3D] = []
 var _batch: Models.Batch
 var _masonry: Models.Batch
 ## Bunker mit Deckenleuchten: Je Mesh wirken höchstens acht Lampen, darum kleine Stücke.
@@ -62,6 +66,9 @@ func build(data: LevelData) -> void:
 	else:
 		_terrain()
 	_blocks(scenery)
+	for l in level.lockers:
+		Models.locker(scenery, l.pos, l.yaw, l.medical)
+		_locker_lamps.append(Models.locker_lamp(self, l.pos, l.yaw))
 	for n in level.walls.size():
 		var key := _bay_of(n)
 		_bays.get_or_add(key, {"walls": [], "node": null}).walls.append(n)
@@ -398,7 +405,7 @@ func _blocks(scenery: Node3D) -> void:
 		if mat == BOX_WIRE:
 			_wires.append(_on_slope(center, Vector3.RIGHT if size.x >= size.z else Vector3.BACK, maxf(size.x, size.z)))
 			continue
-		if mat == BOX_WRECK:
+		if mat == BOX_WRECK or mat == BOX_LOCKER:
 			continue
 		if mat == FENCE:  # Gezeichnet wird er dünner als sein Kollisionsquader.
 			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
@@ -2214,3 +2221,9 @@ func set_goals(done: int, open: int, neutral := 0) -> void:
 		var ring: MeshInstance3D = flags[i].ring
 		ring.material_override = Models.material(color, true)
 		ring.visible = ((done | open) & (1 << i)) != 0
+
+
+## Bitmaske der Ziele, deren Schränke das eigene Team gerade versorgen.
+func set_lockers(open: int) -> void:
+	for i in _locker_lamps.size():
+		_locker_lamps[i].material_override = Models.material("lamp_open" if open & (1 << int(level.lockers[i].goal)) else "lamp_shut", true)

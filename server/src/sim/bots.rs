@@ -910,7 +910,7 @@ impl World {
         let b = s.bot.as_mut().unwrap();
         b.reaction -= DT;
         b.pause -= DT;
-        if b.reaction > 0.0 || b.pause > 0.0 || unseen > 0.0 || s.cooldown > 0.0 || s.reload_t > 0.0 || wrap_angle(ty - yaw).abs() > 0.2 {
+        if b.reaction > 0.0 || b.pause > 0.0 || unseen > 0.0 || s.cooldown > 0.0 || s.reload_t > 0.0 || s.work.is_some() || wrap_angle(ty - yaw).abs() > 0.2 {
             return;
         }
         // Aus der Deckung heraus nur, wenn die Kugel auch über den Rand kommt.

@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 28
+const VERSION := 30
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -429,6 +429,9 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	me.reserve = b.get_u8()  # Ersatzmunition der Waffe in der Hand, 255 = unbegrenzt
 	me.gun = b.get_u8()  # Klasse der Hauptwaffe in der Hand; nach dem Aufheben nicht mehr die eigene
 	me.kit = b.get_u16()  # Anbauteile daran, siehe kit.gd
+	var work := b.get_u8()  # laufende Tätigkeit, siehe WORK_* in game.gd
+	me.work = work >> 5
+	me.work_left = (work & 31) / 10.0
 	s.me = me
 
 	var entities := {}

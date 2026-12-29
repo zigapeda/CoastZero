@@ -836,5 +836,7 @@ func _init() -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string("\n".join(head) + "\n" + "\n".join(out) + "\n")
 	file.close()
+	# Schränke an den Zielen (tools/lockers.py, nur Python-Standardbibliothek)
+	OS.execute("python3", [ProjectSettings.globalize_path("res://").path_join("../tools/lockers.py"), ProjectSettings.globalize_path(path)])
 	print("%d Quader mit Kollision, %d KB" % [solids, FileAccess.get_file_as_bytes(path).size() / 1024])
 	quit()

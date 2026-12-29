@@ -28,6 +28,11 @@ const SWIM_SPEED := 2.8
 const SWIM_SPRINT := 4.0
 ## Von höheren Kanten, etwa Brücken, fällt man (wie im Server).
 const MAX_STEP_DOWN := 0.7
+## Breite, Höhe und Tiefe eines Schranks, Reichweite und Blickwinkel zum Benutzen, Material (wie im Server)
+const LOCKER_SIZE := Vector3(1.0, 1.9, 0.5)
+const LOCKER_REACH := 2.0
+const LOCKER_VIEW := 1.0
+const MAT_LOCKER := 36
 ## Kantenlänge der Suchfelder für Quader und ihr Rand.
 const BUCKET := 16.0
 const BUCKET_MARGIN := 1.0
@@ -160,6 +165,8 @@ var decos: Array[Dictionary] = []
 ## Himmelsfarbe, Nebeldichte und wahlweise Wasserfarbe der Map; leer = Standard
 var sky := PackedStringArray()
 var objectives: Array[Dictionary] = []
+## Schränke an den Zielen (`locker`): {medical, goal, pos, yaw}; Gegenstück: `Locker` in server/src/level.rs
+var lockers: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
 var strips: Array[Dictionary] = []
 ## Gesperrtes Hauptquartier (Zeile "hq"): team, x0, z0, x1, z1; leer, wenn die Map keins hat.
@@ -376,6 +383,16 @@ func parse(text: String) -> void:
 				sky = p.slice(1)
 			"obj":
 				objectives.append({"x": p[2].to_float(), "z": p[3].to_float(), "radius": p[4].to_float(), "name": " ".join(p.slice(5)), "floor": NAN})
+			"locker":
+				var turn := p[5].to_float()
+				var across := fposmod(turn, 180.0) != 0.0
+				var size := Vector3(LOCKER_SIZE.z, LOCKER_SIZE.y, LOCKER_SIZE.x) if across else LOCKER_SIZE
+				var at := Vector3(p[3].to_float(), p[6].to_float() if p.size() > 6 else NAN, p[4].to_float())
+				if p.size() > 6:  # `c`: Kollision, gezeichnet wird der Schrank selbst
+					_add_solid(at - Vector3(size.x / 2.0, 0, size.z / 2.0), at + Vector3(size.x / 2.0, size.y, size.z / 2.0), {"material": SOLID_SLAB, "side": "c"}, false)
+				else:
+					boxes.append(PackedStringArray(["box", p[3], p[4], str(size.x), str(size.z), str(size.y), str(MAT_LOCKER)]))
+				lockers.append({"medical": p[1] == "med", "goal": p[2].to_int(), "pos": at, "yaw": deg_to_rad(turn)})
 			"objfloor":
 				objectives[p[1].to_int()].floor = p[2].to_float()
 			"spawn":
@@ -391,6 +408,9 @@ func parse(text: String) -> void:
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
 	_hand_out_vehicles()
 	_bind_cruisers()
+	for l in lockers:
+		if is_nan(l.pos.y):
+			l.pos.y = height(l.pos.x, l.pos.z)
 	if has_grid():
 		wade = zmax - HALF
 	for p in boxes:
@@ -1399,3 +1419,10 @@ func line_of_sight(a: Vector3, b: Vector3) -> bool:
 		if p.y < height(p.x, p.z):
 			return false
 	return true
+
+
+## Steht jemand davor und sieht hin? Gegenstück: Locker::serves in server/src/level.rs
+static func locker_serves(l: Dictionary, at: Vector3, yaw: float) -> bool:
+	var d: Vector3 = at - l.pos
+	return Vector2(d.x, d.z).length() <= LOCKER_REACH and absf(d.y) < 1.2 and -d.x * sin(l.yaw) - d.z * cos(l.yaw) > 0.0 \
+			and absf(wrapf(atan2(d.x, d.z) - yaw, -PI, PI)) < LOCKER_VIEW

@@ -1,0 +1,13 @@
+# Letztes Signal: Schränke je Ziel (locker ammo|med ZIEL X Z TÜRRICHTUNG ETAGE)
+# Ostkehre: am großen Kistenblock neben der Fahne, Ost- und Nordseite
+locker ammo 0 64.75 32 270 18.99
+locker med 0 63.5 31.25 0 18.98
+# Bunkertor: unter dem Vordach am westlichen Torpfeiler
+locker ammo 1 -7.2 -31.25 180 40
+locker med 1 -5.6 -31.25 180 40
+# Leitstand: innen an der Wand zur Halle
+locker ammo 2 1.25 -57.25 0 40
+locker med 2 4.25 -57.25 0 40
+# Raketenschacht: auf dem Schachtgrund an der Südwand
+locker ammo 3 -3 -78.25 0 20
+locker med 3 2.75 -78.25 0 20

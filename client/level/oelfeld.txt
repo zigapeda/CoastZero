@@ -1315,3 +1315,14 @@ box -120.98 117.06 1.92 1.4 1.77 4
 box -118.89 120.2 1.51 1.52 1.64 4
 # Ende der Kulisse aus tools/clutter.py
 # prop bush x z größe (nur Optik, kein Hindernis)
+# locker ammo|med ziel x z türrichtung [etage]: Schrank am Ziel, aus tools/lockers/
+locker ammo 0 -15.5 96.25 270
+locker med 0 -15.5 99.75 270
+locker ammo 1 -121.5 -9.75 270
+locker med 1 -121.5 -6.25 270
+locker ammo 2 -7.5 12.25 270
+locker med 2 -7.5 15.75 270
+locker ammo 3 120.5 -29.15 180
+locker med 3 122.75 -29.15 180
+locker ammo 4 -4 -131.05 180
+locker med 4 4 -131.05 180

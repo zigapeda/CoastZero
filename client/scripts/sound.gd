@@ -246,6 +246,11 @@ func on_event(e: Dictionary, game: Game) -> void:
 			_loop("weld%d" % e.a, "weld", e.from, -12.0, 1.0, 0.4)
 		Game.EV_HEAL:
 			_world("heal", e.from, -14.0)
+		Game.EV_LOCKER:
+			if e.b == 1:
+				_world("heal", e.from, -14.0)
+			else:
+				_world("land", e.from, -9.0, 1.5)
 		Game.EV_REVIVE:
 			_world("zap", e.from, -9.0)
 		Game.EV_CAPTURE:

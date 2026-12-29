@@ -761,7 +761,7 @@ func _run_step(step: Array) -> bool:
 			if p.hp > _data.before:
 				_check(true, "Teamheilung: Mitspieler von %d auf %d LP" % [_data.before, p.hp])
 				return true
-			if _t - _data.at > 2.0:
+			if _t - _data.at > Game.WORK_SECS + 2.0:
 				_fail("Teamheilung ohne Wirkung")
 				return true
 			return false

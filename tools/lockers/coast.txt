@@ -1,0 +1,10 @@
+# Schränke der Küste, von Hand gewählt. Format: locker ammo|med ziel x z türrichtung
+# Strandkopf: in der landseitigen Westecke des Kommandobunkers
+locker ammo 0 -4.75 6 270
+locker med 0 -3 4.25 180
+# Westbunker: in der Halle an der Westwand, hinter den Sandsäcken
+locker ammo 1 -73.95 -76 270
+locker med 1 -73.95 -79.5 270
+# Ostbunker: in der Halle an der Ostwand, hinter den Sandsäcken
+locker ammo 2 71.95 -76 90
+locker med 2 71.95 -79.5 90

@@ -1,0 +1,15 @@
+# Dorf: im Haus südlich der Fahne an der Ostseite, je einer an der Nord- und Südwand
+locker ammo 0 -26 79.75 0
+locker med 0 -26 72.25 180
+# Kraftwerk: um die Ecke am hohen Kistenstapel im Westen
+locker ammo 1 -32.9 5.95 270
+locker med 1 -34.25 4.9 0
+# Kehre: hinter den Sandsäcken am Straßenrand
+locker ammo 2 97.2 140.5 0
+locker med 2 95 140.5 0
+# Dammkrone: an der Brüstung zum See zwischen den Sandsäcken, die Fahrspur in der Mitte bleibt frei
+locker ammo 3 2 -52.8 180
+locker med 3 4.5 -52.8 180
+# Leitwarte: an der Ostwand der Warte und gegenüber hinter dem Kistenstapel
+locker ammo 4 -108.75 -51.5 270
+locker med 4 -104.25 -51.3 0

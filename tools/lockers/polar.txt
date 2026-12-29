@@ -1,0 +1,12 @@
+# Depot: außen an der Nordwand der Halle, zwischen den beiden Toren
+locker ammo 0 13.5 132.75 0
+locker med 0 16.5 132.75 0
+# Flugzeugwrack: an der Westseite des Rumpfs, im Winkel vor dem abgerissenen Flügel
+locker ammo 1 -86.35 1 90
+locker med 1 -86.35 -1.5 90
+# Gletscherspalte: Südseite des Zelts, links und rechts neben dem Eingang
+locker ammo 2 90.05 -0.75 180
+locker med 2 93.95 -0.75 180
+# Forschungsstation: zwei Seiten der hohen Kiste an der Südostecke des Hauptmoduls
+locker ammo 3 29.95 -128.85 180
+locker med 3 28.85 -130.05 90

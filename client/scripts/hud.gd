@@ -324,12 +324,23 @@ func paint(c: Control) -> void:
 
 	if game.banner_t > 0.0 and s.phase == 0:
 		_text(c, Vector2(mid.x, size.y * 0.25), game.banner, 26, game.banner_color, HORIZONTAL_ALIGNMENT_CENTER, true)
+	_work(c, size, me)
 	_revive_hint(c, size, me)
 	_battle_area(c, size, me)
 	if game.gliding():
 		_prompt(c, Vector2(mid.x, size.y * 0.7), "WASD", "Fallschirm lenken", Color(0.7, 0.9, 1.0))
 	var pickup := game.weapon_in_reach() if game.vehicle_in_reach() < 0 else -1
-	if pickup >= 0:
+	var locker := game.locker_in_reach()
+	if me.work in [1, 2]:
+		pass  # Der Balken steht schon an dieser Stelle.
+	elif locker >= 0 and (game.locker_open(locker) or pickup < 0):
+		var medical: bool = game.level.lockers[locker].medical
+		if game.locker_open(locker):
+			_prompt(c, Vector2(mid.x, size.y * 0.76), "E", "Heilen" if medical else "Munition auffüllen")
+		else:
+			_prompt(c, Vector2(mid.x, size.y * 0.76), "", "%s gesperrt – %s" % ["Sanitätsschrank" if medical else "Munitionsschrank",
+				"Ziel umkämpft" if game.goal_done(game.level.lockers[locker].goal) else "Ziel gehört nicht eurem Team"], Color(1.0, 0.75, 0.65))
+	elif pickup >= 0:
 		var kind: int = s.devices[pickup].type - Game.DEV_WEAPON
 		_prompt(c, Vector2(mid.x, size.y * 0.76), "E", "%s aufheben (tauscht deine Hauptwaffe)" % Game.GUN_NAMES[kind])
 	var reach := game.vehicle_in_reach()
@@ -949,7 +960,7 @@ func _weapon(c: Control, at: Vector2, me: Dictionary) -> float:
 	_text(c, foot + Vector2(0, -9), "am besten " + Game.sweet_text(held if game.slot == 0 else 4, game.gun_effect().reach if game.slot == 0 else 1.0), 13, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	var top := rect.position.y - 6.0
 	if dry:
-		top = _strip(c, Vector2(at.x, top), "Leer – Waffe eines Gefallenen aufheben (E) oder Munitionskiste" if game.slot == 0 else "Pistole leer", Color(1.0, 0.6, 0.5))
+		top = _strip(c, Vector2(at.x, top), "Leer – Waffe eines Gefallenen aufheben (E) oder Munition holen" if game.slot == 0 else "Pistole leer", Color(1.0, 0.6, 0.5))
 	return top
 
 
@@ -1013,8 +1024,20 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 		_text(c, Vector2(size.x / 2.0, size.y * 0.3), "Kein Pilot! F1 übernehmen · E abspringen", 28, Color(1.0, 0.45, 0.35), HORIZONTAL_ALIGNMENT_CENTER, true)
 
 
+## Balken der laufenden Tätigkeit: Schrank, Teamheilung, Wiederbeleben.
+func _work(c: Control, size: Vector2, me: Dictionary) -> void:
+	if me.work == 0 or game.latest.phase != 0:
+		return
+	var at := Vector2(size.x / 2.0, size.y * 0.42 + 130.0 if me.work == Game.WORK_BEING_REVIVED else size.y * 0.76)
+	var label: String = Game.WORK_NAMES[me.work]
+	if me.reload > 0.0 and me.alive:
+		label += " – erst nachladen"
+	_prompt(c, at, "", label, Color(0.6, 1.0, 0.65) if me.work != 1 else Color.WHITE)
+	_bar(c, Rect2(at.x - 90.0, at.y + 14.0, 180, 7), 1.0 - me.work_left / Game.WORK_SECS, Color(0.6, 1.0, 0.65) if me.work != 1 else GOLD)
+
+
 func _revive_hint(c: Control, size: Vector2, me: Dictionary) -> void:
-	if not me.alive or me.cls != 2 or me.in_vehicle:
+	if not me.alive or me.cls != 2 or me.in_vehicle or me.work != 0:
 		return
 	for id: int in game.latest.entities:
 		var e: Dictionary = game.latest.entities[id]
