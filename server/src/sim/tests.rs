@@ -12,7 +12,7 @@ pub(super) fn world(cfg: Config) -> World {
 
 /// Nur diese Map, immer aus derselben Richtung.
 pub(super) fn on(map: &str, back: bool) -> Vec<Stop> {
-    vec![Stop { map: MAPS.iter().position(|m| m.id == map).unwrap(), back, both: false, night: false }]
+    vec![Stop { map: MAPS.iter().position(|m| m.id == map).unwrap(), back, both: false, night: false, weather: Weather::Clear }]
 }
 
 /// Alle Bots in Team 2: Mit `players: n + 1` und einem Menschen in Team 1 sind es `n`.
@@ -440,6 +440,74 @@ fn a_killing_shot_alerts_the_neighbours() {
     w.damage_soldier(ids[0], 200.0, 1, v3(0.0, 2.0, 80.0), v3(0.0, 4.0, 0.0));
     assert!(!w.soldiers[ids[0]].alive);
     assert_eq!(w.soldiers[ids[1]].bot.as_ref().unwrap().mode, bots::Mode::Search);
+}
+
+/// Während der Teamwahl gesammelte Kommandos dürfen die Eingaben danach nicht verzögern.
+#[test]
+fn commands_from_the_lobby_do_not_delay_the_first_input() {
+    let mut w = world(quiet());
+    let id = w.add_human("A", Class::Rifle).unwrap();
+    for seq in 1..=8 {
+        w.push_cmd(id, Cmd { seq, ..Cmd::default() });
+    }
+    w.step();
+    let h = w.soldiers[w.index_of(id).unwrap()].human.as_ref().unwrap();
+    assert_eq!((h.ack_seq, h.queue.len()), (8, 0));
+}
+
+/// Ohne Guthaben, etwa nach einem Stocken des Servers beim Mapwechsel, baut sich der Rückstand trotzdem ab.
+#[test]
+fn a_backlog_without_credit_does_not_stay() {
+    // Im Stehen ist er sofort weg, im Laufen nach gut einer Sekunde.
+    for walking in [false, true] {
+        let mut w = world(quiet());
+        let p = Pilot::join(&mut w, "A", Class::Rifle);
+        let i = p.i(&w);
+        let mut seq = w.soldiers[i].human.as_ref().unwrap().newest_seq;
+        let base = Cmd { buttons: if walking { BTN_FWD } else { 0 }, ..p.cmd.clone() };
+        let push = |w: &mut World, seq: &mut u32| {
+            *seq += 1;
+            w.push_cmd(p.id, Cmd { seq: *seq, ..base.clone() });
+        };
+        for _ in 0..8 {
+            push(&mut w, &mut seq);
+        }
+        w.soldiers[i].human.as_mut().unwrap().credit = 0.0;
+        for _ in 0..if walking { TICK_RATE * 2 } else { 1 } {
+            push(&mut w, &mut seq);
+            w.step();
+        }
+        let h = w.soldiers[p.i(&w)].human.as_ref().unwrap();
+        assert!(seq - h.ack_seq <= 1, "läuft: {walking}, {} Kommandos Rückstand", seq - h.ack_seq);
+    }
+}
+
+/// Ein kurzer Schwall bei schon länger knappem Rückstand geht nicht verloren, auch nicht der Sprung darin.
+#[test]
+fn a_short_burst_is_not_dropped() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    p.place(&mut w, 0.0, 60.0);
+    p.cmd.buttons = BTN_FWD;
+    p.send(&mut w);
+    let i = p.i(&w);
+    w.soldiers[i].human.as_mut().unwrap().credit = 0.0;
+    for _ in 0..TICK_RATE * 2 {
+        p.send(&mut w);
+        w.step();
+    }
+    assert!(p.me(&w).human.as_ref().unwrap().backlog > TICK_RATE + 10);
+    p.cmd.stance = STANCE_JUMP;
+    p.send(&mut w);
+    p.cmd.stance = 0;
+    p.send(&mut w);
+    p.send(&mut w);
+    let mut jumped = false;
+    for _ in 0..10 {
+        w.step();
+        jumped |= p.me(&w).vy > 0.0;
+    }
+    assert!(jumped);
 }
 
 #[test]
@@ -4742,7 +4810,7 @@ fn an_admin_changes_the_map_at_any_time() {
     let round = w.round.id;
 
     // Ein Abstecher auf eine Map außerhalb der Reihenfolge; im Silo verteidigen die Menschen dann.
-    w.change_map(Leg { map: index("silo"), reversed: true, night: false });
+    w.change_map(Leg { map: index("silo"), reversed: true, night: false, weather: Weather::Clear });
     p.run(&mut w, 30);
     assert_eq!((w.leg().id(), w.leg().reversed), ("silo", true));
     assert_ne!(w.round.id, round);
@@ -4753,7 +4821,7 @@ fn an_admin_changes_the_map_at_any_time() {
     assert_eq!(w.round.mode, Mode::Battle);
 
     // Eine Map der Reihenfolge: Es geht von dort weiter.
-    w.change_map(Leg { map: index("stadt"), reversed: false, night: false });
+    w.change_map(Leg { map: index("stadt"), reversed: false, night: false, weather: Weather::Clear });
     assert_eq!((w.leg().id(), w.next_leg().id()), ("stadt", "coast"));
     p.run(&mut w, 30);
 }

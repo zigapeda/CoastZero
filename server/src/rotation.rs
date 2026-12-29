@@ -1,6 +1,36 @@
 //! Mapreihenfolge: welche Map wann von welcher Seite angegriffen wird.
 
 use crate::level::MAPS;
+use crate::math::Rng;
+
+/// Wetter einer Runde; die Zahlen stehen so im Protokoll (WEATHER in level_data.gd).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Weather {
+    Clear = 0,
+    Fog = 1,
+    Rain = 2,
+    /// Wird bei jedem Start der Map ausgewürfelt. Während einer Runde steht das Wetter fest.
+    Random = 3,
+}
+
+impl Weather {
+    pub const ALL: [Weather; 4] = [Weather::Clear, Weather::Fog, Weather::Rain, Weather::Random];
+
+    /// Wort für `--map`.
+    pub fn id(self) -> &'static str {
+        ["clear", "fog", "rain", "random"][self as usize]
+    }
+
+    /// Zusatz für Ausgaben, etwa „coast bei Regen“; bei klarem Himmel leer.
+    pub fn note(self) -> &'static str {
+        ["", " bei Nebel", " bei Regen", " bei zufälligem Wetter"][self as usize]
+    }
+
+    /// Das Wetter einer beginnenden Runde.
+    pub fn roll(self, rng: &mut Rng) -> Weather {
+        if self == Weather::Random { Weather::ALL[(rng.unit() * 3.0) as usize] } else { self }
+    }
+}
 
 /// Ein Eintrag der Reihenfolge, wie ihn der Host einstellt.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -13,6 +43,7 @@ pub struct Stop {
     pub both: bool,
     /// Gespielt wird bei Nacht.
     pub night: bool,
+    pub weather: Weather,
 }
 
 /// Eine einzelne Runde der Reihenfolge.
@@ -21,6 +52,7 @@ pub struct Leg {
     pub map: usize,
     pub reversed: bool,
     pub night: bool,
+    pub weather: Weather,
 }
 
 impl Leg {
@@ -41,7 +73,8 @@ pub fn has_night(map: usize) -> bool {
     NIGHT_MAPS.contains(&MAPS[map].id)
 }
 
-/// `MAP[:front|back][:both|once][:day|night]`, mehrere durch Komma getrennt. Ohne Angabe: front, both und day.
+/// `MAP[:front|back][:both|once][:day|night][:clear|fog|rain|random]`, mehrere durch Komma getrennt.
+/// Ohne Angabe: front, both, day und clear.
 pub fn parse(text: &str) -> Result<Vec<Stop>, String> {
     text.split(',')
         .map(|entry| {
@@ -51,7 +84,7 @@ pub fn parse(text: &str) -> Result<Vec<Stop>, String> {
                 let known: Vec<&str> = MAPS.iter().map(|m| m.id).collect();
                 format!("unbekannte Map '{id}', möglich: {}", known.join(", "))
             })?;
-            let mut stop = Stop { map, back: false, both: true, night: false };
+            let mut stop = Stop { map, back: false, both: true, night: false, weather: Weather::Clear };
             for part in parts {
                 match part {
                     "front" => stop.back = false,
@@ -61,7 +94,10 @@ pub fn parse(text: &str) -> Result<Vec<Stop>, String> {
                     "day" => stop.night = false,
                     "night" if has_night(map) => stop.night = true,
                     "night" => return Err(format!("{id} gibt es nur bei Tag, bei Nacht: {}", NIGHT_MAPS.join(", "))),
-                    _ => return Err(format!("unbekannter Zusatz '{part}' bei {id}, möglich: front, back, both, once, day, night")),
+                    _ => match Weather::ALL.into_iter().find(|w| w.id() == part) {
+                        Some(weather) => stop.weather = weather,
+                        None => return Err(format!("unbekannter Zusatz '{part}' bei {id}, möglich: front, back, both, once, day, night, clear, fog, rain, random")),
+                    },
                 }
             }
             Ok(stop)
@@ -73,7 +109,7 @@ pub fn legs(stops: &[Stop]) -> Vec<Leg> {
     stops
         .iter()
         .flat_map(|s| {
-            let first = Leg { map: s.map, reversed: s.back, night: s.night };
+            let first = Leg { map: s.map, reversed: s.back, night: s.night, weather: s.weather };
             let second = Leg { reversed: !s.back, ..first };
             std::iter::once(first).chain(s.both.then_some(second))
         })
@@ -97,6 +133,15 @@ mod tests {
         assert_eq!(rounds, [(false, true), (true, true), (false, false)]);
         for (k, m) in MAPS.iter().enumerate() {
             assert_eq!(has_night(k), !crate::level::Level::load(k, false).lamps.is_empty(), "{}", m.id);
+        }
+    }
+
+    #[test]
+    fn weather_fits_every_map_and_goes_with_the_night() {
+        let rounds: Vec<_> = legs(&parse("flugplatz:night:rain,insel:once:random,coast:once").unwrap()).iter().map(|l| (l.night, l.weather)).collect();
+        assert_eq!(rounds, [(true, Weather::Rain), (true, Weather::Rain), (false, Weather::Random), (false, Weather::Clear)]);
+        for (k, w) in Weather::ALL.into_iter().enumerate() {
+            assert_eq!(w as usize, k);
         }
     }
 

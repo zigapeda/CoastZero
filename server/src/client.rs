@@ -96,6 +96,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     r.u8()?; // Ziele der Bots
     s.level_hash = r.u32()?;
     r.u8()?; // nächste Runde
+    r.u8()?; // Wetter
     s.trees = (r.u16()?, r.u32()? as u64 | (r.u32()? as u64) << 32);
     (s.player, s.team) = (r.u8()?, r.u8()?);
     s.ack = r.u32()?;

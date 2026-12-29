@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 use crate::level::*;
 use crate::math::*;
 use crate::nav::Nav;
-use crate::rotation::{self, Leg, Stop};
+use crate::rotation::{self, Leg, Stop, Weather};
 
 pub const TICK_RATE: u32 = 30;
 pub const DT: f32 = 1.0 / TICK_RATE as f32;
@@ -107,6 +107,8 @@ pub struct Config {
     /// Sekunden, die eine einzelne Person zum Einnehmen braucht.
     pub capture_secs: f32,
     pub seed: u64,
+    /// Eigener Startwert für ausgewürfeltes Wetter; der echte Server nimmt die Uhrzeit, sonst begänne er immer gleich.
+    pub weather_seed: u64,
     /// Mapreihenfolge; nach dem letzten Eintrag beginnt sie von vorn.
     pub rotation: Vec<Stop>,
 }
@@ -122,7 +124,8 @@ impl Default for Config {
             time_s: 15 * 60,
             capture_secs: 24.0,
             seed: 1944,
-            rotation: vec![Stop { map: 0, back: false, both: true, night: false }],
+            weather_seed: 1944,
+            rotation: vec![Stop { map: 0, back: false, both: true, night: false, weather: Weather::Clear }],
         }
     }
 }
@@ -199,6 +202,8 @@ pub struct Human {
     pub fresh: bool,
     /// Ticks in Folge mit mehr als einem wartenden Kommando.
     pub backlog: u32,
+    /// Ticks in Folge mit mehr als drei wartenden Kommandos.
+    pub stuck: u32,
     pub sent: snapshot::Sent,
 }
 
@@ -413,6 +418,7 @@ pub struct World {
     pub level: Level,
     pub nav: Nav,
     pub rng: Rng,
+    weather_rng: Rng,
     pub tick: u32,
     pub soldiers: Vec<Soldier>,
     pub vehicles: Vec<vehicles::Vehicle>,
@@ -443,16 +449,19 @@ impl World {
         let level = Level::load(legs[0].map, legs[0].reversed);
         let nav = Nav::build(&level);
         let rng = Rng::new(cfg.seed);
+        let mut weather_rng = Rng::new(cfg.weather_seed);
+        let current = Leg { weather: legs[0].weather.roll(&mut weather_rng), ..legs[0] };
         let vehicles = vehicles::park(&level);
         let round = round::Round::new(&cfg, 0, &level);
         let mut w = World {
             cfg,
-            current: legs[0],
+            current,
             legs,
             leg: 0,
             level,
             nav,
             rng,
+            weather_rng,
             tick: 0,
             soldiers: vec![],
             vehicles,
@@ -494,7 +503,8 @@ impl World {
     /// Wechselt sofort. Steht die Runde in der Reihenfolge, geht es von dort weiter, sonst ist sie ein
     /// Abstecher, nach dem die Reihenfolge an der alten Stelle weiterläuft.
     pub fn change_map(&mut self, to: Leg) {
-        if let Some(k) = self.legs.iter().position(|l| *l == to) {
+        let same = |l: &Leg| Leg { weather: to.weather, ..*l } == to;
+        if let Some(k) = self.legs.iter().position(|l| *l == to).or_else(|| self.legs.iter().position(same)) {
             self.leg = k;
         }
         self.begin(to);
@@ -502,6 +512,7 @@ impl World {
 
     fn begin(&mut self, now: Leg) {
         self.restart_pending = false;
+        let now = Leg { weather: now.weather.roll(&mut self.weather_rng), ..now };
         let before = std::mem::replace(&mut self.current, now);
         if now != before {
             self.level = Level::load(now.map, now.reversed);
@@ -755,11 +766,19 @@ impl World {
         let h = self.soldiers[i].human.as_mut().unwrap();
         // Guthaben begrenzt dauerhaft auf 30 Kommandos pro Sekunde, erlaubt aber Aufholen.
         h.credit = (h.credit + 1.0).min(6.0);
+        // Aus der Teamwahl liegen beim Einstieg schon Kommandos ohne Bewegung an; nur das neueste zählt.
+        if h.counters.is_none() && h.queue.len() > 1 {
+            h.queue.drain(..h.queue.len() - 1);
+        }
         // Ein dauerhafter Rückstand (nach einem Netzaussetzer) würde die Eingabe verzögern.
         h.backlog = if h.queue.len() > 1 { h.backlog + 1 } else { 0 };
         let catch_up = h.queue.len() > 3 || h.backlog >= TICK_RATE;
-        if catch_up {
-            h.backlog = 0;
+        // Reicht das Guthaben nie zum Aufholen, etwa wenn ein Mapwechsel den Server kurz aufhielt, bliebe jede
+        // Eingabe bis zum Schluss verspätet. Verworfen geht nur ein Stück Weg verloren, Zähler gelten weiter.
+        h.stuck = if h.queue.len() > 3 { h.stuck + 1 } else { 0 };
+        if h.stuck >= TICK_RATE + 10 {
+            h.queue.drain(..h.queue.len() - 1);
+            (h.backlog, h.stuck) = (0, 0);
         }
         let n = if catch_up { 2 } else { 1 };
         for _ in 0..n {
@@ -769,6 +788,17 @@ impl World {
             }
             let Some(cmd) = h.queue.pop_front() else { break };
             h.credit -= 1.0;
+            self.apply_cmd(i, cmd);
+        }
+        // Wer nur steht, kommt durch Aufholen nicht schneller voran. So ist ein Stau meist vor dem ersten Schritt weg.
+        loop {
+            let s = &self.soldiers[i];
+            let still = s.vehicle.is_none() && s.vy == 0.0 && !s.chute;
+            let h = self.soldiers[i].human.as_mut().unwrap();
+            if !still || h.queue.len() < 2 || h.queue[0].buttons != 0 || h.queue[0].stance != 0 {
+                break;
+            }
+            let Some(cmd) = h.queue.pop_front() else { break };
             self.apply_cmd(i, cmd);
         }
     }

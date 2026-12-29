@@ -60,6 +60,15 @@ func _run() -> void:
 	map.select(0)
 	map.item_selected.emit(0)
 	_expect(dark.rotation_text(), "coast:front:once,coast:front:once")
+	# Wetter gibt es überall, auch zusammen mit der Nacht; beim Wechsel der Map bleibt es.
+	var wet: Node = script.new("flugplatz:front:once:night:rain,insel:front:both:random,insel:back:once:fog,coast:front:once:clear", {})
+	root.add_child(wet)
+	_expect(wet.rotation_text(), "flugplatz:front:once:night:rain,insel:front:both:random,insel:back:once:fog,coast:front:once")
+	map = wet._rows.get_child(0).get_node("Map")
+	map.select(0)
+	map.item_selected.emit(0)
+	(wet._rows.get_child(3).get_node("Weather") as OptionButton).select(LevelData.Weather.RANDOM)
+	_expect(wet.rotation_text(), "coast:front:once:rain,insel:front:both:random,insel:back:once:fog,coast:front:once:random")
 	var start: OptionButton = saved._rows.get_child(1).get_node("Start")
 	_expect(start.get_item_text(0) + ", " + start.get_item_text(1), "Angreifen: Flugzeugträger, Verteidigen: Festland")
 	if not _failed:

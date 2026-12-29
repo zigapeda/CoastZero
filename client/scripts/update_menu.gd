@@ -55,13 +55,16 @@ func _ready() -> void:
 	auto.select(int(automatic()))
 	auto.item_selected.connect(_save_automatic)
 	choice.add_child(auto)
-	var row := HBoxContainer.new()
-	add_child(row)
-	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status.clip_text = true
+	# Eigene Zeile: Neben Balken und Knopf wäre für Version und Megabyte kein Platz.
+	# Kein Umbruch: Die Höhe stünde erst beim Anzeigen fest, und die Seite spränge.
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.text = "v" + current
-	row.add_child(status)
+	add_child(status)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	add_child(row)
 	bar.custom_minimum_size = Vector2(150, 0)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.visible = false
 	row.add_child(bar)

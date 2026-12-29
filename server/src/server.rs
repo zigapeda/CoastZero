@@ -10,7 +10,7 @@ use crate::level::MAPS;
 use crate::math::Rng;
 use crate::proto::*;
 use crate::report::{self, Upload};
-use crate::rotation::{has_night, Leg};
+use crate::rotation::{has_night, Leg, Weather};
 use crate::sim::{Class, Config, World, DT, MAX_DIFFICULTY, TEAM_BOTS, TEAM_PLAYERS, TICK_RATE};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -455,7 +455,7 @@ impl Server {
             }
             ADMIN_MAP => match (r.u8(), r.u8()) {
                 (Some(map), Some(how)) if (map as usize) < MAPS.len() && (how & 2 == 0 || has_night(map as usize)) => {
-                    let leg = Leg { map: map as usize, reversed: how & 1 != 0, night: how & 2 != 0 };
+                    let leg = Leg { map: map as usize, reversed: how & 1 != 0, night: how & 2 != 0, weather: Weather::ALL[(how >> 2 & 3) as usize] };
                     self.world.change_map(leg);
                     Some(format!("wechselt zu {} · Start {}", leg.id(), leg.side()))
                 }
@@ -557,18 +557,24 @@ impl Server {
         w.u32(token);
         w.u32(self.world.level.hash);
         w.u8(TICK_RATE as u8);
-        w.u8(self.world.leg().reversed as u8 | (self.world.leg().night as u8) << 1);
+        w.u8(self.how());
         w.u8((self.access.admin.is_some() && !self.access.host_only) as u8);
         let Some(s) = self.sessions.iter().find(|s| s.token == token) else { return };
         w.0.extend_from_slice(&s.challenge);
         self.send(addr, &w.0);
     }
 
+    /// Laufende Runde: Bit 0 Gegenrichtung, Bit 1 Nacht, Bit 2–3 Wetter.
+    fn how(&self) -> u8 {
+        let leg = self.world.leg();
+        leg.reversed as u8 | (leg.night as u8) << 1 | (leg.weather as u8) << 2
+    }
+
     /// Für alle, die noch ihr Team wählen: Map, Richtung und je Team Menschen und Bots.
     fn lobby(&self) -> Vec<u8> {
         let mut w = Writer::packet(LOBBY);
         w.u32(self.world.level.hash);
-        w.u8(self.world.leg().reversed as u8 | (self.world.leg().night as u8) << 1);
+        w.u8(self.how());
         for team in [TEAM_PLAYERS, TEAM_BOTS] {
             w.u8(self.world.humans_in(team) as u8);
             w.u8(self.world.target_bots(team) as u8);
