@@ -446,7 +446,7 @@ static func _held(g: Node3D, cls: int, slot: int, first_person: bool) -> void:
 			# Vor dem Auge mittig statt an der rechten Hüfte wie die Gewehre.
 			var middle := -gun_position(0.0, 0.0).x / VIEW_SCALE if first_person else 0.0
 			for side: float in [-1.0, 1.0]:
-				_place(g, PADDLE, Vector3(middle + side * PADDLE_GAP, 0, -0.2)).basis = Basis(Vector3.BACK, -PI / 2) * Basis(Vector3.RIGHT, PI / 2)
+				_place(g, PADDLE, Vector3(middle + side * PADDLE_GAP, 0, -0.2)).basis = Basis(Vector3.BACK, PI / 2) * Basis(Vector3.RIGHT, PI / 2)
 		5:
 			_place(g, SMOKE, at, 0.7)
 		6:
@@ -456,7 +456,7 @@ static func _held(g: Node3D, cls: int, slot: int, first_person: bool) -> void:
 				torch.rotation.y = 0.45
 		7:
 			# Auf der rechten Schulter: vor dem Auge läuft das Rohr seitlich am Kopf vorbei.
-			_place(g, LAUNCHER, LAUNCHER_VIEW if first_person else LAUNCHER_AT - WEAPON_AT, 1.0 if first_person else 0.9)
+			_place(g, LAUNCHER, LAUNCHER_VIEW if first_person else Vector3.ZERO)
 
 
 ## Was in der Welt liegt oder fliegt; Typen wie in server/src/sim/gear.rs.
@@ -520,50 +520,66 @@ static func device(kind: int, enemy := false) -> Node3D:
 
 
 const SoldierRig := preload("res://scripts/soldier_rig.gd")
-const MEDIC_PACK := preload("res://models/rucksack_medic.glb")
-const ENGINEER_PACK := preload("res://models/rucksack_mechaniker.glb")
-const WEAPON_AT := Vector3(0.12, 1.2, -0.4)
+## Figur je Klasse, Rucksack und Ausrüstung gehören zum Modell.
+const FIGURES := [
+	preload("res://models/figuren/schuetze.glb"),
+	preload("res://models/figuren/scharfschuetze.glb"),
+	preload("res://models/figuren/sanitaeter.glb"),
+	preload("res://models/figuren/mechaniker.glb"),
+]
+const WEAPON_AT := Vector3(0.07, 1.17, -0.42)
 const PADDLE_GAP := 0.17
 ## Werfer vor dem Auge, an der Figur und seine Mündung (im Modell).
 const LAUNCHER_VIEW := Vector3(0.16, 0.0, -0.08)
-const LAUNCHER_AT := Vector3(0.36, 1.45, -0.2)
+const LAUNCHER_AT := Vector3(0.42, 1.36, -0.36)
+const LAUNCHER_SIZE := 1.35
 const LAUNCHER_TIP := Vector3(0, 0.07, -0.6)
 
 
-## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten am Rucksack (Sanitäter, Mechaniker) und an der Waffe.
+## Wie eine Figur hält, was sie trägt: [Größe, Ort, rechte Hand, linke Hand].
+## Größer als vor dem Auge, sonst wirkt es in den Blockhänden wie Spielzeug.
+static func grip(cls: int, slot: int) -> Array:
+	var size := 1.5 if slot == 0 and cls == 1 else 1.6
+	var right := WEAPON_AT + Vector3(0, -0.05, 0.04) * size
+	match [cls, slot]:
+		[_, 0]:
+			return [size, WEAPON_AT, right, WEAPON_AT + Vector3(-0.04, -0.06, -0.14) * size]
+		[0, 2], [2, 3]:  # Granaten in der rechten Hand
+			return [1.8, Vector3(0.146, 1.38, -0.42), Vector3(0.2, 1.12, -0.42), Vector3(-0.2, 1.05, -0.36)]
+		[0, 3]:  # Munitionskiste zwischen beiden Händen
+			return [2.4, Vector3(-0.072, 1.3, -0.42), Vector3(0.27, 1.1, -0.42), Vector3(-0.27, 1.1, -0.42)]
+		[1, 2], [1, 3]:  # Claymore, Bewegungsmelder
+			return [2.4, Vector3(-0.072, 1.26, -0.42), Vector3(0.18, 1.1, -0.42), Vector3(-0.18, 1.1, -0.42)]
+		[2, 2]:  # Defibrillator
+			return [1.5, Vector3(0, 1.17, -0.25), Vector3(PADDLE_GAP * 1.5, 1.17, -0.5), Vector3(-PADDLE_GAP * 1.5, 1.17, -0.5)]
+		[3, 3]:
+			return [LAUNCHER_SIZE, LAUNCHER_AT, LAUNCHER_AT + Vector3(0, -0.11, 0.02) * LAUNCHER_SIZE, LAUNCHER_AT + Vector3(0, -0.11, -0.22) * LAUNCHER_SIZE]
+	return [size, WEAPON_AT, right, right + Vector3(-0.08, -0.03, 0)]
+
+
+## Waffe oder Ausrüstung in den Händen einer Figur.
+static func hold(parent: Node3D, cls: int, slot: int) -> void:
+	var how := grip(cls, slot)
+	weapon(parent, cls, how[1], false, slot).scale = Vector3.ONE * (how[0] as float)
+
+
+## Geriggte Figur. Gegner tragen Rostrot, die Klassen erkennt man auf beiden Seiten an Kopfbedeckung, Rucksack und Waffe.
 static func soldier(bot: bool, cls: int, rocket: bool, slot := 0, armed := true) -> Node3D:
 	var root := Node3D.new()
 	var body := SoldierRig.new()
 	root.add_child(body)
-	body.build(COLORS["enemy"] if bot else null)
+	body.build(FIGURES[cls], COLORS["enemy"] if bot else null)
 	var gear := pivot(body.upper, Vector3.ZERO, "Gear")
 	if rocket and slot != 3:
-		_place(gear, LAUNCHER, Vector3(0.12, 1.25, 0.66), 0.9).rotation = Vector3(PI / 2, 0, 0.5)
-	match cls:
-		2, 3:
-			var pack: Node3D = (MEDIC_PACK if cls == 2 else ENGINEER_PACK).instantiate()
-			pack.scale = Vector3.ONE * 0.72
-			pack.position = Vector3(0, 0.76, 0.38)
-			body.upper.add_child(pack)
+		_place(gear, LAUNCHER, Vector3(0.12, 1.25, 0.56), 0.9).rotation = Vector3(PI / 2, 0, 0.5)
 	if armed:
 		body.weapon = pivot(body.upper, Vector3.ZERO, "Weapon")
-		weapon(body.weapon, cls, WEAPON_AT, false, slot)
+		hold(body.weapon, cls, slot)
 		bake(body.weapon)
 	bake(gear)
-	var grip := WEAPON_AT + Vector3(0, -0.05, 0.04)
-	var front := Vector3(-0.02, -0.02, -0.26)
-	if slot == 1:
-		front = Vector3(-0.05, -0.05, 0.0)
-	elif cls == 2 and slot == 2:
-		grip += Vector3(PADDLE_GAP, 0.05, -0.12)
-		front = Vector3(-PADDLE_GAP, 0.0, -0.12)
-	elif cls == 3 and slot == 3:
-		grip = LAUNCHER_AT + Vector3(0, -0.11, 0.05)
-		front = LAUNCHER_AT + Vector3(0, -0.11, -0.13) - WEAPON_AT
-	elif slot > 1:
-		front = Vector3(-0.1, -0.06, -0.06)
 	if armed:
-		body.hold(grip, WEAPON_AT + front)
+		var how := grip(cls, slot)
+		body.hold(how[2], how[3])
 	else:
 		body.hold(Vector3(0.22, 1.1, -0.42), Vector3(-0.22, 1.1, -0.42))
 	return root

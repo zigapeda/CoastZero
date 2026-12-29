@@ -569,7 +569,7 @@ impl Vehicle {
             (KIND_BOAT, _) => v3(if seat % 2 == 0 { -0.95 } else { 0.95 }, BOAT_BENCH, -0.5 + 0.9 * (seat / 2 - 1) as f32),
             (KIND_HELI, 0) => v3(0.0, 0.67, -1.24),
             // Mitfahrer sitzen auf der Türkante, die Beine hängen hinaus.
-            (KIND_HELI, _) => v3(if seat == 1 { -0.84 } else { 0.84 }, 0.33, -0.45),
+            (KIND_HELI, _) => v3(if seat == 1 { -0.84 } else { 0.84 }, 0.62, -0.45),
             (KIND_PLANE, _) => v3(0.0, 1.44, 0.72),
             (KIND_CRUISER, 1 | 2) => {
                 let (n, aim) = (seat - 1, self.flak_turn(seat - 1));

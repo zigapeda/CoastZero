@@ -1033,7 +1033,7 @@ func _complete_snapshot(s: Dictionary) -> void:
 ## Gegenstück zu Vehicle::seat_offset auf dem Server: Füße in Fahrzeugkoordinaten, vorn = -z.
 const SEATS := {
 	0: [Vector3(0, 0.4, 2.4), Vector3.ZERO, Vector3(-0.95, 0.65, -0.5), Vector3(0.95, 0.65, -0.5), Vector3(-0.95, 0.65, 0.4), Vector3(0.95, 0.65, 0.4), Vector3(-0.95, 0.65, 1.3), Vector3(0.95, 0.65, 1.3)],
-	2: [Vector3(0, 0.67, -1.24), Vector3(-0.84, 0.33, -0.45), Vector3(0.84, 0.33, -0.45)],
+	2: [Vector3(0, 0.67, -1.24), Vector3(-0.84, 0.62, -0.45), Vector3(0.84, 0.62, -0.45)],
 	3: [Vector3(0, 1.44, 0.72)],
 }
 ## Drehpunkt des Buggeschützes im Boot; der Schütze steht dahinter.
@@ -1772,7 +1772,7 @@ func _update_soldiers(delta: float) -> void:
 			var aim := 0.0 if b.seat == 0 else (yaw if id == my_id else heading) - ride.rotation.y
 			# Der Rumpf kann im Modell geneigt sein (Jäger am Boden): Die Figur sitzt mit ihm.
 			if kind == 3:
-				node.transform = ride.transform * Fighter.pilot((ride.get_node("Body") as Node3D).transform, aim)
+				node.transform = ride.transform * Fighter.pilot((ride.get_node("Body") as Node3D).transform, aim).translated_local(Vector3.DOWN * Fighter.PILOT_DROP)
 			else:
 				if deck_flak(kind, b.seat):
 					aim = flak_turn(b.seat, aim)
@@ -2209,7 +2209,7 @@ func _leave_tube(rec: Dictionary, start: Vector3) -> void:
 		for id: int in _soldiers:
 			var other: Dictionary = _soldiers[id]
 			if id != my_id and other.cls == 3 and other.slot == 3 and other.node.position.distance_to(start) < 3.0:
-				tip = other.node.transform * (Models.LAUNCHER_AT + Models.LAUNCHER_TIP * 0.9)
+				tip = other.node.transform * (Models.LAUNCHER_AT + Models.LAUNCHER_TIP * Models.LAUNCHER_SIZE)
 				rec.node.rotation.y = other.node.rotation.y
 	if tip != Vector3.INF:
 		rec.shift = tip - start

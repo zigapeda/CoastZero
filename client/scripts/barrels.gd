@@ -44,5 +44,6 @@ static func of_vehicle(car: Node3D, kind: int, heavy: bool, turn: int, from: Vec
 ## Waffe in den Händen einer Figur als [Knoten, Mündung].
 static func of_soldier(weapon: Node3D, cls: int, slot: int, rocket: bool) -> Array:
 	if rocket:
-		return [weapon, Models.LAUNCHER_AT + Models.LAUNCHER_TIP * 0.9]
-	return [weapon, Models.WEAPON_AT + Models.muzzle_offset(cls, slot) / Models.VIEW_SCALE]
+		return [weapon, Models.LAUNCHER_AT + Models.LAUNCHER_TIP * Models.LAUNCHER_SIZE]
+	var how := Models.grip(cls, slot)
+	return [weapon, how[1] + Models.muzzle_offset(cls, slot) / Models.VIEW_SCALE * how[0]]
