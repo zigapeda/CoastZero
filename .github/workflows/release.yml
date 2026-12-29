@@ -205,8 +205,11 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          notes=$(printf '%s\n\n%s' \
+            '**Ab 16 Jahren** · Gewalt, Kriegsthematik (Einstufung durch Anbieter)' \
+            'Zum Spielen das Client-Archiv für dein System entpacken. Der Client aktualisiert sich ab v0.9.0 mit demselben Archiv. Die macOS-Pakete werden nach erfolgreichem Build ergänzt.')
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --notes "Zum Spielen das Client-Archiv für dein System entpacken. Der Client aktualisiert sich ab v0.9.0 mit demselben Archiv. Die macOS-Pakete werden nach erfolgreichem Build ergänzt."
+            --verify-tag --generate-notes --notes "$notes"
 
   publish-macos:
     needs: [release, macos]

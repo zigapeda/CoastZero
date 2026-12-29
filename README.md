@@ -1,5 +1,7 @@
 # Coast Zero
 
+**Ab 16 Jahren** · Gewalt, Kriegsthematik (Einstufung durch Anbieter)
+
 Coast Zero ist ein LAN-Egoshooter im Prototypstadium. Erkämpft euch als Team die Ziele auf elf Karten, vom Flugzeugträger vor der Küste bis zum Tempel im Dschungel. Auf einem Server ist Platz für bis zu 64, und Bots füllen auf, was frei ist. Ihr könnt [gemeinsam gegen Bots oder in zwei Teams](#teams-und-bots) gegeneinander spielen, auch allein.
 
 ![Jäger im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)

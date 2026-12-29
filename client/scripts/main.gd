@@ -10,6 +10,7 @@ const HostedServer = preload("res://scripts/hosted_server.gd")
 const HostMenu = preload("res://scripts/host_menu.gd")
 const Music = preload("res://scripts/music.gd")
 const LicenseDialog = preload("res://scripts/license_dialog.gd")
+const AgeLabel = preload("res://scripts/age_label.gd")
 const PrivacyDialog = preload("res://scripts/privacy_dialog.gd")
 const ServerPrivacy = preload("res://scripts/server_privacy.gd")
 const KeepBox = preload("res://scripts/keep_box.gd")
@@ -139,6 +140,7 @@ func _build_menu() -> void:
 	var quit := MenuStyle.nav("Beenden", "power")
 	quit.pressed.connect(func() -> void: get_tree().quit())
 	left.add_child(quit)
+	left.add_child(AgeLabel.new())
 
 	var middle := Control.new()
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
