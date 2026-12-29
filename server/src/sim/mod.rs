@@ -202,6 +202,8 @@ pub struct Human {
     pub fresh: bool,
     /// Ticks in Folge mit mehr als einem wartenden Kommando.
     pub backlog: u32,
+    /// Ticks in Folge mit mehr als drei wartenden Kommandos.
+    pub stuck: u32,
     pub sent: snapshot::Sent,
 }
 
@@ -773,9 +775,10 @@ impl World {
         let catch_up = h.queue.len() > 3 || h.backlog >= TICK_RATE;
         // Reicht das Guthaben nie zum Aufholen, etwa wenn ein Mapwechsel den Server kurz aufhielt, bliebe jede
         // Eingabe bis zum Schluss verspätet. Verworfen geht nur ein Stück Weg verloren, Zähler gelten weiter.
-        if h.backlog >= TICK_RATE + 10 && h.queue.len() > 3 {
+        h.stuck = if h.queue.len() > 3 { h.stuck + 1 } else { 0 };
+        if h.stuck >= TICK_RATE + 10 {
             h.queue.drain(..h.queue.len() - 1);
-            h.backlog = 0;
+            (h.backlog, h.stuck) = (0, 0);
         }
         let n = if catch_up { 2 } else { 1 };
         for _ in 0..n {

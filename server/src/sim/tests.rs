@@ -482,6 +482,34 @@ fn a_backlog_without_credit_does_not_stay() {
     }
 }
 
+/// Ein kurzer Schwall bei schon länger knappem Rückstand geht nicht verloren, auch nicht der Sprung darin.
+#[test]
+fn a_short_burst_is_not_dropped() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    p.place(&mut w, 0.0, 60.0);
+    p.cmd.buttons = BTN_FWD;
+    p.send(&mut w);
+    let i = p.i(&w);
+    w.soldiers[i].human.as_mut().unwrap().credit = 0.0;
+    for _ in 0..TICK_RATE * 2 {
+        p.send(&mut w);
+        w.step();
+    }
+    assert!(p.me(&w).human.as_ref().unwrap().backlog > TICK_RATE + 10);
+    p.cmd.stance = STANCE_JUMP;
+    p.send(&mut w);
+    p.cmd.stance = 0;
+    p.send(&mut w);
+    p.send(&mut w);
+    let mut jumped = false;
+    for _ in 0..10 {
+        w.step();
+        jumped |= p.me(&w).vy > 0.0;
+    }
+    assert!(jumped);
+}
+
 #[test]
 fn a_standing_input_backlog_is_drained() {
     let mut w = world(quiet());
