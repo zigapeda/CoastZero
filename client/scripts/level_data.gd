@@ -184,6 +184,7 @@ var id := ""
 ## Die Menschen beginnen auf der Gegenseite.
 var reversed := false
 var night := false
+var weather := Weather.CLEAR
 var mode := Mode.BATTLE
 ## Abschnitt je Ziel, ab 0; leer im Gefecht.
 var sections := PackedInt32Array()
@@ -235,7 +236,23 @@ static func side_title(map: String, from_back: bool) -> String:
 const NIGHT_MAPS: Array[String] = ["flugplatz"]
 
 
-static func load_map(map: String, from_back := false, at_night := false) -> LevelData:
+## Wetter wie `Weather` in server/src/rotation.rs. RANDOM gibt es nur in der Reihenfolge, gespielt wird eines der anderen.
+enum Weather {CLEAR, FOG, RAIN, RANDOM}
+const WEATHER_IDS: Array[String] = ["clear", "fog", "rain", "random"]
+const WEATHER_TITLES: Array[String] = ["Klar", "Nebel", "Regen", "Zufällig"]
+
+
+## Farbe von Horizont und Dunst; `clear` gilt bei klarer Luft.
+func air(clear: Color) -> Color:
+	match weather:
+		Weather.FOG:
+			return Color("1c232d") if night else Color("b2babf")
+		Weather.RAIN:
+			return Color("111821") if night else Color("8b98a3")
+	return clear
+
+
+static func load_map(map: String, from_back := false, at_night := false, in_weather := Weather.CLEAR) -> LevelData:
 	var path := DIR.path_join(map + ".txt")
 	var text := FileAccess.get_file_as_string(path)
 	if text.is_empty():
@@ -245,15 +262,16 @@ static func load_map(map: String, from_back := false, at_night := false) -> Leve
 	level.id = map
 	level.reversed = from_back
 	level.night = at_night
+	level.weather = in_weather
 	level.parse(text)
 	return level
 
 
 ## Die Map, die der Server gerade spielt; null, wenn sie hier fehlt oder abweicht.
-static func load_by_hash(wanted: int, from_back := false, at_night := false) -> LevelData:
+static func load_by_hash(wanted: int, from_back := false, at_night := false, in_weather := Weather.CLEAR) -> LevelData:
 	for file in DirAccess.get_files_at(DIR):
 		if file.ends_with(".txt") and text_hash(FileAccess.get_file_as_string(DIR.path_join(file))) == wanted:
-			return load_map(file.get_basename(), from_back, at_night)
+			return load_map(file.get_basename(), from_back, at_night, in_weather)
 	return null
 
 

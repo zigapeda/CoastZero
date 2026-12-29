@@ -3,12 +3,21 @@ extends Node
 ## Eigene Aktionen bleiben mittig, fremde Schüsse und Explosionen liegen im Raum.
 
 const Settings = preload("res://scripts/settings.gd")
+const Underfoot = preload("res://scripts/underfoot.gd")
 const RATE := 22050
 const SOUNDS := [
 	"step1", "step2", "step3", "step4", "splash1", "splash2", "land", "reload",
 	"rifle", "sniper", "smg", "carbine", "pistol", "mg", "cannon", "naval", "flak", "flakburst",
-	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap", "tree", "wall", "collapse",
+	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap", "tree", "wall", "collapse", "plunge",
 ]
+## Untergrund aus underfoot.gd -> Name der Aufnahmen und ihre Anzahl
+const SURFACES := {
+	"sand": ["step", 4], "grass": ["grass", 3], "dirt": ["dirt", 3], "concrete": ["concrete", 3], "gravel": ["gravel", 3],
+	"metal": ["metal", 3], "wood": ["wood", 3], "snow": ["snow", 3], "puddle": ["puddle", 3], "wade": ["splash", 2], "swim": ["swim", 3],
+}
+## Weg je Schritt und je Schwimmzug in Metern
+const STEP := 1.65
+const STROKE := 2.4
 const LOOPS := ["weld", "tank", "boat", "heli", "plane"]
 const GUNS := ["rifle", "sniper", "smg", "carbine"]
 ## Je Fahrzeugtyp: Schleife, Tempo für die volle Drehzahl, Tonhöhe im Stand und bei vollem Tempo.
@@ -20,6 +29,7 @@ var _next := 0
 var _rng := RandomNumberGenerator.new()
 var _last := Vector3.INF
 var _stride := 0.0
+var _take := 0
 var _airborne := false
 var _reloading := false
 var _voices: Array[AudioStreamPlayer3D] = []
@@ -28,7 +38,12 @@ var _voices: Array[AudioStreamPlayer3D] = []
 func _ready() -> void:
 	Settings.apply_volume()  # legt die Tonspur an
 	_rng.seed = 4267
-	for key: String in SOUNDS + LOOPS:
+	var keys := SOUNDS + LOOPS
+	for set: Array in SURFACES.values():
+		for i: int in set[1]:
+			if not "%s%d" % [set[0], i + 1] in keys:
+				keys.append("%s%d" % [set[0], i + 1])
+	for key: String in keys:
 		var clip: AudioStreamWAV = load("res://sounds/%s.wav" % key)
 		if key in LOOPS:
 			clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -249,18 +264,21 @@ func update_player(game: Game) -> void:
 		if air:
 			_step(game, pos, -18)
 		else:
-			_local("splash1" if game.swimming() else "land", -12, _rng.randf_range(0.95, 1.05))
+			_local("plunge" if game.swimming() else "land", -12, _rng.randf_range(0.95, 1.05))
+			if not game.swimming():
+				_step(game, pos, -17)
 	elif not air:
 		_stride += Vector2(pos.x - _last.x, pos.z - _last.z).length()
-		if _stride >= 1.65:
-			_stride -= 1.65
+		var reach := STROKE if game.swimming() else STEP
+		if _stride >= reach:
+			_stride = fmod(_stride, reach)
 			_step(game, pos, -17)
 	_last = pos
 	_airborne = air
 
 
 func _step(game: Game, pos: Vector3, db: float) -> void:
-	var level := game.level
-	var wet: bool = level.height(pos.x, pos.z) < level.water(pos.x, pos.z) if level.has_grid() else pos.z > level.waterline
-	var key := "splash%d" % _rng.randi_range(1, 2) if wet else "step%d" % _rng.randi_range(1, 4)
-	_local(key, db, _rng.randf_range(0.93, 1.08))
+	var set: Array = SURFACES["swim" if game.swimming() else Underfoot.at(game, pos)]
+	# Nie zweimal dieselbe Aufnahme nacheinander
+	_take = (_take + _rng.randi_range(1, set[1] - 1)) % int(set[1])
+	_local("%s%d" % [set[0], _take + 1], db, _rng.randf_range(0.93, 1.08))

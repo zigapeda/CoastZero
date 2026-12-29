@@ -25,6 +25,21 @@ URL = f"https://api.elevenlabs.io/v1/sound-generation?output_format=wav_{RATE}"
 
 GUN = "Single {}, one shot only, outdoors, close perspective, dry and punchy, very short tail, no music"
 STEP = "One single footstep of a military boot on dry sandy soil, close, dry, no ambience, {}"
+# Schritte je Untergrund: SURFACES in client/scripts/sound.gd
+WALK = "One single footstep of a military boot {}, close, dry recording, no ambience, no music, {}"
+GROUNDS = {
+    "grass": "on short grass, soft swish of blades with a dull thud",
+    "dirt": "on firm packed earth, dull low thud with a little grit",
+    "concrete": "on hard concrete, clear firm heel tap with rubber sole",
+    "gravel": "on loose gravel and broken stone, crunchy",
+    "wood": "on thick wooden planks, hollow knock",
+    "snow": "on packed snow, creaking crunch",
+}
+# Mit dem Satz oben klang Metall wie Beton und die Pfütze jedes Mal anders, darum eigene Beschreibungen.
+STEEL = "Single footstep on a hollow metal catwalk, bright metallic clang with a short ringing tail, close, dry, no music"
+PUDDLE = "Single footstep splashing in a shallow puddle, wet splash with water droplets, close, no ambience, no music"
+TAKES = ["medium weight", "slightly softer", "firm heel, a little heavier"]
+SWIM = "One single swimming arm stroke at the water surface, {}, close, calm open water, no voice, no music"
 LOOP = "Steady continuous {}, constant speed, close exterior perspective, no start or stop, no music, no voices"
 # Name: (Beschreibung, erzeugte Sekunden, behaltene Sekunden, Art)
 SOUNDS = {
@@ -61,7 +76,17 @@ SOUNDS = {
     "boat": (LOOP.format("landing craft diesel motor with water rushing along the hull"), 5.0, 4.0, "loop"),
     "heli": (LOOP.format("military transport helicopter rotor chop and turbine"), 5.0, 4.0, "loop"),
     "plane": (LOOP.format("vintage propeller fighter plane engine drone at full power"), 5.0, 4.0, "loop"),
+    "swim1": (SWIM.format("water pushed aside and gentle splashing"), 1.2, 0.9, "shot"),
+    "swim2": (SWIM.format("softer, with trickling water"), 1.2, 0.9, "shot"),
+    "swim3": (SWIM.format("stronger pull with a short gurgle"), 1.2, 0.9, "shot"),
+    "plunge": ("One person jumping into deep water, single full body splash with bubbles, close, no voice, no music", 2.0, 1.6, "shot"),
 }
+for _ground, _text in GROUNDS.items():
+    for _n, _take in enumerate(TAKES, 1):
+        SOUNDS[f"{_ground}{_n}"] = (WALK.format(_text, _take), 0.7, 0.35, "shot")
+for _n in (1, 2, 3):
+    SOUNDS[f"metal{_n}"] = (STEEL, 1.0, 0.5, "shot")
+    SOUNDS[f"puddle{_n}"] = (PUDDLE, 1.0, 0.5, "shot")
 
 
 def api_key() -> str:
@@ -112,9 +137,51 @@ def shape(x: np.ndarray, keep: float, kind: str) -> np.ndarray:
     return x / max(np.abs(x).max(), 1e-6) * 0.9
 
 
+def even(x: np.ndarray) -> np.ndarray:
+    """Alle Schritte gleich laut wie die auf Sand (lautestes Zwanzigstel bei -14 dB), Spitzen weich begrenzt."""
+    n = RATE // 20
+    for _ in range(4):
+        loud = np.sqrt(np.convolve(x * x, np.ones(n) / n, "same").max())
+        x = 0.95 * np.tanh(x * 10 ** (-14 / 20) / max(loud, 1e-6) / 0.95)
+    return x
+
+
+def soften(x: np.ndarray, top: float) -> np.ndarray:
+    """Höhen oberhalb von `top` Hz sanft wegnehmen."""
+    f = np.fft.rfftfreq(len(x), 1 / RATE)
+    return np.fft.irfft(np.fft.rfft(x) / (1 + (f / top) ** 4), len(x))
+
+
+def deck(x: np.ndarray, name: str) -> np.ndarray:
+    """Stahldeck: schwerer Stiefeltritt, dahinter leise der tiefer gestimmte Klang. Allein klingt der nach Stöckelschuhen."""
+    with wave.open(str(OUT / f"dirt{name[-1]}.wav")) as w:
+        boot = soften(np.frombuffer(w.readframes(w.getnframes()), "<i2") / 32768, 1600)
+    ring = soften(np.interp(np.arange(len(x)) * 0.85, np.arange(len(x)), x), 2000)
+    ring *= np.minimum(1, np.arange(len(x)) / (0.03 * RATE))  # ohne den spitzen Anschlag
+    ring *= np.linspace(1, 0, len(x)) ** 1.5
+    x = 0.8 * even(ring)
+    x[:len(boot)] += even(boot)[:len(x)]
+    return even(x)
+
+
+def tread(x: np.ndarray, name: str) -> np.ndarray:
+    """Unter den Spritzer einer Pfütze einen leisen Tritt auf Beton legen, sonst zischt nur Wasser."""
+    with wave.open(str(OUT / f"concrete{name[-1]}.wav")) as w:
+        boot = np.frombuffer(w.readframes(w.getnframes()), "<i2") / 32768
+    x = even(x)
+    x[:len(boot)] += 0.55 * boot[:len(x)]
+    return even(x)
+
+
 def make(key: str, name: str) -> str:
     text, seconds, keep, kind = SOUNDS[name]
     x = shape(generate(key, text, seconds), keep, kind)
+    if name[:-1] == "puddle":
+        x = tread(x, name)
+    elif name[:-1] == "metal":
+        x = deck(x, name)
+    elif name[:-1] in GROUNDS or name[:-1] == "swim":
+        x = even(x)
     with wave.open(str(OUT / f"{name}.wav"), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)

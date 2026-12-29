@@ -159,6 +159,8 @@ impl World {
         // Nächste Runde: Bit 0 Gegenrichtung, Bit 1..6 der Index in `MAPS`, Bit 7 Nacht.
         let next = self.next_leg();
         w.u8((next.map as u8) << 1 | next.reversed as u8 | (next.night as u8) << 7);
+        // Wetter: Bit 0..1 jetzt, Bit 2..3 in der nächsten Runde, dort auch „zufällig“.
+        w.u8(self.leg().weather as u8 | (next.weather as u8) << 2);
 
         // Umgefallene Bäume und herausgerissene Wände: Nummer des Fensters und ein Bit je Stück darin.
         let window = self.fallen_window();

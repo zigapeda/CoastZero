@@ -1,4 +1,4 @@
-//! Nacht: Taschenlampen, Leuchtraketen und wie weit jemand im Dunkeln auffällt.
+//! Nacht und Wetter: Taschenlampen, Leuchtraketen und wie weit jemand im Dunkeln, Nebel oder Regen auffällt.
 
 use super::*;
 
@@ -17,6 +17,10 @@ pub const LAMP_RADIUS: f32 = 14.0;
 const DARK: f32 = 0.4;
 const WITH_LAMP: f32 = 0.8;
 const ENGINE: f32 = 0.55;
+/// Weiter sieht bei Nebel niemand, auch kein Licht; passt zur Dichte FOG in level_view.gd.
+const FOG_SIGHT: f32 = 55.0;
+/// Regen nimmt einen Teil der Sicht.
+const RAIN: f32 = 0.75;
 /// So lange verrät das Mündungsfeuer den Schützen.
 const FLASH_SECS: f32 = 1.5;
 
@@ -35,8 +39,18 @@ impl World {
             || self.devices.iter().any(|d| d.kind == gear::DEV_FLARE && d.age > FLARE_LIT && d.pos.sub(at).len_xz() < FLARE_RADIUS)
     }
 
-    /// Auf welche Entfernung ein Bot jemanden bemerkt, den er bei Tag auf `full` Meter sieht.
+    /// So viel bleibt bei diesem Wetter von `full` Metern Sicht.
+    fn through_weather(&self, full: f32) -> f32 {
+        match self.leg().weather {
+            Weather::Fog => full.min(FOG_SIGHT),
+            Weather::Rain => full * RAIN,
+            _ => full,
+        }
+    }
+
+    /// Auf welche Entfernung ein Bot jemanden bemerkt, den er bei Tag und klarer Luft auf `full` Meter sieht.
     pub(super) fn seen_at_night(&self, full: f32, at: V3, lamp: bool, fired_t: f32) -> f32 {
+        let full = self.through_weather(full);
         if !self.leg().night || fired_t < FLASH_SECS || self.lit(at) {
             full
         } else {
@@ -45,6 +59,7 @@ impl World {
     }
 
     pub(super) fn vehicle_seen_at_night(&self, k: usize, full: f32) -> f32 {
+        let full = self.through_weather(full);
         let v = &self.vehicles[k];
         let crew = || v.seats.iter().flatten().filter_map(|id| self.index_of(*id)).map(|i| &self.soldiers[i]);
         let fired = crew().any(|s| s.fired_t < FLASH_SECS);
@@ -130,6 +145,57 @@ mod tests {
             w.devices[0].age = 2.0;
             assert!(noticed(&mut w, &mut p, bot, 60.0), "Leuchtrakete verrät");
         }
+    }
+
+    #[test]
+    fn fog_and_rain_shorten_the_sight_of_bots_by_day_and_night() {
+        // Bei Tag sieht ein Schütze 65 m weit, im Dunkeln 26 m.
+        for (weather, dark, sees, misses) in [
+            (Weather::Clear, false, 60.0, 70.0),
+            (Weather::Rain, false, 45.0, 55.0),
+            (Weather::Fog, false, 50.0, 60.0),
+            (Weather::Clear, true, 23.0, 30.0),
+            (Weather::Rain, true, 16.0, 23.0),
+            (Weather::Fog, true, 20.0, 24.0),
+        ] {
+            let mut w = night(0);
+            (w.current.night, w.current.weather) = (dark, weather);
+            let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            let bot = add_bot_at(&mut w, 25.0, -10.0);
+            w.soldiers[bot].class = Class::Rifle;
+            let i = p.i(&w);
+            w.soldiers[i].fired_t = 10.0;
+            assert!(noticed(&mut w, &mut p, bot, sees), "{weather:?}, dunkel: {dark}, {sees} m");
+            assert!(!noticed(&mut w, &mut p, bot, misses), "{weather:?}, dunkel: {dark}, {misses} m");
+            // Mündungsfeuer und Lampe leuchten nicht durch den Nebel.
+            (w.soldiers[i].fired_t, w.soldiers[i].lamp) = (0.2, true);
+            assert_eq!(noticed(&mut w, &mut p, bot, 60.0), weather == Weather::Clear, "{weather:?}, dunkel: {dark}");
+        }
+    }
+
+    #[test]
+    fn random_weather_is_rolled_at_every_start_and_then_stays() {
+        let mut rotation = on("insel", false);
+        rotation[0].weather = Weather::Random;
+        let mut w = world(Config { rotation, bots: 0, ..quiet() });
+        let mut seen = [0; 3];
+        for _ in 0..40 {
+            let now = w.leg().weather;
+            assert_ne!(now, Weather::Random);
+            seen[now as usize] += 1;
+            for _ in 0..5 {
+                w.step();
+            }
+            assert_eq!(w.leg().weather, now);
+            assert_eq!(w.next_leg().weather, Weather::Random, "angekündigt wird nur, dass gewürfelt wird");
+            w.next_round();
+        }
+        assert!(seen.iter().all(|n| *n > 3), "{seen:?}");
+        // Auch beim Wechsel aus der Verwaltung; die Reihenfolge geht danach normal weiter.
+        w.change_map(Leg { weather: Weather::Fog, ..w.next_leg() });
+        assert_eq!(w.leg().weather, Weather::Fog);
+        w.change_map(Leg { weather: Weather::Random, ..w.next_leg() });
+        assert_ne!(w.leg().weather, Weather::Random);
     }
 
     #[test]

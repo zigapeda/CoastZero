@@ -11,7 +11,7 @@ pub(super) fn world(cfg: Config) -> World {
 
 /// Nur diese Map, immer aus derselben Richtung.
 pub(super) fn on(map: &str, back: bool) -> Vec<Stop> {
-    vec![Stop { map: MAPS.iter().position(|m| m.id == map).unwrap(), back, both: false, night: false }]
+    vec![Stop { map: MAPS.iter().position(|m| m.id == map).unwrap(), back, both: false, night: false, weather: Weather::Clear }]
 }
 
 pub(super) fn quiet() -> Config {
@@ -4726,7 +4726,7 @@ fn an_admin_changes_the_map_at_any_time() {
     let round = w.round.id;
 
     // Ein Abstecher auf eine Map außerhalb der Reihenfolge; im Silo verteidigen die Menschen dann.
-    w.change_map(Leg { map: index("silo"), reversed: true, night: false });
+    w.change_map(Leg { map: index("silo"), reversed: true, night: false, weather: Weather::Clear });
     p.run(&mut w, 30);
     assert_eq!((w.leg().id(), w.leg().reversed), ("silo", true));
     assert_ne!(w.round.id, round);
@@ -4737,7 +4737,7 @@ fn an_admin_changes_the_map_at_any_time() {
     assert_eq!(w.round.mode, Mode::Battle);
 
     // Eine Map der Reihenfolge: Es geht von dort weiter.
-    w.change_map(Leg { map: index("stadt"), reversed: false, night: false });
+    w.change_map(Leg { map: index("stadt"), reversed: false, night: false, weather: Weather::Clear });
     assert_eq!((w.leg().id(), w.next_leg().id()), ("stadt", "coast"));
     p.run(&mut w, 30);
 }

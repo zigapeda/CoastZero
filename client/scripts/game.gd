@@ -308,8 +308,8 @@ func _ready() -> void:
 
 
 ## Der Server bestimmt Map und Richtung; der Client erkennt die Map am Hash.
-func _load_level(wanted: int, from_back: bool, at_night: bool) -> bool:
-	var loaded := LevelData.load_by_hash(wanted, from_back, at_night)
+func _load_level(wanted: int, from_back: bool, at_night: bool, weather: int) -> bool:
+	var loaded := LevelData.load_by_hash(wanted, from_back, at_night, weather as LevelData.Weather)
 	if loaded == null:
 		return false
 	level = loaded
@@ -340,7 +340,7 @@ func _warm_up() -> void:
 
 ## Nächste Map der Reihenfolge: alles verwerfen, was sich auf die alte bezieht.
 func _change_level(s: Dictionary) -> bool:
-	if not _load_level(s.level_hash, s.reversed, s.night):
+	if not _load_level(s.level_hash, s.reversed, s.night, s.weather):
 		return false
 	for node: Node3D in _vehicles.values():
 		node.queue_free()
@@ -393,6 +393,8 @@ func next_round_text() -> String:
 	var text := "%s · %s" % [LevelData.TITLES[id], LevelData.side_title(id, latest.next_reversed)]
 	if latest.next_night:
 		text += " · bei Nacht"
+	if latest.next_weather != LevelData.Weather.CLEAR:
+		text += ["", " · Nebel", " · Regen", " · zufälliges Wetter"][latest.next_weather]
 	if id == level.id and latest.next_reversed != level.reversed:
 		return "Seitenwechsel – " + text
 	return text
@@ -623,7 +625,7 @@ func _receive(delta: float) -> void:
 						net.send_bye(msg.session)
 						_leave("Das Spiel wurde aktualisiert – bitte ganz schließen und neu starten.")
 						return
-					if not _load_level(msg.level_hash, (msg.how & 1) != 0, (msg.how & 2) != 0):
+					if not _load_level(msg.level_hash, (msg.how & 1) != 0, (msg.how & 2) != 0, (msg.how >> 2) & 3):
 						# Abmelden, damit der Platz auf dem Server sofort frei wird.
 						net.send_bye(msg.session)
 						_leave("Die Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
@@ -737,7 +739,7 @@ func _on_snapshot(s: Dictionary) -> void:
 	var first := latest.is_empty()
 	_silence = 0.0
 	stats.snapshots += 1
-	if (s.level_hash != level.hash_value or s.reversed != level.reversed or s.night != level.night) and not _change_level(s):
+	if (s.level_hash != level.hash_value or s.reversed != level.reversed or s.night != level.night or s.weather != level.weather) and not _change_level(s):
 		_leave("Die nächste Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
 		return
 	_complete_snapshot(s)
@@ -1789,10 +1791,18 @@ func _update_vehicles(delta: float) -> void:
 				if now.driver != 0 or _aloft(now):
 					(body.get_node("Prop") as Node3D).rotate_z(delta * 35.0)
 				# Am Boden auf dem Spornrad mit hoher Nase, ab gut einem Meter Höhe waagerecht.
-				var above := node.position.y - level.ground(node.position.x, node.position.z)
-				body.transform = Fighter.stance(clampf(1.0 - above / 1.5, 0.0, 1.0))
+				# Weich, denn an der Deckkante des Trägers liegt der Boden plötzlich viel tiefer.
+				var want := plane_stance(node.position)
+				var stands := move_toward(node.get_meta("stands", want), want, delta * 2.5)
+				node.set_meta("stands", stands)
+				body.transform = Fighter.stance(stands)
 	if view.water != null:
 		view.water.keep_dry(boats)
+
+
+## 1 = steht auf dem Boden oder einem Deck, 0 = fliegt.
+func plane_stance(at: Vector3) -> float:
+	return clampf(1.0 - (at.y - maxf(0.0, level.height(at.x, at.z))) / 1.5, 0.0, 1.0)
 
 
 ## Verlassen in der Luft: Rotor und Propeller drehen im Sturz weiter.
@@ -2132,7 +2142,7 @@ func _update_deploy(delta: float) -> void:
 		return
 	_map_open = not _map_open
 	view.show_from_above(_map_open)
-	view.clouds.visible = not _map_open
+	view.clouds.visible = not _map_open and level.weather != LevelData.Weather.FOG
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if _map_open else Camera3D.PROJECTION_PERSPECTIVE
 	if autopilot == null and not force_captured:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _map_open or hud.menu_open else Input.MOUSE_MODE_CAPTURED

@@ -10,7 +10,7 @@ use std::fmt::Write;
 
 use coastzero_server::level::{Mode, BTN_FIRE, BTN_FWD, BTN_SPRINT, MAPS};
 use coastzero_server::math::{dir_from, v3, wrap_angle, yaw_pitch_to, Rng, V3};
-use coastzero_server::rotation::Stop;
+use coastzero_server::rotation::{Stop, Weather};
 use coastzero_server::sim::{Class, Cmd, Config, World, EYE, TEAM_BOTS, TEAM_PLAYERS, TICK_RATE};
 
 /// Menschen und Bots je Besetzung.
@@ -244,7 +244,7 @@ fn main() {
                     tickets: 5000,
                     bot_tickets: 500,
                     seed: 1944 + seed,
-                    rotation: vec![Stop { map, back: false, both: false, night: false }],
+                    rotation: vec![Stop { map, back: false, both: false, night: false, weather: Weather::Clear }],
                     ..Config::default()
                 });
                 let mut rng = Rng::new(77 + seed);

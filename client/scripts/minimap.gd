@@ -51,7 +51,7 @@ func show_level(level: LevelData, view: LevelView) -> void:
 	_camera.position = Vector3(_area.get_center().x, 200.0, _area.get_center().y)
 	var env: Environment = view.env.duplicate()
 	env.fog_enabled = false
-	if level.night:  # Die Karte bleibt auch bei Nacht lesbar.
+	if level.night or level.weather != LevelData.Weather.CLEAR:  # Die Karte bleibt auch bei Nacht und trübem Wetter lesbar.
 		env.ambient_light_color = Color.WHITE
 		env.ambient_light_energy = 0.95
 	_camera.environment = env
@@ -62,6 +62,8 @@ func show_level(level: LevelData, view: LevelView) -> void:
 func hold(on: bool) -> void:
 	set_process(not on)
 	render_target_update_mode = SubViewport.UPDATE_DISABLED if on else SubViewport.UPDATE_ONCE
+	if not on and _view.rain != null:
+		_view.rain.map.capture()
 
 
 ## Wände oder Bäume haben sich geändert.
@@ -84,12 +86,14 @@ func _process(delta: float) -> void:
 
 
 func _capture() -> void:
-	_skip = {_view.clouds: true}
+	_skip = {_view.clouds: true, _view.rain: true}
 	for flag: Dictionary in _view.flags:
 		_skip[flag.cloth] = true
 		_skip[flag.ring] = true
 	_mark(_view)
 	render_target_update_mode = SubViewport.UPDATE_ONCE
+	if _view.rain != null:
+		_view.rain.map.capture()
 
 
 func _mark(node: Node) -> void:

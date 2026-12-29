@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 24
+const VERSION := 26
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -333,9 +333,9 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (32 + Fortschritt) + Eigenzustand (36) + vier Zähler; Fahrzeuge und Geräte sind
+	# Kopf (33 + Fortschritt) + Eigenzustand (36) + vier Zähler; Fahrzeuge und Geräte sind
 	# unvollständig, _complete_snapshot in game.gd ergänzt sie.
-	if _left(b) < 72 + MAX_OBJECTIVES:
+	if _left(b) < 73 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
@@ -362,6 +362,9 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	s.next_map = (next >> 1) & 0x3F
 	s.next_night = (next & 0x80) != 0
 	s.next_reversed = (next & 1) != 0
+	var sky := b.get_u8()
+	s.weather = sky & 3
+	s.next_weather = (sky >> 2) & 3
 	s.tree_window = b.get_u16()
 	s.tree_mask = b.get_u32()
 	s.tree_mask |= b.get_u32() << 32

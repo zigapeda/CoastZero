@@ -31,6 +31,7 @@ var _unban := Button.new()
 var _map := OptionButton.new()
 var _start := OptionButton.new()
 var _night := CheckBox.new()
+var _weather := OptionButton.new()
 var _change := Button.new()
 var _next := Button.new()
 var _restart := Button.new()
@@ -96,9 +97,11 @@ func _build_controls() -> void:
 		choice.add_child(option)
 	_night.text = "Nacht"
 	choice.add_child(_night)
+	preload("res://scripts/host_menu.gd").offer_weather(_weather)
+	choice.add_child(_weather)
 	_map.item_selected.connect(func(_index: int) -> void: _refresh_map(_start.selected))
 	_controls.add_child(_button(_change, "Jetzt auf diese Map wechseln", func() -> void:
-		game.admin_command(Net.ADMIN_MAP, PackedByteArray([_map.selected, _start.selected | int(_night.button_pressed) << 1]))))
+		game.admin_command(Net.ADMIN_MAP, PackedByteArray([_map.selected, _start.selected | int(_night.button_pressed) << 1 | _weather.selected << 2]))))
 	var round_row := HBoxContainer.new()
 	_controls.add_child(round_row)
 	round_row.add_child(_button(_restart, "Runde neu starten", func() -> void: game.admin_command(Net.ADMIN_RESTART)))
@@ -144,6 +147,7 @@ func _open() -> void:
 		_map.select(LevelData.TITLES.keys().find(game.level.id))
 		_refresh_map(int(game.level.reversed))
 		_night.button_pressed = game.level.night
+		_weather.select(game.level.weather)
 	_process(0.0)
 	if _login.visible:
 		_password.grab_focus()

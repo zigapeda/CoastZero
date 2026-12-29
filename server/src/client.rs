@@ -93,6 +93,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     r.u8()?; // Ziele der Bots
     s.level_hash = r.u32()?;
     r.u8()?; // nächste Runde
+    r.u8()?; // Wetter
     s.trees = (r.u16()?, r.u32()? as u64 | (r.u32()? as u64) << 32);
     s.ack = r.u32()?;
     s.pos = V3 { x: r.f32()?, y: r.f32()?, z: r.f32()? };

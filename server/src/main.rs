@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use coastzero_server::level::{Level, MAPS};
-use coastzero_server::rotation::{self, Stop};
+use coastzero_server::rotation::{self, Stop, Weather};
 use coastzero_server::proto::{MAX_PASSWORD, MAX_PRIVACY};
 use coastzero_server::server::{Access, NetSim, Server};
 use coastzero_server::sim::{Config, BOTS_PER_PLAYER, MAX_BOTS, MAX_DIFFICULTY, MAX_HUMANS};
@@ -94,7 +94,9 @@ fn ask_rotation() -> Vec<Stop> {
             maps.insert(0, ("fertig", "Nein, fertig"));
         }
         let night = rotation::has_night(map) && ask("Bei Tag oder Nacht?", &[("day", "Tag"), ("night", "Nacht")]) == "night";
-        stops.push(Stop { map, back, both, night });
+        let weather = ask("Welches Wetter?", &[("clear", "Klar"), ("fog", "Nebel"), ("rain", "Regen"), ("random", "Zufällig, bei jedem Start neu")]);
+        let weather = Weather::ALL.into_iter().find(|w| w.id() == weather).unwrap_or(Weather::Clear);
+        stops.push(Stop { map, back, both, night, weather });
     }
 }
 
@@ -223,9 +225,10 @@ fn main() {
         format!("{bind}:{port}")
     };
     let bots = cfg.bots_per_player.map_or(cfg.bots.to_string(), |n| format!("{n} je Spieler"));
-    let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}{}", l.id(), l.side(), if l.night { " bei Nacht" } else { "" })).collect();
+    let rounds: Vec<String> = rotation::legs(&cfg.rotation).iter().map(|l| format!("{} ab {}{}{}", l.id(), l.side(), if l.night { " bei Nacht" } else { "" }, l.weather.note())).collect();
     let yes = |text: &str| if text.is_empty() { "nein" } else { "ja" };
     let summary = format!("Maps {} · Bots {bots} · max. Spieler {} · Schwierigkeit {} · Nachschub {} und {} je Bot · Zeit {} min · Passwort {} · Verwaltung im Client {} · Datenschutzerklärung {}", rounds.join(" → "), cfg.max_players, cfg.difficulty, cfg.tickets, cfg.bot_tickets, cfg.time_s.map(|s| (s / 60).to_string()).join("/"), yes(&password), yes(&admin_password), yes(&privacy));
+    cfg.weather_seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
     let mut server = match Server::bind(&addr, cfg, netsim) {
         Ok(s) => s,
         Err(e) => {
