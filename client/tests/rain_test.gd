@@ -26,7 +26,7 @@ func _run() -> void:
 		maps = PackedStringArray(LevelData.TITLES.keys())
 	var failed := false
 	for id in maps:
-		var level := LevelData.load_map(id, false, false, LevelData.Weather.RAIN)
+		var level := LevelData.load_map(id, false, false, 0, LevelData.Weather.RAIN)
 		var view := LevelView.new()
 		root.add_child(view)
 		view.build(level)

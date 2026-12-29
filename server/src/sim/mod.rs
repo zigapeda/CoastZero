@@ -24,16 +24,17 @@ use crate::rotation::{self, Leg, Stop, Weather};
 
 pub const TICK_RATE: u32 = 30;
 pub const DT: f32 = 1.0 / TICK_RATE as f32;
+/// Team 1 und Team 2, Menschen und Bots gemischt. Die Namen stammen aus der Zeit, als es nur Menschen gegen Bots gab.
+/// `Level`, `Round::mode` und `Round::progress` beschreiben die Lage aus Sicht von Team 1.
 pub const TEAM_PLAYERS: u8 = 0;
 pub const TEAM_BOTS: u8 = 1;
 /// Bis zu dieser Höhe über Grund zählt das gegnerische Hauptquartier; darüber fliegt man nur vorbei.
 const HQ_CEILING: f32 = 15.0;
 /// Keiner Seite: ein Flugzeug, dessen Stützpunkt gerade neutral ist. Beide Seiten können es beschädigen.
 pub const TEAM_NONE: u8 = 255;
-pub const MAX_HUMANS: usize = 16;
-pub const MAX_BOTS: usize = 48;
-/// Standardverhältnis, damit weitere Menschen die Runde nicht leichter machen.
-pub const BOTS_PER_PLAYER: usize = 3;
+/// So viele Figuren passen in einen Snapshot, Menschen und Bots zusammen.
+pub const MAX_SOLDIERS: usize = 64;
+pub const MIN_PLAYERS: usize = 2;
 /// Schwierigkeitsgrade: Attrappen bleiben auf ihren Posten, in der Übung spielt die volle KI ohne Schaden.
 pub const DUMMY: u8 = 0;
 pub const PRACTICE: u8 = 1;
@@ -44,7 +45,17 @@ pub const EXTREME: u8 = 5;
 pub const MAX_DIFFICULTY: u8 = EXTREME;
 /// Gefallene Bots kommen frühestens danach zurück; so lange kann ein Bot-Sanitäter sie retten.
 pub const BOT_DOWN_SECS: f32 = 12.0;
-pub const FIRST_BOT_ID: u8 = 32;
+/// Menschen haben die Kennungen 1 bis `MAX_SOLDIERS`, dann kommen die Bots von Team 2 und die von Team 1.
+pub const FIRST_BOT_ID: u8 = 68;
+pub const FIRST_ALLY_ID: u8 = FIRST_BOT_ID + MAX_SOLDIERS as u8;
+
+pub fn enemy_of(team: u8) -> u8 {
+    if team == TEAM_BOTS { TEAM_PLAYERS } else { TEAM_BOTS }
+}
+
+pub fn first_bot(team: u8) -> u8 {
+    if team == TEAM_BOTS { FIRST_BOT_ID } else { FIRST_ALLY_ID }
+}
 /// Positionshistorie für die Lag-Kompensation.
 pub const HISTORY: usize = 16;
 pub const MAX_REWIND_TICKS: f32 = 8.0;
@@ -76,22 +87,23 @@ const FRESH_TICKS: u32 = TICK_RATE / 2;
 /// die eigenen Ziele (siehe `World::goal_spawn`), 0 = noch nichts gewählt.
 pub const SPAWN_BASE: u8 = 1;
 pub const SPAWN_SECOND_BASE: u8 = 2;
+/// Der Server wählt den Platz wie zu Rundenbeginn (`World::rally_for`); für Testclients ohne Karte.
+pub const SPAWN_ANY: u8 = 255;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Feste Anzahl bzw. mit `bots_per_player` die Obergrenze.
-    pub bots: usize,
-    /// So viele Bots je Mensch; None = feste Anzahl.
-    pub bots_per_player: Option<usize>,
-    pub max_players: usize,
+    /// Plätze für Menschen und Bots zusammen, höchstens `MAX_SOLDIERS`.
+    pub players: usize,
+    /// Füllen Bots die freien Plätze?
+    pub bots: bool,
+    /// So viele der Plätze gehören Team 1, der Rest Team 2. Daran halten sich nur die Bots; Menschen wählen frei.
+    pub team_one: usize,
     /// 0 = Bots richten keinen Schaden an, 1 = normal, 2 = schwer, 3 = extrem (siehe `tactics::skill`).
     pub difficulty: u8,
-    /// Nachschub der Menschen, wenn sie angreifen; +10 je weiterer Person.
-    pub tickets: u32,
-    /// Nachschub angreifender Bots, je Bot.
-    pub bot_tickets: u32,
-    /// Rundenzeit in Sekunden für Angriff, Verteidigung und Gefecht (Index: `Mode`).
-    pub time_s: [u32; 3],
+    /// Nachschub der Angreifer je Kopf bei gleich großen Teams, siehe `Round::issue`.
+    pub supply: u32,
+    /// Zeitlimit je Runde in Sekunden, für alle Modi gleich.
+    pub time_s: u32,
     /// Sekunden, die eine einzelne Person zum Einnehmen braucht.
     pub capture_secs: f32,
     pub seed: u64,
@@ -104,18 +116,25 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            bots: 18,
-            bots_per_player: None,
-            max_players: 8,
+            players: 32,
+            bots: true,
+            team_one: 16,
             difficulty: NORMAL,
-            tickets: 30,
-            bot_tickets: 5,
-            time_s: [10 * 60, 8 * 60, 15 * 60],
-            capture_secs: 12.0,
+            supply: 5,
+            time_s: 15 * 60,
+            capture_secs: 24.0,
             seed: 1944,
             weather_seed: 1944,
             rotation: vec![Stop { map: 0, back: false, both: true, night: false, weather: Weather::Clear }],
         }
+    }
+}
+
+impl Config {
+    /// Für Protokoll und Serverstart.
+    pub fn crew_text(&self) -> String {
+        let bots = if self.bots { format!("Bots im Verhältnis {}:{}", self.team_one, self.players - self.team_one) } else { "keine Bots".to_string() };
+        format!("{} Plätze, {bots}", self.players)
     }
 }
 
@@ -160,6 +179,8 @@ pub struct Cmd {
     pub confirm: u8,
     /// Gewünschter Einstiegspunkt, siehe `SPAWN_BASE`.
     pub spawn: u8,
+    /// Gewünschtes Team: 1 oder 2, 0 = noch keins gewählt.
+    pub team: u8,
     /// Taschenlampe an (1) oder aus.
     pub lamp: u8,
     /// Zähler: Leuchtrakete abschießen.
@@ -176,6 +197,9 @@ pub struct Human {
     pub counters: Option<[u8; 7]>,
     pub wanted_class: u8,
     pub wanted_spawn: u8,
+    pub wanted_team: u8,
+    /// Noch nie eingestiegen: Der erste Einstieg kostet keinen Nachschub.
+    pub fresh: bool,
     /// Ticks in Folge mit mehr als einem wartenden Kommando.
     pub backlog: u32,
     pub sent: snapshot::Sent,
@@ -222,10 +246,8 @@ pub struct Soldier {
     pub lamp: bool,
     /// Restliche Kadenzzeit der weggesteckten Hauptwaffe.
     pub stowed_cd: f32,
-    /// Von einem Bewegungssensor erfasst.
+    /// Von einem Sensor der Gegner erfasst: Bots spüren ihn auf, Menschen sehen ihn markiert.
     pub spotted: bool,
-    /// Von einem Sensor der Bots erfasst.
-    pub exposed: bool,
     pub reload_t: f32,
     pub cooldown: f32,
     pub ability_cd: f32,
@@ -404,9 +426,9 @@ pub struct World {
     /// Neustart erst am Ende des Schritts: er baut die Soldatenliste um.
     restart_pending: bool,
     /// Wartezeit bis zum nächsten Bot-Nachschub je Ziel.
-    pub reinforce_cd: [f32; MAX_OBJECTIVES],
+    pub reinforce_cd: [[f32; MAX_OBJECTIVES]; 2],
     /// Wartezeit bis zum nächsten Sturmtrupp, siehe `goals`.
-    raid_cd: f32,
+    raid_cd: [f32; 2],
     /// Nummer des zuletzt gebildeten Sturmtrupps.
     last_squad: u32,
     /// Wege der Sturmtrupps, siehe `routes`.
@@ -419,8 +441,8 @@ pub struct World {
 
 impl World {
     pub fn new(mut cfg: Config) -> World {
-        cfg.bots = cfg.bots.min(MAX_BOTS);
-        cfg.max_players = cfg.max_players.clamp(1, MAX_HUMANS);
+        cfg.players = cfg.players.clamp(MIN_PLAYERS, MAX_SOLDIERS);
+        cfg.team_one = cfg.team_one.min(cfg.players);
         let legs = rotation::legs(&cfg.rotation);
         let level = Level::load(legs[0].map, legs[0].reversed);
         let nav = Nav::build(&level);
@@ -445,8 +467,8 @@ impl World {
             events: VecDeque::new(),
             next_event: 1,
             restart_pending: false,
-            reinforce_cd: [0.0; MAX_OBJECTIVES],
-            raid_cd: 0.0,
+            reinforce_cd: [[0.0; MAX_OBJECTIVES]; 2],
+            raid_cd: [0.0; 2],
             last_squad: 0,
             plans: vec![],
             devices: vec![],
@@ -505,6 +527,25 @@ impl World {
         self.soldiers.iter().filter(|s| s.human.is_some()).count()
     }
 
+    pub fn humans_in(&self, team: u8) -> usize {
+        self.soldiers.iter().filter(|s| s.human.is_some() && s.team == team).count()
+    }
+
+    /// Plätze eines Teams, die Bots füllen, soweit Menschen sie frei lassen.
+    pub fn share(&self, team: u8) -> usize {
+        if team == TEAM_BOTS { self.cfg.players - self.cfg.team_one } else { self.cfg.team_one }
+    }
+
+    /// Stellt Plätze, Bots und Verhältnis ein; die Teams wachsen und schrumpfen danach nach und nach.
+    /// False, wenn die Werte nicht passen oder schon mehr Menschen spielen.
+    pub fn set_crew(&mut self, players: usize, bots: bool, team_one: usize) -> bool {
+        if !(MIN_PLAYERS..=MAX_SOLDIERS).contains(&players) || team_one > players || self.humans() > players {
+            return false;
+        }
+        (self.cfg.players, self.cfg.bots, self.cfg.team_one) = (players, bots, team_one);
+        true
+    }
+
     pub fn index_of(&self, id: u8) -> Option<usize> {
         self.soldiers.iter().position(|s| s.id == id)
     }
@@ -547,7 +588,6 @@ impl World {
             lamp: false,
             stowed_cd: 0.0,
             spotted: false,
-            exposed: false,
             reload_t: 0.0,
             cooldown: 0.0,
             ability_cd: 0.0,
@@ -563,20 +603,43 @@ impl World {
     }
 
     pub fn add_human(&mut self, name: &str, class: Class) -> Option<u8> {
-        if self.humans() >= self.cfg.max_players {
+        self.add_human_to(name, class, TEAM_PLAYERS)
+    }
+
+    /// Wie `add_human_to`, aber der Spieler wählt seinen Einstiegspunkt erst noch auf der Karte.
+    pub fn enlist(&mut self, name: &str, class: Class, team: u8) -> Option<u8> {
+        let id = self.add_human_to(name, class, team)?;
+        let i = self.index_of(id)?;
+        self.soldiers[i].alive = false;
+        self.soldiers[i].hp = 0.0;
+        let h = self.soldiers[i].human.as_mut()?;
+        h.fresh = true;
+        h.wanted_team = team + 1;
+        Some(id)
+    }
+
+    /// Nimmt einen Menschen in ein Team auf und lässt ihn sofort einsteigen. None, wenn alle Plätze von Menschen belegt sind.
+    pub fn add_human_to(&mut self, name: &str, class: Class, team: u8) -> Option<u8> {
+        if self.humans() >= self.cfg.players {
             return None;
         }
-        if self.humans() == 0 {
+        let first = self.humans() == 0;
+        if first {
             self.restart_round();
         }
-        let id = (1..=MAX_HUMANS as u8).find(|i| self.index_of(*i).is_none())?;
-        let mut s = Self::blank_soldier(id, TEAM_PLAYERS, class, name.chars().filter(|c| !c.is_control()).take(16).collect());
+        let id = (1..=MAX_SOLDIERS as u8).find(|i| self.index_of(*i).is_none())?;
+        let mut s = Self::blank_soldier(id, team, class, name.chars().filter(|c| !c.is_control()).take(16).collect());
         s.human = Some(Human { wanted_class: class as u8, ..Human::default() });
         self.soldiers.push(s);
         let idx = self.soldiers.len() - 1;
         self.spawn_human(idx);
-        let n = self.humans() as u32;
-        self.round.peak_humans = self.round.peak_humans.max(n);
+        if first {
+            // Gleich ohne den Bot, dessen Platz er einnimmt.
+            (self.round.heads, self.round.fighters) = ([0; 2], 0);
+            self.spawn_all_bots();
+        }
+        self.make_room(team);
+        self.count_heads();
         Some(id)
     }
 
@@ -611,6 +674,10 @@ impl World {
         while self.events.front().is_some_and(|e| self.tick.wrapping_sub(e.tick) > 3) {
             self.events.pop_front();
         }
+        // Ohne Menschen ruht das Gefecht, statt einen leeren Server zu beschäftigen. Der erste beginnt eine neue Runde.
+        if self.humans() == 0 {
+            return;
+        }
         for s in &mut self.soldiers {
             s.cooldown -= DT;
             s.ability_cd = (s.ability_cd - DT).max(0.0);
@@ -626,7 +693,7 @@ impl World {
             s.step_supply();
         }
 
-        for cd in &mut self.reinforce_cd {
+        for cd in self.reinforce_cd.iter_mut().flatten() {
             *cd -= DT;
         }
         if self.tick % TICK_RATE == 0 && self.round.playing() {
@@ -722,6 +789,8 @@ impl World {
         let new_class = h.wanted_class != cmd.class;
         h.wanted_class = cmd.class;
         h.wanted_spawn = cmd.spawn;
+        let new_team = h.wanted_team != cmd.team && (1..=2).contains(&cmd.team);
+        h.wanted_team = cmd.team;
         let before = h.counters.unwrap_or(now);
         h.counters = Some(now);
         let edge = |k: usize| before[k] != now[k];
@@ -730,12 +799,15 @@ impl World {
         if restart {
             self.request_restart();
         }
+        if new_team {
+            self.switch_team(i, cmd.team - 1);
+        }
         let s = &mut self.soldiers[i];
         s.yaw = wrap_angle(cmd.yaw);
         s.pitch = cmd.pitch.clamp(-1.5, 1.5);
         s.buttons = cmd.buttons;
         s.lamp = cmd.lamp != 0;
-        if !s.alive && edge(5) && self.round.tickets_left() > 0 {
+        if !s.alive && edge(5) && self.round.tickets_left(s.team) > 0 {
             s.down_t = 0.0;
         }
         if !s.alive || !self.round.playing() {
@@ -795,9 +867,7 @@ impl World {
             return false;
         }
         let (id, pos) = (s.id, s.pos);
-        // Wer schon wartet, braucht seinen Nachschub selbst: Freiwillig geht nur, wer danach auch zurückkann.
-        let waiting = self.soldiers.iter().filter(|s| s.human.is_some() && !s.alive).count() as u32;
-        if self.round.tickets_left() <= waiting {
+        if !self.can_return(s.team) {
             self.event(EV_MESSAGE, id, MSG_NO_TICKETS, pos, pos);
             return false;
         }
@@ -806,6 +876,43 @@ impl World {
         s.respawn_t = RESPAWN_SECS;
         s.down_t = 0.0;
         true
+    }
+
+    /// Wer schon wartet, braucht seinen Nachschub selbst: Freiwillig geht nur, wer danach auch zurückkann.
+    fn can_return(&self, team: u8) -> bool {
+        let waiting = self.soldiers.iter().filter(|s| s.team == team && s.human.is_some() && !s.alive).count() as u32;
+        self.round.tickets_left(team) > waiting
+    }
+
+    /// Teamwechsel nach denselben Regeln wie `switch_class`; der Einstieg kostet das neue Team einen Nachschub.
+    fn switch_team(&mut self, i: usize, team: u8) {
+        let (id, pos, was_alive) = (self.soldiers[i].id, self.soldiers[i].pos, self.soldiers[i].alive);
+        if self.soldiers[i].team == team {
+            return;
+        }
+        let fresh = self.soldiers[i].human.as_ref().unwrap().fresh;
+        if self.round.playing() && !fresh && !self.can_return(team) {
+            self.event(EV_MESSAGE, id, MSG_NO_TICKETS, pos, pos);
+            return;
+        }
+        if was_alive {
+            self.take_out(i);
+        }
+        let s = &mut self.soldiers[i];
+        if was_alive || s.down_t > 0.0 {
+            s.respawn_t = RESPAWN_SECS;
+        }
+        s.down_t = 0.0;
+        s.team = team;
+        s.spotted = false;
+        // Gelegtes und Fliegendes zählte sonst plötzlich für die anderen; neue Kameraden schießen nicht mehr auf ihn.
+        self.devices.retain(|d| d.owner != id);
+        for b in self.soldiers.iter_mut().filter_map(|s| s.bot.as_mut()) {
+            if b.foe == Some(bots::Foe::Soldier(id)) {
+                b.foe = None;
+            }
+        }
+        self.count_heads();
     }
 
     pub fn spawn_human(&mut self, i: usize) {
@@ -818,13 +925,16 @@ impl World {
         let mut aboard: Vec<Spot> = spots.iter().filter_map(|s| self.ship_spot(*s)).collect();
         if aboard.is_empty() {
             // Alle gewählten Schiffe sind versenkt: an einen Platz der Basis, der nicht an Deck liegt.
-            aboard = self.level.spawns.iter().copied().filter(|p| !self.on_ship(*p)).collect();
+            aboard = self.level.base(self.soldiers[i].team).iter().copied().filter(|p| !self.on_ship(*p)).collect();
         }
         let spots = if aboard.is_empty() { spots } else { aboard };
         let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];
         let s = &mut self.soldiers[i];
         let want = s.human.as_ref().map(|h| Class::from_u8(h.wanted_class)).unwrap_or(s.class);
         s.class = want;
+        if let Some(h) = &mut s.human {
+            h.fresh = false;
+        }
         s.pos = v3(spot.x, spot.y, spot.z);
         s.vy = 0.0;
         s.chute = false;

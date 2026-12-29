@@ -24,6 +24,9 @@ const PANEL := Color(0.05, 0.065, 0.075, 0.68)
 const CLASS_CARD := Vector2(276, 120)
 ## Breite des Streifens mit den Klassenkarten rechts neben den Karten.
 const CLASS_PANEL := 300.0
+## Kasten der Waffe unten rechts, so breit wie die Lebensanzeige; fasst auch „Scharfschützengewehr“.
+const WEAPON_BOX := Vector2(262, 90)
+const TEAM_CARD := Vector2(340, 184)
 
 var game: Game
 var menu_open := false
@@ -43,7 +46,7 @@ var _edge_marks: Array[Vector2] = []
 ## Oberkante des Team-Kastens
 var _team_top := INF
 ## Höchststand des Nachschubs beider Seiten in dieser Runde, für die Balken oben.
-var _peak := {"round": -1, "ours": 1, "theirs": 1}
+var _peak := {"round": -1, "team": 0, "ours": 1, "theirs": 1}
 
 
 ## Schmale Schrift aus der eingebauten, ohne eigene Datei.
@@ -80,7 +83,7 @@ func _ready() -> void:
 	var resume := MenuStyle.nav("Weiterspielen", "play")
 	resume.pressed.connect(toggle_menu)
 	column.add_child(resume)
-	_map_button = MenuStyle.nav("Karte und Klasse", "map")
+	_map_button = MenuStyle.nav("Karte, Klasse, Team", "map")
 	_map_button.pressed.connect(func() -> void:
 		toggle_menu()
 		if not game.overview:
@@ -225,6 +228,9 @@ func _screen(c: Control, world: Vector3) -> Vector2:
 func paint(c: Control) -> void:
 	var size := c.size
 	var mid := size / 2.0
+	if game.team_screen():
+		_teams(c, size)
+		return
 	if not game.connected or game.latest.is_empty():
 		_text(c, mid, "Verbinde mit %s:%d …" % [game.host, game.port], 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		return
@@ -239,7 +245,7 @@ func paint(c: Control) -> void:
 		c.draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.04, 0.06, 0.55))
 		_objectives(c, size, s)
 		if not _options.visible:
-			_scoreboard(c, Vector2(size.x - BOARD_WIDTH - 36.0 + 16.0, 190.0))
+			_side_boards(c, Vector2(size.x - BOARD_WIDTH - 36.0 + 16.0, 190.0))
 		return
 	if game._map_open:
 		if game.overview:
@@ -317,9 +323,9 @@ func paint(c: Control) -> void:
 		_text(c, Vector2(mid.x, size.y * 0.17 + 44), _result_text(s), 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		_text(c, Vector2(mid.x, size.y * 0.17 + 84), "Als Nächstes: %s" % game.next_round_text(), 22, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 		_text(c, Vector2(mid.x, size.y * 0.17 + 114), "Enter – weiter (automatisch in %d s)" % s.restart_in, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-		_scoreboard(c, Vector2(mid.x - BOARD_WIDTH / 2.0 + 16, size.y * 0.17 + 160))
+		_scoreboards(c, Vector2(mid.x, size.y * 0.17 + 160))
 	elif Input.is_physical_key_pressed(KEY_TAB):
-		_scoreboard(c, Vector2(mid.x - BOARD_WIDTH / 2.0 + 16, size.y * 0.25))
+		_scoreboards(c, Vector2(mid.x, size.y * 0.25))
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.autopilot == null and game.replay == null and not menu_open and s.phase == 0:
 		_text(c, Vector2(mid.x, size.y * 0.6), "Klicken, um zu steuern · Esc öffnet das Menü", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -537,7 +543,16 @@ func _objectives(c: Control, size: Vector2, s: Dictionary) -> void:
 		return
 	if focus < 0:
 		var line: String = "LETZTE WELLE DER GEGNER" if game.last_wave() else LevelData.MODE_TITLES[game.level.mode].to_upper()
-		_text(c, Vector2(mid, 106), line, 15, GOLD if game.last_wave() else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		var tone := GOLD if game.last_wave() else Color.WHITE
+		# Gegenstück: SWEEP_SECS im Server.
+		if game.level.mode == LevelData.Mode.BATTLE and s.phase == 0:
+			if range(count).all(func(i: int) -> bool: return game.goal_owner(i) == 1):
+				line = "ALLE ZIELE GEHÖREN EUCH – 30 S HALTEN!"
+				tone = GOLD
+			elif range(count).all(func(i: int) -> bool: return game.goal_owner(i) == -1):
+				line = "ALLE ZIELE VERLOREN – HOLT IN 30 S EINS ZURÜCK!"
+				tone = THEIRS.lightened(0.25)
+		_text(c, Vector2(mid, 106), line, 15, tone, HORIZONTAL_ALIGNMENT_CENTER)
 		return
 	var name := "%s · %s" % [game.level.labels[focus], game.level.objectives[focus].name.to_upper()]
 	var attacked := game.goal_attacked(focus)
@@ -606,8 +621,8 @@ func _goal_diamond(c: Control, at: Vector2, i: int, focused: bool) -> void:
 func _score(c: Control, mid: float, s: Dictionary) -> void:
 	const BAR := 140.0
 	const BOX := 62.0
-	if _peak.round != s.round:
-		_peak = {"round": s.round, "ours": 1, "theirs": 1}
+	if _peak.round != s.round or _peak.team != game.team:
+		_peak = {"round": s.round, "team": game.team, "ours": 1, "theirs": 1}
 	var ours := ["∞", 1.0]
 	var theirs := ["∞", 1.0]
 	if game.limited_supply():
@@ -725,7 +740,7 @@ func _feed(c: Control, size: Vector2) -> void:
 
 
 func _side_color(id: int) -> Color:
-	return GOLD if id == game.my_id else OURS.lightened(0.2) if game.roster.has(id) else THEIRS.lightened(0.15)
+	return GOLD if id == game.my_id else OURS.lightened(0.2) if game.team_of(id) == game.team else THEIRS.lightened(0.15)
 
 
 ## Eigene Erfolge kurz unter dem Fadenkreuz.
@@ -748,9 +763,10 @@ func _team(c: Control, top: float) -> void:
 	const ROW := 21.0
 	const WIDTH := 232.0
 	const MOST := 8
-	var ids := game.roster.keys()
+	var mates := game.mates()
+	var ids := mates.keys()
 	ids.erase(game.my_id)
-	if game.roster.has(game.my_id):
+	if mates.has(game.my_id):
 		ids.push_front(game.my_id)
 	var shown := mini(ids.size(), MOST)
 	var more := ids.size() - shown
@@ -863,7 +879,7 @@ func _loadout(c: Control, at: Vector2, me: Dictionary) -> float:
 func _weapon(c: Control, at: Vector2, me: Dictionary) -> float:
 	var cls := clampi(me.cls, 0, 3)
 	var held := clampi(me.gun, 0, 3)  # Hauptwaffe in der Hand, auch eine aufgehobene
-	var rect := Rect2(at.x - 184.0, at.y - 90.0, 184, 90)
+	var rect := Rect2(at.x - WEAPON_BOX.x, at.y - WEAPON_BOX.y, WEAPON_BOX.x, WEAPON_BOX.y)
 	_panel(c, rect)
 	var foot := rect.end - Vector2(10, 0)
 	if game.slot >= 2:
@@ -951,11 +967,11 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 func _revive_hint(c: Control, size: Vector2, me: Dictionary) -> void:
 	if not me.alive or me.cls != 2 or me.in_vehicle:
 		return
-	for id: int in game.roster:
-		var e: Dictionary = game.latest.entities.get(id, {})
-		if e.is_empty() or e.alive or not (e.down or game.latest.tickets == 0) or e.pos.distance_to(me.pos) > 2.6:
+	for id: int in game.latest.entities:
+		var e: Dictionary = game.latest.entities[id]
+		if not game.revivable(e) or e.pos.distance_to(me.pos) > 2.6:
 			continue
-		_prompt(c, Vector2(size.x / 2.0, size.y * 0.7), "Klick" if game.slot == 2 else "3", ("%s wiederbeleben" if game.slot == 2 else "Defibrillator für %s ziehen") % game.roster[id].name, Color(0.6, 1.0, 0.65))
+		_prompt(c, Vector2(size.x / 2.0, size.y * 0.7), "Klick" if game.slot == 2 else "3", ("%s wiederbeleben" if game.slot == 2 else "Defibrillator für %s ziehen") % game.display_name(id), Color(0.6, 1.0, 0.65))
 		return
 
 
@@ -980,9 +996,9 @@ func _battle_area(c: Control, size: Vector2, me: Dictionary) -> void:
 
 
 func _medic_alive() -> bool:
-	for id: int in game.roster:
-		var e: Dictionary = game.latest.entities.get(id, {})
-		if id != game.my_id and not e.is_empty() and e.alive and e.cls == 2:
+	for id: int in game.latest.entities:
+		var e: Dictionary = game.latest.entities[id]
+		if id != game.my_id and not e.foe and not e.bot and e.alive and e.cls == 2:
 			return true
 	return false
 
@@ -1008,13 +1024,16 @@ const SPAWN_RADIUS := 15.0
 
 
 func _map_allies(c: Control, s: Dictionary) -> void:
-	for id: int in game.roster:
-		var e: Dictionary = s.entities.get(id, {})
-		if id == game.my_id or e.is_empty() or not (e.alive or e.down):
+	for id: int in s.entities:
+		var e: Dictionary = s.entities[id]
+		if id == game.my_id or e.foe or not (e.alive or e.down):
 			continue
 		var p := _screen(c, e.pos)
+		if e.bot:
+			c.draw_circle(p, 3.5, Color(0.4, 0.75, 1.0) if e.alive else Color(1.0, 0.45, 0.4))
+			continue
 		c.draw_circle(p, 5.0, Color(0.4, 0.75, 1.0) if e.alive else Color(1.0, 0.45, 0.4))
-		_text(c, p + Vector2(0, -8), game.roster[id].name, 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, p + Vector2(0, -8), game.display_name(id), 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## Übersichtskarte (M): Ziele, Verbündete, Fahrzeuge, aufgeklärte Gegner und der eigene Standort.
@@ -1036,7 +1055,7 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 		_text(c, p + Vector2(0, 24), o.name, 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_map_allies(c, s)
 	for e: Dictionary in s.entities.values():
-		if e.bot and e.alive and e.spotted:
+		if e.foe and e.alive and e.spotted:
 			c.draw_circle(_screen(c, e.pos), 5.0, Color(1.0, 0.25, 0.2))
 	var at := _screen(c, game.my_vehicle().pos if game.me.in_vehicle and not game.my_vehicle().is_empty() else game.predicted_position())
 	var ahead := Vector2(-sin(game.yaw), -cos(game.yaw))
@@ -1046,6 +1065,7 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 	_text(c, Vector2((size.x - CLASS_PANEL) / 2.0, size.y - 22), "%s · M schließt die Karte" % game.level.title(), 18, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 	_class_panel(c, size, game.picked_class)
 	_redeploy_button(c, size, s)
+	_team_button(c, size)
 
 
 ## Einstiegskarte: Verbündete, offene Ziele und wählbare Punkte.
@@ -1072,6 +1092,7 @@ func _deploy(c: Control, size: Vector2, s: Dictionary, me: Dictionary) -> void:
 		line = "Wiedereinstieg in %.0f s – %s" % [ceilf(me.respawn), "Einstiegspunkt wählen" if game.spawn_choice == 0 else "Punkt gewählt"]
 	_text(c, Vector2((size.x - CLASS_PANEL) / 2.0, size.y - 32), line, 26, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 	_class_panel(c, size, game.wanted_class)
+	_team_button(c, size)
 
 
 ## Streifen rechts neben beiden Karten.
@@ -1121,6 +1142,62 @@ func _redeploy_button(c: Control, size: Vector2, s: Dictionary) -> void:
 	_text(c, Vector2(rect.get_center().x, rect.end.y + 20), note, 14, Color(0.85, 0.85, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
 
 
+## Knopf links unten auf beiden Karten.
+func team_button(size: Vector2) -> Rect2:
+	return Rect2(16, size.y - 124, 210, 44)
+
+
+func _team_button(c: Control, size: Vector2) -> void:
+	var rect := team_button(size)
+	var hover := rect.has_point(c.get_local_mouse_position())
+	c.draw_rect(rect, Color(0.2, 0.27, 0.34, 0.92) if hover else Color(0.1, 0.13, 0.16, 0.92))
+	c.draw_rect(rect, Color(1, 1, 1, 0.8 if hover else 0.3), false, 2.0)
+	_text(c, rect.get_center() + Vector2(0, 6), "T – Team wechseln", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func team_rect(size: Vector2, t: int) -> Rect2:
+	return Rect2(size / 2.0 + Vector2((t - 1) * TEAM_CARD.x + (t - 0.5) * 32.0, -TEAM_CARD.y / 2.0), TEAM_CARD)
+
+
+## Teamkarte unter dem Zeiger, sonst -1.
+func team_at(at: Vector2) -> int:
+	for t in 2:
+		if team_rect(_canvas.size, t).has_point(at):
+			return t
+	return -1
+
+
+## Teamwahl: nach dem Beitritt und später über die Karte. Die Farben sind die der Startseiten auf den Übersichtskarten.
+func _teams(c: Control, size: Vector2) -> void:
+	c.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
+	var top := size.y / 2.0 - TEAM_CARD.y / 2.0
+	_text(c, Vector2(size.x / 2.0, top - 64), "Team wählen", 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2(size.x / 2.0, top - 28), game.level.title(), 20, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	var hover := team_at(c.get_local_mouse_position())
+	var joined := not game.latest.is_empty()
+	for t in 2:
+		var rect := team_rect(size, t)
+		var info := game.team_info(t)
+		var open := game.can_join(t)
+		var tone := Color("2f7fd0") if t == 0 else Color("d08a2f")
+		var chosen := game.wanted_team == t + 1
+		c.draw_rect(rect, Color(0.2, 0.27, 0.34, 0.95) if t == hover and open else Color(0.1, 0.13, 0.16, 0.95))
+		c.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 8)), tone)
+		c.draw_rect(rect, Color(1.0, 0.85, 0.3) if chosen else Color(1, 1, 1, 0.8 if t == hover and open else 0.3), false, 2.0)
+		var mid := Vector2(rect.get_center().x, rect.position.y)
+		_text(c, mid + Vector2(0, 56), "Team %d" % (t + 1), 34, Color.WHITE if open else Color(0.6, 0.6, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, mid + Vector2(0, 92), info.task, 18, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, mid + Vector2(0, 128), "%d %s · %d %s" % [info.humans, "Mensch" if info.humans == 1 else "Menschen", info.bots, "Bot" if info.bots == 1 else "Bots"], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		var note := "Taste %d" % (t + 1)
+		if joined and t == game.team:
+			note = "dein Team"
+		elif not open:
+			note = "kein Nachschub mehr"
+		elif joined and game.alive():
+			note = "Wechsel kostet einen Wiedereinstieg"
+		_text(c, mid + Vector2(0, 164), note, 15, Color(0.75, 0.85, 0.9), HORIZONTAL_ALIGNMENT_CENTER)
+
+
 ## Kennung des Einstiegspunkts unter dem Zeiger, sonst 0.
 func spawn_at(at: Vector2) -> int:
 	for point in game.spawn_points():
@@ -1154,21 +1231,33 @@ func _repair_bars(c: Control) -> void:
 			_text(c, p + Vector2(0, h + 18), "Schießen halten zum Reparieren" if v.hp < 100 else "voll einsatzbereit", 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 
 
+## So nah sind verbündete Bots gekennzeichnet.
+const BOT_MARK_RANGE := 70.0
+
+
 ## Namen der Verbündeten und Richtung zum aktiven Ziel.
 func _markers(c: Control, size: Vector2) -> void:
 	var s := game.latest
 	var aiming := game.scoped or game.ads_blend > 0.5
-	for id: int in game.roster:
-		var e: Dictionary = s.entities.get(id, {})
-		if id == game.my_id or e.is_empty():
+	for id: int in s.entities:
+		var e: Dictionary = s.entities[id]
+		if id == game.my_id or e.foe:
 			continue
 		var pos := game.soldier_position(id)
+		if e.bot and (e.seated or not e.alive and not (e.down and game.me.cls == 2) or pos.distance_to(game.camera.position) > BOT_MARK_RANGE):
+			continue
 		var p := _screen(c, pos + Vector3(0, 2.2, 0))
 		if p == Vector2.INF or (aiming and p.distance_to(size * 0.5) < 70.0):
 			continue
+		if e.bot:
+			# Verbündete Bots nur dezent, sonst verdecken sie das Gefecht.
+			c.draw_colored_polygon(PackedVector2Array([p + Vector2(-5, -4), p + Vector2(5, -4), p + Vector2(0, 3)]), Color(0.45, 0.75, 1.0, 0.75) if e.alive else Color(0.5, 1.0, 0.6))
+			if e.down:
+				_text(c, p + Vector2(0, 16), "wiederbeleben", 13, Color(0.5, 1.0, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+			continue
 		var letter: String = ["S", "SNP", "✚", "M"][clampi(e.cls, 0, 3)]
 		var color := Color(0.6, 0.85, 1.0) if e.hp > 45 else Color(1.0, 0.55, 0.45)
-		_text(c, p, "%s %s" % [letter, game.roster[id].name], 14, color, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, p, "%s %s" % [letter, game.display_name(id)], 14, color, HORIZONTAL_ALIGNMENT_CENTER)
 		if not e.alive:
 			_text(c, p + Vector2(0, 16), ("wiederbeleben" if game.me.cls == 2 else "am Boden") if e.down else "ausgefallen", 15 if e.down else 12, Color(0.5, 1.0, 0.6) if e.down and game.me.cls == 2 else Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
 	_edge_marks.clear()
@@ -1236,24 +1325,47 @@ static func ranking(roster: Dictionary) -> Array:
 	return ids
 
 
-func _scoreboard(c: Control, at: Vector2) -> void:
-	# Auch 16 Personen sollen unter die Überschrift passen.
-	var row := minf(28.0, (c.size.y - at.y - 50.0) / maxi(1, game.roster.size()))
+## Eigene Seite; spielen auch drüben Menschen, stehen beide nebeneinander.
+func _scoreboards(c: Control, top: Vector2) -> void:
+	var rivals := game.rivals()
+	if rivals.is_empty():
+		_scoreboard(c, top - Vector2(BOARD_WIDTH / 2.0 - 16, 0), game.mates(), "Name")
+		return
+	_scoreboard(c, top - Vector2(BOARD_WIDTH - 8, 0), game.mates(), "Eure Seite")
+	_scoreboard(c, top + Vector2(24, 0), rivals, "Gegner")
+
+
+## Neben dem Esc-Menü ist nur für eine Spalte Platz, dort steht der Gegner darunter.
+func _side_boards(c: Control, at: Vector2) -> void:
+	var mates := game.mates()
+	var rivals := game.rivals()
+	if rivals.is_empty():
+		_scoreboard(c, at, mates, "Name")
+		return
+	var row := minf(28.0, (c.size.y - at.y - 116.0) / maxi(1, mates.size() + rivals.size()))
+	_scoreboard(c, at, mates, "Eure Seite", row)
+	_scoreboard(c, at + Vector2(0, 56.0 + mates.size() * row), rivals, "Gegner", row)
+
+
+func _scoreboard(c: Control, at: Vector2, players: Dictionary, title: String, highest := 28.0) -> void:
+	# Auch lange Listen sollen unter die Überschrift passen.
+	var row := minf(highest, (c.size.y - at.y - 50.0) / maxi(1, players.size()))
+	var font := clampi(int(row), 8, 17)
 	var head := Color(0.8, 0.8, 0.8)
-	c.draw_rect(Rect2(at - Vector2(16, 24), Vector2(BOARD_WIDTH, 40 + game.roster.size() * row)), Color(0, 0, 0, 0.6))
-	_text(c, at + Vector2(40, 0), "Name", 16, head)
+	c.draw_rect(Rect2(at - Vector2(16, 24), Vector2(BOARD_WIDTH, 40 + players.size() * row)), Color(0, 0, 0, 0.6))
+	_text(c, at + Vector2(40, 0), title, 16, head)
 	_text(c, at + Vector2(400, 0), "Abschüsse", 16, head, HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(c, at + Vector2(488, 0), "Ausfälle", 16, head, HORIZONTAL_ALIGNMENT_RIGHT)
 	var y := row
 	var place := 0
-	for id: int in ranking(game.roster):
-		var p: Dictionary = game.roster[id]
+	for id: int in ranking(players):
+		var p: Dictionary = players[id]
 		place += 1
 		if id == game.my_id:
 			c.draw_rect(Rect2(at.x - 16, at.y + y - row * 0.7, BOARD_WIDTH, row), Color(1, 1, 1, 0.14))
 		var color := Color(1.0, 0.85, 0.3) if place == 1 and p.kills > 0 else Color.WHITE
-		_text(c, at + Vector2(24, y), "%d." % place, 17, color, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(c, at + Vector2(40, y), "%s (%s)" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 3)]], 17, color)
-		_text(c, at + Vector2(400, y), str(p.kills), 17, color, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(c, at + Vector2(488, y), str(p.deaths), 17, color, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, at + Vector2(24, y), "%d." % place, font, color, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, at + Vector2(40, y), "%s (%s)" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 3)]], font, color)
+		_text(c, at + Vector2(400, y), str(p.kills), font, color, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, at + Vector2(488, y), str(p.deaths), font, color, HORIZONTAL_ALIGNMENT_RIGHT)
 		y += row

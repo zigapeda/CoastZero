@@ -23,7 +23,6 @@ var _options := {}
 var _menu: CanvasLayer
 var _ip: LineEdit
 var _name: LineEdit
-var _class: OptionButton
 ## Seiten des Menüs; gewählt wird links, nicht über Reiter.
 var _tabs := TabContainer.new()
 var _nav: Array[Button] = []
@@ -122,7 +121,7 @@ func _build_menu() -> void:
 	left.add_theme_constant_override("separation", 10)
 	sides.add_child(left)
 	left.add_child(MenuStyle.logo(290))
-	var sub := _label("LAN-Koop · v%s" % ProjectSettings.get_setting("application/config/version"))
+	var sub := _label("LAN-Gefechte · v%s" % ProjectSettings.get_setting("application/config/version"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(sub, 6)
 	left.add_child(sub)
@@ -149,7 +148,7 @@ func _build_menu() -> void:
 	layout.custom_minimum_size.x = 860
 	sides.add_child(layout)
 
-	# Name und Klasse gelten fürs Beitreten und fürs Hosten, also stehen sie über den Seiten.
+	# Der Name gilt fürs Beitreten und fürs Hosten, also steht er über den Seiten.
 	var card := PanelContainer.new()
 	layout.add_child(card)
 	var player := HBoxContainer.new()
@@ -159,24 +158,11 @@ func _build_menu() -> void:
 	_name = LineEdit.new()
 	_name.text = config.get_value("player", "name", "Rekrut")
 	_name.max_length = 16
-	_name.custom_minimum_size.x = 150
+	_name.custom_minimum_size.x = 220
 	player.add_child(_name)
-	player.add_child(_label("Klasse"))
-	_class = OptionButton.new()
-	for title: String in Game.CLASS_NAMES:
-		_class.add_item(title)
-	_class.select(config.get_value("player", "class", 0))
-	_class.custom_minimum_size.x = 160
-	player.add_child(_class)
-	var gear := Control.new()
-	gear.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gear.custom_minimum_size.y = 34
-	gear.draw.connect(_draw_gear.bind(gear))
-	player.add_child(gear)
-	_class.item_selected.connect(func(_index: int) -> void:
-		gear.tooltip_text = _gear_text()
-		gear.queue_redraw())
-	gear.tooltip_text = _gear_text()
+	var hint := _label("Team und Klasse wählst du nach dem Beitritt.")
+	hint.add_theme_color_override("font_color", MenuStyle.DIM)
+	player.add_child(hint)
 
 	_tabs.tabs_visible = false
 	# Alle Seiten gleich groß, sonst springt das Menü beim Wechseln.
@@ -207,21 +193,6 @@ func _show_choice() -> void:
 	for i in _nav.size():
 		_nav[i].set_pressed_no_signal(i == _tabs.current_tab)
 		_nav[i].queue_redraw()
-
-
-## Hauptwaffe, Pistole und Ausrüstung der gewählten Klasse.
-func _draw_gear(on: Control) -> void:
-	var icons := MenuStyle.Icons
-	var x := 14.0
-	for icon: String in [icons.GUNS[_class.selected], "pistol"] + icons.GADGETS[_class.selected]:
-		var tall := minf(20.0, 46.0 * 20.0 / icons.width(icon, 20.0))
-		var wide := icons.width(icon, tall)
-		icons.draw(on, icon, Vector2(x + wide / 2.0, on.size.y / 2.0), tall, Color.WHITE)
-		x += wide + 22.0
-
-
-func _gear_text() -> String:
-	return "%s · Pistole · %s · %s" % ([Game.GUN_NAMES[_class.selected]] + Game.GADGET_NAMES[_class.selected])
 
 
 func _build_password_dialog() -> void:
@@ -313,7 +284,7 @@ func _build_settings(page: VBoxContainer) -> void:
 
 	page.add_child(HSeparator.new())
 	page.add_child(MenuStyle.heading("Tasten", 16))
-	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · Strg ducken · C hinlegen\nLinksklick schießen · Rechts halten zum Zielen\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · M Karte und Klassenwahl\nE ein-/aussteigen · F1–F8 Sitzplatz · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
+	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · Strg ducken · C hinlegen\nLinksklick schießen · Rechts halten zum Zielen\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · M Karte mit Klasse und Team\nE ein-/aussteigen · F1–F8 Sitzplatz · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
 	help.add_theme_font_size_override("font_size", 14)
 	page.add_child(help)
 
@@ -399,6 +370,7 @@ func _start_host(rotation: String, settings := {}, password := "") -> void:
 
 
 func _exit_tree() -> void:
+	_save_class()
 	_hosted.stop()
 
 
@@ -440,7 +412,6 @@ func _connect_to(address: String, remember_address := true) -> void:
 		if remember_address:
 			config.set_value("net", "server", address)
 		config.set_value("player", "name", _name.text)
-		config.set_value("player", "class", _class.selected)
 		config.save(SETTINGS)
 
 	_game = Game.new()
@@ -459,7 +430,10 @@ func _connect_to(address: String, remember_address := true) -> void:
 	_game.skip_privacy = _scripted()
 	_game.player_name = _options.get("name", _name.text)
 	var classes := {"rifle": 0, "sniper": 1, "medic": 2, "engineer": 3}
-	_game.wanted_class = classes.get(_options.get("class", ""), _class.selected)
+	_game.wanted_class = classes.get(_options.get("class", ""), _saved_class())
+	if _scripted():
+		_game.wanted_team = int(_options.get("side", "1"))
+		_game.quick_start = true
 	if scripted:
 		_game.autopilot = Autopilot.new()
 		_game.autopilot.configure(_options)
@@ -474,8 +448,22 @@ func _connect_to(address: String, remember_address := true) -> void:
 		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "weather": "res://tests/weather_probe.gd", "hud": "res://tests/hud_probe.gd", "naval": "res://tests/naval_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
 		probe.set("game", _game)
 		_game.add_child(probe)
-	if not scripted:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Die zuletzt gespielte Klasse ist auf der Einstiegskarte vorausgewählt.
+func _saved_class() -> int:
+	var config := ConfigFile.new()
+	config.load(SETTINGS)
+	return clampi(config.get_value("player", "class", 0), 0, 3)
+
+
+func _save_class() -> void:
+	if _game == null or _game.replay != null or _scripted():
+		return
+	var config := ConfigFile.new()
+	config.load(SETTINGS)
+	config.set_value("player", "class", _game.wanted_class)
+	config.save(SETTINGS)
 
 
 const REPLAY_SPEEDS := [0.1, 0.25, 0.5, 1.0, 2.0, 4.0]
@@ -518,6 +506,7 @@ func _steer_replay(key: Key) -> bool:
 
 func _on_left(reason: String) -> void:
 	Engine.time_scale = 1.0
+	_save_class()
 	var address := _game.address
 	var password_needed := _game.password_needed
 	var statement := _game.privacy_text if _game.privacy_needed else ""

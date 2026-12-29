@@ -119,7 +119,7 @@ func watch(raw: PackedByteArray, game: Game) -> void:
 func _shot(e: Dictionary, game: Game) -> void:
 	var by: Dictionary = game.latest.entities.get(e.b, {})
 	var whom: Dictionary = game.latest.entities.get(e.a, {})
-	if by.is_empty() or whom.is_empty() or by.bot or not whom.bot or by.seated or by.slot > 1:
+	if by.is_empty() or whom.is_empty() or by.bot or by.foe or not whom.foe or by.seated or by.slot > 1:
 		return
 	# Granaten und Minen zählen nicht.
 	var hit: Dictionary = _struck.get(e.a, {})
@@ -143,7 +143,7 @@ func _wreck(id: int, v: Dictionary, game: Game) -> void:
 	if hit.is_empty() or game.latest.tick - int(hit.tick) > 60:
 		return
 	var by: Dictionary = game.latest.entities.get(hit.by, {})
-	if by.is_empty() or by.bot:
+	if by.is_empty() or by.bot or by.foe:
 		return
 	var scene := _offer(WRECK, WORTH[v.type], game)
 	if scene != null:
@@ -169,7 +169,7 @@ func _goal(goal: int, team: int, game: Game) -> void:
 	for id: int in game.latest.entities:
 		var e: Dictionary = game.latest.entities[id]
 		var away: float = e.pos.distance_to(scene.at)
-		if team == 0 and not e.bot and e.alive and away < minf(near, spot.radius * 1.5):
+		if e.foe == (team != 0) and not e.bot and e.alive and away < minf(near, spot.radius * 1.5):
 			near = away
 			_cast(scene, id, game)
 
@@ -202,7 +202,7 @@ func advance(delta: float, game: Game) -> bool:
 			return false
 		for kind: int in [SHOT, WRECK, GOAL]:
 			var scene: Scene = _best.get(kind)
-			# Den Ausschlag gibt nur die Eroberung der Sieger: Phase 1 = Spieler, 2 = Bots.
+			# Den Ausschlag gibt nur die Eroberung der Sieger: Phase 1 = wir, 2 = Gegner.
 			if scene != null and scene.packets.size() > 30 and (kind != GOAL or game.latest.phase == scene.team + 1):
 				scenes.append(scene)
 		index = 0

@@ -104,10 +104,10 @@ mod tests {
     use super::super::tests::{add_bot_at, on, quiet, world, Pilot};
     use super::*;
 
-    fn night(bots: usize) -> World {
+    fn night() -> World {
         let mut rotation = on("flugplatz", false);
         rotation[0].night = true;
-        world(Config { rotation, bots: bots as _, ..quiet() })
+        world(Config { rotation, ..quiet() })
     }
 
     /// Ein Bot und ein Mensch auf dem freien Rollfeld; meldet, ob der Bot ihn auf `d` Meter bemerkt.
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn bots_see_less_in_the_dark_but_notice_light_and_shots() {
         for dark in [false, true] {
-            let mut w = night(0);
+            let mut w = night();
             w.current.night = dark;
             let mut p = Pilot::join(&mut w, "A", Class::Rifle);
             let bot = add_bot_at(&mut w, 25.0, -10.0);
@@ -158,7 +158,7 @@ mod tests {
             (Weather::Rain, true, 16.0, 23.0),
             (Weather::Fog, true, 20.0, 24.0),
         ] {
-            let mut w = night(0);
+            let mut w = night();
             (w.current.night, w.current.weather) = (dark, weather);
             let mut p = Pilot::join(&mut w, "A", Class::Rifle);
             let bot = add_bot_at(&mut w, 25.0, -10.0);
@@ -177,7 +177,7 @@ mod tests {
     fn random_weather_is_rolled_at_every_start_and_then_stays() {
         let mut rotation = on("insel", false);
         rotation[0].weather = Weather::Random;
-        let mut w = world(Config { rotation, bots: 0, ..quiet() });
+        let mut w = world(Config { rotation, ..quiet() });
         let mut seen = [0; 3];
         for _ in 0..40 {
             let now = w.leg().weather;
@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn flares_rise_light_up_and_run_out() {
-        let mut w = night(0);
+        let mut w = night();
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         p.place(&mut w, 25.0, 20.0);
         let at = p.me(&w).pos;
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn hangar_lamps_go_out_with_the_roof() {
-        let mut w = night(0);
+        let mut w = night();
         let me = Pilot::join(&mut w, "A", Class::Rifle).id;
         let mut hangars = 0;
         for h in 0..w.level.houses.len() {
@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn by_day_there_is_neither_lamp_nor_flare() {
-        let mut w = night(0);
+        let mut w = night();
         w.current.night = false;
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         (p.cmd.lamp, p.cmd.flare) = (1, 1);
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn lamps_stand_free_and_light_every_goal() {
-        let w = night(0);
+        let w = night();
         for (x, z) in &w.level.lamps {
             assert!(!w.level.overlaps_block(*x, *z, 0.3), "Lampe {x} {z} steckt in einer Wand");
         }

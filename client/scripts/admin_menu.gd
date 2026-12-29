@@ -6,6 +6,7 @@ signal closed
 
 const KeepBox := preload("res://scripts/keep_box.gd")
 const HostMenu := preload("res://scripts/host_menu.gd")
+const Crew := preload("res://scripts/crew.gd")
 const Rules := preload("res://scripts/rules.gd")
 const DONE := {
 	Net.ADMIN_LOGIN: "Angemeldet.",
@@ -16,7 +17,7 @@ const DONE := {
 	Net.ADMIN_NEXT: "Weiter in der Mapreihenfolge.",
 	Net.ADMIN_RESTART: "Runde neu gestartet.",
 	Net.ADMIN_DIFFICULTY: "Schwierigkeit geändert.",
-	Net.ADMIN_BOTS: "Zahl der Bots geändert.",
+	Net.ADMIN_CREW: "Plätze und Bots geändert.",
 	Net.ADMIN_RULES: "Gilt ab der nächsten Runde.",
 }
 
@@ -36,7 +37,9 @@ var _change := Button.new()
 var _next := Button.new()
 var _restart := Button.new()
 var _difficulty := OptionButton.new()
-var _bots := OptionButton.new()
+var _crew := Crew.new()
+## Verzögert wie die Regeln.
+var _crew_t := 0.0
 var _rules := Rules.new()
 ## Verzögert, damit nicht jeder Klick auf den Pfeil einen Befehl schickt.
 var _rules_t := 0.0
@@ -91,7 +94,7 @@ func _build_controls() -> void:
 	_controls.add_child(choice)
 	for title: String in LevelData.TITLES.values():
 		_map.add_item(title)
-	_start.tooltip_text = "Hier starten die Menschen"
+	_start.tooltip_text = "Hier startet Team 1, gegenüber Team 2"
 	for option: OptionButton in [_map, _start]:
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.add_child(option)
@@ -107,19 +110,14 @@ func _build_controls() -> void:
 	round_row.add_child(_button(_restart, "Runde neu starten", func() -> void: game.admin_command(Net.ADMIN_RESTART)))
 	round_row.add_child(_button(_next, "Nächste der Reihenfolge", func() -> void: game.admin_command(Net.ADMIN_NEXT)))
 
-	_controls.add_child(_heading("Bots"))
-	var bots := HBoxContainer.new()
-	_controls.add_child(bots)
+	_controls.add_child(_heading("Plätze und Bots"))
+	_controls.add_child(_crew)
 	for level: String in HostMenu.DIFFICULTIES:
 		_difficulty.add_item(level)
 	_difficulty.item_selected.connect(func(index: int) -> void: game.admin_command(Net.ADMIN_DIFFICULTY, PackedByteArray([index])))
-	for n in range(1, HostMenu.MAX_BOTS_PER_PLAYER + 1):
-		_bots.add_item("%d %s je Spieler" % [n, "Bot" if n == 1 else "Bots"])
-	_bots.tooltip_text = "Überzählige Bots verschwinden erst, wenn sie gefallen sind"
-	_bots.item_selected.connect(func(index: int) -> void: game.admin_command(Net.ADMIN_BOTS, PackedByteArray([index + 1])))
-	for option: OptionButton in [_difficulty, _bots]:
-		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bots.add_child(option)
+	_crew.tooltip_text = "Überzählige Bots verschwinden erst, wenn sie gefallen sind."
+	_crew.changed.connect(func() -> void: _crew_t = 0.6)
+	_controls.add_child(_difficulty)
 
 	_controls.add_child(_heading("Regeln ab der nächsten Runde"))
 	_controls.add_child(_rules)
@@ -170,6 +168,7 @@ func _on_answer(action: int, result: int) -> void:
 			_status.text = "Bitte zuerst anmelden."
 		_:
 			_status.text = "Nicht möglich: Der Spieler ist weg oder teilt deine Adresse." if action in [Net.ADMIN_KICK, Net.ADMIN_BAN] \
+					else "Nicht möglich: Es spielen schon mehr Menschen mit." if action == Net.ADMIN_CREW \
 					else "Der Server hat das abgelehnt."
 
 
@@ -188,6 +187,10 @@ func _process(delta: float) -> void:
 		_rules_t -= delta
 		if _rules_t <= 0.0:
 			game.admin_command(Net.ADMIN_RULES, PackedByteArray(_rules.values().values()))
+	if _crew_t > 0.0:
+		_crew_t -= delta
+		if _crew_t <= 0.0:
+			game.admin_command(Net.ADMIN_CREW, PackedByteArray([_crew.players(), int(_crew.bots()), _crew.team_one()]))
 	if not visible:
 		return
 	var admin: bool = game.admin.get("admin", false)
@@ -204,20 +207,15 @@ func _process(delta: float) -> void:
 			_rules.take(game.admin.rules)
 		if not _difficulty.get_popup().visible and _difficulty.selected != game.admin.difficulty:
 			_difficulty.select(game.admin.difficulty)
-		var wanted: int = game.admin.bots_per_player - 1
-		if not _bots.get_popup().visible:
-			if wanted >= 0 and wanted < _bots.item_count:
-				if _bots.selected != wanted:
-					_bots.select(wanted)
-			else:
-				_bots.select(-1)
-				_bots.text = "Feste Zahl Bots" if wanted < 0 else "%d Bots je Spieler" % (wanted + 1)
+		if _crew_t <= 0.0 and not _crew.editing():
+			_crew.take(game.admin.players, game.admin.bots, game.admin.team_one)
+		_difficulty.disabled = not _crew.bots()
 
 
 func _list_players() -> void:
 	var names := {}
 	for id: int in game.roster:
-		names[id] = game.roster[id].name
+		names[id] = "%s · Team %d" % [game.roster[id].name, game.roster[id].team + 1]
 	if names == _listed:
 		return
 	_listed = names

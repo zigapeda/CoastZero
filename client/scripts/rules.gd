@@ -1,22 +1,19 @@
 extends VBoxContainer
-## Regler für Nachschub und Rundenzeit; gelten für den ganzen Server, egal welche Map läuft.
+## Regler für Nachschub und Zeitlimit; gelten für den ganzen Server, egal welche Map läuft.
 
 signal changed
 
 ## Name, Standard wie im Server, Höchstwert, Beschriftung davor und dahinter, Erklärung.
 const FIELDS := [
-	["tickets", 30, 255, "Ihr:", "", "Euer Nachschub beim Angreifen: Jeder Wiedereinstieg kostet 1.\n+10 je weiterer Person, dazu mehr für jeden eroberten Abschnitt.\nVerteidiger und beide Seiten im Gefecht haben unbegrenzt Nachschub."],
-	["bot_tickets", 5, 50, "Bots:", "je Bot", "Nachschub der Bots, wenn sie angreifen: so oft kommt jeder im Schnitt zurück.\nDazu kommt mehr für jeden eroberten Abschnitt."],
-	["attack", 10, 240, "Angriff:", "min", "Zeit, um beim Angreifen alle Ziele zu nehmen; +40 % je Abschnitt"],
-	["defend", 8, 240, "Vert.:", "min", "So lange müsst ihr beim Verteidigen standhalten; +40 % je Abschnitt, den die Bots nehmen"],
-	["battle", 15, 240, "Gefecht:", "min", "Danach gewinnt, wer mehr Ziele hält"],
+	["supply", 5, 50, "", "je Kopf", "Nachschub der Angreifer: So viele Wiedereinstiege je Kopf teilen sich ihre Menschen und Bots.\nGerechnet wird mit der Hälfte aller Kämpfer beider Teams, mindestens mit 6. So zählt das Verhältnis nicht. Jeder eroberte Abschnitt bringt mehr.\nVerteidiger und beide Teams im Gefecht haben unbegrenzt Nachschub."],
+	["time", 15, 240, "", "min", "So lange dauert eine Runde höchstens. Danach haben die Verteidiger gewonnen, im Gefecht das Team mit mehr Zielen.\nSteht noch ein Angreifer in einem offenen Ziel, gibt es Verlängerung."],
 ]
 
 var _boxes := {}
 
 
 func _init(saved := {}) -> void:
-	for row: Array in [["Nachschub", FIELDS.slice(0, 2)], ["Zeit", FIELDS.slice(2)]]:
+	for row: Array in [["Nachschub", FIELDS.slice(0, 1)], ["Zeitlimit", FIELDS.slice(1)]]:
 		var line := HBoxContainer.new()
 		add_child(line)
 		var label := Label.new()
@@ -25,7 +22,7 @@ func _init(saved := {}) -> void:
 		line.add_child(label)
 		for field: Array in row[1]:
 			var box := SpinBox.new()
-			box.min_value = 0 if field[0].ends_with("tickets") else 1
+			box.min_value = 0 if field[0] == "supply" else 1
 			box.max_value = field[2]
 			box.prefix = field[3]
 			box.suffix = field[4]

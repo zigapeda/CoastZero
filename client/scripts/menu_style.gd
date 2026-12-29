@@ -78,14 +78,15 @@ static func nav(text: String, icon: String) -> Button:
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.add_theme_font_override("font", font(0.7))
 	button.add_theme_font_size_override("font_size", 19)
-	for state: Array in [["normal", DARK, LINE], ["hover", BLUE, LINE], ["pressed", BLUE, GLOW], ["hover_pressed", BLUE, GLOW]]:
+	for state: Array in [["normal", DARK, LINE], ["hover", BLUE, LINE], ["pressed", BLUE, GLOW], ["hover_pressed", BLUE, GLOW],
+			["disabled", Color(DARK, 0.4), Color(LINE, 0.3)]]:
 		var style := box(state[1], state[2], 14, 6)
 		style.content_margin_left = 56
 		button.add_theme_stylebox_override(state[0], style)
 	button.draw.connect(func() -> void:
-		var lit := button.button_pressed or button.is_hovered()
+		var lit := not button.disabled and (button.button_pressed or button.is_hovered())
 		var tall := minf(18.0, 26.0 * 18.0 / Icons.width(icon, 18.0))
-		Icons.draw(button, icon, Vector2(29, button.size.y / 2.0), tall, Color.WHITE if lit else DIM)
+		Icons.draw(button, icon, Vector2(29, button.size.y / 2.0), tall, Color.WHITE if lit else Color(DIM, 0.5) if button.disabled else DIM)
 		if lit:
 			for corner: Vector2 in [Vector2.ZERO, Vector2(1, 0), Vector2(0, 1), Vector2.ONE]:
 				var at := corner * button.size + (corner * 2.0 - Vector2.ONE) * 3.0

@@ -191,6 +191,9 @@ func _ready() -> void:
 			_steps = [["join", 1], ["level", "insel", true], ["base"], ["shot", "90_plateau"], ["board", 1],
 				["drive", {"buttons": LevelData.BTN_RIGHT, "secs": 1.57, "name": "Panzer dreht"}], ["drive", {"buttons": FWD, "secs": 4.7, "min_move": 25.0, "name": "Panzer fährt"}],
 				["felled"], ["shot", "91_baum"], ["drive", {"buttons": 0, "secs": 1.5, "name": "Panzer hält"}], ["shot", "92_stamm"], ["leave"]]
+		"seiten_1", "seiten_2":
+			# Je ein Mensch in Team 1 und Team 2, Bots füllen beide auf 8 auf; erst vorn, dann an der eigenen Basis.
+			_steps = [["join", 1], ["side", int(scenario.right(1)) - 1, 8], ["shot", "98_" + scenario], ["base"], ["shot", "99_" + scenario], ["idle", 5.0]]
 		"idle":
 			_steps = [["join", 1], ["idle", 600.0]]
 		"perf":
@@ -390,7 +393,7 @@ func _nearest_bot(range_m: float) -> int:
 	var drivers: Array = _game.latest.vehicles.values().map(func(v: Dictionary) -> int: return v.driver)
 	for id: int in _game.latest.entities:
 		var e: Dictionary = _game.latest.entities[id]
-		if not e.bot or not e.alive or id in drivers or _total < _ignored.get(id, 0.0):
+		if not e.foe or not e.alive or id in drivers or _total < _ignored.get(id, 0.0):
 			continue
 		var p := _game.soldier_position(id) + Vector3(0, 1.1, 0)
 		var d := eye.distance_to(p)
@@ -444,7 +447,7 @@ func _move_vehicle_done(step: Dictionary) -> bool:
 
 
 func _partner() -> Dictionary:
-	for id: int in _game.roster:
+	for id: int in _game.mates():
 		if id != _game.my_id and _game.latest.entities.has(id):
 			var e: Dictionary = _game.latest.entities[id].duplicate()
 			e.id = id
@@ -673,7 +676,7 @@ func _run_step(step: Array) -> bool:
 		"base":
 			# Über die Karte mit einer anderen Klasse an der Basis neu einsteigen.
 			_data.spawn = 1
-			var at_base := Vector2(me.pos.x, me.pos.z).distance_to(_game.level.base_center()) < 20.0
+			var at_base := Vector2(me.pos.x, me.pos.z).distance_to(_game.level.base_center()) < 30.0
 			if me.alive and at_base:
 				_check(true, "an der Basis eingestiegen")
 				_game.overview = false
@@ -719,6 +722,22 @@ func _run_step(step: Array) -> bool:
 			_check(_game.level.id == step[1] and _game.level.reversed == step[2] and places.any(func(p: Vector2) -> bool: return at.distance_to(p) < 20.0), "Start auf %s, %s" % [_game.level.title(), _game.level.start_side()])
 			_path = PackedVector2Array()
 			_build_grid()
+			return true
+		"side":
+			if _t < 1.5 or _game.rivals().is_empty():
+				return false
+			var others: Array = _game.latest.entities.values()
+			var foes := others.filter(func(e: Dictionary) -> bool: return e.foe).size()
+			# Ein überzähliger Bot je Seite geht erst, wenn er fällt.
+			var own := others.size() - foes
+			_check(_game.team == step[1] and foes in [step[2], step[2] + 1] and own in [step[2], step[2] + 1], "Team %d, %d Gegner unter %d Figuren" % [_game.team + 1, foes, others.size()])
+			var rival: Array = _game.rivals().keys()
+			_check(_partner().is_empty() and rival.size() == 1 and _game.latest.entities[rival[0]].foe and not _game.latest.entities[rival[0]].bot, "der andere Mensch ist ein Gegner")
+			var homes := _game.level.vehicle_homes
+			var wrong: Array = _game.latest.vehicles.keys().filter(func(id: int) -> bool: return id >= homes.size() or homes[id].type != _game.latest.vehicles[id].type)
+			_check(wrong.is_empty(), "%d Fahrzeuge wie auf dem Server%s" % [homes.size(), "" if wrong.is_empty() else ", falsch: " + str(wrong.map(func(id: int) -> Array: return [id, _game.latest.vehicles[id].type]))])
+			var places := _game.spawn_points().map(func(p: Dictionary) -> float: return Vector2(p.pos.x, p.pos.z).distance_to(Vector2(me.pos.x, me.pos.z)))
+			_check(places.min() < 40.0, "Start an einem eigenen Einstiegspunkt (%.0f m)" % places.min())
 			return true
 		"get_hurt":
 			if me.hp < 75:
@@ -770,6 +789,9 @@ func _run_step(step: Array) -> bool:
 			if p.alive or not me.alive:
 				return false
 			_data.went = true
+			# Der Weg führt durchs Feuer des Panzers.
+			if me.hp < 60 and me.ability <= 0.0:
+				_game.press("ability")
 			var bot := _nearest_bot(40.0)
 			if bot >= 0:
 				_game.select_slot(0)
@@ -824,7 +846,7 @@ func _assault(objective: int) -> bool:
 	if _game.latest.contested & (1 << objective) and here.distance_to(Vector2(o.x, o.z)) <= float(o.radius) + 6.0:
 		for id: int in _game.latest.entities:
 			var e: Dictionary = _game.latest.entities[id]
-			if e.bot and e.alive and Vector2(e.pos.x - o.x, e.pos.z - o.z).length() <= float(o.radius):
+			if e.foe and e.alive and Vector2(e.pos.x - o.x, e.pos.z - o.z).length() <= float(o.radius):
 				var way := Vector2(e.pos.x, e.pos.z) - here
 				if way.length() < 4.0:
 					# Hinter einer Ecke: seitlich ausweichen, bis er zu sehen ist.

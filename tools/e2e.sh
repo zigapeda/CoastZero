@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|nacht|wetter|anzeige|zielkarte|highlights|verwaltung|bericht|datenschutz|all]
+# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|seiten|nacht|wetter|anzeige|zielkarte|highlights|verwaltung|bericht|datenschutz|all]
 #         sowie [hafen|oelfeld|polar|staudamm|dschungel], jeweils auch mit angehängtem "back"
 #            Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
@@ -23,6 +23,10 @@ start_server() { # name, weitere Optionen
 	server_pid=$!
 	sleep 0.5
 }
+# Team 1 ohne Bots gegen so viele Bots: Plätze zählen Menschen mit.
+versus() { # Bots, Menschen
+	echo "--players $(($1 + ${2:-1})) --ratio 0:1"
+}
 stop_server() { kill "$server_pid" 2>/dev/null; wait "$server_pid" 2>/dev/null; server_pid=""; }
 
 godot() {
@@ -34,7 +38,7 @@ godot() {
 
 client() { # logname, szenario, klasse, name
 	godot -- --connect="127.0.0.1:$PORT" \
-		--autopilot="$2" --class="$3" --name="$4" --report="$OUT/$1.txt" >"$OUT/$1.log" 2>&1
+		--autopilot="$2" --class="$3" --name="$4" --side="${SIDE:-1}" --report="$OUT/$1.txt" >"$OUT/$1.log" 2>&1
 }
 
 pair() { # prefix, szenario_a, klasse_a, szenario_b, klasse_b
@@ -62,121 +66,132 @@ run() {
 	echo "== $current =="
 	case "$current" in
 	coop)
-		start_server coop --bots 8 --difficulty 0 --capture-secs 3
+		start_server coop $(versus 8 2) --difficulty 0 --capture-secs 3
 		pair coop coop_a medic coop_b sniper || status=1
 		stop_server; show "$OUT/coop-a.log" "$OUT/coop-b.log" ;;
 	flusstal)
-		start_server flusstal --map flusstal --bots 8 --difficulty 0 --capture-secs 3
+		start_server flusstal --map flusstal $(versus 8) --difficulty 0 --capture-secs 3
 		client flusstal-a flusstal rifle Anna || status=1
 		stop_server; show "$OUT/flusstal-a.log" ;;
 	baeume)
-		start_server baeume --map insel:back:once --bots 4 --difficulty 0
+		start_server baeume --map insel:back:once $(versus 4) --difficulty 0
 		client baeume-a baeume rifle Anna || status=1
 		stop_server; show "$OUT/baeume-a.log" ;;
 	flugplatz)
-		start_server flugplatz --map flugplatz --bots 8 --difficulty 0 --capture-secs 3
+		start_server flugplatz --map flugplatz $(versus 8) --difficulty 0 --capture-secs 3
 		client flugplatz-a flugplatz rifle Anna || status=1
 		stop_server; show "$OUT/flugplatz-a.log" ;;
 	verlust)
-		start_server verlust --map coast:back:once --bots 12 --difficulty 1
+		start_server verlust --map coast:back:once $(versus 12) --difficulty 1
 		client verlust-a verlust rifle Anna || status=1
 		stop_server; show "$OUT/verlust-a.log" ;;
 	hafen|oelfeld|polar|staudamm|dschungel|hafenback|oelfeldback|polarback|staudammback|dschungelback)
 		side=front; [ "${1%back}" = "$1" ] || side=back
-		start_server "$1" --map "${1%back}:$side:once" --bots 12 --difficulty 0 --capture-secs 3 --time-defend 1
+		# Verteidigen heißt hier: warten, bis die Zeit um ist.
+		case "$1" in hafenback|staudammback) limit=1 ;; *) limit=15 ;; esac
+		start_server "$1" --map "${1%back}:$side:once" $(versus 12) --difficulty 0 --capture-secs 3 --time "$limit"
 		client "$1-a" "$1" rifle Anna || status=1
 		stop_server; show "$OUT/$1-a.log" ;;
 	schwimmen)
 		for pair in "fluss flusstal" "meer coast" "leiter coast" "see staudamm:back"; do
 			set -- $pair
-			start_server "schwimmen-$1" --map "$2" --bots 0
+			start_server "schwimmen-$1" --map "$2" --bots off
 			client "schwimmen-$1" "schwimmen_$1" rifle Anna || status=1
 			stop_server; show "$OUT/schwimmen-$1.log"
 		done ;;
 	flug)
-		start_server flug --map coast --bots 8 --difficulty 0
+		start_server flug --map coast $(versus 8) --difficulty 0
 		client flug-a flug rifle Anna || status=1
 		stop_server; show "$OUT/flug-a.log" ;;
 	besatzung)
-		start_server besatzung --map coast --bots 8 --difficulty 0
+		start_server besatzung --map coast $(versus 8 3) --difficulty 0
 		client besatzung-a besatzung_fahrer rifle Anna & a=$!
 		client besatzung-b besatzung_schuetze medic Ben & b=$!
 		client besatzung-c besatzung_gast rifle Cem & c=$!
 		wait $a || status=1; wait $b || status=1; wait $c || status=1
 		stop_server; show "$OUT/besatzung-a.log" "$OUT/besatzung-b.log" "$OUT/besatzung-c.log" ;;
 	stadt)
-		start_server stadt --map stadt --bots 12 --difficulty 0 --capture-secs 3
+		start_server stadt --map stadt $(versus 12) --difficulty 0 --capture-secs 3
 		client stadt-a stadt rifle Anna || status=1
 		stop_server; show "$OUT/stadt-a.log" ;;
 	silo)
-		start_server silo --map silo --bots 12 --difficulty 0 --capture-secs 3
+		start_server silo --map silo $(versus 12) --difficulty 0 --capture-secs 3
 		client silo-a silo rifle Anna || status=1
 		stop_server; show "$OUT/silo-a.log" ;;
 	frei)
-		start_server frei --map flusstal --bots 15 --difficulty 0 --capture-secs 3
+		start_server frei --map flusstal $(versus 15) --difficulty 0 --capture-secs 3
 		client frei-a frei rifle Anna || status=1
 		stop_server; show "$OUT/frei-a.log" ;;
 	stadtback)
-		start_server stadtback --map stadt:back:once --bots 12 --difficulty 0 --capture-secs 3
+		start_server stadtback --map stadt:back:once $(versus 12) --difficulty 0 --capture-secs 3
 		client stadtback-a stadtback rifle Anna || status=1
 		stop_server; show "$OUT/stadtback-a.log" ;;
 	siloback)
-		start_server siloback --map silo:back:once --bots 12 --difficulty 0 --time-defend 1
+		start_server siloback --map silo:back:once $(versus 12) --difficulty 0 --time 1
 		client siloback-a siloback rifle Anna || status=1
 		stop_server; show "$OUT/siloback-a.log" ;;
 	wechsel)
-		start_server wechsel --map coast:back:once,flusstal:back:once --bots 8 --difficulty 0 --capture-secs 3 --time-defend 1
+		start_server wechsel --map coast:back:once,flusstal:back:once $(versus 8) --difficulty 0 --capture-secs 3 --time 2
 		client wechsel-a wechsel rifle Anna || status=1
 		stop_server; show "$OUT/wechsel-a.log" ;;
 	heal)
-		# Der einzelne Bot holt sich den Panzer; auf „Einfach“ überlebt der Sanitäter dessen Beschuss.
-		start_server heal --bots 1 --difficulty 2
+		# Zwei Plätze: Der einzelne Bot bleibt auch nach dem zweiten Beitritt, bis er fällt. Er holt sich den Panzer; auf „Einfach“ überlebt der Sanitäter dessen Beschuss.
+		start_server heal $(versus 1) --difficulty 2
 		pair heal heal_medic medic heal_rifle rifle || status=1
 		stop_server; show "$OUT/heal-a.log" "$OUT/heal-b.log" ;;
 	revive)
-		start_server revive --bots 1 --difficulty 2
+		start_server revive $(versus 1) --difficulty 2
 		pair revive revive_medic medic revive_down rifle || status=1
 		stop_server; show "$OUT/revive-a.log" "$OUT/revive-b.log" ;;
 	death)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
-		start_server death --bots 14 --difficulty 4
+		start_server death $(versus 14) --difficulty 4
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=death >"$OUT/death.log" 2>&1 || status=1
 		stop_server; show "$OUT/death.log" ;;
 	selbst)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		for map in coast flugplatz insel stadt; do
-			start_server selbst --map "$map" --bots 0
+			start_server selbst --map "$map" --bots off
 			godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=self >"$OUT/selbst-$map.log" 2>&1 || status=1
 			stop_server; show "$OUT/selbst-$map.log"
 		done ;;
 	sitz)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
-		start_server sitz --map flusstal --bots 8 --difficulty 0
+		start_server sitz --map flusstal $(versus 8) --difficulty 0
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=seat >"$OUT/sitz.log" 2>&1 || status=1
 		stop_server; show "$OUT/sitz.log" ;;
+	seiten)
+		# Ein Mensch je Team, Angriff wie Gefecht in beiden Richtungen.
+		for map in coast coast:back silo:back flusstal flusstal:back; do
+			start_server seiten --map "$map" --players 16 --difficulty 1
+			SIDE=1 client seiten-a seiten_1 rifle Anna & a=$!
+			SIDE=2 client seiten-b seiten_2 medic Ben & b=$!
+			wait $a || status=1; wait $b || status=1
+			stop_server; echo "$map"; show "$OUT/seiten-a.log" "$OUT/seiten-b.log"
+		done ;;
 	nacht)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
-		start_server nacht --map flugplatz:night --bots 8 --difficulty 0
+		start_server nacht --map flugplatz:night $(versus 8) --difficulty 0
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=night >"$OUT/nacht.log" 2>&1 || status=1
 		stop_server; show "$OUT/nacht.log" ;;
 	wetter)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
-		start_server wetter --map insel:once:fog,flugplatz:once:night:rain --bots 8 --difficulty 0 --time-battle 1 --time-attack 1 --time-defend 1
+		start_server wetter --map insel:once:fog,flugplatz:once:night:rain $(versus 8) --difficulty 0 --time 1
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=weather >"$OUT/wetter.log" 2>&1 || status=1
 		stop_server; show "$OUT/wetter.log" ;;
 	anzeige)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
-		start_server anzeige --map flusstal --bots 8 --difficulty 0
+		start_server anzeige --map flusstal $(versus 8) --difficulty 0
 		godot -- --connect="127.0.0.1:$PORT" --class=medic --name=Mensch --input-test=hud >"$OUT/anzeige.log" 2>&1 || status=1
 		stop_server; show "$OUT/anzeige.log" ;;
 	zielkarte)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
-		start_server zielkarte --map coast --bots 0
+		start_server zielkarte --map coast --bots off
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=naval >"$OUT/zielkarte.log" 2>&1 || status=1
 		stop_server; show "$OUT/zielkarte.log" ;;
 	highlights)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
-		start_server highlights --map flugplatz --bots 8 --difficulty 0 --time-battle 1 --time-attack 1 --time-defend 1
+		start_server highlights --map flugplatz $(versus 8) --difficulty 0 --time 1
 		godot -- --connect="127.0.0.1:$PORT" --class=sniper --name=Mensch --input-test=highlights >"$OUT/highlights.log" 2>&1 || status=1
 		stop_server; show "$OUT/highlights.log" ;;
 	verwaltung)
@@ -187,46 +202,48 @@ run() {
 		"$GODOT" --headless --path client --script res://tests/barrel_test.gd >"$OUT/barrel.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/collapse_test.gd >"$OUT/collapse.log" 2>&1 || status=1
 		"$GODOT" --headless --path client --script res://tests/plane_test.gd >"$OUT/plane.log" 2>&1 || status=1
-		"$GODOT" --headless --path client --script res://tests/admin_probe.gd >"$OUT/verwaltung.log" 2>&1 || status=1
+		# Eigenes Heimverzeichnis: Die Probe spielt wie ein Mensch und merkt sich dabei Einstellungen.
+		mkdir -p "$OUT/home"
+		HOME="$OUT/home" "$GODOT" --headless --path client --script res://tests/admin_probe.gd >"$OUT/verwaltung.log" 2>&1 || status=1
 		grep -E "^CHECK|SCRIPT ERROR" "$OUT/verwaltung.log" ;;
 	datenschutz)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		# Mehrere Pakete lang, damit auch das Zusammensetzen mit Verlust geprüft ist.
 		{ echo "Betreiber: Testserver, [b]kein BBCode[/b]"; for i in $(seq 1 80); do echo "Absatz $i: Der Server speichert Prüfgrößen für die Übertragung."; done; } >"$OUT/datenschutz.txt"
-		start_server datenschutz --map flusstal --bots 0 --sim-loss 5 --privacy "$OUT/datenschutz.txt"
+		start_server datenschutz --map flusstal --bots off --sim-loss 5 --privacy "$OUT/datenschutz.txt"
 		"$GODOT" --headless --path client --script res://tests/privacy_probe.gd -- "--port=$PORT" "--text=$OUT/datenschutz.txt" >"$OUT/datenschutz.log" 2>&1 || status=1
 		stop_server; show "$OUT/datenschutz.log" ;;
 	bericht)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		rm -rf "$OUT/bugreports"
-		start_server bericht --map flusstal --bots 8 --difficulty 0 --bug-reports "$OUT/bugreports" --sim-loss 3
+		start_server bericht --map flusstal $(versus 8) --difficulty 0 --bug-reports "$OUT/bugreports" --sim-loss 3
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=report >"$OUT/bericht.log" 2>&1 || status=1
 		stop_server; show "$OUT/bericht.log"
 		tools/bugreport.sh "$OUT"/bugreports/*.zip >"$OUT/bericht-auswertung.log" 2>&1 || status=1
 		grep -E "SCRIPT ERROR|Beschreibung|Aufzeichnung" "$OUT/bericht-auswertung.log" || status=1
 		# Echte Gefechte: Die Auswertung muss zu jedem Schuss dasselbe sagen wie der Server.
-		start_server bericht-kampf --map stadt --bots 24 --difficulty 1 --bug-reports ""
+		start_server bericht-kampf --map stadt $(versus 24) --difficulty 1 --bug-reports ""
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Anna --autopilot=stadt --input-test=report >"$OUT/bericht-kampf.log" 2>&1 || status=1
 		stop_server; grep -E "bericht\]|SCRIPT ERROR|UNKLAR" "$OUT/bericht-kampf.log" ;;
 	defeat)
-		start_server defeat --bots 14 --difficulty 4 --tickets 0
+		start_server defeat $(versus 14) --difficulty 4 --supply 0
 		client defeat-a defeat rifle Anna || status=1
 		stop_server; show "$OUT/defeat-a.log" ;;
 	input)
 		# Tastatur- und Mausereignisse statt Autopilot: der Weg eines Menschen.
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		for cls in rifle medic engineer; do
-			start_server input --bots 8 --difficulty 0
+			start_server input $(versus 8) --difficulty 0
 			godot -- --connect="127.0.0.1:$PORT" --class="$cls" --name=Mensch --input-test=1 >"$OUT/input-$cls.log" 2>&1 || status=1
 			stop_server; show "$OUT/input-$cls.log"
 		done
-		start_server input --bots 8 --difficulty 0
+		start_server input $(versus 8) --difficulty 0
 		godot -- --connect="127.0.0.1:$PORT" --class=sniper --name=Mensch --input-test=1 >"$OUT/input.log" 2>&1 || status=1
 		stop_server; show "$OUT/input.log" ;;
 	gear)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		for cls in rifle sniper medic engineer; do
-			start_server gear --map flusstal --bots 8 --difficulty 0
+			start_server gear --map flusstal $(versus 8) --difficulty 0
 			godot -- --connect="127.0.0.1:$PORT" --class="$cls" --name=Mensch --input-test=gear >"$OUT/gear-$cls.log" 2>&1 || status=1
 			stop_server; show "$OUT/gear-$cls.log"
 		done ;;
@@ -234,7 +251,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run nacht; run wetter; run anzeige; run zielkarte; run highlights; run verwaltung; run bericht; run datenschutz ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run seiten; run nacht; run wetter; run anzeige; run zielkarte; run highlights; run verwaltung; run bericht; run datenschutz ;;
 *) for name in "$@"; do run "$name"; done ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

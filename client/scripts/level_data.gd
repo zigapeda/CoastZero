@@ -8,11 +8,11 @@ const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
 const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt", "insel": "Insel",
 	"hafen": "Hafen", "oelfeld": "Ölfeld", "polar": "Polarstation", "staudamm": "Staudamm", "dschungel": "Dschungel"}
-## Startseiten der Menschen, vorwärts und in Gegenrichtung; wie `sides` im Server.
+## Startseiten von Team 1, vorwärts und in Gegenrichtung; wie `sides` im Server.
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
 	"silo": ["Westkehre", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Flugzeugträger", "Nordplateau"],
 	"hafen": ["Landseite", "Hafenamt"], "oelfeld": ["Südlager", "Nordlager"], "polar": ["Südlager", "Nordlager"], "staudamm": ["Tal", "Westplateau"], "dschungel": ["Südwestbasis", "Nordostbasis"]}
-## Spielmodi aus Sicht der Menschen, Reihenfolge wie `level::Mode` im Server.
+## Spielmodi aus Sicht einer Seite, Reihenfolge wie `level::Mode` im Server.
 enum Mode { ATTACK, DEFEND, BATTLE }
 const MODE_TITLES := ["Angriff", "Verteidigung", "Gefecht"]
 ## Fahrzeugarten, die fest an einem Ziel stehen: Kanone, Flak, MG.
@@ -166,10 +166,10 @@ var strips: Array[Dictionary] = []
 var hq: Dictionary = {}
 
 
-## Dürfen Schiffsgranaten der Menschen hier nicht einschlagen? Gegnerisches HQ samt Splitterrand.
+## Dürfen eigene Schiffsgranaten hier nicht einschlagen? Gegnerisches HQ samt Splitterrand.
 ## Gegenstück: hq_closed in server/src/sim/vehicles.rs
 func hq_closed(at: Vector3, margin: float) -> bool:
-	return not hq.is_empty() and hq.team != 0 and hq_area().grow(margin).has_point(Vector2(at.x, at.z))
+	return not hq.is_empty() and hq.team != team and hq_area().grow(margin).has_point(Vector2(at.x, at.z))
 
 
 func hq_area() -> Rect2:
@@ -181,10 +181,16 @@ func in_hq(x: float, z: float) -> bool:
 var hash_value := 0
 ## Dateiname ohne Endung
 var id := ""
-## Die Menschen beginnen auf der Gegenseite.
+## Team 1 beginnt auf der Gegenseite.
 var reversed := false
+## Eigene Seite: 0 = Team 1, 1 = Team 2
+var team := 0
+## Eigene Startseite, wie `reversed` für Team 1.
+var from_back: bool:
+	get: return reversed != (team == 1)
 var night := false
 var weather := Weather.CLEAR
+## Aus eigener Sicht
 var mode := Mode.BATTLE
 ## Abschnitt je Ziel, ab 0; leer im Gefecht.
 var sections := PackedInt32Array()
@@ -226,7 +232,7 @@ static func mode_of(map: String, from_back: bool) -> Mode:
 	return Mode.BATTLE if not _with_sections[map] else Mode.DEFEND if from_back else Mode.ATTACK
 
 
-## Was die Menschen auf dieser Startseite tun, für Menüs und Ankündigungen.
+## Was eine Seite auf dieser Startseite tut, für Menüs und Ankündigungen.
 static func side_title(map: String, from_back: bool) -> String:
 	var side: String = SIDES[map][int(from_back)] if SIDES.has(map) else "Basis"
 	return "%s: %s" % [["Angreifen", "Verteidigen", "Gefecht"][mode_of(map, from_back)], side]
@@ -252,7 +258,7 @@ func air(clear: Color) -> Color:
 	return clear
 
 
-static func load_map(map: String, from_back := false, at_night := false, in_weather := Weather.CLEAR) -> LevelData:
+static func load_map(map: String, back := false, at_night := false, own_team := 0, in_weather := Weather.CLEAR) -> LevelData:
 	var path := DIR.path_join(map + ".txt")
 	var text := FileAccess.get_file_as_string(path)
 	if text.is_empty():
@@ -260,7 +266,8 @@ static func load_map(map: String, from_back := false, at_night := false, in_weat
 		return null
 	var level := LevelData.new()
 	level.id = map
-	level.reversed = from_back
+	level.reversed = back
+	level.team = own_team
 	level.night = at_night
 	level.weather = in_weather
 	level.parse(text)
@@ -268,10 +275,10 @@ static func load_map(map: String, from_back := false, at_night := false, in_weat
 
 
 ## Die Map, die der Server gerade spielt; null, wenn sie hier fehlt oder abweicht.
-static func load_by_hash(wanted: int, from_back := false, at_night := false, in_weather := Weather.CLEAR) -> LevelData:
+static func load_by_hash(wanted: int, back := false, at_night := false, own_team := 0, in_weather := Weather.CLEAR) -> LevelData:
 	for file in DirAccess.get_files_at(DIR):
 		if file.ends_with(".txt") and text_hash(FileAccess.get_file_as_string(DIR.path_join(file))) == wanted:
-			return load_map(file.get_basename(), from_back, at_night, in_weather)
+			return load_map(file.get_basename(), back, at_night, own_team, in_weather)
 	return null
 
 
@@ -285,7 +292,8 @@ static func text_hash(text: String) -> int:
 
 func parse(text: String) -> void:
 	hash_value = text_hash(text)
-	mode = Mode.BATTLE if not text.contains("\nsections ") else Mode.DEFEND if reversed else Mode.ATTACK
+	var staged := text.contains("\nsections ")
+	mode = Mode.BATTLE if not staged else Mode.DEFEND if from_back else Mode.ATTACK
 	var boxes: Array[PackedStringArray] = []
 	for raw in text.split("\n"):
 		var line := raw.strip_edges()
@@ -293,15 +301,19 @@ func parse(text: String) -> void:
 			continue
 		var p := line.split(" ", false)
 		# "fwd" und "rev" gelten nur in einer Richtung, Startplätze ohne Zusatz nur vorwärts. Fahrzeuge der
-		# Gegenseite gehören den Bots; im Angriff haben sie dort keine.
+		# Gegenrichtung gehören Team 2; verteidigt es, hat es dort keine. Die Nummern müssen zum Server passen.
 		var theirs := false
+		if p[0] == "spawn" or p.slice(1, 2) == PackedStringArray(["spawn"]):
+			# Vorwärts zählt nur der Start; weiter vorn steigt man an den Zielen selbst ein.
+			var back := p[0] == "rev"
+			p = p.slice(int(p[0] != "spawn"))
+			if back != from_back or not back and p[1].to_int() != 0:
+				continue
 		if p[0] in ["fwd", "rev"]:
 			theirs = (p[0] == "rev") != reversed
 			p = p.slice(1)
-			if theirs and (mode == Mode.ATTACK or not p[0] in ["vehicle", "reservevehicle"]):
+			if theirs and (staged and not reversed or not p[0] in ["vehicle", "reservevehicle"]):
 				continue
-		elif reversed and p[0] == "spawn":
-			continue
 		match p[0]:
 			"hq":
 				hq = {"team": p[1].to_int(), "x0": p[2].to_float(), "z0": p[3].to_float(), "x1": p[4].to_float(), "z1": p[5].to_float()}
@@ -370,10 +382,10 @@ func parse(text: String) -> void:
 				if p.size() > 5:
 					second_base_name = " ".join(p.slice(5))
 					second_base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
-				elif reversed or p[1].to_int() == 0:
+				else:
 					base_spots.append(Vector2(p[2].to_float(), p[3].to_float()))
 			"vehicle", "botvehicle", "reservevehicle":
-				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(), "yaw": deg_to_rad(p[4].to_float()), "bot": p[0] == "botvehicle" or theirs, "holder": -1,
+				vehicle_homes.append({"type": p[1].to_int(), "x": p[2].to_float(), "z": p[3].to_float(), "yaw": deg_to_rad(p[4].to_float()), "foe": p[0] == "botvehicle" or theirs, "holder": -1, "reserve": p[0] == "reservevehicle",
 					"needs": p[5].to_int() if p[0] == "vehicle" and p.size() > 5 else -1})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
@@ -590,9 +602,9 @@ func push_from_vehicles(vehicles: Array, pos: Vector2, feet: float) -> Array:
 func _hand_out_vehicles() -> void:
 	for home in vehicle_homes:
 		if home.type == CRUISER or decks.any(func(d: Dictionary) -> bool: return d.hull and _on_deck(d, home.x, home.z)):
-			home.bot = mode == Mode.DEFEND
+			home.foe = not sections.is_empty() and reversed
 		elif home.type in FIXED_GUNS:
-			home.bot = false
+			home.foe = false
 			var nearest := INF
 			for k in objectives.size():
 				var far := Vector2(objectives[k].x - home.x, objectives[k].z - home.z).length()
@@ -600,7 +612,11 @@ func _hand_out_vehicles() -> void:
 					nearest = far
 					home.holder = k
 		elif home.needs >= 0:
-			home.bot = false
+			home.foe = false
+		if team == 1:
+			home.foe = not home.foe
+	# Zu jedem Nachschubfahrzeug gehört ein zweites, hinten angehängt wie im Server.
+	vehicle_homes.append_array(vehicle_homes.filter(func(h: Dictionary) -> bool: return h.reserve))
 
 
 func section_of(goal: int) -> int:
@@ -616,9 +632,9 @@ func section_names(section: int) -> String:
 	return names[0] if names.size() == 1 else "%s und %s" % [", ".join(names.slice(0, -1)), names[-1]]
 
 
-## Name der Seite, auf der die Menschen starten.
+## Name der eigenen Startseite.
 func start_side() -> String:
-	return SIDES[id][int(reversed)] if SIDES.has(id) else "Basis"
+	return SIDES[id][int(from_back)] if SIDES.has(id) else "Basis"
 
 
 func title() -> String:

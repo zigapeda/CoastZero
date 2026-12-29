@@ -1,4 +1,5 @@
-//! Synthetische Last: N Protokoll-Clients, die herumlaufen, schießen und Fahrzeuge benutzen.
+//! Synthetische Last: N Protokoll-Clients, die herumlaufen, schießen und Fahrzeuge benutzen,
+//! abwechselnd in Team 1 und Team 2.
 //! Aufruf: coastzero-loadclient [IP:PORT] [ANZAHL] [SEKUNDEN]
 
 use std::net::ToSocketAddrs;
@@ -17,7 +18,11 @@ fn main() {
     let addr = target.to_socket_addrs().expect("Adresse").next().expect("Adresse");
 
     let mut clients: Vec<Client> = (0..count)
-        .map(|i| Client::connect(addr, &format!("Last {}", i + 1), Class::from_u8(i as u8 % 4)).expect("Verbindung"))
+        .map(|i| {
+            let mut c = Client::connect_to(addr, &format!("Last {}", i + 1), Class::from_u8(i as u8 % 4), None).expect("Verbindung");
+            (c.cmd.team, c.cmd.spawn) = ((i % 2) as u8 + 1, 1);
+            c
+        })
         .collect();
     let mut rng = Rng::new(3);
     let step = Duration::from_secs_f32(1.0 / 30.0);

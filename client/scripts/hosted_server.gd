@@ -1,7 +1,6 @@
 extends RefCounted
 
-const OPTIONS := {"bots_per_player": "--bots-per-player", "difficulty": "--difficulty", "tickets": "--tickets", "bot_tickets": "--bot-tickets",
-	"attack": "--time-attack", "defend": "--time-defend", "battle": "--time-battle"}
+const OPTIONS := {"players": "--players", "bots": "--bots", "ratio": "--ratio", "difficulty": "--difficulty", "supply": "--supply", "time": "--time"}
 
 var _process := {}
 var _ready_file := ""

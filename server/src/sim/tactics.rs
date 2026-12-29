@@ -12,7 +12,8 @@ const ROLES: [Class; 8] = [Class::Rifle, Class::Medic, Class::Engineer, Class::S
 const HELP_RANGE: f32 = 16.0;
 const ROCKET_SPEED: f32 = 48.0;
 
-/// So viele Geräte haben alle Bots zusammen höchstens gleichzeitig im Einsatz.
+/// So viele Geräte haben alle Bots zusammen höchstens gleichzeitig im Einsatz; stehen auf beiden Seiten welche,
+/// gilt je Seite die Hälfte.
 /// `total` liegt über der Summe der übrigen, damit Raketen auch bei gelegten Minen möglich bleiben,
 /// und höchstens bei der Hälfte von `MAX_DEVICES`, damit den Menschen immer Platz bleibt.
 pub struct Limits {
@@ -26,10 +27,10 @@ pub struct Limits {
 
 pub fn limits(difficulty: u8) -> Limits {
     match difficulty {
-        DUMMY | PRACTICE | EASY => Limits { total: 12, frag: 2, smoke: 2, claymore: 4, sensor: 2, ammo: 1 },
-        NORMAL => Limits { total: 18, frag: 3, smoke: 3, claymore: 5, sensor: 3, ammo: 2 },
-        HARD => Limits { total: 26, frag: 4, smoke: 4, claymore: 7, sensor: 4, ammo: 3 },
-        _ => Limits { total: 32, frag: 6, smoke: 6, claymore: 8, sensor: 5, ammo: 3 },
+        DUMMY | PRACTICE | EASY => Limits { total: 6, frag: 1, smoke: 1, claymore: 2, sensor: 1, ammo: 1 },
+        NORMAL => Limits { total: 9, frag: 2, smoke: 2, claymore: 2, sensor: 2, ammo: 1 },
+        HARD => Limits { total: 13, frag: 2, smoke: 2, claymore: 3, sensor: 2, ammo: 2 },
+        _ => Limits { total: 16, frag: 3, smoke: 3, claymore: 4, sensor: 3, ammo: 2 },
     }
 }
 
@@ -108,8 +109,8 @@ impl World {
         self.soldiers[i].bot.as_mut().unwrap()
     }
 
-    fn bot_devices(&self, kinds: &[u8]) -> usize {
-        self.devices.iter().filter(|d| d.team == TEAM_BOTS && kinds.contains(&d.kind)).count()
+    fn bot_devices(&self, team: u8, kinds: &[u8]) -> usize {
+        self.devices.iter().filter(|d| d.by_bot && d.team == team && kinds.contains(&d.kind)).count()
     }
 
     /// Entscheidungen der Klasse, im Takt der Wahrnehmung.
@@ -128,7 +129,7 @@ impl World {
             b.job_t = 0.0;
         }
         let b = self.soldiers[i].bot.as_ref().unwrap();
-        if busy || b.gadget_cd > 0.0 || b.job.is_some() || self.bot_devices(&[DEV_FRAG, DEV_SMOKE, DEV_CLOUD, DEV_ROCKET, DEV_AMMO, DEV_CLAYMORE, DEV_SENSOR]) >= limits(self.cfg.difficulty).total {
+        if busy || b.gadget_cd > 0.0 || b.job.is_some() || self.bot_devices(self.soldiers[i].team, &[DEV_FRAG, DEV_SMOKE, DEV_CLOUD, DEV_ROCKET, DEV_AMMO, DEV_CLAYMORE, DEV_SENSOR]) >= limits(self.cfg.difficulty).total {
             return;
         }
         let plan = match mode {
@@ -164,7 +165,7 @@ impl World {
         let max = limits(self.cfg.difficulty);
         let s = &self.soldiers[i];
         let b = s.bot.as_ref().unwrap();
-        let (class, charges, pos, hp) = (s.class, s.charges, s.pos, s.hp);
+        let (class, charges, pos, hp, team) = (s.class, s.charges, s.pos, s.hp, s.team);
         let (seen, target, foe) = (b.unseen_t == 0.0, b.last_known, b.foe?);
         let distance = target.sub(pos).len_xz();
         if b.reaction > 0.0 {
@@ -176,7 +177,7 @@ impl World {
                     Foe::Soldier(_) => true,
                     Foe::Vehicle(v) => self.vehicles[v].kind == KIND_TANK || fixed_gun(self.vehicles[v].kind),
                 };
-                if charges[0] == 0 || !ground || !(7.0..27.0).contains(&distance) || self.bot_devices(&[DEV_FRAG]) >= max.frag {
+                if charges[0] == 0 || !ground || !(7.0..27.0).contains(&distance) || self.bot_devices(team, &[DEV_FRAG]) >= max.frag {
                     return None;
                 }
                 // Wer in Deckung verschwindet, bekommt fast sicher eine Granate, sonst nur ab und zu.
@@ -187,9 +188,9 @@ impl World {
             }
             Class::Medic => {
                 let fallen = self.soldiers.iter().any(|o| {
-                    o.team == TEAM_BOTS && !o.alive && o.down_t > 3.0 && o.pos.sub(pos).len() < HELP_RANGE
+                    o.team == team && !o.alive && o.down_t > 3.0 && o.pos.sub(pos).len() < HELP_RANGE
                 });
-                if charges[1] == 0 || distance < 9.0 || !(fallen || hp < 55.0) || self.bot_devices(&[DEV_SMOKE, DEV_CLOUD]) >= max.smoke {
+                if charges[1] == 0 || distance < 9.0 || !(fallen || hp < 55.0) || self.bot_devices(team, &[DEV_SMOKE, DEV_CLOUD]) >= max.smoke {
                     return None;
                 }
                 let cover = pos.lerp(target, (11.0 / distance).min(0.5));
@@ -202,7 +203,7 @@ impl World {
             }
             Class::Sniper => {
                 let close = seen && matches!(foe, Foe::Soldier(_)) && distance < 12.0;
-                (close && charges[0] > 0 && self.bot_devices(&[DEV_CLAYMORE]) < max.claymore).then_some((2, Use::Place))
+                (close && charges[0] > 0 && self.bot_devices(team, &[DEV_CLAYMORE]) < max.claymore).then_some((2, Use::Place))
             }
         }
     }
@@ -212,18 +213,18 @@ impl World {
         let max = limits(self.cfg.difficulty);
         let s = &self.soldiers[i];
         match s.class {
-            Class::Sniper if s.charges[1] > 0 && self.bot_devices(&[DEV_SENSOR]) < max.sensor => Some((3, Use::Place)),
+            Class::Sniper if s.charges[1] > 0 && self.bot_devices(s.team, &[DEV_SENSOR]) < max.sensor => Some((3, Use::Place)),
             Class::Sniper => {
                 let own = self.devices.iter().filter(|d| d.kind == DEV_CLAYMORE && d.owner == s.id).count();
-                (s.charges[0] > 0 && own == 0 && self.bot_devices(&[DEV_CLAYMORE]) < max.claymore).then_some((2, Use::Place))
+                (s.charges[0] > 0 && own == 0 && self.bot_devices(s.team, &[DEV_CLAYMORE]) < max.claymore).then_some((2, Use::Place))
             }
-            Class::Rifle if s.charges[1] > 0 && self.bot_devices(&[DEV_AMMO]) < max.ammo => {
+            Class::Rifle if s.charges[1] > 0 && self.bot_devices(s.team, &[DEV_AMMO]) < max.ammo => {
                 let needy = |o: &Soldier| {
                     let used = (0..2).any(|k| {
                         let g = gadget(o.class, k as u8 + 2);
                         g != Gadget::AmmoBox && o.charges[k] < supply(g).0
                     });
-                    o.alive && o.team == TEAM_BOTS && o.vehicle.is_none() && used && o.pos.sub(s.pos).len() < 3.0
+                    o.alive && o.team == s.team && o.vehicle.is_none() && used && o.pos.sub(s.pos).len() < 3.0
                 };
                 self.soldiers.iter().any(needy).then_some((3, Use::Place))
             }
@@ -263,7 +264,7 @@ impl World {
         let s = &self.soldiers[i];
         let b = s.bot.as_ref()?;
         let Some(Foe::Vehicle(k)) = b.foe else { return None };
-        let point = self.foe_point(Foe::Vehicle(k)).filter(|_| b.unseen_t < 0.5)?;
+        let point = self.foe_point(s.team, Foe::Vehicle(k)).filter(|_| b.unseen_t < 0.5)?;
         let eye = s.pos.add(v3(0.0, EYE, 0.0));
         let v = &self.vehicles[k];
         let vel = if v.kind == KIND_HELI { v.vel } else { dir_from(v.yaw, v.pitch).scale(v.speed) };
@@ -326,11 +327,11 @@ impl World {
         })
     }
 
-    fn repairable(&self, k: usize) -> bool {
+    fn repairable(&self, team: u8, k: usize) -> bool {
         let v = &self.vehicles[k];
         let ours = match self.vehicle_team(k) {
-            Some(team) => team == TEAM_BOTS,
-            None => self.red_holds(k) || v.kind == KIND_FLAK,
+            Some(crew) => crew == team,
+            None => self.home_of(team, k) || v.kind == KIND_FLAK,
         };
         ours && v.alive && v.hp < spec(v.kind).hp
     }
@@ -352,7 +353,7 @@ impl World {
                 })
             }
             Class::Engineer => {
-                let broken = (0..self.vehicles.len()).filter(|k| self.repairable(*k)).filter_map(|k| {
+                let broken = (0..self.vehicles.len()).filter(|k| self.repairable(s.team, *k)).filter_map(|k| {
                     let v = &self.vehicles[k];
                     let gap = v.pos.sub(s.pos).len_xz() - spec(v.kind).radius;
                     let edge = v.pos.lerp(s.pos, ((spec(v.kind).radius + 1.0) / (gap + spec(v.kind).radius).max(0.1)).min(1.0));
@@ -386,7 +387,7 @@ impl World {
             Job::Revive(id) => self.index_of(id).map(|k| &self.soldiers[k]).filter(|o| !o.alive && o.down_t > 0.0).map(|o| (o.pos, 1.8)),
             Job::Heal(id) => self.index_of(id).map(|k| &self.soldiers[k])
                 .filter(|o| o.alive && o.hp <= 70.0 && self.soldiers[i].ability_cd <= 0.0).map(|o| (o.pos, HEAL_RADIUS - 2.0)),
-            Job::Repair(k) => self.repairable(k).then(|| (self.vehicles[k].pos, spec(self.vehicles[k].kind).radius + 1.5)),
+            Job::Repair(k) => self.repairable(self.soldiers[i].team, k).then(|| (self.vehicles[k].pos, spec(self.vehicles[k].kind).radius + 1.5)),
         };
         let Some((at, reach)) = place.filter(|_| t < limit) else {
             self.end_job(i, Mode::Move);

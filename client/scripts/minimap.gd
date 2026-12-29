@@ -137,7 +137,7 @@ func draw_target(c: Control, hud: Hud, mid: Vector2, big: float) -> void:
 	c.draw_set_transform(mid, 0.0, Vector2.ONE * big)
 	_sheet(c, hud, Vector2.ZERO, at, heading, REACH_TARGET)
 	var spot := func(world: Vector3) -> Vector2: return place(world, at, heading, REACH_TARGET)
-	if not game.level.hq.is_empty() and game.level.hq.team != 0:
+	if not game.level.hq.is_empty() and game.level.hq.team != game.level.team:
 		_no_fire(c, hud, spot, game.level.hq_area().grow(naval.SPLASH))
 	for hit in naval.hits:
 		var p: Vector2 = spot.call(hit.at)
@@ -213,15 +213,15 @@ func _sheet(c: Control, hud: Hud, mid: Vector2, me: Vector3, heading: float, rea
 			c.draw_rect(Rect2(mid + p - Vector2(3, 3), Vector2(6, 6)), Color(0.85, 0.92, 0.8))
 	for id: int in s.entities:
 		var e: Dictionary = s.entities[id]
-		if id == game.my_id or (e.bot and not (e.alive and e.spotted)) or not (e.alive or e.down):
+		if id == game.my_id or (e.foe and not (e.alive and e.spotted)) or not (e.alive or e.down):
 			continue
 		var p: Vector2 = spot.call(e.pos)
 		var inside := _to_edge(p, 6.0)
-		if e.bot and inside != p:
+		if (e.foe or e.bot) and inside != p:
 			continue
 		p = inside
 		c.draw_circle(mid + p, 5.0, Color(0, 0, 0, 0.7))
-		c.draw_circle(mid + p, 3.8, THEIRS if e.bot else OURS if e.alive else Color(1.0, 0.8, 0.3))
+		c.draw_circle(mid + p, 3.8, THEIRS if e.foe else OURS if e.alive else Color(1.0, 0.8, 0.3))
 
 
 func _rim(c: Control, hud: Hud, mid: Vector2, heading: float) -> void:
