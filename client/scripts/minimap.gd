@@ -62,8 +62,8 @@ func show_level(level: LevelData, view: LevelView) -> void:
 func hold(on: bool) -> void:
 	set_process(not on)
 	render_target_update_mode = SubViewport.UPDATE_DISABLED if on else SubViewport.UPDATE_ONCE
-	if not on and _view.rain != null:
-		_view.rain.map.capture()
+	if _view.rain != null:
+		_view.rain.map.capture(not on)
 
 
 ## Wände oder Bäume haben sich geändert.

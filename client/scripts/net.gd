@@ -352,9 +352,9 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (33 + Fortschritt) + Eigenzustand (38) + vier Zähler; Fahrzeuge und Geräte sind
+	# Kopf (34 + Fortschritt) + Eigenzustand (42) + vier Zähler + Gerätemaske (8); Fahrzeuge und Geräte sind
 	# unvollständig, _complete_snapshot in game.gd ergänzt sie.
-	if _left(b) < 75 + MAX_OBJECTIVES:
+	if _left(b) < 88 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()

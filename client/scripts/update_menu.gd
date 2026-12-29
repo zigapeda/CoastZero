@@ -56,7 +56,8 @@ func _ready() -> void:
 	auto.item_selected.connect(_save_automatic)
 	choice.add_child(auto)
 	# Eigene Zeile: Neben Balken und Knopf wäre für Version und Megabyte kein Platz.
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Kein Umbruch: Die Höhe stünde erst beim Anzeigen fest, und die Seite spränge.
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.text = "v" + current
 	add_child(status)
 	var row := HBoxContainer.new()

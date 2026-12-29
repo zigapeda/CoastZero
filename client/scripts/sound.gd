@@ -28,6 +28,9 @@ var _loops := {}
 var _next := 0
 var _rng := RandomNumberGenerator.new()
 var _last := Vector3.INF
+## Kreuzer unter den Füßen (-1 = keiner) und die Stelle darauf bei `_last`
+var _ship := -1
+var _spot := Vector2.ZERO
 var _stride := 0.0
 var _take := 0
 var _airborne := false
@@ -257,6 +260,13 @@ func update_player(game: Game) -> void:
 			_local("bolt", -15, 1.05)
 	var pos: Vector3 = me.pos
 	var air := pos.y > game.level.floor_at(pos.x, pos.z, pos.y) + 0.04
+	# Auf dem Kreuzer zählt nur der Weg über das Deck, nicht die Fahrt des Schiffs.
+	var ship: int = game.level.deck_under(Vector2(pos.x, pos.z), pos.y).get("cruiser", -1)
+	var hull: Dictionary = game.latest.vehicles.get(ship, {})
+	var spot := Vector2(pos.x, pos.z) if hull.is_empty() else aboard(pos, hull.pos, hull.yaw)
+	if ship != _ship:
+		_ship = ship
+		_spot = spot
 	if _last.distance_to(pos) > 3.0:
 		_stride = 0.0
 	elif air != _airborne:
@@ -268,13 +278,19 @@ func update_player(game: Game) -> void:
 			if not game.swimming():
 				_step(game, pos, -17)
 	elif not air:
-		_stride += Vector2(pos.x - _last.x, pos.z - _last.z).length()
+		_stride += spot.distance_to(_spot)
 		var reach := STROKE if game.swimming() else STEP
 		if _stride >= reach:
 			_stride = fmod(_stride, reach)
 			_step(game, pos, -17)
 	_last = pos
+	_spot = spot
 	_airborne = air
+
+
+## Stelle auf einem Schiff, die gleich bleibt, solange es nur fährt oder dreht.
+static func aboard(pos: Vector3, ship: Vector3, heading: float) -> Vector2:
+	return Vector2(pos.x - ship.x, pos.z - ship.z).rotated(heading)
 
 
 func _step(game: Game, pos: Vector3, db: float) -> void:

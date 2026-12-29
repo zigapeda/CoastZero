@@ -101,10 +101,10 @@ func _hidden(mesh: Mesh, at: Vector3) -> MeshInstance3D:
 	return node
 
 
-## Zeichnet die Karte im nächsten Bild neu.
-func capture() -> void:
-	_scene.render_target_update_mode = SubViewport.UPDATE_ONCE
-	render_target_update_mode = SubViewport.UPDATE_ONCE
+## Zeichnet die Karte im nächsten Bild neu; ohne `now` bleibt sie bis zum nächsten Aufruf stehen (siehe Minimap.hold).
+func capture(now := true) -> void:
+	_scene.render_target_update_mode = SubViewport.UPDATE_ONCE if now else SubViewport.UPDATE_DISABLED
+	render_target_update_mode = _scene.render_target_update_mode
 
 
 ## Für Materialien, die READ enthalten.

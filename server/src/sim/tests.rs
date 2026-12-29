@@ -442,6 +442,46 @@ fn a_killing_shot_alerts_the_neighbours() {
     assert_eq!(w.soldiers[ids[1]].bot.as_ref().unwrap().mode, bots::Mode::Search);
 }
 
+/// Während der Teamwahl gesammelte Kommandos dürfen die Eingaben danach nicht verzögern.
+#[test]
+fn commands_from_the_lobby_do_not_delay_the_first_input() {
+    let mut w = world(quiet());
+    let id = w.add_human("A", Class::Rifle).unwrap();
+    for seq in 1..=8 {
+        w.push_cmd(id, Cmd { seq, ..Cmd::default() });
+    }
+    w.step();
+    let h = w.soldiers[w.index_of(id).unwrap()].human.as_ref().unwrap();
+    assert_eq!((h.ack_seq, h.queue.len()), (8, 0));
+}
+
+/// Ohne Guthaben, etwa nach einem Stocken des Servers beim Mapwechsel, baut sich der Rückstand trotzdem ab.
+#[test]
+fn a_backlog_without_credit_does_not_stay() {
+    // Im Stehen ist er sofort weg, im Laufen nach gut einer Sekunde.
+    for walking in [false, true] {
+        let mut w = world(quiet());
+        let p = Pilot::join(&mut w, "A", Class::Rifle);
+        let i = p.i(&w);
+        let mut seq = w.soldiers[i].human.as_ref().unwrap().newest_seq;
+        let base = Cmd { buttons: if walking { BTN_FWD } else { 0 }, ..p.cmd.clone() };
+        let push = |w: &mut World, seq: &mut u32| {
+            *seq += 1;
+            w.push_cmd(p.id, Cmd { seq: *seq, ..base.clone() });
+        };
+        for _ in 0..8 {
+            push(&mut w, &mut seq);
+        }
+        w.soldiers[i].human.as_mut().unwrap().credit = 0.0;
+        for _ in 0..if walking { TICK_RATE * 2 } else { 1 } {
+            push(&mut w, &mut seq);
+            w.step();
+        }
+        let h = w.soldiers[p.i(&w)].human.as_ref().unwrap();
+        assert!(seq - h.ack_seq <= 1, "läuft: {walking}, {} Kommandos Rückstand", seq - h.ack_seq);
+    }
+}
+
 #[test]
 fn a_standing_input_backlog_is_drained() {
     let mut w = world(quiet());

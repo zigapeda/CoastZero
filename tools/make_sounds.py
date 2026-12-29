@@ -200,13 +200,16 @@ def main() -> None:
     todo = names if "--force" in args else [n for n in names or SOUNDS if not (OUT / f"{n}.wav").exists()]
     key = api_key() if todo else ""
     failed = 0
+    # Metall und Pfütze mischen Schritte auf Erde und Beton ein, die müssen vorher fertig sein.
+    mixed = [n for n in todo if n[:-1] in ("metal", "puddle")]
     with ThreadPoolExecutor(3) as pool:
-        for name, job in [(n, pool.submit(make, key, n)) for n in todo]:
-            try:
-                print(job.result())
-            except Exception as e:
-                failed += 1
-                print(f"{name}: FEHLER {e}")
+        for batch in ([n for n in todo if n not in mixed], mixed):
+            for name, job in [(n, pool.submit(make, key, n)) for n in batch]:
+                try:
+                    print(job.result())
+                except Exception as e:
+                    failed += 1
+                    print(f"{name}: FEHLER {e}")
     sys.exit(1 if failed else 0)
 
 

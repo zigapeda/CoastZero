@@ -21,6 +21,10 @@ func _kind(level: LevelData, pos: Vector3) -> String:
 
 
 func _run() -> void:
+	var walker := Sound.aboard(Vector3(12, 3, 5), Vector3(10, 0, 0), 0.0)
+	var turned := Vector3(2, 0, 5).rotated(Vector3.UP, 0.7) + Vector3(40, 3, -9)
+	_check(walker.distance_to(Sound.aboard(turned, Vector3(40, 0, -9), 0.7)) < 0.001, "stehen auf fahrendem und drehendem Schiff ist kein Weg")
+	_check(_kind(LevelData.load_map("hafen"), Vector3(85.5, 6, -81)) == "metal", "Frachterdeck im Hafen ist metal")
 	for set: Array in Sound.SURFACES.values():
 		for i: int in set[1]:
 			if not ResourceLoader.exists("res://sounds/%s%d.wav" % [set[0], i + 1]):

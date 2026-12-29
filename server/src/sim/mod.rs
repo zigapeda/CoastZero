@@ -764,10 +764,17 @@ impl World {
         let h = self.soldiers[i].human.as_mut().unwrap();
         // Guthaben begrenzt dauerhaft auf 30 Kommandos pro Sekunde, erlaubt aber Aufholen.
         h.credit = (h.credit + 1.0).min(6.0);
+        // Aus der Teamwahl liegen beim Einstieg schon Kommandos ohne Bewegung an; nur das neueste zählt.
+        if h.counters.is_none() && h.queue.len() > 1 {
+            h.queue.drain(..h.queue.len() - 1);
+        }
         // Ein dauerhafter Rückstand (nach einem Netzaussetzer) würde die Eingabe verzögern.
         h.backlog = if h.queue.len() > 1 { h.backlog + 1 } else { 0 };
         let catch_up = h.queue.len() > 3 || h.backlog >= TICK_RATE;
-        if catch_up {
+        // Reicht das Guthaben nie zum Aufholen, etwa wenn ein Mapwechsel den Server kurz aufhielt, bliebe jede
+        // Eingabe bis zum Schluss verspätet. Verworfen geht nur ein Stück Weg verloren, Zähler gelten weiter.
+        if h.backlog >= TICK_RATE + 10 && h.queue.len() > 3 {
+            h.queue.drain(..h.queue.len() - 1);
             h.backlog = 0;
         }
         let n = if catch_up { 2 } else { 1 };
@@ -778,6 +785,17 @@ impl World {
             }
             let Some(cmd) = h.queue.pop_front() else { break };
             h.credit -= 1.0;
+            self.apply_cmd(i, cmd);
+        }
+        // Wer nur steht, kommt durch Aufholen nicht schneller voran. So ist ein Stau meist vor dem ersten Schritt weg.
+        loop {
+            let s = &self.soldiers[i];
+            let still = s.vehicle.is_none() && s.vy == 0.0 && !s.chute;
+            let h = self.soldiers[i].human.as_mut().unwrap();
+            if !still || h.queue.len() < 2 || h.queue[0].buttons != 0 || h.queue[0].stance != 0 {
+                break;
+            }
+            let Some(cmd) = h.queue.pop_front() else { break };
             self.apply_cmd(i, cmd);
         }
     }

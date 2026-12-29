@@ -43,6 +43,10 @@ static func _dry(level: LevelData, pos: Vector3) -> String:
 			return "wood"
 	# Das höchste Bauteil unter den Füßen
 	var y := level.footing(pos.x, pos.z, pos.y) + 0.02
+	for d in level.decks:
+		# Unsichtbares Hilfsdeck, etwa im Frachter: Gezeichnet ist das Bauteil auf gleicher Höhe.
+		if d.style == "hidden" and level._on_deck(d, pos.x, pos.z):
+			y = level.ground(pos.x, pos.z) + 0.02
 	var kind := ""
 	for k in level._solids_near(pos.x, pos.z):
 		var top := level.solid_max[k].y
@@ -60,7 +64,7 @@ static func _dry(level: LevelData, pos: Vector3) -> String:
 	if not kind.is_empty():
 		return kind
 	for d in level.decks:
-		if d.active and absf(pos.y - d.y) < 0.4 and level._on_deck(d, pos.x, pos.z):
+		if d.active and d.style != "hidden" and absf(pos.y - d.y) < 0.4 and level._on_deck(d, pos.x, pos.z):
 			return "metal" if d.hull or d.style == "gang" else "concrete" if d.half_width > 5.0 else "wood"
 	return _ground(level, pos.x, pos.z)
 

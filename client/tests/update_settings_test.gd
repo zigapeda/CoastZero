@@ -41,9 +41,9 @@ func _fits(menu: Node) -> void:
 	await process_frame
 	await process_frame
 	var label: Label = menu.status
-	_check(not label.clip_text and label.get_visible_line_count() == label.get_line_count(), "alle Zeilen sichtbar")
-	var wide := label.get_theme_font("font").get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
-	_check(label.size.x >= wide, "Text passt in eine Zeile: %d von %d Pixeln" % [wide, label.size.x])
+	for text: String in [label.text, "Update-Hilfsprogramm ist nicht mehr verfügbar.", "Client-Download fehlgeschlagen · v10.33.10", "v10.33.10 · Updatesuche nicht möglich"]:
+		var wide := label.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
+		_check(label.size.x >= wide, "„%s“ passt in die Zeile: %d von %d Pixeln" % [text, wide, label.size.x])
 	_check(not label.get_global_rect().intersects(menu.bar.get_global_rect()) and menu.bar.size.x >= 150.0, "Balken steht darunter")
 
 
