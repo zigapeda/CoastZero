@@ -1283,7 +1283,7 @@ impl World {
         let Some(gunner) = v.seats[n + 1] else { return };
         let gun = v.flak[n];
         let yaw = v.yaw + v.flak_turn(n);
-        if !wanted || gun.cooldown > 0.0 || wrap_angle(gun.yaw - yaw).abs() > 0.02 {
+        if !wanted || gun.cooldown > 0.0 || wrap_angle(gun.yaw - yaw).abs() > 0.001 {
             return;
         }
         let Some(i) = self.index_of(gunner) else { return };

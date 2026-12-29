@@ -1157,7 +1157,7 @@ func _ride_eye(ride: Node3D, kind: int) -> Vector3:
 ## Zeigt der Blick an der Bordflak über deren Schwenkbereich hinaus? Dann schweigt sie.
 func off_arc() -> bool:
 	var v := my_vehicle()
-	return not v.is_empty() and deck_flak(v.type, me.seat) and absf(angle_difference(flak_turn(me.seat, yaw - v.yaw), yaw - v.yaw)) > 0.02
+	return not v.is_empty() and deck_flak(v.type, me.seat) and absf(angle_difference(flak_turn(me.seat, yaw - v.yaw), yaw - v.yaw)) > 0.001
 
 
 ## Hat die eigene Figur auf ihrem Platz etwas zum Schießen?
