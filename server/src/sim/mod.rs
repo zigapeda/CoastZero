@@ -3,12 +3,14 @@
 pub mod bots;
 pub mod combat;
 pub mod cover;
+pub mod ferry;
 pub mod gear;
 pub mod kit;
 mod night;
 pub mod goals;
 pub mod round;
 pub mod routes;
+mod senses;
 pub mod snapshot;
 pub mod tactics;
 pub mod vehicles;
@@ -433,6 +435,8 @@ pub struct World {
     current: Leg,
     pub level: Level,
     pub nav: Nav,
+    /// Seekarte, wo Angreifer von Schiffen aus kommen, siehe `ferry`.
+    pub sea: Option<ferry::Sea>,
     pub rng: Rng,
     weather_rng: Rng,
     pub tick: u32,
@@ -464,6 +468,7 @@ impl World {
         let legs = rotation::legs(&cfg.rotation);
         let level = Level::load(legs[0].map, legs[0].reversed);
         let nav = Nav::build(&level);
+        let sea = ferry::Sea::chart(&level, &nav);
         let rng = Rng::new(cfg.seed);
         let mut weather_rng = Rng::new(cfg.weather_seed);
         let current = Leg { weather: legs[0].weather.roll(&mut weather_rng), ..legs[0] };
@@ -476,6 +481,7 @@ impl World {
             leg: 0,
             level,
             nav,
+            sea,
             rng,
             weather_rng,
             tick: 0,
@@ -533,6 +539,7 @@ impl World {
         if now != before {
             self.level = Level::load(now.map, now.reversed);
             self.nav = Nav::build(&self.level);
+            self.sea = ferry::Sea::chart(&self.level, &self.nav);
             self.vehicles = vehicles::park(&self.level);
             for s in &mut self.soldiers {
                 s.vehicle = None;

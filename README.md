@@ -58,6 +58,8 @@ Ein Server hat drei Einstellungen dafür:
 
 Kommt jemand dazu, geht dafür ein Bot, spätestens wenn er das nächste Mal fällt. Mit 0 : 32 spielt Team 1 ohne Bots, also ihr gemeinsam gegen alle. Team 1 beginnt auf der gewählten Startseite, Team 2 gegenüber. Ist kein Mensch auf dem Server, ruht das Gefecht, und wer als Erster kommt, beginnt eine neue Runde.
 
+Bots sehen etwa so viel wie ihr: rund 110° nach vorn, und wer nur um die Ecke schaut, fällt später auf als jemand auf freiem Feld. Rennende hören sie auf 8 m, Gehende auf 5 m, Schüsse weiter weg nur ungefähr, mit Schalldämpfer nur auf 20 m. Auf Küste und Insel beginnen angreifende Bots auf den Schiffen und setzen gemeinsam in Landungsbooten über. Ein Platz bleibt für euch frei; sind alle Bots an Bord, legt das Boot nach etwa 5 Sekunden ab.
+
 Der **Nachschub** der Angreifer richtet sich nach der Hälfte aller Kämpfer beider Teams, gerechnet wird mindestens mit 6. Bei 32 Kämpfern und 5 je Kopf sind das 80, egal ob 16 : 16 oder 4 : 28.
 
 Das **Zeitlimit** ist für alle Modi gleich und gilt für die ganze Runde.

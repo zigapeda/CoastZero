@@ -120,7 +120,7 @@ mod tests {
         let (i, me) = (p.i(w), p.me(w).pos);
         w.soldiers[bot].yaw = yaw_pitch_to(v3(x, y, z), me).0;
         assert!(w.level.line_of_sight(v3(x, y + EYE, z), w.soldiers[i].chest()), "freie Sicht auf {d} m");
-        w.sense(bot).is_some()
+        !w.sense(bot).is_empty()
     }
 
     #[test]
@@ -149,13 +149,13 @@ mod tests {
 
     #[test]
     fn fog_and_rain_shorten_the_sight_of_bots_by_day_and_night() {
-        // Bei Tag sieht ein Schütze 65 m weit, im Dunkeln 26 m.
+        // Bei Tag sieht ein Schütze 100 m weit, im Dunkeln 40 m.
         for (weather, dark, sees, misses) in [
-            (Weather::Clear, false, 60.0, 70.0),
-            (Weather::Rain, false, 45.0, 55.0),
+            (Weather::Clear, false, 95.0, 105.0),
+            (Weather::Rain, false, 70.0, 80.0),
             (Weather::Fog, false, 50.0, 60.0),
-            (Weather::Clear, true, 23.0, 30.0),
-            (Weather::Rain, true, 16.0, 23.0),
+            (Weather::Clear, true, 37.0, 43.0),
+            (Weather::Rain, true, 27.0, 33.0),
             (Weather::Fog, true, 20.0, 24.0),
         ] {
             let mut w = night();
@@ -169,7 +169,7 @@ mod tests {
             assert!(!noticed(&mut w, &mut p, bot, misses), "{weather:?}, dunkel: {dark}, {misses} m");
             // Mündungsfeuer und Lampe leuchten nicht durch den Nebel.
             (w.soldiers[i].fired_t, w.soldiers[i].lamp) = (0.2, true);
-            assert_eq!(noticed(&mut w, &mut p, bot, 60.0), weather == Weather::Clear, "{weather:?}, dunkel: {dark}");
+            assert_eq!(noticed(&mut w, &mut p, bot, 80.0), weather == Weather::Clear, "{weather:?}, dunkel: {dark}");
         }
     }
 
