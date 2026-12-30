@@ -10,6 +10,8 @@ use super::*;
 
 /// Seitlicher Abstand der Mitten, mit dem ein Bot an einem anderen Panzer vorbeifährt.
 const TANK_ROOM: f32 = 6.0;
+/// Dasselbe an einem Flugzeug vorbei, dessen Tragflächen weiter ausladen.
+const PLANE_ROOM: f32 = 8.5;
 /// So lange versucht ein Bot, an einem anderen Panzer vorbeizukommen; danach steigt er aus.
 const JAM_SECS: f32 = 6.0;
 const LEASH: f32 = 28.0;
@@ -709,7 +711,7 @@ impl World {
         let route = route.map(|to| self.around_tanks(k, to));
         // Hält ihn ein Panzer in einer Gasse auf, in der niemand ausweichen kann, geht es nach JAM_SECS zu Fuß weiter.
         let jammed = route.is_some() && v.speed.abs() < 6.0 && self.vehicles.iter().enumerate()
-            .any(|(n, o)| n != k && o.kind == KIND_TANK && o.alive && o.pos.sub(pos).len_xz() < 11.0);
+            .any(|(n, o)| n != k && vehicles::may_block(o.kind) && o.alive && (o.pos.y - pos.y).abs() < 3.0 && o.pos.sub(pos).len_xz() < 11.0);
         // Bug an Bug mit einem anderen Panzer hilft nur zurücksetzen.
         let back_off = kind == KIND_TANK && (1.0..3.0).contains(&b.stuck_t) && self.tank_ahead(k, dir_from(yaw, 0.0), 9.5).is_some();
         let controls = if kind == KIND_HELI {
@@ -1018,15 +1020,15 @@ impl World {
         (0..parts as usize).any(|_| self.bot_step(i, x, z, reach, length / parts))
     }
 
-    /// Nächster anderer Panzer (auch als Wrack), der dem Panzer `k` in Richtung `dir` im Weg steht.
-    fn tank_ahead(&self, k: usize, dir: V3, reach: f32) -> Option<V3> {
+    /// Nächstes Fahrzeug (auch als Wrack), das dem Panzer `k` in Richtung `dir` im Weg steht: Ort und nötiger Abstand daran vorbei.
+    fn tank_ahead(&self, k: usize, dir: V3, reach: f32) -> Option<(V3, f32)> {
         let pos = self.vehicles[k].pos;
         self.vehicles.iter().enumerate()
-            .filter(|(n, v)| *n != k && v.kind == KIND_TANK && v.solid() && (v.pos.y - pos.y).abs() < 3.0)
-            .map(|(_, v)| v.pos.sub(pos))
-            .filter(|to| to.x * dir.x + to.z * dir.z > 0.0 && to.len_xz() < reach && (to.x * dir.z - to.z * dir.x).abs() < TANK_ROOM - 0.5)
-            .min_by(|a, b| a.len_xz().total_cmp(&b.len_xz()))
-            .map(|to| pos.add(to))
+            .filter(|(n, v)| *n != k && vehicles::may_block(v.kind) && v.solid() && (v.pos.y - pos.y).abs() < 3.0)
+            .map(|(_, v)| (v.pos.sub(pos), if v.kind == KIND_PLANE { PLANE_ROOM } else { TANK_ROOM }))
+            .filter(|(to, room)| to.x * dir.x + to.z * dir.z > 0.0 && to.len_xz() < reach && (to.x * dir.z - to.z * dir.x).abs() < room - 0.5)
+            .min_by(|a, b| a.0.len_xz().total_cmp(&b.0.len_xz()))
+            .map(|(to, room)| (pos.add(to), room))
     }
 
     /// Fahrziel eines Panzers: Steht ein anderer im Weg, geht es an der freien Seite vorbei.
@@ -1038,11 +1040,11 @@ impl World {
             return (x, z);
         }
         let dir = to.scale(1.0 / far);
-        let Some(other) = self.tank_ahead(k, dir, 14.0) else { return (x, z) };
+        let Some((other, room)) = self.tank_ahead(k, dir, 14.0) else { return (x, z) };
         let right = v3(-dir.z, 0.0, dir.x);
         let l = &self.level;
         let free = |side: f32| {
-            let at = other.add(right.scale(side * TANK_ROOM));
+            let at = other.add(right.scale(side * room));
             let y = l.height(at.x, at.z);
             let open = !l.overlaps_at(at.x, at.z, y, 2.0) && !l.footprint_deep(at.x, at.z, 2.0) && (y - other.y).abs() < 3.0;
             open.then_some((at.x, at.z))

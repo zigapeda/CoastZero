@@ -601,19 +601,53 @@ pub fn park(level: &Level) -> Vec<Vehicle> {
     all
 }
 
-/// Wie tief zwei Panzer im Grundriss ineinander stecken (kürzester Weg heraus in Metern); 0 oder weniger heißt frei.
-pub fn tank_depth(a: &Vehicle, b: &Vehicle) -> f32 {
-    hull_depth((a.pos.x, a.pos.z, a.yaw), (b.pos.x, b.pos.z, b.yaw))
+/// Grundriss in der Welt: Mitte (x, z), Gierwinkel, halbe Breite und Länge.
+type Outline = (f32, f32, f32, f32, f32);
+
+/// Teile eines Fahrzeugs in der Welt: Grundriss, Unter- und Oberkante.
+fn solid_parts(kind: u8, pos: V3, yaw: f32) -> impl Iterator<Item = (Outline, f32, f32)> {
+    let (s, c) = yaw.sin_cos();
+    footprint_parts(kind).iter()
+        .map(move |p| ((pos.x + c * p[0] + s * p[1], pos.z - s * p[0] + c * p[1], yaw, p[2], p[3]), pos.y + p[4], pos.y + p[5]))
 }
 
-/// Wie `tank_depth` für Lagen (x, z, Gierwinkel): kleinste Überlappung längs der vier Kantenrichtungen.
-fn hull_depth(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
+/// Was von einem Fahrzeug, Geschütz oder Wrack einem Panzer auf Höhe `y` im Weg steht.
+fn tank_obstacles(o: &Vehicle, y: f32) -> impl Iterator<Item = Outline> {
+    let tall = footprint_parts(KIND_TANK)[0][5];
+    solid_parts(o.kind, o.pos, o.yaw).filter(move |(_, low, high)| *low < y + tall && *high > y).map(|(outline, ..)| outline)
+}
+
+/// Wie tief ein Fahrzeug dieser Art in dieser Lage in `o` steckt, waagerecht oder senkrecht; 0 oder weniger heißt frei.
+fn clash(kind: u8, pos: V3, yaw: f32, o: &Vehicle) -> f32 {
+    solid_parts(kind, pos, yaw).flat_map(|a| solid_parts(o.kind, o.pos, o.yaw).map(move |b| (a, b)))
+        .map(|((a, a0, a1), (b, b0, b1))| outline_depth(a, b).min(a1.min(b1) - a0.max(b0)))
+        .fold(f32::MIN, f32::max)
+}
+
+/// Fahrzeuge, die nicht immer an derselben Stelle stehen: Um sie muss ein Bot herumlenken, um Geschütze führt schon sein Weg.
+pub fn may_block(kind: u8) -> bool {
+    leaves_wreck(kind)
+}
+
+fn tank_outline(x: f32, z: f32, yaw: f32) -> Outline {
     let [_, _, hx, hz, ..] = footprint_parts(KIND_TANK)[0];
+    (x, z, yaw, hx, hz)
+}
+
+/// Wie tief ein Panzer im Grundriss in einem anderen Fahrzeug steckt (kürzester Weg heraus in Metern); 0 oder weniger heißt frei.
+#[cfg(test)]
+pub fn tank_depth(tank: &Vehicle, other: &Vehicle) -> f32 {
+    let own = tank_outline(tank.pos.x, tank.pos.z, tank.yaw);
+    tank_obstacles(other, tank.pos.y).map(|o| outline_depth(own, o)).fold(f32::MIN, f32::max)
+}
+
+/// Kleinste Überlappung zweier Grundrisse längs ihrer vier Kantenrichtungen.
+fn outline_depth(a: Outline, b: Outline) -> f32 {
     let sides = |yaw: f32| [(yaw.cos(), -yaw.sin()), (yaw.sin(), yaw.cos())];
     let (sa, sb) = (sides(a.2), sides(b.2));
-    let reach = |s: &[(f32, f32); 2], n: (f32, f32)| hx * (s[0].0 * n.0 + s[0].1 * n.1).abs() + hz * (s[1].0 * n.0 + s[1].1 * n.1).abs();
+    let reach = |o: Outline, s: &[(f32, f32); 2], n: (f32, f32)| o.3 * (s[0].0 * n.0 + s[0].1 * n.1).abs() + o.4 * (s[1].0 * n.0 + s[1].1 * n.1).abs();
     sa.iter().chain(&sb)
-        .map(|&n| reach(&sa, n) + reach(&sb, n) - ((a.0 - b.0) * n.0 + (a.1 - b.1) * n.1).abs())
+        .map(|&n| reach(a, &sa, n) + reach(b, &sb, n) - ((a.0 - b.0) * n.0 + (a.1 - b.1) * n.1).abs())
         .fold(f32::MAX, f32::min)
 }
 
@@ -1621,7 +1655,8 @@ impl World {
         let others: Vec<Boat> = self.boats(Some(k)).into_iter().filter(|b| !b.overlaps(&v.boat())).collect();
         // Wer schon aufgelaufen ist, darf sich vom Ufer lösen, aber nicht weiter hinauf.
         let aground = l.boat_draft(&v.boat());
-        let clear = |x: f32, z: f32, yaw: f32| self.boat_clear(x, z, yaw, aground, &others);
+        let room = self.room_for(k);
+        let clear = |x: f32, z: f32, yaw: f32| self.boat_clear(x, z, yaw, aground, &others) && room(v3(x, l.boat_height(x, z), z), yaw);
         // Am Hindernis erst ohne Drehung, dann entlanggleiten, zuletzt nur drehen.
         let (px, pz) = (v.pos.x, v.pos.z);
         let (x, z, yaw) = [(x, z, yaw), (x, z, v.yaw), (x, pz, yaw), (x, pz, v.yaw), (px, z, yaw), (px, z, v.yaw), (px, pz, yaw)]
@@ -1629,11 +1664,23 @@ impl World {
             .find(|(x, z, yaw)| clear(*x, *z, *yaw))
             .unwrap_or((px, pz, v.yaw));
         let blocked = (dz < 0.0 && v.pos.z + dz < l.boatmin) || (x - v.pos.x).hypot(z - v.pos.z) < 0.001;
+        drop(room);
         let y = l.boat_height(x, z);
         let v = &mut self.vehicles[k];
         v.speed = if blocked { speed * 0.6 } else { speed };
         v.yaw = yaw;
         v.pos = v3(x, y, z);
+    }
+
+    /// Prüft Lagen (Ort, Gierwinkel) des Fahrzeugs `k` gegen alle anderen Fahrzeuge, Geschütze und Wracks: Wer schon in einem
+    /// steckt, darf heraus, aber nicht tiefer hinein. Boote unter sich prüft `boat_clear`.
+    fn room_for(&self, k: usize) -> impl Fn(V3, f32) -> bool + '_ {
+        let v = &self.vehicles[k];
+        let others: Vec<(&Vehicle, f32)> = self.vehicles.iter().enumerate()
+            .filter(|(n, o)| *n != k && o.solid() && !(v.kind == KIND_BOAT && o.kind == KIND_BOAT) && o.pos.sub(v.pos).len_xz() < if o.kind == KIND_CRUISER { 35.0 } else { 16.0 })
+            .map(|(_, o)| (o, clash(v.kind, v.pos, v.yaw, o).max(0.0)))
+            .collect();
+        move |pos, yaw| others.iter().all(|(o, now)| clash(v.kind, pos, yaw, o) <= now + 0.0001)
     }
 
     pub(super) fn step_tank(&mut self, k: usize) {
@@ -1691,15 +1738,16 @@ impl World {
         if (x, z) == (from.x, from.z) && l.deck_ledge((from.x, from.z), (from.x + dx, from.z + dz)) {
             speed = 0.0;
         }
-        // Andere Panzer und ihre Wracks halten auf. Wer schon in einem steckt (etwa nach dem Wiedereinsetzen), darf heraus,
+        // Alle anderen Fahrzeuge, Geschütze und Wracks halten auf. Wer schon in einem steckt (etwa nach dem Wiedereinsetzen), darf heraus,
         // aber nicht tiefer hinein. Am Hindernis erst ohne Drehung, dann daran entlang, zuletzt nur drehen.
         let mut yaw = yaw;
-        let others: Vec<(f32, f32, f32)> = self.vehicles.iter().enumerate()
-            .filter(|(n, o)| *n != k && o.kind == KIND_TANK && o.solid() && (o.pos.y - from.y).abs() < spec(KIND_TANK).height && o.pos.sub(from).len_xz() < 10.0)
-            .map(|(_, o)| (o.pos.x, o.pos.z, o.yaw))
+        let others: Vec<Outline> = self.vehicles.iter().enumerate()
+            .filter(|(n, o)| *n != k && o.solid() && o.pos.sub(from).len_xz() < 12.0)
+            .flat_map(|(_, o)| tank_obstacles(o, from.y))
             .collect();
         let old = (from.x, from.z, v.yaw);
-        let clear = |to: (f32, f32, f32)| others.iter().all(|o| hull_depth(to, *o) <= hull_depth(old, *o).max(0.0) + 0.0001);
+        let depth = |at: (f32, f32, f32), o: &Outline| outline_depth(tank_outline(at.0, at.1, at.2), *o);
+        let clear = |to: (f32, f32, f32)| others.iter().all(|o| depth(to, o) <= depth(old, o).max(0.0) + 0.0001);
         if !clear((x, z, yaw)) {
             let (mx, mz) = (x - from.x, z - from.z);
             let mut along: Vec<(f32, f32)> = others.iter()
@@ -1789,6 +1837,17 @@ impl World {
         let y = (v.pos.y + vy * DT).clamp(floor, CEILING);
         // Wer dicht über dem Boden aussteigt, setzt ihn nur hart auf.
         crash |= adrift && y <= floor && vy < -7.0;
+        // Andere Fahrzeuge halten ihn auf: erst ohne Drehung, dann ohne Vorwärtsfahrt, zuletzt ohne Höhenänderung.
+        let to = [(v3(x, y, z), yaw), (v3(x, y, z), v.yaw), (v3(v.pos.x, y, v.pos.z), yaw), (v3(v.pos.x, y, v.pos.z), v.yaw), (v3(x, v.pos.y, z), yaw), (v3(x, v.pos.y, z), v.yaw)];
+        let room = self.room_for(k);
+        let (at, yaw) = to.into_iter().find(|(at, yaw)| room(*at, *yaw)).unwrap_or((v.pos, v.yaw));
+        drop(room);
+        let held = (at.x != x || at.z != z, at.y != y);
+        // Ohne Pilot zerschellt er daran.
+        crash |= adrift && (held.0 || held.1);
+        let (vx, vz) = if held.0 { (0.0, 0.0) } else { (vx, vz) };
+        let vy = if held.1 { 0.0 } else { vy };
+        let V3 { x, y, z } = at;
         let (pitch, roll) = (v.pitch, v.roll);
         let v = &mut self.vehicles[k];
         v.vel = v3(vx, if y <= floor || y >= CEILING { 0.0 } else { vy }, vz);
@@ -1869,6 +1928,12 @@ impl World {
             y = floor + 0.5;
         }
         y = y.clamp(floor, CEILING);
+        // An anderen Fahrzeugen zerschellt es wie an Mauern, beim langsamen Rollen bleibt es davor stehen.
+        let mut speed = speed;
+        if speed.abs() > 0.01 && !self.room_for(k)(v3(x, y, z), yaw) {
+            crash |= speed > 5.0;
+            (x, z, speed) = (v.pos.x, v.pos.z, 0.0);
+        }
         let roll = approach(v.roll, if airborne { wrap_angle(v.aim_yaw - yaw).clamp(-0.7, 0.7) } else { 0.0 }, PLANE_ROLL * DT);
         let v = &mut self.vehicles[k];
         v.speed = speed;

@@ -274,9 +274,13 @@ impl Nav {
             self.heights = self.surface(l);
         }
         let cells = self.w * self.h;
+        // Feste Geschütze am Boden halten Panzer auf; Platz für den Panzer in jeder Richtung außer genau diagonal.
+        let guns: Vec<(f32, f32, f32)> = l.vehicles.iter()
+            .filter(|v| crate::sim::vehicles::fixed_gun(v.kind) && v.floor.is_none_or(|y| y < l.height(v.x, v.z) + 2.0))
+            .map(|v| (v.x, v.z, crate::level::footprint_parts(v.kind)[0][2] + 2.6)).collect();
         let blocked: Vec<bool> = (0..cells).map(|c| {
             let (x, z) = self.center(c);
-            l.footprint_deep(x, z, 2.0) || l.footprint_ledge(x, z, 2.0) || l.overlaps_block(x, z, 2.25)
+            guns.iter().any(|g| (x - g.0).abs() < g.2 && (z - g.1).abs() < g.2) || l.footprint_deep(x, z, 2.0) || l.footprint_ledge(x, z, 2.0) || l.overlaps_block(x, z, 2.25)
         }).collect();
         // Am Ziel endet der Weg auf Land, das die Panzer von ihrem Platz aus erreichen, nicht etwa im Rumpf eines Schiffs.
         let mut reach = vec![false; cells];

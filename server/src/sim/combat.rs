@@ -159,9 +159,9 @@ impl World {
             if !v.solid() || open & 1 << i != 0 || own == Some(i) {
                 continue;
             }
-            let hostile = shot.vehicle_damage > 0.0
-                && v.seats.iter().flatten().any(|id| self.index_of(*id).is_some_and(|s| self.soldiers[s].team != shot.team));
-            // Rumpf und Aufbauten eines Kreuzers decken immer, auch unbemannt; Schaden nimmt er nur mit Gegnern an Bord.
+            // Leere Fahrzeuge gehören der Seite ihres Startplatzes und lassen sich ebenso zerstören; eigene nehmen keinen Schaden.
+            let hostile = shot.vehicle_damage > 0.0 && self.vehicle_side(i) != shot.team;
+            // Rumpf und Aufbauten eines Kreuzers decken immer, auch der eigene.
             // Ein Wrack deckt ebenfalls, nimmt aber keinen Schaden mehr.
             let hostile = hostile && v.alive;
             if !hostile && v.kind != vehicles::KIND_CRUISER && v.alive {
