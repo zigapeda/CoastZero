@@ -124,6 +124,8 @@ const PLANE_STALL: f32 = 14.0;
 const PLANE_SINK: f32 = 7.3;
 const PLANE_GEAR: f32 = 8.0;
 const PLANE_REVERSE: f32 = 3.0;
+/// So tief darf das Wasser sein, durch das es noch rollt.
+const PLANE_WADE: f32 = 0.6;
 const PLANE_MAX: f32 = 34.0;
 /// Drehraten des Flugzeugs in rad/s: Es folgt der Maus träge.
 const PLANE_TURN: f32 = 0.95;
@@ -1906,6 +1908,8 @@ impl World {
         } else if airborne {
             if gas > 0.0 {
                 approach(v.speed, PLANE_MAX, 9.0 * DT)
+            } else if v.speed < PLANE_STALL {
+                approach(v.speed, PLANE_STALL, 9.0 * DT) // über eine Kante gerollt, auch rückwärts: fällt und nimmt erst dabei Fahrt auf
             } else {
                 // Leerlauf: Luftwiderstand bremst, Steigen kostet Fahrt, im Sinkflug kommt sie zurück. S bremst zusätzlich.
                 let drag = 4.5 * (v.speed / PLANE_TAKEOFF).powi(2) + 8.0 * v.pitch.sin() - 4.0 * gas;
@@ -1934,7 +1938,7 @@ impl World {
             // Am Boden lenkt das Spornrad mit A/D, auch im Stand, bei Tempo nur noch wenig.
             yaw = wrap_angle(yaw + steer * (1.0 - speed / PLANE_MAX).clamp(0.15, 1.0) * DT);
         }
-        let takeoff = piloted && !airborne && gas >= 0.0 && speed >= PLANE_TAKEOFF;
+        let takeoff = piloted && !airborne && gas > 0.0 && speed >= PLANE_TAKEOFF;
         let slow = if piloted { ((PLANE_TAKEOFF - speed) / (PLANE_TAKEOFF - PLANE_STALL)).clamp(0.0, 1.0) } else { 0.0 };
         let climb = if takeoff { 7.0 } else if airborne { pitch.sin() * speed - PLANE_SINK * slow * slow } else { 0.0 };
         let mut x = v.pos.x - yaw.sin() * pitch.cos() * speed * DT;
@@ -1962,6 +1966,7 @@ impl World {
             y = if landing { floor } else { floor + 0.5 };
         } else if !airborne && !takeoff && y < floor + 1.0 {
             y = floor; // rollt auch bergab auf den Rädern
+            crash |= piloted && l.height(x, z) < -PLANE_WADE; // ins Meer gerollt
         }
         y = y.clamp(floor, CEILING);
         // Beim langsamen Rollen hält es vor Mauern an, statt an ihnen zu zerschellen. Wer schon anstößt, kommt noch weg.

@@ -4066,6 +4066,47 @@ fn a_reversing_plane_stops_at_the_carrier_tower() {
 }
 
 #[test]
+fn planes_stay_down_after_a_fast_landing_and_never_roll_on_water() {
+    let start = |at: V3, yaw: f32, speed: f32| {
+        let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let home = w.vehicles[9].home;
+        p.place(&mut w, home.x, home.z + 3.0);
+        p.cmd.use_ += 1;
+        p.run(&mut w, 1);
+        assert!(w.vehicles[9].occupied());
+        (w.vehicles[9].pos, w.vehicles[9].yaw, w.vehicles[9].speed) = (at, yaw, speed);
+        (p.cmd.yaw, p.cmd.pitch) = (yaw, 0.0);
+        (w, p)
+    };
+    let deck = { let w = world(Config { rotation: on("insel", false), ..quiet() }); home_height(&w, 9) };
+    let west = std::f32::consts::FRAC_PI_2;
+    // Schnell aufgesetzt, W und S losgelassen: bleibt unten.
+    let (mut w, mut p) = start(v3(127.0, deck, 280.0), west, 33.0);
+    p.run(&mut w, 30);
+    assert!(w.vehicles[9].alive && (w.vehicles[9].pos.y - deck).abs() < 0.01, "{:?}", w.vehicles[9].pos);
+    // Rückwärts über die Bugkante: kein Satz nach vorn, es fällt ins Wasser.
+    let (mut w, mut p) = start(v3(65.0, deck, 280.0), -west, 0.0);
+    p.cmd.buttons = BTN_BACK;
+    let mut x = w.vehicles[9].pos.x;
+    for _ in 0..120 {
+        p.run(&mut w, 1);
+        let v = &w.vehicles[9];
+        if !v.alive {
+            break;
+        }
+        assert!(v.pos.x - x < 0.15, "Satz nach vorn: {} m", v.pos.x - x);
+        x = v.pos.x;
+    }
+    assert!(!w.vehicles[9].alive && x < 64.0, "im Wasser: x {x}");
+    // Über die Wasserlinie gerollt: versinkt, statt auf dem Meer zu fahren.
+    let (mut w, mut p) = start(v3(20.0, 0.0, 300.0), 0.0, 5.0);
+    assert!(w.level.height(20.0, 300.0) < -0.6);
+    p.run(&mut w, 2);
+    assert!(!w.vehicles[9].alive);
+}
+
+#[test]
 fn without_gas_a_plane_slows_down_and_sinks() {
     let fly = |buttons: u8, pitch: f32| {
         let mut w = world(quiet());
