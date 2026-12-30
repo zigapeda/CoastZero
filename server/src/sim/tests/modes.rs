@@ -26,7 +26,7 @@ fn clear_bots(w: &mut World) {
 #[test]
 fn the_map_decides_who_attacks() {
     for m in MAPS {
-        let assault = ["coast", "insel", "hafen", "staudamm", "silo"].contains(&m.id);
+        let assault = ["coast", "insel", "insel_konzept", "hafen", "staudamm", "silo"].contains(&m.id);
         for back in [false, true] {
             let w = world(Config { rotation: on(m.id, back), ..quiet() });
             let (mode, owner) = match (assault, back) {

@@ -4,6 +4,7 @@
 Aufruf:  python tools/derive_sounds.py
 Bisher: "naval" (Schiffsgeschütz des Kreuzers) aus "cannon": tiefer, wuchtiger und mit
 rollendem Nachhall über dem Wasser. Benötigt numpy.
+"glass" (zerspringende Scheibe) entsteht ganz aus Tönen und Rauschen.
 """
 import wave
 from pathlib import Path
@@ -69,5 +70,23 @@ def naval() -> None:
     print(f"naval.wav: {length / rate:.1f} s")
 
 
+def glass() -> None:
+    rate = 22050
+    rng = np.random.default_rng(1944)
+    length = int(rate * 1.3)
+    t = np.arange(length) / rate
+    noise = rng.standard_normal(length)
+    out = (noise - lowpass(noise, rate, 2500)) * np.exp(-t / 0.035) * 0.6  # der Bruch selbst
+    # Danach klirren einzelne Splitter: kurze, hohe, unharmonische Töne, erst dicht, dann seltener.
+    for _ in range(90):
+        start = int(min(rng.exponential(0.2), 1.1) * rate)
+        s = t[: length - start]
+        ping = sum(np.sin(2 * np.pi * f * s + rng.uniform(0, 6)) for f in rng.uniform(2200, 9000, 3))
+        out[start:] += ping * np.exp(-s / rng.uniform(0.012, 0.06)) * rng.uniform(0.03, 0.16) * np.exp(-start / rate / 0.5)
+    out[-2000:] *= np.linspace(1, 0, 2000)
+    write("glass", out * 0.85 / np.max(np.abs(out)), rate)
+
+
 if __name__ == "__main__":
     naval()
+    glass()

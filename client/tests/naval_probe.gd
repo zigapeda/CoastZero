@@ -19,6 +19,51 @@ func _walk(to: Vector2, near := 0.6) -> void:
 	_key(KEY_W, false)
 
 
+var _starts: Array[float] = []
+
+
+## Merkt sich, wie weit neben einer Rohrmündung jede Granate im ersten Bild zu sehen ist.
+func _watch_muzzles() -> void:
+	var ship: Node3D = game._vehicles[game.me.vehicle]
+	var view: SubViewport
+	var eye: Camera3D
+	if not _shots.is_empty():
+		view = SubViewport.new()
+		view.size = Vector2i(1400, 700)
+		view.world_3d = game.get_viewport().find_world_3d()
+		view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		add_child(view)
+		eye = Camera3D.new()
+		view.add_child(eye)
+		eye.far = 2000.0
+		eye.make_current()
+	var seen := {}
+	var frames := 0
+	for i in 90:
+		await get_tree().process_frame
+		for id: int in game._devices:
+			if game._devices[id].type != Game.DEV_SHELL or seen.has(id):
+				continue
+			seen[id] = true
+			var at: Vector3 = game._devices[id].node.global_position
+			var away := INF
+			for name: String in ["Turret", "Turret2"]:
+				for x: float in [-0.5, 0.5]:
+					var tip: Vector3 = (ship.get_node("Body/%s/Gun" % name) as Node3D).global_transform * Vector3(x, 0, -5.0)
+					if at.distance_to(tip) < away:
+						away = at.distance_to(tip)
+						if eye != null:
+							var ahead: Vector3 = -(ship.get_node("Body/" + name) as Node3D).global_basis.z
+							eye.look_at_from_position(tip + ahead.cross(Vector3.UP) * 14.0 + Vector3.UP * 2.0, tip)
+			_starts.append(snappedf(away, 0.01))
+		if view != null and not seen.is_empty() and frames < 4:
+			await RenderingServer.frame_post_draw
+			view.get_texture().get_image().save_png(_shots.path_join("muendung_%d.png" % frames))
+			frames += 1
+	if view != null:
+		view.queue_free()
+
+
 func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shots="):
@@ -73,8 +118,10 @@ func _run() -> void:
 	await _wait(0.3)
 	var spread: float = naval.guns.map(func(gun: Dictionary) -> float: return gun.get("spread", 0.0)).max()
 	var landing: Array = naval.guns.filter(func(gun: Dictionary) -> bool: return gun.reach).map(func(gun: Dictionary) -> Vector3: return gun.at)
+	_watch_muzzles()
 	await _click()
 	await _wait(1.0)
+	_check(_starts.size() == landing.size() and _starts.all(func(d: float) -> bool: return d < 1.0), "Granaten kommen aus den Rohren (%s m neben der Mündung)" % str(_starts))
 	# Weiterzielen: Der Kreis des Schusses bleibt stehen.
 	for i in 6:
 		_mouse(Vector2(14, 8))
