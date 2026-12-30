@@ -681,7 +681,7 @@ func section_of(goal: int) -> int:
 	return sections[goal] if goal < sections.size() else 0
 
 
-## Namen der Ziele eines Abschnitts, etwa "Westbunker und Ostbunker".
+## Namen der Ziele eines Abschnitts, etwa "Containerlager und Lagerhalle".
 func section_names(section: int) -> String:
 	var names := PackedStringArray()
 	for k in objectives.size():

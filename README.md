@@ -66,7 +66,7 @@ Das **Zeitlimit** ist für alle Modi gleich und gilt für die ganze Runde.
 
 ### Küste
 
-Vom Flugzeugträger geht es mit Landungsbooten an den Strand, dann den Hang hinauf zu den beiden Bunkern.
+Vom Flugzeugträger geht es mit Landungsbooten an den Strand, dann den Hang hinauf und 200 m weiter zum zerstörten Bauernhof. Das Funklager liegt noch einmal 200 m dahinter, hinter einem Fluss mit drei Brücken: Zwei sind eingestürzt und nur zu Fuß passierbar, Panzer müssen über die östliche. Auch der linke Weg zum Bauernhof ist für Panzer versperrt.
 
 <table>
 <tr>
@@ -75,7 +75,7 @@ Vom Flugzeugträger geht es mit Landungsbooten an den Strand, dann den Hang hina
 </tr>
 </table>
 
-**Abschnitte:** Strandkopf → Westbunker, Ostbunker<br>
+**Abschnitte:** Strandkopf → Bauernhof → Funklager<br>
 **Angriff ab:** Flugzeugträger (dazu das Kriegsschiff als zweiter Einstieg) · **Verteidigung ab:** Festland<br>
 **Gerät:** Landungsboote, Kreuzer, Panzer, Hubschrauber, Jäger, Festgeschütze, Flak, MG
 
