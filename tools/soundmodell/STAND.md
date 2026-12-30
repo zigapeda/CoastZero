@@ -1,6 +1,6 @@
 # Stand der neuen Soundeffekte (30.12.2026)
 
-Ziel: alle ElevenLabs-Sounds in `client/sounds` durch eigene aus dem lokalen Modell ersetzen. **Alle bis auf `land.wav` sind ausgetauscht.**
+Ziel: alle ElevenLabs-Sounds in `client/sounds` durch eigene aus dem lokalen Modell ersetzen. **Alle sind ausgetauscht.**
 
 ## Weitermachen
 
@@ -15,7 +15,7 @@ $PY tools/soundmodell/hoerprobe.py tools/soundmodell/arbeit
 
 Auswahl und Kommentare stehen in `arbeit/auswahl.json`. Einträge, die auf `_w` enden, gehören zur nächsten Runde.
 
-## Fertig ausgewählt (`gewaehlt/`, Dateiname = Sound im Spiel)
+## Fertig ausgewählt (Dateiname = Sound im Spiel)
 
 Gewehr, Scharfschützengewehr, Maschinenpistole, Karabiner, Pistole, Fahrzeug-MG, Panzerkanone, Flak, platzende Flakgranate,
 Kreuzergeschütz (`naval`), beide Explosionen, Panzermotor, Glas, Gerät ablegen, Schweißen, Boot und die Schritte auf
@@ -26,7 +26,7 @@ Dazu Gebäude, Baum, Granate (Sicherungsstift) und Defibrillator.
 
 ## Eingebaut
 
-Alle gewählten Sounds liegen in `client/sounds`, gleich wie in `gewaehlt/`. Neu in `client/scripts/sound.gd`:
+Alle gewählten Sounds liegen in `client/sounds`. Neu in `client/scripts/sound.gd`:
 
 - Landung je Untergrund (`land_<boden>`), eigene Schalldämpfer (`rifle_quiet`, `pistol_quiet`), Pistole nachladen (`reload_pistol`)
 - Defibrillator geteilt: `charge` (Aufladen, Piepen) am Ende des Wiederbelebens, `zap` (Stoß) beim Aufstehen
@@ -39,8 +39,8 @@ die früheren Sounds angelehnt (`anlehnen`).
 
 ## Danach
 
-1. `land.wav` ist noch von ElevenLabs. Es dient als Treffergeräusch und für den Munitionsschrank.
-2. `arbeit/` und `gewaehlt/` löschen, wenn im Spiel alles passt. `tools/make_sounds.py` und `tools/derive_sounds.py` sind dann überflüssig.
+1. `land.wav`, der letzte von ElevenLabs, ist ersetzt: `hurt.wav` (selbst getroffen) und `ammo.wav` (Munitionsschrank).
+2. `arbeit/` löschen, wenn keine Klänge mehr daraus entstehen sollen.
 3. Titelmusik (Suno) ist ein eigenes Thema.
 
 **Flugzeug, neuer Stand:** `plane.wav` ist rein berechnet (`flugmotor.py`, Fassung 12). Fassung 4 klingt nach großem Bomber und ist für einen solchen vorgemerkt.
