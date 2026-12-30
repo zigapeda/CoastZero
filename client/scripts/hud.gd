@@ -978,7 +978,7 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 	if not fixed:
 		help = ["%s Fahrt · %s Ruder · %s aussteigen" % [drive, turn, leave], "%s Fahrt · %s drehen · %s Kanone · %s MG · %s aussteigen" % [drive, turn, fire, aim, leave],
 			"%s fliegen · %s steigen · %s sinken · %s abspringen" % [Bindings.moves(), Bindings.label("up"), Bindings.label("down"), leave],
-			"%s Gas (startet selbst) · Maus zurück steigt, vor sinkt · ohne %s sinkt es · %s Bombe · %s abspringen" % [Bindings.label("forward"), Bindings.label("forward"), aim, leave],
+			"%s Gas (startet selbst) · Maus %s · ohne %s sinkt es · %s Bombe · %s abspringen" % [Bindings.label("forward"), "zurück steigt, vor sinkt" if Game.Settings.invert_plane else "vor steigt, zurück sinkt", Bindings.label("forward"), aim, leave],
 			"Maus richten · %s halten feuert · %s aussteigen" % [fire, leave]][v.type] if v.type <= 4 else \
 			"%s Fahrt · %s Ruder · %s feuern · %s Zielkarte · %s verlassen" % [drive, turn, fire, aim, leave]
 		if v.type == 3:

@@ -1326,8 +1326,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var motion := event as InputEventMouseMotion
 		var factor: float = Settings.sensitivity * (0.028 + 0.0139 * gun_effect().fov if scoped else (PLANE_MOUSE if flying() else 1.0 / _magnified if tank_optic() else 1.0))
 		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
-		# Im Flugzeug wie ein Steuerknüppel: Maus zurückziehen hebt die Nase.
-		var stick := -1.0 if flying() or Settings.invert else 1.0
+		var stick := -1.0 if (Settings.invert_plane if flying() else Settings.invert) else 1.0
 		var turn: float = -motion.screen_relative.y * factor * stick
 		if turn < 0.0 and kick.y > 0.0:
 			var held := minf(kick.y, -turn)

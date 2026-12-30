@@ -18,11 +18,14 @@ static var sensitivity := SENSITIVITY
 static var fov := FOV
 static var effects := 1.0
 static var invert := false
+## Im Flugzeug gilt nur dieser Schalter: an wie ein Steuerknüppel, Maus zurück hebt die Nase.
+static var invert_plane := true
 
 var _mouse := _slider(0.0008, 0.006, 0.0001)
 var _view := _slider(60.0, 100.0, 1.0)
 var _loudness := _slider(0.0, 1.0, 0.05)
 var _invert := CheckBox.new()
+var _invert_plane := CheckBox.new()
 ## Eine Taste wurde neu belegt oder das Fenster dafür geschlossen.
 signal keys_changed
 
@@ -33,13 +36,19 @@ static func restore() -> void:
 	sensitivity = _number(config, "player", "sensitivity", SENSITIVITY, 0.0008, 0.006)
 	fov = _number(config, "graphics", "fov", FOV, 60.0, 100.0)
 	effects = _number(config, "audio", "effects", 1.0, 0.0, 1.0)
-	invert = config.get_value("player", "invert", false) is bool and config.get_value("player", "invert", false)
+	invert = _switch(config, "invert", false)
+	invert_plane = _switch(config, "invert_plane", true)
 	apply_volume()
 
 
 static func _number(config: ConfigFile, section: String, key: String, normal: float, low: float, high: float) -> float:
 	var saved: Variant = config.get_value(section, key, normal)
 	return clampf(saved, low, high) if (saved is float or saved is int) and is_finite(saved) else normal
+
+
+static func _switch(config: ConfigFile, key: String, normal: bool) -> bool:
+	var saved: Variant = config.get_value("player", key, normal)
+	return saved if saved is bool else normal
 
 
 static func apply_volume() -> void:
@@ -78,7 +87,9 @@ func _ready() -> void:
 	_row("Sichtfeld", _view)
 	_row("Effektlautstärke", _loudness)
 	_invert.text = "Maus senkrecht umkehren"
-	_invert.tooltip_text = "Maus zurückziehen hebt den Blick. Im Flugzeug ist das immer so."
+	_invert.tooltip_text = "Maus zurückziehen hebt den Blick, zu Fuß und in allen Fahrzeugen außer dem Flugzeug."
+	_invert_plane.text = "Maus im Flugzeug umkehren"
+	_invert_plane.tooltip_text = "Wie ein Steuerknüppel: Maus zurückziehen hebt die Nase, vorschieben senkt sie."
 	var keys := Button.new()
 	keys.text = "Tasten belegen …"
 	add_child(Control.new())
@@ -103,6 +114,9 @@ func _ready() -> void:
 	_invert.toggled.connect(func(on: bool) -> void:
 		invert = on
 		_save("player", "invert", on))
+	_invert_plane.toggled.connect(func(on: bool) -> void:
+		invert_plane = on
+		_save("player", "invert_plane", on))
 
 
 func _row(caption: String, slider: HSlider) -> void:
@@ -116,9 +130,10 @@ func _row(caption: String, slider: HSlider) -> void:
 	add_child(shown)
 	slider.set_meta("shown", shown)
 	if slider == _loudness:
-		add_child(Control.new())
-		add_child(_invert)
-		add_child(Control.new())
+		for box: CheckBox in [_invert, _invert_plane]:
+			add_child(Control.new())
+			add_child(box)
+			add_child(Control.new())
 
 
 ## Hält auch das Feld im anderen Menü aktuell.
@@ -135,6 +150,7 @@ func refresh() -> void:
 	_view.set_value_no_signal(fov)
 	_loudness.set_value_no_signal(effects)
 	_invert.set_pressed_no_signal(invert)
+	_invert_plane.set_pressed_no_signal(invert_plane)
 	(_mouse.get_meta("shown") as Label).text = "%d %%" % roundi(100.0 * sensitivity / SENSITIVITY)
 	(_view.get_meta("shown") as Label).text = "%d°" % roundi(fov)
 	(_loudness.get_meta("shown") as Label).text = "%d %%" % roundi(100.0 * effects) if effects > 0.0 else "aus"
