@@ -8,6 +8,12 @@ use super::tactics::{burst, skill, Job, Use};
 use super::vehicles::{fixed_gun, muzzle_height, KIND_HELI, KIND_PLANE, KIND_TANK};
 use super::*;
 
+/// Seitlicher Abstand der Mitten, mit dem ein Bot an einem anderen Panzer vorbeifährt.
+const TANK_ROOM: f32 = 6.0;
+/// Dasselbe an einem Flugzeug vorbei, dessen Tragflächen weiter ausladen.
+const PLANE_ROOM: f32 = 8.5;
+/// So lange versucht ein Bot, an einem anderen Panzer vorbeizukommen; danach steigt er aus.
+const JAM_SECS: f32 = 6.0;
 const LEASH: f32 = 28.0;
 const BOT_SPEED: f32 = 3.6;
 /// Laufschritt zu Verteidigung, Sturm und Fahrzeug.
@@ -92,6 +98,8 @@ pub struct Bot {
     pub last_known: V3,
     pub mode_t: f32,
     pub stuck_t: f32,
+    /// Wie lange ein anderer Panzer den Fahrer schon aufhält.
+    pub jam_t: f32,
     pub stuck_pos: V3,
     pub rocket_cd: f32,
     pub job: Option<Job>,
@@ -302,6 +310,7 @@ impl World {
             last_known: s.pos,
             mode_t: 0.0,
             stuck_t: 0.0,
+            jam_t: 0.0,
             stuck_pos: s.pos,
             rocket_cd: 4.0,
             job: None,
@@ -693,8 +702,18 @@ impl World {
         let armed = v.cooldown <= 0.0 && target.is_some() && aligned && in_arc && b.reaction <= 0.0 && b.pause <= 0.0;
         let advancing = kind == KIND_TANK && distance > obj.radius * 0.6
             && target.is_none_or(|p| p.sub(pos).len_xz() > 22.0)
-            && !self.nav.drive_done(stage, pos.x, pos.z);
+            && !self.nav.drive_done(stage, pos.x, pos.z)
+            // Steht am Ziel schon ein Panzer, genügt der Platz daneben.
+            && !(distance < obj.radius + 3.0 && self.vehicles.iter().enumerate().any(|(n, o)| {
+                n != k && o.kind == KIND_TANK && o.solid() && o.pos.sub(pos).len_xz() < 11.0 && (o.pos.x - goal_x).hypot(o.pos.z - goal_z) < distance
+            }));
         let route = if advancing { self.nav.drive_to(stage, pos.x, pos.z) } else { None };
+        let route = route.map(|to| self.around_tanks(k, to));
+        // Hält ihn ein Panzer in einer Gasse auf, in der niemand ausweichen kann, geht es nach JAM_SECS zu Fuß weiter.
+        let jammed = route.is_some() && v.speed.abs() < 6.0 && self.vehicles.iter().enumerate()
+            .any(|(n, o)| n != k && vehicles::may_block(o.kind) && o.alive && (o.pos.y - pos.y).abs() < 3.0 && o.pos.sub(pos).len_xz() < 11.0);
+        // Bug an Bug mit einem anderen Panzer hilft nur zurücksetzen.
+        let back_off = kind == KIND_TANK && (1.0..3.0).contains(&b.stuck_t) && self.tank_ahead(k, dir_from(yaw, 0.0), 9.5).is_some();
         let controls = if kind == KIND_HELI {
             let direction = dir_from(aim, 0.0);
             let ahead = pos.add(direction.scale(15.0));
@@ -710,13 +729,14 @@ impl World {
             (if mg { BTN_UP } else { 0 }) | route.map_or(0, |(x, z)| {
                 let turn = wrap_angle(yaw_pitch_to(pos, v3(x, pos.y, z)).0 - yaw);
                 let steer = if turn > 0.09 { BTN_LEFT } else if turn < -0.09 { BTN_RIGHT } else { 0 };
-                steer | if turn.abs() < 0.72 { BTN_FWD } else { 0 }
+                if back_off { steer | BTN_BACK } else { steer | if turn.abs() < 0.72 { BTN_FWD } else { 0 } }
             })
         };
 
         let b = self.soldiers[i].bot.as_mut().unwrap();
         b.reaction -= DT;
         b.pause -= DT;
+        b.jam_t = if jammed { b.jam_t + DT } else { (b.jam_t - DT).max(0.0) };
         if armed {
             if kind == vehicles::KIND_MG {
                 // Feuerstöße statt Einzelschüssen
@@ -737,12 +757,13 @@ impl World {
         }
         // Am Geschütz wird abgelöst: Wer lange niemanden sieht, zieht weiter.
         let relieved = b.goal_t > GUN_STINT && matches!(b.goal, Goal::Vehicle(_));
-        let abandon = b.stuck_t > 5.0 || (fixed_gun(kind) && target.is_none() && (distance > GUN_USEFUL || relieved));
+        let abandon = b.stuck_t > 5.0 || b.jam_t > JAM_SECS || (fixed_gun(kind) && target.is_none() && (distance > GUN_USEFUL || relieved));
         // Sind nur wenige da, geht es nach einer ruhigen Zeit im Panzer wieder zu Fuß weiter.
         let stroll = kind == KIND_TANK && target.is_none() && b.goal_t > TANK_STINT && self.short_handed(self.soldiers[i].team)
             && !self.threatened(self.soldiers[i].team, stage) && self.raid_targets(self.soldiers[i].team).is_empty();
         if (abandon || stroll) && self.exit_vehicle(i) {
             let b = self.soldiers[i].bot.as_mut().unwrap();
+            b.jam_t = 0.0;
             b.vehicle_retry = if stroll { 60.0 } else if fixed_gun(kind) { 40.0 } else { 18.0 };
             b.mode = Mode::Move;
             self.go_home(i);
@@ -997,6 +1018,41 @@ impl World {
         let parts = (length / (BOT_SPEED * DT) - 0.01).ceil().max(1.0);
         let (x, z) = self.around_vehicles(i, x, z);
         (0..parts as usize).any(|_| self.bot_step(i, x, z, reach, length / parts))
+    }
+
+    /// Nächstes Fahrzeug (auch als Wrack), das dem Panzer `k` in Richtung `dir` im Weg steht: Ort und nötiger Abstand daran vorbei.
+    fn tank_ahead(&self, k: usize, dir: V3, reach: f32) -> Option<(V3, f32)> {
+        let pos = self.vehicles[k].pos;
+        self.vehicles.iter().enumerate()
+            .filter(|(n, v)| *n != k && vehicles::may_block(v.kind) && v.solid() && (v.pos.y - pos.y).abs() < 3.0)
+            .map(|(_, v)| (v.pos.sub(pos), if v.kind == KIND_PLANE { PLANE_ROOM } else { TANK_ROOM }))
+            .filter(|(to, room)| to.x * dir.x + to.z * dir.z > 0.0 && to.len_xz() < reach && (to.x * dir.z - to.z * dir.x).abs() < room - 0.5)
+            .min_by(|a, b| a.0.len_xz().total_cmp(&b.0.len_xz()))
+            .map(|(to, room)| (pos.add(to), room))
+    }
+
+    /// Fahrziel eines Panzers: Steht ein anderer im Weg, geht es an der freien Seite vorbei.
+    fn around_tanks(&self, k: usize, (x, z): (f32, f32)) -> (f32, f32) {
+        let pos = self.vehicles[k].pos;
+        let to = v3(x - pos.x, 0.0, z - pos.z);
+        let far = to.len_xz();
+        if self.vehicles[k].kind != KIND_TANK || far < 0.1 {
+            return (x, z);
+        }
+        let dir = to.scale(1.0 / far);
+        let Some((other, room)) = self.tank_ahead(k, dir, 14.0) else { return (x, z) };
+        let right = v3(-dir.z, 0.0, dir.x);
+        let l = &self.level;
+        let free = |side: f32| {
+            let at = other.add(right.scale(side * room));
+            let y = l.height(at.x, at.z);
+            let open = !l.overlaps_at(at.x, at.z, y, 2.0) && !l.footprint_deep(at.x, at.z, 2.0) && (y - other.y).abs() < 3.0;
+            open.then_some((at.x, at.z))
+        };
+        // Zuerst die Seite, auf der man ohnehin schon ist; frontal weichen beide nach rechts aus.
+        let off = (pos.x - other.x) * right.x + (pos.z - other.z) * right.z;
+        let side = if off < -0.5 { -1.0 } else { 1.0 };
+        free(side).or_else(|| free(-side)).unwrap_or((x, z))
     }
 
     /// Steht ein Fahrzeug im Weg, geht es an dessen Seite entlang, sonst unverändert zum Punkt.

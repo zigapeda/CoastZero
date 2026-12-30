@@ -310,6 +310,26 @@ fn defender_bots_drive_a_tank_and_fly_a_helicopter_on_both_maps() {
     }
 }
 
+/// Auf Flusstal stehen die Panzer der Bots hintereinander: Der hintere fährt um den vorderen herum, keiner bleibt hängen.
+#[test]
+fn bot_tanks_drive_around_each_other() {
+    for back in [false, true] {
+        let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: NORMAL, rotation: on("flusstal", back), ..base() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let tanks: Vec<usize> = (0..w.vehicles.len()).filter(|k| w.vehicles[*k].home.defender && w.vehicles[*k].kind == vehicles::KIND_TANK).collect();
+        assert_eq!(tanks.len(), 2);
+        for _ in 0..30 * 35 {
+            p.run(&mut w, 1);
+            let deep = vehicles::tank_depth(&w.vehicles[tanks[0]], &w.vehicles[tanks[1]]);
+            assert!(deep < 0.05, "{back}: {deep} m ineinander");
+        }
+        for k in tanks {
+            let v = &w.vehicles[k];
+            assert!(v.occupied() && (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) > 40.0, "{back}: Panzer {k} kommt nicht voran, {:?}", v.pos);
+        }
+    }
+}
+
 #[test]
 fn a_counterattack_takes_back_an_objective_of_the_running_section() {
     let mut w = world(Config { players: 9, team_one: 0, bots: true, difficulty: NORMAL, ..base() });
@@ -4659,6 +4679,106 @@ fn a_bot_pilot_takes_off_and_bombs_the_attackers_ships() {
     }
 }
 
+const MAP_IDS: [&str; 11] = ["coast", "flusstal", "flugplatz", "silo", "stadt", "insel", "hafen", "oelfeld", "polar", "staudamm", "dschungel"];
+
+#[test]
+fn nobody_walks_into_fixed_guns_but_everybody_can_man_them() {
+    for map in MAP_IDS {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let i = p.i(&w);
+        for k in (0..w.vehicles.len()).filter(|k| vehicles::fixed_gun(w.vehicles[*k].kind)).collect::<Vec<_>>() {
+            let (at, kind) = (w.vehicles[k].pos, w.vehicles[k].kind);
+            let half = crate::level::footprint_parts(kind)[0][2];
+            let yaw = w.vehicles[k].yaw;
+            // Schub aus dem Geschütz, etwas kleiner als der Körper: Berühren ist erlaubt.
+            let gun = w.vehicles[k].footprint();
+            let inside = |s: V3| gun.push(s.x, s.z, s.y, BODY_HALF - 0.05).is_some();
+            // Aus acht Richtungen darauf zulaufen, auf der Höhe, auf der das Geschütz steht.
+            let mut tried = 0;
+            for n in 0..8 {
+                let a = n as f32 * std::f32::consts::FRAC_PI_4;
+                let from = v3(at.x + a.sin() * (half + 0.4) * 1.45, at.y, at.z + a.cos() * (half + 0.4) * 1.45);
+                if w.level.overlaps_at(from.x, from.z, from.y, BODY_HALF) || inside(from) {
+                    continue;
+                }
+                tried += 1;
+                w.soldiers[i].pos = from;
+                w.soldiers[i].vy = 0.0;
+                p.cmd.yaw = a;
+                p.cmd.buttons = BTN_FWD;
+                for _ in 0..45 {
+                    p.run(&mut w, 1);
+                    let s = p.me(&w).pos;
+                    assert!(!inside(s), "{map}, Geschütz {kind}, Richtung {n}: steht im Geschütz, {s:?} bei {at:?}");
+                }
+            }
+            assert!(tried >= 2, "{map}, Geschütz {kind} bei {at:?}: nur {tried} Richtungen frei");
+            p.cmd.buttons = 0;
+            // Dicht dahinter steigt man noch ein.
+            let back = half + 0.45;
+            w.soldiers[i].pos = v3(at.x + yaw.sin() * back, at.y, at.z + yaw.cos() * back);
+            assert!(w.board_vehicle(i, k), "{map}: Einsteigen {kind} bei {at:?}");
+            assert!(w.exit_vehicle(i), "{map}: Aussteigen {kind} bei {at:?}");
+            let s = p.me(&w).pos;
+            assert!(w.vehicles[k].footprint().push(s.x, s.z, s.y, BODY_HALF).is_none(), "{map}: Aussteigen {kind} bei {at:?}");
+        }
+    }
+}
+
+/// Wo man um ein Geschütz herum laufen konnte, kommt man auch mit seiner Kollision noch hin.
+#[test]
+fn fixed_guns_block_no_passage() {
+    const CELL: f32 = 0.1;
+    const N: usize = 121;
+    let mut shut = vec![];
+    for map in MAP_IDS {
+        let w = world(Config { rotation: on(map, false), ..quiet() });
+        for v in w.vehicles.iter().filter(|v| vehicles::fixed_gun(v.kind)) {
+            let feet = v.home.floor.unwrap_or(w.level.height(v.pos.x, v.pos.z));
+            let at = |c: usize| (v.pos.x + ((c % N) as f32 - 60.0) * CELL, v.pos.z + ((c / N) as f32 - 60.0) * CELL);
+            let open: Vec<bool> = (0..N * N).map(|c| !w.level.overlaps_at(at(c).0, at(c).1, feet, BODY_HALF)).collect();
+            let free: Vec<bool> = (0..N * N).map(|c| open[c] && v.footprint().push(at(c).0, at(c).1, feet, BODY_HALF).is_none()).collect();
+            let areas = |ok: &[bool]| {
+                let mut area = vec![0usize; N * N];
+                let mut next = 0;
+                for start in 0..N * N {
+                    if !ok[start] || area[start] != 0 {
+                        continue;
+                    }
+                    next += 1;
+                    let mut todo = vec![start];
+                    area[start] = next;
+                    while let Some(c) = todo.pop() {
+                        let (x, z) = (c % N, c / N);
+                        for (go, n) in [(x > 0, c.wrapping_sub(1)), (x < N - 1, c + 1), (z > 0, c.wrapping_sub(N)), (z < N - 1, c + N)] {
+                            if go && ok[n] && area[n] == 0 {
+                                area[n] = next;
+                                todo.push(n);
+                            }
+                        }
+                    }
+                }
+                area
+            };
+            let (before, after) = (areas(&open), areas(&free));
+            // Je früherem Gebiet: alles außer dem größten Rest ist abgeschnitten.
+            for old in 1..=before.iter().copied().max().unwrap_or(0) {
+                let mut parts = std::collections::HashMap::new();
+                for c in (0..N * N).filter(|c| before[*c] == old && after[*c] != 0) {
+                    *parts.entry(after[c]).or_insert(0usize) += 1;
+                }
+                let cut = parts.values().sum::<usize>() - parts.values().copied().max().unwrap_or(0);
+                // Der Zipfel zwischen MG und Sandsäcken (höchstens 0,41 m²) ist eine Sackgasse, kein Weg.
+                if cut as f32 * CELL * CELL > 0.5 {
+                    shut.push(format!("{map}: Geschütz {} bei {:.1} {:.1} schneidet {:.2} m² ab", v.kind, v.pos.x, v.pos.z, cut as f32 * CELL * CELL));
+                }
+            }
+        }
+    }
+    assert!(shut.is_empty(), "{}", shut.join("\n"));
+}
+
 #[test]
 fn a_destroyed_tank_lies_as_a_solid_wreck_for_ten_seconds() {
     let mut w = world(quiet());
@@ -4969,6 +5089,234 @@ fn an_admin_changes_the_map_at_any_time() {
     w.change_map(Leg { map: index("stadt"), reversed: false, night: false, weather: Weather::Clear });
     assert_eq!((w.leg().id(), w.next_leg().id()), ("stadt", "coast"));
     p.run(&mut w, 30);
+}
+
+/// Zwei Panzer auf ebenem Boden; der erste ist bemannt und steht bei `off` neben dem zweiten.
+fn two_tanks(off: (f32, f32), yaw: f32, other_yaw: f32) -> (World, Pilot, usize, usize) {
+    let mut w = world(Config { rotation: on("flugplatz", false), ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+    let n = (0..w.vehicles.len()).find(|n| *n != k && w.vehicles[*n].kind == vehicles::KIND_TANK).unwrap();
+    let l = &w.level;
+    let flat = |x: f32, z: f32| (-6..=6).all(|i| (-6..=6).all(|j| {
+        let (px, pz) = (x + i as f32 * 3.0, z + j as f32 * 3.0);
+        let y = l.height(px, pz);
+        (y - l.height(x, z)).abs() < 1.0 && y > 0.5 && !l.overlaps_at(px, pz, y, 2.0) && l.trees_at(px, pz, 2.5).is_empty()
+    }));
+    let (x, z) = (-30..30).flat_map(|i| (-30..30).map(move |j| (i as f32 * 5.0, j as f32 * 5.0)))
+        .find(|(x, z)| *x > l.xmin + 30.0 && *x < l.xmax - 30.0 && *z > l.zmin + 30.0 && *z < l.tankmax - 30.0 && flat(*x, *z)).expect("ebener Platz");
+    let at = |x: f32, z: f32| v3(x, l.height(x, z), z);
+    let (first, second) = (at(x + off.0, z + off.1), at(x, z));
+    (w.vehicles[k].pos, w.vehicles[k].yaw) = (first, yaw);
+    (w.vehicles[n].pos, w.vehicles[n].yaw) = (second, other_yaw);
+    (w, p, k, n)
+}
+
+#[test]
+fn tanks_do_not_drive_into_each_other() {
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    for wreck in [false, true] {
+        for other in [0.0, 0.6, FRAC_PI_4, FRAC_PI_2] {
+            for n in 0..8 {
+                for (gas, turn) in [(BTN_FWD, 0.0), (BTN_BACK, PI)] {
+                    let a = n as f32 * FRAC_PI_4;
+                    let (mut w, mut p, k, o) = two_tanks((a.sin() * 9.0, a.cos() * 9.0), a + turn, other);
+                    if wreck {
+                        w.destroy_vehicle(o);
+                    }
+                    let start = w.vehicles[o].pos;
+                    p.cmd.buttons = gas;
+                    let mut deepest: f32 = 0.0;
+                    let mut nearest = f32::MAX;
+                    for _ in 0..30 * 5 {
+                        p.run(&mut w, 1);
+                        deepest = deepest.max(vehicles::tank_depth(&w.vehicles[k], &w.vehicles[o]));
+                        nearest = nearest.min(w.vehicles[k].pos.sub(start).len_xz());
+                    }
+                    let label = format!("Wrack {wreck}, Richtung {n}, Winkel {other}, Tasten {gas}");
+                    assert!(deepest < 0.03, "{label}: {deepest} m ineinander");
+                    assert!(nearest < 7.5, "{label}: hält schon {nearest} m davor");
+                    assert!(w.vehicles[o].pos.sub(start).len_xz() < 0.01, "{label}: verschiebt den anderen");
+                    // Zurück geht es immer.
+                    let stop = w.vehicles[k].pos;
+                    p.cmd.buttons = if gas == BTN_FWD { BTN_BACK } else { BTN_FWD };
+                    p.run(&mut w, 60);
+                    assert!(w.vehicles[k].pos.sub(stop).len_xz() > 3.0, "{label}: kommt nicht mehr weg");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tank_slides_along_another_and_turning_does_not_swing_into_it() {
+    // Schräg gegen die Flanke: Es geht daran entlang weiter.
+    let (mut w, mut p, k, o) = two_tanks((8.0, 6.0), 0.5, 0.0);
+    let start = w.vehicles[k].pos;
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 30 * 4);
+    assert!(start.z - w.vehicles[k].pos.z > 8.0, "bleibt an der Flanke hängen: {:?}", w.vehicles[k].pos.sub(w.vehicles[o].pos));
+    // Dicht nebeneinander auf der Stelle drehen
+    let (mut w, mut p, k, o) = two_tanks((4.9, 0.0), 0.0, 0.0);
+    p.cmd.buttons = BTN_LEFT;
+    for _ in 0..120 {
+        p.run(&mut w, 1);
+        let deep = vehicles::tank_depth(&w.vehicles[k], &w.vehicles[o]);
+        assert!(deep < 0.03, "dreht sich {deep} m hinein");
+    }
+}
+
+/// Boote, Luftfahrzeuge am Boden und feste Geschütze halten einen Panzer auf, heil wie als Wrack; hoch darüber stört nichts.
+#[test]
+fn tanks_stop_at_everything() {
+    use std::f32::consts::FRAC_PI_4;
+    for kind in [vehicles::KIND_BOAT, vehicles::KIND_HELI, vehicles::KIND_PLANE, vehicles::KIND_FLAK, vehicles::KIND_CANNON, vehicles::KIND_AA, vehicles::KIND_MG] {
+        for (wreck, above) in [(false, false), (true, false), (false, true)] {
+            // Zerstörte Geschütze verschwinden.
+            if wreck && vehicles::fixed_gun(kind) {
+                continue;
+            }
+            for n in 0..8 {
+                let a = n as f32 * FRAC_PI_4;
+                let (mut w, mut p, k, far) = two_tanks((a.sin() * 11.0, a.cos() * 11.0), a, 0.0);
+                let at = w.vehicles[far].pos;
+                w.vehicles[far].pos.x += 40.0;
+                let o = w.vehicles.iter().position(|v| v.kind == kind && v.alive).unwrap_or_else(|| {
+                    // Diese Art gibt es auf der Karte nicht: ein Fahrzeug umwidmen.
+                    let o = w.vehicles.iter().position(|v| vehicles::fixed_gun(v.kind)).unwrap();
+                    (w.vehicles[o].kind, w.vehicles[o].seats) = (kind, vec![None; vehicles::spec(kind).seats]);
+                    o
+                });
+                (w.vehicles[o].pos, w.vehicles[o].yaw) = (at, 0.3);
+                if wreck {
+                    w.destroy_vehicle(o);
+                }
+                let start = w.vehicles[k].pos;
+                p.cmd.buttons = BTN_FWD;
+                let mut deepest = f32::MIN;
+                for _ in 0..30 * 4 {
+                    if above {
+                        w.vehicles[o].pos = at.add(v3(0.0, 8.0, 0.0));
+                    }
+                    p.run(&mut w, 1);
+                    if kind == vehicles::KIND_BOAT {
+                        w.vehicles[o].pos = at; // an Land läge es nicht auf dieser Höhe
+                    }
+                    deepest = deepest.max(vehicles::tank_depth(&w.vehicles[k], &w.vehicles[o]));
+                }
+                let label = format!("Art {kind}, Wrack {wreck}, darüber {above}, Richtung {n}");
+                if above {
+                    assert!(w.vehicles[k].pos.sub(start).len_xz() > 20.0, "{label}: hält unter der Maschine");
+                    continue;
+                }
+                assert!(deepest > -0.5 && deepest < 0.05, "{label}: {deepest} m ineinander");
+                let stop = w.vehicles[k].pos;
+                p.cmd.buttons = BTN_BACK;
+                p.run(&mut w, 60);
+                assert!(w.vehicles[k].pos.sub(stop).len_xz() > 3.0, "{label}: kommt nicht mehr weg");
+            }
+        }
+    }
+}
+
+/// Auch Hubschrauber, Flugzeuge und Boote gehen nicht durch andere Fahrzeuge.
+#[test]
+fn aircraft_and_boats_do_not_pass_through_vehicles() {
+    // Hubschrauber: waagerecht dagegen bleibt er stehen, von oben setzt er auf und kommt wieder weg.
+    let (mut w, mut p, k, o) = two_tanks((30.0, 30.0), 0.0, 0.0);
+    assert!(w.exit_vehicle(p.i(&w)));
+    let _ = k;
+    let at = w.vehicles[o].pos;
+    let h = board(&mut w, &mut p, vehicles::KIND_HELI);
+    for (from, buttons, axis) in [(v3(0.0, 1.0, 14.0), BTN_FWD, 2), (v3(0.0, 9.0, 0.0), BTN_DOWN, 1)] {
+        (w.vehicles[h].pos, w.vehicles[h].vel, w.vehicles[h].yaw) = (at.add(from), V3::default(), 0.0);
+        (p.cmd.yaw, p.cmd.buttons) = (0.0, buttons);
+        p.run(&mut w, 60);
+        let gap = w.vehicles[h].pos.sub(at);
+        assert!(w.vehicles[h].alive, "heil geblieben");
+        if axis == 2 {
+            assert!(gap.z > 5.0 && gap.z < 8.0, "hält vor dem Panzer: {gap:?}");
+        } else {
+            assert!(gap.y > 2.6 && gap.y < 3.2, "steht auf dem Panzer: {gap:?}");
+            p.cmd.buttons = BTN_UP;
+            p.run(&mut w, 60);
+            assert!(w.vehicles[h].pos.y - at.y > 8.0, "hebt wieder ab");
+        }
+    }
+    // Flugzeug: schnell zerschellt es, langsam bleibt es stehen.
+    for (speed, crashed) in [(20.0, true), (3.0, false)] {
+        let (mut w, _p, _, o) = two_tanks((30.0, 30.0), 0.0, 0.0);
+        let at = w.vehicles[o].pos;
+        let f = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_PLANE).unwrap();
+        (w.vehicles[f].pos, w.vehicles[f].yaw, w.vehicles[f].speed) = (at.add(v3(0.0, 0.0, 7.6)), 0.0, speed);
+        (0..60).for_each(|_| w.step());
+        assert_eq!(!w.vehicles[f].alive, crashed, "{speed} m/s");
+        assert!(crashed || w.vehicles[f].pos.z - at.z > 6.5, "rollt hinein: {:?}", w.vehicles[f].pos.sub(at));
+    }
+}
+
+/// Die Wege der Bot-Panzer führen an jedem festen Geschütz vorbei, und jedes Ziel bleibt erreichbar.
+#[test]
+fn bot_tanks_have_routes_past_the_guns() {
+    for map in MAP_IDS {
+        for back in [false, true] {
+            let w = world(Config { rotation: on(map, back), ..quiet() });
+            for v in w.vehicles.iter().filter(|v| v.kind == vehicles::KIND_TANK) {
+                for o in 0..w.level.objectives.len() {
+                    assert!(w.nav.drive_to(o, v.home.x, v.home.z).is_some() || w.nav.drive_done(o, v.home.x, v.home.z), "{map} {back}: Panzer bei {} {} hat keinen Weg zu {}", v.home.x, v.home.z, w.level.objectives[o].name);
+                }
+            }
+        }
+    }
+}
+
+/// Leere Fahrzeuge des Gegners nehmen durch direkte Treffer Schaden, eigene nicht.
+#[test]
+fn empty_enemy_vehicles_can_be_shot() {
+    let mut seen = std::collections::HashSet::new();
+    for map in ["coast", "flugplatz", "insel"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let p = Pilot::join(&mut w, "A", Class::Rifle);
+        for k in 0..w.vehicles.len() {
+            if !w.vehicles[k].alive {
+                continue;
+            }
+            let (kind, side) = (w.vehicles[k].kind, w.vehicle_side(k));
+            // Hoch über der Karte ist die Bahn frei.
+            w.vehicles[k].pos.y = 200.0;
+            let aim = if kind == vehicles::KIND_MG { w.vehicles[k].pos.add(v3(0.0, 0.8, 0.0)) } else { w.vehicles[k].aim_point() };
+            let from = aim.add(v3(0.0, 0.0, 45.0));
+            let i = p.i(&w);
+            for team in [side, enemy_of(side)] {
+                w.soldiers[i].team = team;
+                let full = w.vehicles[k].hp;
+                w.fire(combat::Shot { shooter: p.id, team, origin: from, dir: v3(0.0, 0.0, -1.0), range: 90.0, damage: 0.0, rewind: 0.0, vehicle_damage: 50.0, kind: combat::Damage::Shell });
+                assert_eq!(w.vehicles[k].hp < full, team != side, "{map}: Art {kind}, Schütze {team}, Fahrzeug von {side}");
+            }
+            w.vehicles[k].alive = false;
+            seen.insert(kind);
+        }
+    }
+    assert_eq!(seen.len(), 9, "alle Arten: {seen:?}");
+}
+
+/// Setzt der Server einen Panzer auf einen anderen, kommt der wieder heraus.
+#[test]
+fn overlapping_tanks_can_separate() {
+    for n in 0..8 {
+        let a = n as f32 * std::f32::consts::FRAC_PI_4;
+        for off in [(0.0, 0.0), (1.0, 0.5), (-2.0, 1.5)] {
+            for gas in [BTN_FWD, BTN_BACK] {
+                let (mut w, mut p, k, o) = two_tanks(off, a, 0.3);
+                p.cmd.buttons = gas;
+                p.run(&mut w, 30 * 5);
+                let free = vehicles::tank_depth(&w.vehicles[k], &w.vehicles[o]) <= 0.0;
+                p.cmd.buttons = if gas == BTN_FWD { BTN_BACK } else { BTN_FWD };
+                p.run(&mut w, 30 * 8);
+                assert!(free || vehicles::tank_depth(&w.vehicles[k], &w.vehicles[o]) <= 0.0, "Richtung {n}, Versatz {off:?}: steckt fest");
+            }
+        }
+    }
 }
 
 #[test]
