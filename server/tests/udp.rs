@@ -470,3 +470,66 @@ fn a_server_without_a_folder_refuses_reports() {
         c[0].report == (1, 0, report::REFUSED)
     }));
 }
+
+/// Wartet still, bis der Server die Verbindung aufgegeben hat.
+fn fall_silent() {
+    thread::sleep(Duration::from_millis(5600));
+}
+
+fn server_with(cfg: Config, reserved: Duration) -> Running {
+    let mut server = Server::bind("127.0.0.1:0", cfg, NetSim::default()).unwrap();
+    server.reserved = reserved;
+    server.verbose = false;
+    run(server)
+}
+
+#[test]
+fn a_lost_connection_can_be_resumed_from_a_new_port() {
+    let server = server_with(Config { bots: false, players: 2, ..Config::default() }, Duration::from_secs(30));
+    let mut c = vec![Client::connect(server.addr, "A", Class::Medic).unwrap()];
+    let (id, round, pos) = (c[0].player, c[0].last.round, c[0].last.pos);
+    // Bemerkt der Server nichts, zieht dieselbe Sitzung nur um.
+    c[0].resume().unwrap();
+    let mut other = Client::connect(server.addr, "B", Class::Rifle).unwrap();
+    assert!(Client::connect(server.addr, "C", Class::Rifle).is_err(), "keine Doppelbelegung, aber voll");
+    for _ in 0..170 {
+        other.send();
+        other.poll();
+        thread::sleep(Duration::from_millis(33));
+    }
+    assert!(other.entity(id).is_none(), "wer weg ist, steht nicht herum");
+    assert!(Client::connect(server.addr, "C", Class::Rifle).is_err(), "der Platz bleibt reserviert");
+    c[0].resume().unwrap();
+    let tick = c[0].last.tick;
+    assert!(drive(&mut c, 3.0, |c| c[0].last.tick > tick + 5));
+    let s = &c[0].last;
+    assert_eq!((c[0].player, s.round, s.class, s.alive), (id, round, Class::Medic as u8, true));
+    assert!((s.pos.x - pos.x).hypot(s.pos.z - pos.z) < 1.0);
+}
+
+#[test]
+fn an_expired_or_abandoned_reservation_is_gone() {
+    let server = server_with(Config { bots: false, players: 2, ..Config::default() }, Duration::from_millis(300));
+    let mut c = Client::connect(server.addr, "A", Class::Rifle).unwrap();
+    fall_silent();
+    assert_eq!(c.resume(), Err(REJECT_EXPIRED));
+    let mut c = Client::connect(server.addr, "A", Class::Rifle).unwrap();
+    c.bye();
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(c.resume(), Err(REJECT_EXPIRED), "wer sich abmeldet, kommt nur neu herein");
+}
+
+#[test]
+fn a_reservation_does_not_outlive_the_round() {
+    let mut server = Server::bind("127.0.0.1:0", Config { bots: false, players: 4, ..Config::default() }, NetSim::default()).unwrap();
+    server.access = Access { join: None, admin: key("chef"), host_only: false };
+    server.verbose = false;
+    let server = run(server);
+    let mut gone = Client::connect(server.addr, "A", Class::Rifle).unwrap();
+    let mut c = vec![Client::connect(server.addr, "Chef", Class::Rifle).unwrap()];
+    let base = key("chef").unwrap();
+    assert_eq!(command(&mut c, 1, |c| c.login(1, &base)), ADMIN_OK);
+    drive(&mut c, 5.8, |_| false);
+    assert_eq!(command(&mut c, 2, |c| c.admin(2, ADMIN_RESTART, &[])), ADMIN_OK);
+    assert_eq!(gone.resume(), Err(REJECT_ROUND_OVER));
+}

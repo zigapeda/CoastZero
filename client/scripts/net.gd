@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 31
+const VERSION := 32
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -15,6 +15,7 @@ const BYE := 3
 const DISCOVER := 4
 const ADMIN := 5
 const REPORT := 6
+const RESUME := 7
 const WELCOME := 10
 const REJECT := 11
 const SNAPSHOT := 12
@@ -50,6 +51,9 @@ const REJECT_FULL := 2
 const REJECT_PASSWORD := 3
 const REJECT_KICKED := 4
 const REJECT_BANNED := 5
+## Nach einem Verbindungsabbruch: Reservierung verfallen, Runde vorbei
+const REJECT_EXPIRED := 6
+const REJECT_ROUND_OVER := 7
 
 ## Wie MAX_PASSWORD im Server, in Bytes.
 const MAX_PASSWORD := 64
@@ -209,6 +213,14 @@ func send_report(session: int, id: int, total: int, index: int, chunk: PackedByt
 	for v: int in [session, id, total, index]:
 		b.put_u32(v)
 	b.put_data(chunk)
+	peer.put_packet(b.data_array)
+
+
+## Bittet nach einem Verbindungsabbruch um die alte Sitzung.
+func send_resume(nonce: int, session: int) -> void:
+	var b := _packet(RESUME)
+	b.put_u32(nonce)
+	b.put_u32(session)
 	peer.put_packet(b.data_array)
 
 
