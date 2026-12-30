@@ -64,6 +64,15 @@ func _run() -> void:
 	await _wait(0.5)
 	_check(not game.alive() and game.down() and not game.deploying() and game.me.down > 15.0, "liegt nach dem Ausfall am Boden")
 	await _shot("am_boden")
+	var before: Vector3 = game.camera.global_position
+	var body: float = game.latest.entities[game.my_id].yaw
+	var turn := InputEventMouseMotion.new()
+	turn.relative = Vector2(500, 0)
+	turn.screen_relative = turn.relative
+	Input.parse_input_event(turn)
+	await _wait(0.6)
+	_check(before.distance_to(game.camera.global_position) > 1.0 and is_equal_approx(body, game.latest.entities[game.my_id].yaw), "Umschauen führt die Kamera um die Figur, ohne sie zu drehen")
+	await _shot("am_boden_umgeschaut")
 	_key(KEY_SPACE, true)
 	await _wait(0.15)
 	_key(KEY_SPACE, false)

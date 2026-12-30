@@ -7,6 +7,7 @@ pub mod ferry;
 pub mod gear;
 pub mod kit;
 mod night;
+pub mod pings;
 pub mod goals;
 pub mod round;
 pub mod routes;
@@ -192,6 +193,10 @@ pub struct Cmd {
     pub flare: u8,
     /// Gewünschte Anbauteile der Hauptwaffe, siehe `kit::Kit`; gelten ab dem nächsten Einstieg.
     pub kit: u16,
+    /// Zähler: Marke der Art `ping_kind` bei `ping_at` setzen, siehe `pings`.
+    pub ping: u8,
+    pub ping_kind: u8,
+    pub ping_at: V3,
 }
 
 #[derive(Default)]
@@ -200,8 +205,8 @@ pub struct Human {
     pub newest_seq: u32,
     pub ack_seq: u32,
     pub credit: f32,
-    /// Zählerstände (shot, use, ability, reload, restart, confirm); None bis zum ersten Kommando.
-    pub counters: Option<[u8; 7]>,
+    /// Zählerstände (shot, use, ability, reload, restart, confirm, flare, ping); None bis zum ersten Kommando.
+    pub counters: Option<[u8; 8]>,
     pub wanted_class: u8,
     pub wanted_kit: u16,
     pub wanted_spawn: u8,
@@ -457,6 +462,8 @@ pub struct World {
     pub plans: Vec<routes::Plan>,
     pub devices: Vec<gear::Device>,
     next_device: u8,
+    pub pings: Vec<pings::Ping>,
+    next_ping: u8,
     /// Je Fenster von `Level::fallen` der Tick der letzten Änderung; 0, solange dort alles steht wie am Anfang.
     fallen_at: Vec<u32>,
 }
@@ -497,6 +504,8 @@ impl World {
             plans: vec![],
             devices: vec![],
             next_device: 0,
+            pings: vec![],
+            next_ping: 0,
             fallen_at: vec![],
         };
         w.spawn_all_bots();
@@ -679,6 +688,7 @@ impl World {
             }
             self.vacate_seat(i);
             self.soldiers.remove(i);
+            self.forget_pings(id);
             // Die ID wird neu vergeben; liegengebliebene Geräte gingen sonst an Fremde.
             self.devices.retain(|d| d.owner != id);
         }
@@ -760,6 +770,7 @@ impl World {
         self.step_vehicles();
         self.step_hq();
         self.step_devices();
+        self.step_pings();
         self.step_round();
         if std::mem::take(&mut self.restart_pending) {
             self.next_round();
@@ -832,7 +843,7 @@ impl World {
     }
 
     fn apply_cmd(&mut self, i: usize, cmd: Cmd) {
-        let now = [cmd.shot, cmd.use_, cmd.ability, cmd.reload, cmd.restart, cmd.confirm, cmd.flare];
+        let now = [cmd.shot, cmd.use_, cmd.ability, cmd.reload, cmd.restart, cmd.confirm, cmd.flare, cmd.ping];
         let h = self.soldiers[i].human.as_mut().unwrap();
         h.ack_seq = cmd.seq;
         let new_class = h.wanted_class != cmd.class;
@@ -853,8 +864,11 @@ impl World {
             self.switch_team(i, cmd.team - 1);
         }
         let s = &mut self.soldiers[i];
-        s.yaw = wrap_angle(cmd.yaw);
-        s.pitch = cmd.pitch.clamp(-1.5, 1.5);
+        // Gefallene schauen sich nur um; die liegende Figur dreht sich nicht mit.
+        if s.alive {
+            s.yaw = wrap_angle(cmd.yaw);
+            s.pitch = cmd.pitch.clamp(-1.5, 1.5);
+        }
         s.buttons = cmd.buttons;
         s.lamp = cmd.lamp != 0;
         if !s.alive && edge(5) && self.round.tickets_left(s.team) > 0 {
@@ -889,6 +903,9 @@ impl World {
         }
         if edge(6) {
             self.fire_flare(i);
+        }
+        if edge(7) {
+            self.place_ping(i, cmd.ping_kind, cmd.ping_at);
         }
         let s = &mut self.soldiers[i];
         if reload && s.slot < 2 && s.reload_t <= 0.0 && s.ammo[s.slot as usize] < s.weapon_in(s.slot).magazine && s.can_reload() {
@@ -959,6 +976,7 @@ impl World {
         s.down_t = 0.0;
         s.team = team;
         s.spotted = false;
+        self.forget_pings(id);
         // Gelegtes und Fliegendes zählte sonst plötzlich für die anderen; neue Kameraden schießen nicht mehr auf ihn.
         self.devices.retain(|d| d.owner != id);
         for b in self.soldiers.iter_mut().filter_map(|s| s.bot.as_mut()) {

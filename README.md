@@ -309,6 +309,7 @@ Je Klasse gibt es drei Loadouts, zwischen denen du auf der Karte (M) mit 1, 2 un
 | R, F | Nachladen, heilen (Sanitäter) |
 | E | Ein- und aussteigen, Waffe aufheben, Schrank benutzen |
 | M | Karte und Klassenwahl; die Minimap oben links ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |
+| T halten | Rundes Menü für Zielmarken: Luft-, Panzer- oder Artillerieunterstützung dorthin rufen, wohin du zielst. Maus zum Feld bewegen und loslassen, Rechtsklick bricht ab |
 | L, N | Bei Nacht: Taschenlampe, Leuchtrakete (zwei je Einsatz, die Munitionskiste füllt auf) |
 | F1 bis F8 | Sitzplatz im Fahrzeug wechseln (Kreuzer: F1 Steuer, F2 und F3 Flak) |
 | V im Fahrzeug | Zwischen Außen- und Innenansicht wechseln (Mitfahrer in Boot und Hubschrauber sehen immer aus den eigenen Augen) |
@@ -317,6 +318,10 @@ Je Klasse gibt es drei Loadouts, zwischen denen du auf der Karte (M) mit 1, 2 un
 | F12 (am Mac meist fn+F12) | Fehler melden, auch im Menü unter Esc |
 
 Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
+
+**Zielmarken** sehen nur du und die Verbündeten am passenden Steuer: Piloten, Panzerfahrer oder der Kapitän des Kreuzers. Sie stehen 40 Sekunden; je Art hat jeder eine. Im Menü steht, wie viele Mitspieler die Marke gerade erreicht, Bots beachten sie nicht. Der Kapitän kann mit **T** eine Marke anvisieren: Zielkarte und Türme folgen ihr auch in Fahrt, im Bogen über Hügel hinweg, und die Karte zeigt, ob der Schuss ankommt. Gefeuert wird von Hand, Rechtsklick löst die Marke.
+
+**Am Boden** ruft jeder Mitspieler von selbst nach einem Sanitäter. Den Ruf sehen nur Sanitäter, bis er wiederbelebt ist oder neu einsteigt. Wer liegt, kann sich mit der Maus um seine Figur herum umschauen.
 
 Am Rundenende laufen bis zu drei kurze Szenen: der weiteste Treffer, ein zerstörtes Fahrzeug und die entscheidende Eroberung. Die Leertaste überspringt eine Szene, Enter startet gleich die nächste Runde.
 

@@ -35,6 +35,17 @@ func _run() -> void:
 	await _wait(0.2)
 	_check(hud._focus_goal() == 1, "Oben steht das angegriffene Ziel")
 	_check(hud._order_goal() == 1, "Der Auftrag ist, es zu verteidigen")
+	game.notices.clear()
+	_process(0.0)
+	game._hear_calls()
+	game._hear_calls()
+	_check(game.notices.size() == 1 and "Hanna" in game.notices[0].text, "Der Sanitäter hört den Ruf der Gefallenen genau einmal")
+	game.me.cls = 0
+	game._called.clear()
+	game._hear_calls()
+	_check(game.notices.size() == 1, "Andere Klassen hören ihn nicht")
+	game.me.cls = 2
+	game.notices.clear()
 	game.feed.clear()
 	game._report(10, "sniper", 40)
 	game._report(41, "tank", 11)

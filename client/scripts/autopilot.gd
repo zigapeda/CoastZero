@@ -785,9 +785,12 @@ func _run_step(step: Array) -> bool:
 				return false
 			if _data.has("went") and p.alive:
 				_check(true, "Mitspieler wiederbelebt")
+				_check(_game._called.is_empty(), "danach endet der Ruf")
 				return true
 			if p.alive or not me.alive:
 				return false
+			if not _data.has("went"):
+				_check(not _game._called.is_empty(), "der Gefallene ruft den Sanitäter")
 			_data.went = true
 			# Der Weg führt durchs Feuer des Panzers.
 			if me.hp < 60 and me.ability <= 0.0:
