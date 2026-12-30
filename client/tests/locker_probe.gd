@@ -54,6 +54,18 @@ func _run() -> void:
 		if not l.medical:
 			await _click(0.6)
 			await _tap(KEY_R)
+			await _wait(0.4)
+			await _tap(KEY_E)
+			await _wait(0.4)
+			_check(game.me.work == 1 and game.me.reload > 0 and not is_instance_valid(game.sound._grab_voice), "Beim Nachladen wartet das Kramen")
+			var until := Time.get_ticks_msec() + 4000
+			while game.me.reload > 0 and Time.get_ticks_msec() < until:
+				await _wait(0.05)
+			await _wait(0.3)
+			_check(is_instance_valid(game.sound._grab_voice) and game.sound._grab_voice.playing, "Nach dem Nachladen beginnt es")
+			await _wait(2.8)
+			await _click(0.6)
+			await _tap(KEY_R)
 			await _wait(3.0)
 			var before: int = game.me.reserve
 			game.notices.clear()

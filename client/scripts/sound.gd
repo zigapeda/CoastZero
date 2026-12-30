@@ -42,6 +42,7 @@ var _stride := 0.0
 var _take := 0
 var _airborne := false
 var _grabbing := false
+var _grab_left := 0.0
 var _grab_voice: AudioStreamPlayer
 var _reloading := false
 var _charging := false
@@ -294,15 +295,18 @@ func _charge(me: Dictionary) -> void:
 
 
 ## Kramen im Munitionsschrank, solange das Auffüllen läuft; bricht es ab, verstummt auch der Griff.
+## Beim Nachladen ruht das Auffüllen (work.rs). Springt die Restzeit zurück, ist es ein neuer Vorgang (Wiederholung).
 func _grab(me: Dictionary) -> void:
-	var busy: bool = me.work == Game.WORK_AMMO
-	if busy and not _grabbing:
-		_grab_voice = _local("ammo", -9)
-	elif _grabbing and not busy and is_instance_valid(_grab_voice):
+	var busy: bool = me.work == Game.WORK_AMMO and me.reload <= 0
+	var fresh: bool = busy and (not _grabbing or me.work_left > _grab_left + 0.3)
+	if _grabbing and (fresh or not busy) and is_instance_valid(_grab_voice):
 		var fade := _grab_voice.create_tween()
 		fade.tween_property(_grab_voice, "volume_db", -50.0, 0.12)
 		fade.tween_callback(_grab_voice.queue_free)
+	if fresh:
+		_grab_voice = _local("ammo", -9)
 	_grabbing = busy
+	_grab_left = me.work_left
 
 
 func update_player(game: Game) -> void:
