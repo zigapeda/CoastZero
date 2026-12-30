@@ -84,6 +84,8 @@ const REJECTIONS := {
 	Net.REJECT_PASSWORD: "Der Server verlangt das richtige Passwort.",
 	Net.REJECT_KICKED: "Ein Admin hat dich vom Server geworfen.",
 	Net.REJECT_BANNED: "Ein Admin hat dich auf diesem Server gesperrt.",
+	Net.REJECT_EXPIRED: "Verbindung wieder da, aber dein Platz war nicht mehr reserviert. Du kannst neu beitreten.",
+	Net.REJECT_ROUND_OVER: "Verbindung wieder da, aber deine Runde ist inzwischen vorbei. Du kannst neu beitreten.",
 }
 
 const DEV_CLOUD := 2
@@ -171,7 +173,15 @@ var session := 0
 var my_id := 0
 var _nonce := 0
 var _hello_t := 0.0
+## Sekunden seit dem letzten Lebenszeichen des Servers
 var _silence := 0.0
+## Ab so viel Stille gilt die Verbindung als unterbrochen, und der Client bittet um seine alte Sitzung.
+const OUTAGE_SECS := 3.0
+## So lange reserviert der Server den Platz (RESERVED in server/src/server.rs), nachdem er 5 s nichts gehört hat.
+const RESUME_SECS := 60.0
+const GIVE_UP_SECS := 5.0 + RESUME_SECS
+var _resume_t := 0.0
+var _resume_tries := 0
 var _warmup: Warmup
 ## Angekommene Stücke der Datenschutzerklärung und ihre Gesamtgröße, -1 bis zur ersten Antwort
 var _privacy := {}
@@ -663,6 +673,8 @@ func _receive(delta: float) -> void:
 	for msg: Dictionary in net.receive():
 		match msg.kind:
 			Net.WELCOME:
+				if msg.nonce == _nonce and connected and msg.session == session:
+					_silence = 0.0
 				if msg.nonce == _nonce and not connected:
 					if LevelData.code_changed():
 						net.send_bye(msg.session)
@@ -733,8 +745,38 @@ func _receive(delta: float) -> void:
 	if connected and not _admin_queue.is_empty() and _admin_t <= 0.0 and not admin_seal.key().is_empty():
 		_admin_t = 0.3
 		net.send_admin.callv([session, _nonce, _challenge, admin_seal.key()] + _admin_queue[0])
-	if connected and _silence > 5.0:
-		_leave("Verbindung zum Server verloren.")
+	if interrupted():
+		# Den eigenen Server gibt es nach einem Absturz nicht mehr, da lohnt das Warten nicht.
+		if _silence > (5.0 if is_host else GIVE_UP_SECS):
+			_leave("Verbindung zum Server verloren.")
+			return
+		_ask_resume(delta)
+	else:
+		_resume_t = 0.0
+		_resume_tries = 0
+
+
+## Kommt gerade nichts mehr vom Server? Der Client versucht dann, seine Sitzung fortzusetzen.
+func interrupted() -> bool:
+	return connected and replay == null and _silence > OUTAGE_SECS
+
+
+## Sekunden, die der Platz noch reserviert ist.
+func resume_left() -> int:
+	return ceili(maxf(0.0, GIVE_UP_SECS - _silence))
+
+
+func _ask_resume(delta: float) -> void:
+	_resume_t -= delta
+	if _resume_t > 0.0:
+		return
+	_resume_t = 0.5
+	# Nach einem Netzwechsel hängt der alte Socket an einer Adresse, die es nicht mehr gibt.
+	if _resume_tries % 2 == 0:
+		net.close()
+		net.open(host, port)
+	_resume_tries += 1
+	net.send_resume(_nonce, session)
 
 
 func _take_roster(msg: Dictionary) -> void:
@@ -1573,7 +1615,8 @@ func _keys() -> int:
 
 ## Ein Kommando je 30-Hz-Schritt; dieselben Werte speisen die Vorhersage.
 func _physics_process(_delta: float) -> void:
-	if not connected:
+	# Bei unterbrochener Verbindung liefe die Vorhersage dem Server nur davon.
+	if not connected or interrupted():
 		return
 	if latest.is_empty():
 		if replay == null:

@@ -6,7 +6,7 @@ use crate::math::V3;
 use crate::sim::Cmd;
 
 pub const MAGIC: u16 = 0x5A43; // "CZ"
-pub const VERSION: u8 = 30;
+pub const VERSION: u8 = 31;
 /// Obergrenze je Datagramm, damit nichts fragmentiert.
 pub const MAX_PACKET: usize = 1400;
 
@@ -16,6 +16,7 @@ pub const BYE: u8 = 3;
 pub const DISCOVER: u8 = 4;
 pub const ADMIN: u8 = 5;
 pub const REPORT: u8 = 6;
+pub const RESUME: u8 = 7;
 pub const WELCOME: u8 = 10;
 pub const REJECT: u8 = 11;
 pub const SNAPSHOT: u8 = 12;
@@ -43,6 +44,10 @@ pub const REJECT_FULL: u8 = 2;
 pub const REJECT_PASSWORD: u8 = 3;
 pub const REJECT_KICKED: u8 = 4;
 pub const REJECT_BANNED: u8 = 5;
+/// Der nach einem Verbindungsabbruch reservierte Platz ist verfallen.
+pub const REJECT_EXPIRED: u8 = 6;
+/// Die Runde, in der die Verbindung abriss, ist vorbei.
+pub const REJECT_ROUND_OVER: u8 = 7;
 
 /// Längstes Passwort in Bytes.
 pub const MAX_PASSWORD: usize = 64;
@@ -198,6 +203,14 @@ pub fn hello(nonce: u32, name: &str, proof: Option<(Challenge, Id, Proof)>) -> V
         w.0.extend_from_slice(&id);
         w.0.extend_from_slice(&proof);
     }
+    w.0
+}
+
+/// Bittet nach einem Verbindungsabbruch um die alte Sitzung, auch von einer neuen Adresse.
+pub fn resume(nonce: u32, session: u32) -> Vec<u8> {
+    let mut w = Writer::packet(RESUME);
+    w.u32(nonce);
+    w.u32(session);
     w.0
 }
 

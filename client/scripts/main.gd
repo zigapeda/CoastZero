@@ -456,7 +456,7 @@ func _connect_to(address: String, remember_address := true) -> void:
 	add_child(_game)
 	if _options.has("input-test"):
 		_game.force_captured = true
-		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "locker": "res://tests/locker_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "weather": "res://tests/weather_probe.gd", "hud": "res://tests/hud_probe.gd", "naval": "res://tests/naval_probe.gd", "kit": "res://tests/kit_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
+		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "locker": "res://tests/locker_probe.gd", "resume": "res://tests/resume_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "weather": "res://tests/weather_probe.gd", "hud": "res://tests/hud_probe.gd", "naval": "res://tests/naval_probe.gd", "kit": "res://tests/kit_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
 		probe.set("game", _game)
 		_game.add_child(probe)
 

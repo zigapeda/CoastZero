@@ -14,6 +14,8 @@ use crate::rotation::{has_night, Leg, Weather};
 use crate::sim::{Class, Config, World, DT, MAX_DIFFICULTY, TEAM_BOTS, TEAM_PLAYERS, TICK_RATE};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// So lange bleibt der Platz nach einem Verbindungsabbruch reserviert; Gegenstück: RESUME_SECS in client/scripts/game.gd
+pub const RESERVED: Duration = Duration::from_secs(60);
 /// So oft sieht ein leerer Server nach Post; das Gefecht ruht dann ohnehin.
 const IDLE_STEP: Duration = Duration::from_millis(100);
 /// Jeder wievielte Takt geht vor der Teamwahl als LOBBY hinaus.
@@ -81,6 +83,14 @@ struct Asked {
     at: Instant,
 }
 
+/// Sitzung mit abgerissener Verbindung. Ihr Platz bleibt eine Weile frei.
+struct Away {
+    session: Session,
+    /// Runde, in der sie abriss; danach gibt es nichts mehr, wohin sie zurückkönnte.
+    round: u16,
+    since: Instant,
+}
+
 /// Entfernte Sitzung, deren Client es vielleicht noch nicht weiß.
 struct Removed {
     token: u32,
@@ -108,6 +118,9 @@ pub struct Server {
     /// Datenschutzerklärung des Betreibers, die Clients vor dem Beitritt zeigen; leer: keine.
     pub privacy: String,
     sessions: Vec<Session>,
+    away: Vec<Away>,
+    /// Siehe `RESERVED`; Tests kürzen es ab.
+    pub reserved: Duration,
     removed: Vec<Removed>,
     banned: Vec<IpAddr>,
     asked: Vec<Asked>,
@@ -133,6 +146,8 @@ impl Server {
             reports: None,
             privacy: String::new(),
             sessions: vec![],
+            away: vec![],
+            reserved: RESERVED,
             removed: vec![],
             banned: vec![],
             asked: vec![],
@@ -227,7 +242,7 @@ impl Server {
                 let mut reply = Writer::packet(SERVER_INFO);
                 reply.u32(nonce);
                 let cfg = &self.world.cfg;
-                for v in [self.sessions.len(), cfg.players, cfg.bots as usize, cfg.team_one] {
+                for v in [self.taken(), cfg.players, cfg.bots as usize, cfg.team_one] {
                     reply.u8(v as u8);
                 }
                 reply.u8(self.world.round.mode as u8 | u8::from(self.access.join.is_some()) << 2);
@@ -269,8 +284,13 @@ impl Server {
                     self.drop_session(old, "ersetzt");
                 }
                 let name = if name.trim().is_empty() { "Rekrut".to_string() } else { name };
+                // Wer das Spiel nach einem Absturz neu startet, soll nicht sich selbst den Platz wegnehmen.
+                let ghosts: Vec<u32> = self.away.iter().filter(|a| a.session.addr.ip() == addr.ip() && a.session.name == name).map(|a| a.session.token).collect();
+                for token in ghosts {
+                    self.release(token, "neu beigetreten");
+                }
                 // Auch wer noch sein Team wählt, belegt einen Platz.
-                if self.sessions.len() >= self.world.cfg.players {
+                if self.taken() >= self.world.cfg.players {
                     self.reject(addr, nonce, REJECT_FULL);
                     return;
                 }
@@ -309,6 +329,12 @@ impl Server {
                 if self.sessions.iter().any(|s| s.token == token && s.addr == addr) {
                     self.drop_session(token, "abgemeldet");
                 }
+                // Hat der Spieler inzwischen aufgegeben, kommt das auch von einer neuen Adresse.
+                self.release(token, "abgemeldet");
+            }
+            RESUME => {
+                let (Some(nonce), Some(token)) = (r.u32(), r.u32()) else { return };
+                self.resume(addr, nonce, token);
             }
             REPORT => {
                 let (Some(token), Some(id), Some(total), Some(index)) = (r.u32(), r.u32(), r.u32(), r.u32()) else { return };
@@ -474,7 +500,7 @@ impl Server {
                 format!("stellt die Schwierigkeit auf {v}")
             }),
             ADMIN_CREW => match (r.u8(), r.u8(), r.u8()) {
-                (Some(players), Some(bots), Some(one)) if self.sessions.len() <= players as usize && self.world.set_crew(players as usize, bots != 0, one as usize) => {
+                (Some(players), Some(bots), Some(one)) if self.taken() <= players as usize && self.world.set_crew(players as usize, bots != 0, one as usize) => {
                     Some(format!("stellt {}", self.world.cfg.crew_text()))
                 }
                 _ => None,
@@ -551,6 +577,77 @@ impl Server {
         self.log(&format!("- Spieler {player} {why} ({} verbunden)", self.sessions.len()));
     }
 
+    /// Belegte Plätze: Verbundene und solche, die nach einem Abbruch noch zurückkönnen.
+    fn taken(&self) -> usize {
+        self.sessions.len() + self.away.iter().filter(|a| self.can_resume(a)).count()
+    }
+
+    /// Vor der Teamwahl gehört eine Sitzung zu keiner Runde.
+    fn can_resume(&self, a: &Away) -> bool {
+        a.session.player == 0 || a.round == self.world.round.id
+    }
+
+    /// Verbindung abgerissen: Platz reservieren, statt die Sitzung zu vergessen.
+    fn suspend(&mut self, token: u32) {
+        let Some(i) = self.sessions.iter().position(|s| s.token == token) else { return };
+        let session = self.sessions.remove(i);
+        let player = session.player;
+        self.world.park(player);
+        self.away.push(Away { session, round: self.world.round.id, since: Instant::now() });
+        self.log(&format!("- Spieler {player} Verbindung abgerissen, Platz reserviert ({} verbunden)", self.sessions.len()));
+    }
+
+    /// Gibt einen reservierten Platz frei.
+    fn release(&mut self, token: u32, why: &str) {
+        let Some(k) = self.away.iter().position(|a| a.session.token == token) else { return };
+        let a = self.away.remove(k);
+        // Nach einem Rundenwechsel kann die Nummer schon jemand anderem gehören.
+        if self.can_resume(&a) {
+            self.world.forget_parked(a.session.player);
+        }
+        self.log(&format!("- Reservierung von Spieler {} aufgehoben: {why}", a.session.player));
+    }
+
+    /// Setzt eine Sitzung fort. Nonce und Token kennt nur ihr Client, die Adresse darf sich geändert haben.
+    fn resume(&mut self, addr: SocketAddr, nonce: u32, token: u32) {
+        if self.banned.contains(&addr.ip()) {
+            return self.reject(addr, nonce, REJECT_BANNED);
+        }
+        let ours = |s: &Session| s.token == token && s.nonce == nonce;
+        // Der Server hat vom Abbruch nichts gemerkt oder das WELCOME ging verloren: dieselbe Sitzung, keine zweite.
+        if let Some(i) = self.sessions.iter().position(ours) {
+            if self.sessions.iter().enumerate().any(|(k, s)| k != i && s.addr == addr) {
+                return;
+            }
+            self.sessions[i].addr = addr;
+            self.sessions[i].seen = Instant::now();
+            return self.welcome(addr, nonce, token);
+        }
+        if let Some(reason) = self.removed.iter().find(|k| k.token == token && k.nonce == nonce).map(|k| k.reason) {
+            return self.reject(addr, nonce, reason);
+        }
+        let Some(k) = self.away.iter().position(|a| ours(&a.session)) else {
+            return self.reject(addr, nonce, REJECT_EXPIRED);
+        };
+        // Den Eintrag behalten: Geht die Absage verloren, fragt der Client noch einmal.
+        if !self.can_resume(&self.away[k]) {
+            return self.reject(addr, nonce, REJECT_ROUND_OVER);
+        }
+        if self.sessions.iter().any(|s| s.addr == addr) {
+            return;
+        }
+        let mut session = self.away.remove(k).session;
+        let player = session.player;
+        if player != 0 && !self.world.unpark(player) {
+            return self.reject(addr, nonce, REJECT_EXPIRED);
+        }
+        session.addr = addr;
+        session.seen = Instant::now();
+        self.sessions.push(session);
+        self.log(&format!("+ Spieler {player} wieder da ({} verbunden)", self.sessions.len()));
+        self.welcome(addr, nonce, token);
+    }
+
     fn welcome(&mut self, addr: SocketAddr, nonce: u32, token: u32) {
         let mut w = Writer::packet(WELCOME);
         w.u32(nonce);
@@ -594,7 +691,11 @@ impl Server {
         self.receive();
         let stale: Vec<u32> = self.sessions.iter().filter(|s| s.seen.elapsed() > TIMEOUT).map(|s| s.token).collect();
         for token in stale {
-            self.drop_session(token, "Zeitüberschreitung");
+            self.suspend(token);
+        }
+        let expired: Vec<u32> = self.away.iter().filter(|a| a.since.elapsed() > self.reserved).map(|a| a.session.token).collect();
+        for token in expired {
+            self.release(token, "Frist abgelaufen");
         }
         let phase = self.world.round.phase;
         let owner = self.world.round.owner;

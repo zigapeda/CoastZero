@@ -8,6 +8,7 @@ class Canvas:
 
 	func _draw() -> void:
 		hud.paint(self)
+		hud._outage(self)
 
 
 const Icons := preload("res://scripts/hud_icons.gd")
@@ -258,6 +259,19 @@ func _screen(c: Control, world: Vector3) -> Vector2:
 	if camera.is_position_behind(world):
 		return Vector2.INF
 	return camera.unproject_position(world) * c.get_global_transform_with_canvas().affine_inverse().get_scale()
+
+
+## Verbindung unterbrochen: liegt über allem anderen, das Bild dahinter steht still.
+func _outage(c: Control) -> void:
+	if not game.interrupted():
+		return
+	var mid := c.size / 2.0
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0, 0, 0, 0.45))
+	_panel(c, Rect2(mid.x - 290, mid.y - 62, 580, 118))
+	_text(c, Vector2(mid.x, mid.y - 20), "Verbindung unterbrochen", 28, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER, true)
+	var line := "Verbinde neu …" if game.is_host else "Verbinde neu … dein Platz ist noch %d s reserviert" % game.resume_left()
+	_text(c, Vector2(mid.x, mid.y + 12), line, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2(mid.x, mid.y + 40), "Esc – Menü", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func paint(c: Control) -> void:
