@@ -178,7 +178,7 @@ func _vehicle(stage: Node3D, level: LevelData, v: Array) -> void:
 	if opts.has("gunner"):
 		var back := 0.9 if v[0] in [Game.FLAK, Game.MG] else 1.25
 		var aim := deg_to_rad(opts.get("turret", 0.0))
-		var gunner := Models.soldier(opts.get("enemy", false), opts.gunner, false, 0, false)
+		var gunner := Models.soldier(opts.get("enemy", false), opts.gunner, false, 0, false, 0, level.camo())
 		car.add_child(gunner)
 		gunner.position = Vector3(sin(aim) * back, 0.0 if v[0] == Game.MG else 0.37, cos(aim) * back)
 		gunner.rotation.y = aim
@@ -186,7 +186,7 @@ func _vehicle(stage: Node3D, level: LevelData, v: Array) -> void:
 		var stands: bool = v[0] == BOAT and seat < 2
 		var driver: bool = seat in [0, Game.gunner_seat(v[0])]
 		var aim := 0.0 if driver else (PI / 2 if seat % 2 == (0 if v[0] == BOAT else 1) else -PI / 2)
-		var man := Models.soldier(opts.get("enemy", false), seat % 4, false, 0, not driver)
+		var man := Models.soldier(opts.get("enemy", false), seat % 4, false, 0, not driver, 0, level.camo())
 		car.add_child(man)
 		man.transform = Transform3D(Basis(Vector3.UP, aim), Game.seat_place(v[0], seat, aim))
 		(man.get_child(0) as Models.SoldierRig).animate(0.0, Vector3.ZERO, not stands, Models.SoldierRig.Mode.FOOT if stands else Models.SoldierRig.Mode.SIT)
@@ -194,7 +194,7 @@ func _vehicle(stage: Node3D, level: LevelData, v: Array) -> void:
 
 func _soldier(stage: Node3D, level: LevelData, s: Array) -> void:
 	var opts: Dictionary = s[4] if s.size() > 4 else {}
-	var man := Models.soldier(opts.get("enemy", false), s[0], s[0] == 3, opts.get("slot", 0), opts.get("armed", true))
+	var man := Models.soldier(opts.get("enemy", false), s[0], s[0] == 3, opts.get("slot", 0), opts.get("armed", true), 0, level.camo())
 	stage.add_child(man)
 	man.position = Vector3(s[1], _foot(level, s[1], s[2], opts), s[2])
 	man.rotation.y = deg_to_rad(s[3])
@@ -203,7 +203,7 @@ func _soldier(stage: Node3D, level: LevelData, s: Array) -> void:
 	for i in 30 + int(opts.get("phase", 0)):
 		rig.animate(1.0 / 30.0, Vector3(0, 0, -opts.get("speed", 0.0)), opts.get("crouch", false), mode)
 	if mode == Models.SoldierRig.Mode.CHUTE:
-		man.add_child(Models.parachute(opts.get("enemy", false)))
+		man.add_child(Models.parachute(opts.get("enemy", false), level.camo()))
 
 
 ## Senkrechte Aufnahme der ganzen Map mit Zielen und Startseiten.
