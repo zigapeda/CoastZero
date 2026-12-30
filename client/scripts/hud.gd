@@ -340,7 +340,7 @@ func paint(c: Control) -> void:
 			_prompt(c, Vector2(mid.x, size.y * 0.76), Bindings.label("use"), "Heilen" if medical else "Munition auffüllen")
 		else:
 			_prompt(c, Vector2(mid.x, size.y * 0.76), "", "%s gesperrt – %s" % ["Sanitätsschrank" if medical else "Munitionsschrank",
-				"Ziel umkämpft" if game.goal_done(game.level.lockers[locker].goal) else "Ziel gehört nicht eurem Team"], Color(1.0, 0.75, 0.65))
+				"gehört dem Gegner" if game.level.lockers[locker].hq >= 0 else "Ziel umkämpft" if game.goal_done(game.level.lockers[locker].goal) else "Ziel gehört nicht eurem Team"], Color(1.0, 0.75, 0.65))
 	elif pickup >= 0:
 		var kind: int = s.devices[pickup].type - Game.DEV_WEAPON
 		_prompt(c, Vector2(mid.x, size.y * 0.76), Bindings.label("use"), "%s aufheben (tauscht deine Hauptwaffe)" % Game.GUN_NAMES[kind])
@@ -978,9 +978,17 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 	if not fixed:
 		help = ["%s Fahrt · %s Ruder · %s aussteigen" % [drive, turn, leave], "%s Fahrt · %s drehen · %s Kanone · %s MG · %s aussteigen" % [drive, turn, fire, aim, leave],
 			"%s fliegen · %s steigen · %s sinken · %s abspringen" % [Bindings.moves(), Bindings.label("up"), Bindings.label("down"), leave],
-			"%s Gas (startet selbst) · Maus zurück steigt, vor sinkt · %s langsamer · %s Bombe · %s abspringen" % [Bindings.label("forward"), Bindings.label("back"), aim, leave],
+			"%s Gas (startet selbst) · Maus zurück steigt, vor sinkt · ohne %s sinkt es · %s Bombe · %s abspringen" % [Bindings.label("forward"), Bindings.label("forward"), aim, leave],
 			"Maus richten · %s halten feuert · %s aussteigen" % [fire, leave]][v.type] if v.type <= 4 else \
 			"%s Fahrt · %s Ruder · %s feuern · %s Zielkarte · %s verlassen" % [drive, turn, fire, aim, leave]
+		if v.type == 3:
+			# Am Boden und im Tiefflug über Land zählt anderes als hoch in der Luft.
+			var ground: float = game.level.height(v.pos.x, v.pos.z)
+			var above: float = v.pos.y - maxf(0.0, ground)
+			if above < 0.4:
+				help = "%s Gas (startet selbst) · %s lenken · %s bremsen, dann rückwärts · %s aussteigen" % [Bindings.label("forward"), turn, Bindings.label("back"), leave]
+			elif above < 15.0 and ground > 0.0:
+				help = "Landen: %s loslassen, flach aufsetzen, %s bremst · %s durchstarten · %s abspringen" % [Bindings.label("forward"), Bindings.label("back"), Bindings.label("forward"), leave]
 		if me.seat != 0:
 			help = "Geschützt im Panzer – %s aussteigen" % leave if v.type == 1 else "%s schießen · %s zielen · %s nachladen · %s Waffe · %s aussteigen" % [fire, aim, Bindings.label("reload"), Bindings.pair("slot1", "slot2"), leave] if game.rides_ego() else "Maus zielen · %s schießen · %s aussteigen" % [fire, leave]
 			if Game.deck_flak(v.type, me.seat):

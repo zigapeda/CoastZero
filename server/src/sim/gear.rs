@@ -312,10 +312,10 @@ impl World {
     }
 
     /// Versorgt dieser Schrank den Soldaten gerade? Nur solange das Ziel dem eigenen Team gehört und dort kein
-    /// Gegner steht. Gegenstück: `locker_in_reach` in game.gd
+    /// Gegner steht; im Hauptquartier immer, aber nur dessen Team. Gegenstück: `locker_open` in game.gd
     pub(super) fn locker_serves(&self, i: usize, k: usize) -> bool {
         let (s, l) = (&self.soldiers[i], &self.level.lockers[k]);
-        s.vehicle.is_none() && l.serves(s.pos, s.yaw) && self.round.owns(s.team, l.goal) && !self.round.is_contested(s.team, l.goal)
+        s.vehicle.is_none() && l.serves(s.pos, s.yaw) && l.hq.map_or_else(|| self.round.owns(s.team, l.goal) && !self.round.is_contested(s.team, l.goal), |team| team == s.team)
     }
 
     /// Benutzen-Taste vor einem Schrank: beginnt das Auffüllen oder Heilen. true, wenn die Taste dem Schrank galt.

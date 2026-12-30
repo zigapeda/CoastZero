@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Erzeugt client/level/insel.txt nach der Konzeptkarte "Insel".
 
-Aufruf: python tools/make_insel.py [Vorschau.png]      (braucht numpy, für die Vorschau Pillow)
+Aufruf: python tools/make_insel.py [--konzept] [Vorschau.png]      (braucht numpy, für die Vorschau Pillow)
+
+Mit --konzept entsteht insel_konzept.txt: dieselbe Insel mit weichem Gelände, Fahrweg auf den Vulkan und
+Palmen an der Küste. Ziele, Gebäude und Startplätze sind gleich, damit sich beide vergleichen lassen.
 
 Alle Orte stehen in Pixeln der Draufsicht (linkes Teilbild, 35..637 / 99..698); `W()` rechnet sie in
 Meter um. CELL_M ist der Maßstab: Meter je Rasterfeld der Vorlage (32 x 32 Felder).
@@ -14,11 +17,12 @@ import sys
 
 import numpy as np
 
+CONCEPT = "--konzept" in sys.argv
 CELL_M = 20.0
 SIZE = 32 * CELL_M
 HALF = SIZE / 2
 GRID = 3.0            # Abstand der Höhenpunkte
-PAINT = 1.5           # Kantenlänge eines Farbfelds
+PAINT = 1.0 if CONCEPT else 1.5     # Kantenlänge eines Farbfelds
 SHORE = 0.4           # Höhe an der Wasserlinie (Wasserspiegel 0)
 LAND = 3.0            # flaches Land hinter dem Strand
 SEA = -4.5            # Meeresgrund weiter draußen
@@ -46,15 +50,21 @@ ROCKS = [(90, 179, 13, 7.0), (80, 215, 9, 4.5), (85, 329, 10, 5.0), (592, 194, 9
 VOLCANO = (108, 628)
 QUARRY = (448, 414)
 
+# Fahrweg auf den Vulkan: steigt vom Fuß im Nordosten um die Ostseite an und endet in der Südöffnung des Sandsackrings.
+VOLCANO_PATH = [(VOLCANO[0] + r * math.cos(math.radians(a)), VOLCANO[1] + r * math.sin(math.radians(a)))
+                for r, a in [(57 - 41 * i / 20, -52 + 142 * i / 20) for i in range(21)]] + [(108, 638)]
 ROADS = [
     line((150, 556), (185, 528), (225, 505), (255, 491), (300, 470), (322, 430), (345, 372), (380, 345), (405, 322), (425, 292),
          (415, 262), (430, 225), (452, 196)),
-    line((150, 556), (140, 590), (128, 606)),                                  # Aufstieg zum Vulkan
+    line((150, 556), *VOLCANO_PATH) if CONCEPT else line((150, 556), (140, 590), (128, 606)),      # Aufstieg zum Vulkan
     line((345, 372), (390, 396), (420, 410), (448, 414), (500, 398), (540, 352), (560, 300), (532, 242), (482, 205)),
     line((225, 505), (200, 432), (205, 362), (240, 302), (300, 252), (360, 232), (415, 262)),
     line((255, 491), (300, 540), (318, 548)),                                  # zum Strand
     line((425, 292), (462, 296), (500, 300), (535, 300), (560, 300)),          # nach Motoyama
 ]
+if CONCEPT:     # Kurven statt Knicke: Ecken zweimal abschneiden, die Enden bleiben
+    for _ in range(2):
+        ROADS = [[r[0]] + [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for a, b in zip(r, r[1:]) for t in (0.25, 0.75)] + [r[-1]] for r in ROADS]
 TRENCHES = [
     line((305, 206), (322, 250), (335, 300), (352, 330)),
     line((262, 330), (255, 380), (270, 420), (300, 448), (345, 452)),
@@ -134,7 +144,11 @@ H = np.where(sd >= 0, SHORE + (LAND - SHORE) * smooth(0, 14, sd), SHORE - 0.6 + 
 u = np.clip(((X - ax0) * (ax1 - ax0) + (Z - az0) * (az1 - az0)) / ((ax1 - ax0) ** 2 + (az1 - az0) ** 2), 0, 1)
 hx, hz = W(455, 175)
 rise = 10.0 * u + 4.0 * np.clip(1 - np.hypot(X - hx, Z - hz) / (70 * S), 0, 1)    # Kuppe am roten Hauptquartier
-rise = terrace(rise * smooth(4, 34, sd), 2.0)
+rise = rise * smooth(4, 34, sd)
+if CONCEPT:     # sanfte Kuppen und Mulden statt Terrassen
+    rise = rise + (0.9 * np.sin(X / 23 + 1.3) * np.sin(Z / 19) + 0.5 * np.sin(X / 11 - Z / 13)) * smooth(8, 40, sd)
+else:
+    rise = terrace(rise, 2.0)
 H = H + np.where(sd > 0, rise + noise, 0)
 
 # Steinbruch: Grube mit Felsgrat ringsum, offen an den Straßen
@@ -153,9 +167,29 @@ VOLCANO_TOP = 20.0
 vx, vz = W(*VOLCANO)
 vd = np.hypot(X - vx, Z - vz)
 cone = VOLCANO_TOP * np.clip((60 * S - vd) / ((60 - 17) * S), 0, 1)
-cone = np.where(cone >= VOLCANO_TOP, VOLCANO_TOP, np.minimum(terrace(cone, 3.0), VOLCANO_TOP))
+if CONCEPT:     # unten flach auslaufend, mit Rinnen im Hang
+    t = cone / VOLCANO_TOP
+    bearing = np.arctan2(Z - vz, X - vx)
+    gully = 0.6 * np.sin(bearing * 13 + 0.05 * vd) + 0.4 * np.sin(bearing * 23 + 1.7)
+    cone = VOLCANO_TOP * (0.45 * t + 0.55 * smooth(0, 1, t)) + 1.5 * gully * 4 * t * (1 - t)
+else:
+    cone = np.where(cone >= VOLCANO_TOP, VOLCANO_TOP, np.minimum(terrace(cone, 3.0), VOLCANO_TOP))
 vol = cone * smooth(-14, 6, sd)
 H = np.where(vol > 0.05, np.maximum(H, SHORE + vol), H)
+
+# Der Fahrweg schneidet sich mit gleichmäßiger Steigung in den Hang.
+climb = line(*VOLCANO_PATH)
+lengths = np.cumsum([0.0] + [math.dist(a, b) for a, b in zip(climb, climb[1:])])
+foot = float(H[int(round((climb[0][1] + HALF) / GRID)), int(round((climb[0][0] + HALF) / GRID))])
+best, along = np.full(X.shape, 1e9), np.zeros(X.shape)
+for (ax, az), (bx, bz), done in zip(climb, climb[1:], lengths):
+    k = np.clip(((X - ax) * (bx - ax) + (Z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1)
+    gap = np.hypot(X - ax - k * (bx - ax), Z - az - k * (bz - az))
+    along = np.where(gap < best, done + k * math.hypot(bx - ax, bz - az), along)
+    best = np.minimum(best, gap)
+ramp = foot + (SHORE + VOLCANO_TOP - foot) * np.clip(along / lengths[-2], 0, 1)
+k = (1 - smooth(4.0, 8.5, best)) * CONCEPT
+H = H * (1 - k) + ramp * k
 
 # Felsen im Meer
 for px, py, r, h in ROCKS:
@@ -547,6 +581,12 @@ for x, z, w, d, h, mat in boxes + [(*W(*p), 21, 21, 0, None) for p in PADS] + [(
         k = 1 - smooth(1.5, 7.0, gap)
         y = float(np.median(H[gap < 2.0]))
         H = H * (1 - k) + y * k
+if CONCEPT:     # Flakstellungen stehen eben, sonst steckt der runde Sockel schief im Hang
+    for v in VEHICLES:
+        if v[0] == 4:
+            x, z = W(v[1], v[2])
+            k = 1 - smooth(2.5, 6.0, np.hypot(X - x, Z - z))
+            H = H * (1 - k) + float(np.median(H[np.hypot(X - x, Z - z) < 4.5])) * k
 H = np.round(H, 1)
 
 # Zaun ums Land-HQ im Norden: Rechteck in Weltkoordinaten, Stücke im Wasser entfallen, wo ein Weg kreuzt, bleibt
@@ -729,13 +769,20 @@ def yaw(a, b):
     return round(math.degrees(math.atan2(-(b[0] - a[0]), -(b[1] - a[1]))))
 
 
-out = ['# Coast Zero – Level "Insel". Erzeugt von tools/make_insel.py, nicht von Hand ändern.',
+out = ['# Coast Zero – Level "Insel' + (' (Konzept)' if CONCEPT else '') + '". Erzeugt von tools/make_insel.py, nicht von Hand ändern.',
        f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(HALF)}", "labels " + " ".join(o[0] for o in OBJ),
        # Land-HQ: vorwärts das rote Hauptquartier (Team 1), in der Gegenrichtung die Startbasis der Spieler (Team 0)
        "fwd hq 1 " + " ".join(num(v) for v in HQ_ZONE), "rev hq 0 " + " ".join(num(v) for v in HQ_ZONE),
        "# Boote fahren rundum; an Land hält sie das Gelände auf.", f"boatmin {num(-HALF + 3)}",
        "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern",
        f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n}"]
+if CONCEPT:
+    out.insert(1, "fenster")        # Steinhäuser mit offenen Fenstern zum Durchschauen und Durchschießen
+    out.insert(1, "look fein")      # runde Schattierung, weiche Bodenübergänge und runde Bauteile (nur Optik)
+    # Bahnen als Strecken, damit der Bodenshader gerade Kanten zeichnet: bahn x1 z1 x2 z2 breite mittellinie, pad x z
+    out += [f"bahn {num(a[0])} {num(a[1])} {num(b[0])} {num(b[1])} {width} {int(i < 2)}"
+            for _, strips in AIRFIELDS for i, (a, b, width) in enumerate([(W(*p), W(*q), w) for p, q, w in strips])]
+    out += [f"pad {num(W(*p)[0])} {num(W(*p)[1])}" for p in PADS]
 out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]
 out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {m} {m}"]
 out += ["p " + "".join(row) for row in paint]
@@ -747,6 +794,10 @@ on_runway = lambda b: b[5] == SANDBAG and min(strip_gap(b[0], b[1], st) for st i
 blocking = [b for b in boxes if b[5] not in (SANDBAG, TREE) and min(strip_gap(b[0], b[1], st) - max(b[2], b[3]) / 2 for st in strips_on_ground) < 1.0]
 if blocking:
     raise SystemExit(f"Quader auf einer Rollbahn: {blocking[:3]}")
+if CONCEPT:     # keine Büsche auf den Landeplätzen
+    BUSHES = [b for b in BUSHES if min(math.dist(b[:2], W(*p)) for p in PADS) > 12.5]
+if CONCEPT:     # Palmen an der Küste; dieselben Stämme, daher auch dieselbe Deckung
+    boxes = [(*b[:5], 17) if b[5] == TREE and coast_gap(b[0], b[1]) < 45 else b for b in boxes]
 out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in sandbag_rows(boxes) if not on_runway(b)]
 out += ["# Dächer der begehbaren Gebäude: roof cx cz breite tiefe dicke material lichte_höhe"]
 out += ["roof " + " ".join(num(v) for v in r) for r in ROOFS]
@@ -789,15 +840,15 @@ _yaw = round(math.degrees(math.atan2(-_d[0], -_d[1])), 1)
 for _across in (4.0, -6.5):
     _x, _z = _a[0] + _d[0] * 8 - _d[1] * _across, _a[1] + _d[1] * 8 + _d[0] * _across
     out.append(f"fwd vehicle 3 {num(_x)} {num(_z)} {_yaw} {[o[0] for o in OBJ].index('E')}")
-path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "insel.txt")
+path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "insel_konzept.txt" if CONCEPT else "insel.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")
 import lockers  # Schränke an den Zielen (tools/lockers.py)
 lockers.add_to(path)
-print(f"{len(boxes)} Quader, davon {sum(b[5] == TREE for b in boxes)} Bäume; Höhe {H.min():.1f} bis {H.max():.1f} m; "
+print(f"{len(boxes)} Quader, davon {sum(b[5] in (TREE, 17) for b in boxes)} Bäume; Höhe {H.min():.1f} bis {H.max():.1f} m; "
       f"Wasseranteil {np.mean(H < 0):.0%}; {len(FOOTPRINTS)} Gebäude, {len(BUSHES)} Büsche; {os.path.getsize(path) // 1024} KB")
 
-if len(sys.argv) > 1:
+if sys.argv[-1].endswith(".png"):
     from PIL import Image, ImageDraw
     colors = dict(g=(86, 122, 52), h=(74, 108, 46), e=(120, 84, 52), m=(92, 66, 44), d=(150, 98, 58), a=(125, 125, 122), w=(235, 235, 230),
                   y=(214, 172, 60), s=(196, 178, 124), b=(77, 90, 80), k=(69, 69, 75), l=(125, 124, 129), t=(93, 92, 97), r=(119, 115, 107))
@@ -813,7 +864,7 @@ if len(sys.argv) > 1:
              (170, 170, 175), (70, 80, 50), (140, 140, 135), (200, 200, 205), (170, 50, 40), (210, 210, 210), (60, 60, 60), (90, 110, 130), (40, 40, 40)]
     for x, z, w, d, _, mat in boxes:
         r = 2.4 if mat == TREE else 0
-        dr.rectangle([*P(x - w / 2 - r, z - d / 2 - r), *P(x + w / 2 + r, z + d / 2 + r)], fill=fills[mat])
+        dr.rectangle([*P(x - w / 2 - r, z - d / 2 - r), *P(x + w / 2 + r, z + d / 2 + r)], fill=fills[mat] if mat < len(fills) else fills[TREE])
     for x, z, b in BUSHES:
         cx, cy = P(x, z)
         dr.ellipse([cx - 3, cy - 3, cx + 3, cy + 3], fill=(50, 95, 35))
@@ -837,4 +888,4 @@ if len(sys.argv) > 1:
     for x, z, _ in NESTS:
         x, y = P(x, z)
         dr.rectangle([x - 4, y - 4, x + 4, y + 4], fill=(255, 140, 0))
-    im.save(sys.argv[1])
+    im.save(sys.argv[-1])

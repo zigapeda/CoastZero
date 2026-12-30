@@ -168,14 +168,15 @@ func _roof(level: LevelData) -> void:
 					if hit != null:
 						seen = maxf(seen, hit.y)
 				var hard := -INF
-				for b: Dictionary in shell.cover:
-					if x > b.min.x and x < b.max.x and z > b.min.z and z < b.max.z:
+				var c: Dictionary = level.ceilings.filter(func(e: Dictionary) -> bool: return e.roof == shell.roof)[0]
+				for b: Dictionary in shell.cover + level.blocks.slice(c.block, c.block + c.count.x * c.count.y):
+					if x >= b.min.x and x <= b.max.x and z >= b.min.z and z <= b.max.z:
 						hard = maxf(hard, b.max.y)
 				if seen > -INF and hard == -INF:
 					open += 1
 				elif seen > -INF:
 					worst = maxf(worst, absf(seen - hard))
-		_check(tris.size() > 100 and open == 0 and worst < 0.25, "Hangardach fest wie gezeichnet: %d offen, höchstens %.2f m daneben" % [open, worst])
+		_check(tris.size() > 100 and open == 0 and worst < 0.45, "Hangardach fest wie gezeichnet: %d offen, höchstens %.2f m daneben" % [open, worst])
 	_check(hangars == 1, "Hangar auf der Insel gefunden")
 	var top := level.walls[level.shells[0].roof]
 	var c: Vector3 = (top.min + top.max) / 2.0

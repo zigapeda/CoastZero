@@ -4,14 +4,21 @@ use crate::level::Level;
 use crate::nav::Nav;
 
 #[test]
-fn every_goal_has_both_lockers_in_a_usable_place() {
+fn every_map_has_its_lockers_in_usable_places() {
     std::thread::scope(|scope| {
         for m in MAPS {
             scope.spawn(move || {
                 let bare: String = m.text.lines().filter(|t| !t.starts_with("locker ")).map(|t| format!("{t}\n")).collect();
                 let (bare, l) = (Level::parse(&bare, false).unwrap(), Level::parse(m.text, false).unwrap());
                 let nav = Nav::build(&bare);
-                for (g, o) in l.objectives.iter().enumerate() {
+                // Karten mit Schränken im Hauptquartier haben an den Zielen nur welche, wo ein Gebäude steht.
+                let homes = l.lockers.iter().any(|k| k.hq.is_some());
+                for medical in [false, true] {
+                    for team in [0, 1] {
+                        assert_eq!(l.lockers.iter().filter(|k| k.hq == Some(team) && k.medical == medical).count(), homes as usize, "{}: Hauptquartier {team} (Heilung: {medical})", m.id);
+                    }
+                }
+                for (g, o) in l.objectives.iter().enumerate().filter(|_| !homes) {
                     for medical in [false, true] {
                         assert!(l.lockers.iter().any(|k| k.goal == g && k.medical == medical), "{}: {} fehlt ein Schrank (Heilung: {medical})", m.id, o.name);
                     }
@@ -40,6 +47,29 @@ fn before(medical: bool) -> (World, Pilot, usize) {
     p.cmd.yaw = wrap_angle(k.yaw + std::f32::consts::PI);
     p.run(&mut w, 2);
     (w, p, i)
+}
+
+#[test]
+fn a_headquarters_locker_serves_only_the_team_that_starts_there() {
+    for (map, back) in [("insel", false), ("insel", true), ("insel_konzept", false), ("flugplatz", false), ("flugplatz", true)] {
+        for team in [0, 1] {
+            let mut w = world(Config { rotation: on(map, back), ..quiet() });
+            let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            let i = w.index_of(p.id).unwrap();
+            let own = w.soldiers[i].team;
+            let k = *w.level.lockers.iter().find(|k| k.hq == Some(team) && k.medical).unwrap();
+            // Es ist das Hauptquartier, in dem dieses Team anfängt: Dessen Startplätze liegen näher als die des Gegners.
+            let gap = |t: u8| w.level.spawns.iter().filter(|_| t == own).map(|s| (s.x - k.pos.x).hypot(s.z - k.pos.z)).fold(f32::MAX, f32::min);
+            assert_eq!(gap(own) < 60.0, team == own, "{map} {back}: Schrank von Team {team}");
+            let (x, z) = k.front();
+            w.soldiers[i].pos = v3(x, w.level.rest_at(x, z, k.pos.y), z);
+            w.soldiers[i].hp = 20.0;
+            p.cmd.yaw = wrap_angle(k.yaw + std::f32::consts::PI);
+            p.run(&mut w, 2);
+            press(&mut w, &mut p);
+            assert_eq!(w.soldiers[i].hp == 100.0, team == own, "{map} {back}: Team {own} am Schrank von Team {team}");
+        }
+    }
 }
 
 fn press(w: &mut World, p: &mut Pilot) {

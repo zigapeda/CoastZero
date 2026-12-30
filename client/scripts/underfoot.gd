@@ -9,6 +9,7 @@ const BY_LAYER := {
 	Surfaces.CONCRETE: "concrete", Surfaces.ASPHALT: "concrete", Surfaces.WOOD: "wood", Surfaces.BURLAP: "sand",
 	Surfaces.ROOF: "concrete", Surfaces.PLASTER: "concrete", Surfaces.METAL: "metal", Surfaces.LEAF: "grass",
 	Surfaces.SANDBAGS: "sand", Surfaces.BUSH: "grass", Surfaces.BARK: "wood",
+	Surfaces.PALM: "wood", Surfaces.MASONRY: "concrete", Surfaces.RUST: "metal", Surfaces.BASALT: "gravel",
 }
 ## Schnee und Eis haben keine Textur in Surfaces.GROUND.
 const FROZEN := "njif"

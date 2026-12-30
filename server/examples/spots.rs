@@ -53,11 +53,17 @@ fn describe(l: &Level, k: &Locker, stands: &[V3]) -> String {
 fn lockers(l: &Level, nav: &Nav, full: &Level) -> bool {
     let stands = stands(nav, l, 12000);
     let mut bad = false;
+    let homes = full.lockers.iter().any(|k| k.hq.is_some());
+    for k in full.lockers.iter().filter(|k| k.hq.is_some()) {
+        let faults = locker_faults(l, nav, k);
+        bad |= !faults.is_empty();
+        println!("{} Hauptquartier {} {} ({:.2}, {:.2}, {:.2}). {}", if faults.is_empty() { "ok   " } else { "FALSCH" }, k.hq.unwrap(), if k.medical { "Sanitätsschrank" } else { "Munitionsschrank" }, k.pos.x, k.pos.y, k.pos.z, faults.join(", "));
+    }
     for (g, o) in l.objectives.iter().enumerate() {
         for medical in [false, true] {
             let name = if medical { "Sanitätsschrank" } else { "Munitionsschrank" };
-            let mine: Vec<&Locker> = full.lockers.iter().filter(|k| k.goal == g && k.medical == medical).collect();
-            if mine.is_empty() {
+            let mine: Vec<&Locker> = full.lockers.iter().filter(|k| k.hq.is_none() && k.goal == g && k.medical == medical).collect();
+            if mine.is_empty() && !homes {
                 println!("FEHLT {} {name}", o.name);
                 bad = true;
             }
@@ -97,7 +103,7 @@ fn find(l: &Level, nav: &Nav, only: Option<usize>) {
                     let (s, t) = (turn as f32).to_radians().sin_cos();
                     let floors = if l.solids.boxes.is_empty() { vec![l.height(x, z)] } else { l.floors_at(x - s * 1.1, z - t * 1.1) };
                     for y in floors {
-                        let k = Locker { medical: false, goal: g, pos: v3(x, y, z), yaw: (turn as f32).to_radians() };
+                        let k = Locker { medical: false, goal: g, hq: None, pos: v3(x, y, z), yaw: (turn as f32).to_radians() };
                         let back = backing(l, &k);
                         let apart = if back == Back::Open { 5.0 } else { 1.5 };
                         if taken.iter().any(|t| t.2 == turn && (t.0 - x).hypot(t.1 - z) < apart) {

@@ -199,7 +199,7 @@ func covered(at: Vector3) -> bool:
 	if level.top_at(at.x, at.z) > at.y:
 		return true
 	return _overhead.any(func(b: Dictionary) -> bool:
-		return b.max.y > at.y and at.x > b.min.x and at.x < b.max.x and at.z > b.min.z and at.z < b.max.z)
+		return b.max.y > at.y and at.x >= b.min.x and at.x <= b.max.x and at.z >= b.min.z and at.z <= b.max.z)
 
 
 ## Gleichmäßiges Rauschen; das Ende blendet in den Anfang über, damit die Schleife nicht hörbar ist.

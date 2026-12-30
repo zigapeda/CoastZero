@@ -1,0 +1,14 @@
+# Wenige Schränke, immer an oder in einem Gebäude: beide Hauptquartiere, Flugfeld, Motoyama und Reservefeld.
+# Flugzeugträger: an der Bordwandseite des Kommandoturms, Türen zum Flugdeck
+locker ammo hq0 118 287.23 0
+locker med hq0 121 287.23 0
+# Land-HQ: in der großen Halle an der Nordwand
+locker ammo hq1 106 -264.13 180
+locker med hq1 111 -264.13 180
+# Flugfeld Süd: im Hangar nördlich der Bahn an der Westwand
+locker ammo 1 -96.93 130.5 270
+locker med 1 -96.93 133.5 270
+# Motoyama: im Bunker am Westrand
+locker med 2 157.3 -107.6 180
+# Reservefeld: am Zelt neben dem Eingang
+locker ammo 4 63.3 -156.55 180
