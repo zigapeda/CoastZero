@@ -18,6 +18,8 @@ const PrivacyDialog = preload("res://scripts/privacy_dialog.gd")
 const ServerPrivacy = preload("res://scripts/server_privacy.gd")
 const KeepBox = preload("res://scripts/keep_box.gd")
 const Seal = preload("res://scripts/seal.gd")
+const MenuBackdrop := preload("res://menu_backdrop.tscn")
+const MenuBackground := preload("res://images/menu.jpg")
 const SETTINGS := "user://settings.cfg"
 enum Tab {JOIN, HOST, CLASSES, SETTINGS}
 const TAB_TITLES := ["Spiel beitreten", "Spiel hosten", "Klassen", "Einstellungen"]
@@ -25,6 +27,8 @@ const TAB_ICONS := ["play", "servers", "rifleman", "gear"]
 
 var _options := {}
 var _menu: CanvasLayer
+var _menu_background: TextureRect
+var _backdrop_viewport: SubViewport
 var _ip: LineEdit
 var _name: LineEdit
 ## Seiten des Menüs; gewählt wird links, nicht über Reiter.
@@ -65,6 +69,7 @@ func _ready() -> void:
 		Kit.restore()
 	Kit.frozen = _scripted()
 	_build_menu()
+	_show_menu_backdrop.call_deferred()
 	if _options.has("graphics-test"):
 		var probe: Node = load("res://tests/graphics_probe.gd").new()
 		probe.set("out", _options["graphics-test"])
@@ -107,18 +112,49 @@ func _menu_shot(path: String) -> void:
 	get_tree().quit()
 
 
+## Eigene 3D-Welt, damit Kamera und Beleuchtung nicht ins Spiel oder in die Klassenvorschau wirken.
+func _show_menu_backdrop() -> void:
+	if _game != null or not _menu.visible or _backdrop_viewport != null:
+		return
+	if DisplayServer.get_name() == "headless" or _scripted() or _options.has("graphics-test"):
+		return
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(1280, 720)
+	viewport.own_world_3d = true
+	viewport.msaa_3d = Viewport.MSAA_2X
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_backdrop_viewport = viewport
+	_menu_background.add_child(viewport)
+	viewport.add_child(MenuBackdrop.instantiate())
+	await RenderingServer.frame_post_draw
+	if is_instance_valid(viewport) and viewport == _backdrop_viewport:
+		_menu_background.texture = viewport.get_texture()
+		viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+
+
+func _hide_menu_backdrop() -> void:
+	if _backdrop_viewport == null:
+		return
+	_menu_background.texture = MenuBackground
+	_backdrop_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_backdrop_viewport.process_mode = Node.PROCESS_MODE_DISABLED
+	_backdrop_viewport.queue_free()
+	_backdrop_viewport = null
+
+
 func _build_menu() -> void:
 	var config := ConfigFile.new()
 	config.load(SETTINGS)
 	_menu = CanvasLayer.new()
 	add_child(_menu)
 	# Füllt jedes Bildformat; was übersteht, wird abgeschnitten.
-	var back := TextureRect.new()
-	back.texture = preload("res://images/menu.jpg")
-	back.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	back.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	back.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu.add_child(back)
+	_menu_background = TextureRect.new()
+	_menu_background.texture = MenuBackground
+	_menu_background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_menu_background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_menu_background.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.add_child(_menu_background)
 	# Hinter Logo und Navigation dunkler, damit sie sich vom Bild abheben.
 	var shade := TextureRect.new()
 	var fade := GradientTexture1D.new()
@@ -164,6 +200,11 @@ func _build_menu() -> void:
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sides.add_child(middle)
 	var layout := VBoxContainer.new()
+	var panels := Theme.new()
+	panels.set_stylebox("panel", "PanelContainer", MenuStyle.box(Color(MenuStyle.DARK, 0.66), MenuStyle.LINE, 20, 16))
+	panels.set_stylebox("panel", "TabContainer", panels.get_stylebox("panel", "PanelContainer"))
+	panels.set_stylebox("panel", "ItemList", MenuStyle.box(Color(0.04, 0.07, 0.1, 0.44), MenuStyle.LINE, 10, 8))
+	layout.theme = panels
 	layout.add_theme_constant_override("separation", 12)
 	layout.custom_minimum_size.x = 860
 	sides.add_child(layout)
@@ -476,6 +517,7 @@ func _connect_to(address: String, remember_address := true) -> void:
 	_browser.set_active(false)
 	_music.fade_out()
 	_menu.visible = false
+	_hide_menu_backdrop()
 	add_child(_game)
 	if _options.has("input-test"):
 		_game.force_captured = true
@@ -517,6 +559,7 @@ func _start_replay(path: String) -> void:
 	_browser.set_active(false)
 	_music.fade_out()
 	_menu.visible = false
+	_hide_menu_backdrop()
 	add_child(_game)
 
 
@@ -550,6 +593,7 @@ func _on_left(reason: String) -> void:
 	_game = null
 	_hosted.stop()
 	_menu.visible = true
+	_show_menu_backdrop.call_deferred()
 	if not _scripted():
 		_browser.set_active(true)
 		_music.play()

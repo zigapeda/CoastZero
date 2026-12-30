@@ -115,6 +115,7 @@ void fragment() {
 const FINE_HEAD := "
 uniform sampler2D ripples : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 zenith : source_color;
+uniform bool boat_foam = false;
 "
 const FINE := "
 	float far = length(VERTEX);
@@ -159,6 +160,18 @@ const FINE := "
 	// Schaumkronen nur auf einzelnen Kämmen: Böen (langsam ziehendes Rauschen) brechen das Muster der Dünung auf.
 	float gust = noise(p * 0.031 + vec2(t * 0.05, 3.0)) * 0.6 + noise(p * vec2(0.13, 0.06) - vec2(t * 0.08, 0.0)) * 0.4;
 	cover = max(cover, smoothstep(0.3, 0.6, crest) * smoothstep(0.56, 0.74, gust) * 0.42 * step(0.5, sea) * smoothstep(1.8, 2.4, depth));
+	// Im Menü brechen die Wellen zusätzlich an den beiden Landungsbooten.
+	if (boat_foam) {
+		for (int i = 0; i < holes; i++) {
+			vec2 d = p - hulls[i].xy;
+			vec2 at = vec2(d.x * hulls[i].w - d.y * hulls[i].z, d.x * hulls[i].z + d.y * hulls[i].w);
+			float along = at.y + 3.2;
+			float spread = 1.45 + max(along, 0.0) * 0.19;
+			float ribbon = 1.0 - smoothstep(0.25, 0.85, abs(abs(at.x) - spread));
+			float fade = smoothstep(-1.1, 0.3, along) * (1.0 - smoothstep(4.0, 12.0, along));
+			cover = max(cover, ribbon * fade * (0.32 + 0.39 * noise(p * 0.9 + vec2(t * 0.38, 0.0))));
+		}
+	}
 	float soft = 0.1 + 0.25 * smoothstep(15.0, 120.0, far);
 	float foam = smoothstep(1.0 - cover - soft, 1.0 - cover + soft, lace) * smoothstep(0.02, 0.16, cover);
 	ALBEDO = mix(color, vec3(0.93, 0.97, 0.98) * mix(0.86, 1.04, lace), foam * 0.95);
@@ -235,6 +248,17 @@ func _horizon(inner: Vector2, m: ShaderMaterial) -> void:
 func _process(delta: float) -> void:
 	_clock += delta
 	((mesh as PlaneMesh).material as ShaderMaterial).set_shader_parameter("clock", _clock)
+
+
+## Wasserfarben und Schaumstreifen der inszenierten Landung.
+func set_menu_look(horizon_color: Color, zenith_color: Color) -> void:
+	_strength = 1.0
+	var m := (mesh as PlaneMesh).material as ShaderMaterial
+	m.set_shader_parameter("sky", horizon_color)
+	m.set_shader_parameter("zenith", zenith_color)
+	m.set_shader_parameter("sea", 1.0)
+	m.set_shader_parameter("strength", _strength)
+	m.set_shader_parameter("boat_foam", true)
 
 
 ## Boote, in deren Rumpf kein Wasser zu sehen sein darf.

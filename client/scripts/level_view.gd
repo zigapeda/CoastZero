@@ -1593,6 +1593,7 @@ func _carrier(d: Dictionary) -> void:
 			elif v.type == 2:
 				pads.append(spot.call(v.x, v.z))
 	var ship: Node3D = preload("res://scripts/carrier.gd").build(d.half_len, d.half_width, tower, guns, pads, "flag_theirs" if level.from_back else "flag_ours")
+	ship.name = "AircraftCarrier"
 	ship.position = Vector3(d.x, d.y, d.z)
 	ship.rotation.y = PI / 2.0 - d.angle  # Bug am Ende -x, dorthin starten die Jäger
 	add_child(ship)
