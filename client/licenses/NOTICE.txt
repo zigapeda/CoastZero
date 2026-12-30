@@ -28,6 +28,5 @@ Audio
 Except for the plane engine (computed by tools/soundmodell/flugmotor.py),
 the sound effects were created with MOSS-SoundEffect v2.0 by OpenMOSS
 (Apache License 2.0, https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0)
-and edited for the game. The exception is land.wav, created with ElevenLabs.
-It and the title music (title.ogg), created with Suno, are subject to the
-respective providers' terms.
+and edited for the game. The title music (title.ogg) was created with Suno
+and is subject to the provider's terms.
