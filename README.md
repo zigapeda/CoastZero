@@ -349,6 +349,6 @@ Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.
 
 ## Lizenz
 
-© 2026 Coast Zero contributors. Code, Karten und Modelle stehen unter der [GNU GPL Version 3](LICENSE). Die Soundeffekte entstanden mit MOSS-SoundEffect v2.0 (Apache 2.0), der Flugzeugmotor ist berechnet (`tools/soundmodell/flugmotor.py`); für `land.wav` und die Titelmusik gelten die Bedingungen von ElevenLabs bzw. Suno.
+© 2026 Coast Zero contributors. Code, Karten und Modelle stehen unter der [GNU GPL Version 3](LICENSE). Die Soundeffekte entstanden mit MOSS-SoundEffect v2.0 (Apache 2.0), der Flugzeugmotor ist berechnet (`tools/soundmodell/flugmotor.py`); für die Titelmusik gelten die Bedingungen von Suno.
 
 Die Client-Pakete enthalten die MIT-Lizenz von Godot, Hinweise zu Drittkomponenten und die Namensnennung für das Godot-Symbol (CC BY 4.0). Die Hinweise sind im Hauptmenü unter **Einstellungen → Lizenzen** und im Quellbaum verfügbar. Den Server-Binärdateien liegen die Lizenzhinweise der Rust-Standardbibliothek bei. [Lizenzhinweise des Clients](client/licenses/NOTICE.txt)
