@@ -2,9 +2,9 @@
 # Strandkopf: in der landseitigen Westecke des Kommandobunkers
 locker ammo 0 -4.75 6 270
 locker med 0 -3 4.25 180
-# Westbunker: in der Halle an der Westwand, hinter den Sandsäcken
-locker ammo 1 -73.95 -76 270
-locker med 1 -73.95 -79.5 270
-# Ostbunker: in der Halle an der Ostwand, hinter den Sandsäcken
-locker ammo 2 71.95 -76 90
-locker med 2 71.95 -79.5 90
+# Bauernhof: im Haupthaus an der Westwand
+locker ammo 1 -53.55 -193.5 270
+locker med 1 -53.55 -196 270
+# Funklager: in der Baracke an der Westwand
+locker ammo 2 7.75 -399 270
+locker med 2 7.75 -395 270

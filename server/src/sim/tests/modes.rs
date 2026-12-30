@@ -43,19 +43,19 @@ fn the_map_decides_who_attacks() {
 
 #[test]
 fn defenders_lose_when_every_section_has_fallen() {
-    let (mut w, mut p) = start("coast", true, quiet());
+    let (mut w, mut p) = start("hafen", true, quiet());
     assert!(w.round.is_open(0) && !w.round.is_open(1));
     fall(&mut w, 0);
     p.run(&mut w, 1);
     assert_eq!((w.round.section, w.round.phase), (1, Phase::Play));
-    // Der Strandkopf ist weg: weder zurückzuholen noch ein Einstiegspunkt.
+    // Das erste Ziel ist weg: weder zurückzuholen noch ein Einstiegspunkt.
     assert!(!w.round.is_open(0) && !w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == w.goal_spawn_of(TEAM_PLAYERS, 0)));
     stand_on_objective(&mut w, &mut p, 0);
     p.run(&mut w, 30 * 20);
     assert!(w.round.owns(TEAM_BOTS, 0));
     fall(&mut w, 2);
     p.run(&mut w, 1);
-    assert_eq!(w.round.phase, Phase::Play, "ein Bunker steht noch");
+    assert_eq!(w.round.phase, Phase::Play, "ein Ziel des Abschnitts steht noch");
     // Im laufenden Abschnitt lässt sich der andere zurückholen.
     stand_on_objective(&mut w, &mut p, 2);
     p.run(&mut w, 30 * 14);
@@ -63,6 +63,11 @@ fn defenders_lose_when_every_section_has_fallen() {
     fall(&mut w, 1);
     fall(&mut w, 2);
     p.run(&mut w, 1);
+    for k in [3, 4] {
+        assert_eq!((w.round.section, w.round.phase), (k - 1, Phase::Play));
+        fall(&mut w, k);
+        p.run(&mut w, 1);
+    }
     assert_eq!(w.round.phase, Phase::Lost);
 }
 
@@ -240,7 +245,7 @@ fn a_lone_defender_does_not_pin_the_whole_assault() {
                     w.step();
                 }
                 let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-                for _ in 0..160 {
+                for _ in 0..500 {
                     if w.round.playing() {
                         p.run(&mut w, 30);
                     }
