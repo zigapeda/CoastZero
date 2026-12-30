@@ -848,7 +848,7 @@ fn ordered_mode_offers_the_base_and_captured_objectives() {
         let ids = |w: &World| w.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>();
         let bases = match map {
             "coast" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
-            "insel" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
+            "insel" | "insel_konzept" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
             _ => vec![SPAWN_BASE],
         };
         assert_eq!(ids(&w), bases);
@@ -1195,7 +1195,7 @@ fn plane_takes_off_turns_and_stays_on_the_map() {
     p.cmd.yaw = w.vehicles[k].home.yaw;
     p.cmd.buttons = BTN_FWD;
     p.cmd.pitch = 0.3;
-    p.run(&mut w, 90);
+    p.run(&mut w, 120);
     assert!(w.vehicles[k].alive);
     assert!(w.vehicles[k].pos.y > 8.0, "abgehoben: y={}", w.vehicles[k].pos.y);
     p.cmd.pitch = 0.05;
@@ -3971,6 +3971,181 @@ fn island_planes_take_off_from_the_airfield_the_hangar_and_the_carrier() {
 }
 
 #[test]
+fn planes_land_with_the_brake_and_take_off_again() {
+    // Von jedem Startplatz unter freiem Himmel (Träger, Graspiste): starten, 30 m vor dem Platz wieder anfliegen, aufsetzen.
+    let w = world(Config { rotation: on("insel", false), ..quiet() });
+    let open: Vec<usize> = (0..w.vehicles.len())
+        .filter(|k| w.vehicles[*k].kind == vehicles::KIND_PLANE && matches!(w.vehicles[*k].home.needs, None | Some(4))).collect();
+    assert_eq!(open.len(), 4);
+    for k in open {
+        for (land, gas) in [(true, BTN_BACK), (true, 0), (false, BTN_FWD)] {
+            let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+            let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            let home = w.vehicles[k].home;
+            if let Some(goal) = home.needs {
+                take(&mut w, goal);
+            }
+            p.place(&mut w, home.x, home.z + 3.0);
+            p.cmd.use_ += 1;
+            p.cmd.yaw = home.yaw;
+            p.run(&mut w, 1);
+            assert!(w.vehicles[k].occupied());
+            let floor = home_height(&w, k);
+            (w.vehicles[k].pos.y, w.vehicles[k].speed) = (floor + 2.0, 24.0);
+            if home.x == 102.0 {
+                w.vehicles[k].pos = v3(127.0, floor + 2.0, 280.0); // der vordere auf dem Träger: Deckmitte, am Turm vorbei
+            }
+            let from = w.vehicles[k].pos;
+            (p.cmd.pitch, p.cmd.buttons) = (-0.15, gas);
+            p.run(&mut w, 22);
+            let v = &w.vehicles[k];
+            assert!(v.alive, "Flugzeug {k} zerschellt");
+            let height = v.pos.y - w.level.height(v.pos.x, v.pos.z);
+            assert_eq!(height < 0.1, land, "Flugzeug {k}: Höhe {height}");
+            if !land {
+                continue;
+            }
+            p.cmd.buttons = BTN_BACK;
+            for _ in 0..90 {
+                if w.vehicles[k].speed > 0.0 {
+                    p.run(&mut w, 1);
+                }
+            }
+            let v = &w.vehicles[k];
+            let run = (v.pos.x - from.x).hypot(v.pos.z - from.z);
+            assert!(v.alive && v.speed == 0.0 && run < 60.0, "steht nach {run} m: lebt {}, {} m/s, {:?}", v.alive, v.speed, v.pos);
+            println!("Landung {k}: Ausrollen bis {run:.0} m");
+            // S weiter halten: langsam rückwärts, ohne S steht es wieder.
+            let stop = v.pos;
+            p.run(&mut w, 60);
+            let v = &w.vehicles[k];
+            let back = v.pos.sub(stop).len_xz();
+            assert!(v.alive && v.speed == -3.0 && back > 3.0 && back < 6.0, "rückwärts: {back} m, {} m/s", v.speed);
+            p.cmd.buttons = 0;
+            p.run(&mut w, 15);
+            assert_eq!(w.vehicles[k].speed, 0.0);
+            // Im Stand mit A drehen und zurück, dann wieder starten.
+            p.cmd.buttons = BTN_LEFT;
+            p.run(&mut w, 15);
+            let turned = wrap_angle(w.vehicles[k].yaw - home.yaw);
+            assert!(turned > 0.3, "am Boden lenken: {turned}");
+            w.vehicles[k].yaw = home.yaw;
+            w.vehicles[k].pos = v3(home.x, floor, home.z);
+            (p.cmd.pitch, p.cmd.buttons) = (0.3, BTN_FWD);
+            while w.vehicles[k].alive && w.vehicles[k].pos.y < w.level.height(w.vehicles[k].pos.x, w.vehicles[k].pos.z) + 0.05 {
+                p.run(&mut w, 1);
+            }
+            let v = &w.vehicles[k];
+            println!("Start {k}: hebt nach {:.0} m mit {:.0} m/s ab", (v.pos.x - home.x).hypot(v.pos.z - home.z), v.speed);
+            assert!(v.speed >= vehicles::PLANE_TAKEOFF && v.pos.sub(v3(home.x, v.pos.y, home.z)).len_xz() < 36.0, "hebt aus eigener Kraft ab, nicht über die Deckkante");
+            p.run(&mut w, 120);
+            assert!(w.vehicles[k].alive && w.vehicles[k].pos.y > floor + 8.0, "startet wieder");
+        }
+    }
+}
+
+#[test]
+fn a_reversing_plane_stops_at_the_carrier_tower() {
+    let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let home = w.vehicles[9].home;
+    p.place(&mut w, home.x, home.z + 3.0);
+    p.cmd.use_ += 1;
+    p.run(&mut w, 1);
+    assert!(w.vehicles[9].occupied());
+    // Bug vom Turm (Wand bei z = 287,5) weg, also rückwärts darauf zu.
+    let floor = home_height(&w, 9);
+    (w.vehicles[9].pos, w.vehicles[9].yaw, w.vehicles[9].speed) = (v3(125.0, floor, 279.0), 0.0, 0.0);
+    p.cmd.buttons = BTN_BACK;
+    p.run(&mut w, 240);
+    let v = &w.vehicles[9];
+    assert!(v.alive && v.pos.z > 281.0 && v.pos.z < 285.0, "{:?}", v.pos);
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 20);
+    assert!(w.vehicles[9].pos.z < v3(0.0, 0.0, 284.0).z - 1.0, "kommt wieder weg: {:?}", w.vehicles[9].pos);
+}
+
+#[test]
+fn planes_stay_down_after_a_fast_landing_and_never_roll_on_water() {
+    let start = |at: V3, yaw: f32, speed: f32| {
+        let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let home = w.vehicles[9].home;
+        p.place(&mut w, home.x, home.z + 3.0);
+        p.cmd.use_ += 1;
+        p.run(&mut w, 1);
+        assert!(w.vehicles[9].occupied());
+        (w.vehicles[9].pos, w.vehicles[9].yaw, w.vehicles[9].speed) = (at, yaw, speed);
+        (p.cmd.yaw, p.cmd.pitch) = (yaw, 0.0);
+        (w, p)
+    };
+    let deck = { let w = world(Config { rotation: on("insel", false), ..quiet() }); home_height(&w, 9) };
+    let west = std::f32::consts::FRAC_PI_2;
+    // Schnell aufgesetzt, W und S losgelassen: bleibt unten.
+    let (mut w, mut p) = start(v3(127.0, deck, 280.0), west, 33.0);
+    p.run(&mut w, 30);
+    assert!(w.vehicles[9].alive && (w.vehicles[9].pos.y - deck).abs() < 0.01, "{:?}", w.vehicles[9].pos);
+    // Rückwärts über die Bugkante: kein Satz nach vorn, es fällt ins Wasser.
+    let (mut w, mut p) = start(v3(65.0, deck, 280.0), -west, 0.0);
+    p.cmd.buttons = BTN_BACK;
+    let mut x = w.vehicles[9].pos.x;
+    for _ in 0..120 {
+        p.run(&mut w, 1);
+        let v = &w.vehicles[9];
+        if !v.alive {
+            break;
+        }
+        assert!(v.pos.x - x < 0.15, "Satz nach vorn: {} m", v.pos.x - x);
+        x = v.pos.x;
+    }
+    assert!(!w.vehicles[9].alive && x < 64.0, "im Wasser: x {x}");
+    // Über die Wasserlinie gerollt: versinkt, statt auf dem Meer zu fahren.
+    let (mut w, mut p) = start(v3(20.0, 0.0, 300.0), 0.0, 5.0);
+    assert!(w.level.height(20.0, 300.0) < -0.6);
+    p.run(&mut w, 2);
+    assert!(!w.vehicles[9].alive);
+}
+
+#[test]
+fn without_gas_a_plane_slows_down_and_sinks() {
+    let fly = |buttons: u8, pitch: f32| {
+        let mut w = world(quiet());
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+        (w.vehicles[k].pos, w.vehicles[k].speed, w.vehicles[k].pitch) = (v3(0.0, 60.0, 0.0), 34.0, pitch);
+        (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (w.vehicles[k].yaw, pitch, buttons);
+        p.run(&mut w, 150);
+        let v = &w.vehicles[k];
+        assert!(v.alive);
+        println!("Tasten {buttons}, Neigung {pitch}: nach 5 s {:.0} m/s, {:.1} m Höhe", v.speed, v.pos.y - 60.0);
+        (v.speed, v.pos.y)
+    };
+    let (gas, idle, brake) = (fly(BTN_FWD, 0.0), fly(0, 0.0), fly(BTN_BACK, 0.0));
+    assert!(gas.0 > 33.0 && (gas.1 - 60.0).abs() < 0.5);
+    assert!(idle.0 < 23.0 && idle.1 < 59.0);
+    assert!(brake.0 < idle.0 && brake.1 < idle.1);
+    assert!(fly(0, 0.4).0 < idle.0 && fly(0, -0.3).0 > idle.0, "Steigen kostet Fahrt, Sinken bringt sie");
+}
+
+#[test]
+fn a_steep_landing_and_water_are_no_runway() {
+    for (at, pitch) in [((0.0f32, 0.0f32), -0.55f32), ((0.0, 0.0), -0.2)] {
+        let mut w = world(quiet());
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+        let steep = pitch < -0.4;
+        let (x, z) = if steep { (w.vehicles[k].pos.x, w.vehicles[k].pos.z) } else { (at.0, w.level.zmax - 30.0) };
+        let floor = w.level.height(x, z);
+        assert_eq!(floor > 0.0, steep, "Boden {floor}");
+        (w.vehicles[k].pos, w.vehicles[k].speed, w.vehicles[k].pitch) = (v3(x, floor.max(0.0) + 3.0, z), 24.0, pitch);
+        (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (w.vehicles[k].yaw, pitch, BTN_BACK);
+        p.run(&mut w, 30);
+        let v = &w.vehicles[k];
+        assert!(!v.alive, "Neigung {pitch}");
+    }
+}
+
+#[test]
 fn aircraft_may_leave_the_battle_area_for_five_seconds() {
     for back_in_time in [true, false] {
         let mut w = world(quiet());
@@ -4324,6 +4499,11 @@ fn cruiser_shells_fly_in_an_arc_and_one_turret_fires_where_the_other_cannot_reac
         let shells = |w: &World| w.devices.iter().filter(|d| d.kind == gear::DEV_SHELL).map(|d| d.pos).collect::<Vec<_>>();
         let start = shells(&w);
         assert_eq!(start.len(), guns, "Türme nach ({x}, {z})");
+        for p in &start {
+            let away = vehicles::CRUISER_TURRETS.map(|along| p.sub(w.vehicles[k].flat_world(v3(0.0, 1.3, along))).len());
+            let away = away[0].min(away[1]);
+            assert!(away >= vehicles::CRUISER_BARREL - 0.1, "Granate beginnt {away:.1} m vom Drehpunkt, also noch im Turm");
+        }
         let (mut top, mut ticks, mut hits) = (start[0].y, 0, vec![]);
         while !shells(&w).is_empty() {
             top = shells(&w).iter().fold(top, |t, p| t.max(p.y));
@@ -5460,7 +5640,7 @@ fn explosions_open_house_walls_until_the_next_round() {
             let (c, out) = facing(&w.level.walls[*n].standing);
             w.level.raycast(c.add(out.scale(0.4)), out, 0.5) > 0.4
         };
-        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame && free(n)).min_by_key(|n| n.abs_diff(half)).unwrap();
+        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame && !w.level.walls[*n].panel && free(n)).min_by_key(|n| n.abs_diff(half)).unwrap();
         let b = w.level.walls[n].standing;
         let (c, out) = facing(&b);
         let through = |w: &World| w.level.raycast(c.add(out.scale(0.4)), out.scale(-1.0), 0.8);
@@ -5544,7 +5724,7 @@ fn a_house_collapses_once_half_its_walls_are_gone() {
         w.soldiers[foe].pos = v3(c.x, ground, c.z);
         let i = w.index_of(me.id).unwrap();
         w.soldiers[i].pos = v3(c.x + 0.8, ground, c.z);
-        let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame).collect();
+        let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame && !w.level.walls[*p].panel).collect();
         for (k, p) in fields.iter().enumerate() {
             let down = |w: &World| fields.iter().filter(|p| w.level.walls[**p].felled).count();
             if w.level.houses[h].fallen {
@@ -5704,7 +5884,7 @@ fn towers_and_hangars_can_be_blown_up() {
             let width = house.roof.max.x - house.roof.min.x;
             let kind = if (width - 4.4).abs() < 0.01 && house.parts.len() == 5 { 0 } else if (width - 43.0).abs() < 0.01 { 1 } else if (width - 12.4).abs() < 0.01 { 2 } else { continue };
             seen[kind] += 1;
-            let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame).collect();
+            let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame && !w.level.walls[*p].panel).collect();
             let mut shells = 0;
             for p in (0..5).flat_map(|_| fields.clone()) {
                 if w.level.houses[h].fallen {
@@ -5725,7 +5905,7 @@ fn towers_and_hangars_can_be_blown_up() {
         assert!(w.level.walls.iter().all(|x| !x.felled), "{}: neue Runde", m.id);
     }
     println!("Türme und Hangars: {seen:?}");
-    assert_eq!(seen[1..], [3, 2]);
+    assert_eq!(seen[1..], [4, 3]);
     assert!(seen[0] >= 20, "{seen:?}");
 }
 
@@ -5816,7 +5996,7 @@ fn island_bunkers_fall_but_the_headquarters_stands() {
         assert_eq!(out(EYE), 4.0, "{x} {z}: Scharte zu");
         assert!(out(EYE - CROUCH_DROP) < 3.0, "{x} {z}: keine Deckung");
         // Ein Feld hält zwei Granaten aus, erst die dritte öffnet es; von Bomben reichen zwei.
-        let first = house.parts.iter().copied().find(|p| !w.level.walls[*p].frame).unwrap();
+        let first = house.parts.iter().copied().find(|p| !w.level.walls[*p].frame && !w.level.walls[*p].panel).unwrap();
         let b = w.level.walls[first].standing;
         let c = b.min.add(b.max).scale(0.5);
         for (reach, needed) in [(1.62, 3), (4.0, 2)] {
@@ -5832,7 +6012,7 @@ fn island_bunkers_fall_but_the_headquarters_stands() {
                 if w.level.houses[h].fallen {
                     break;
                 }
-                if w.level.walls[p].felled || w.level.walls[p].frame {
+                if w.level.walls[p].felled || w.level.walls[p].frame || w.level.walls[p].panel {
                     continue;
                 }
                 let b = w.level.walls[p].standing;
@@ -5925,10 +6105,10 @@ fn hangar_and_control_tower_roofs_stop_bombs() {
             for (radius, damage, needed) in [(6.0, 140.0, 12), (gear::BOMB_RADIUS, 220.0, 3)] {
                 (w.soldiers[foe].hp, w.soldiers[foe].alive) = (hp, true);
                 for n in 1..=needed {
-                    if hangar {
-                        assert_eq!(w.soldiers[foe].hp, hp, "{map}: unter dem Dach geschützt");
-                    }
                     w.explode(top, radius, damage, TEAM_PLAYERS, me.id, None);
+                    if hangar && n == 1 {
+                        assert_eq!(w.soldiers[foe].hp, hp, "{map}: unter dem heilen Dach geschützt");
+                    }
                     assert_eq!(w.level.houses[h].fallen, n == needed, "{map}: Treffer {n} von {needed}");
                 }
                 assert!(house.parts.iter().all(|p| w.level.walls[*p].felled));
@@ -5950,7 +6130,7 @@ fn hangar_and_control_tower_roofs_stop_bombs() {
                 }
                 w.level.rebuild();
             }
-            for p in (0..5).flat_map(|_| house.parts.clone()).filter(|p| !w.level.walls[*p].frame).collect::<Vec<_>>() {
+            for p in (0..5).flat_map(|_| house.parts.clone()).filter(|p| !w.level.walls[*p].frame && !w.level.walls[*p].panel).collect::<Vec<_>>() {
                 let b = w.level.walls[p].standing;
                 w.explode(v3((b.min.x + b.max.x) / 2.0, b.min.y + 1.5, (b.min.z + b.max.z) / 2.0), 6.0, 140.0, TEAM_PLAYERS, me.id, None);
             }
@@ -6235,4 +6415,96 @@ fn only_the_heavy_scope_slows_the_sniper() {
     };
     let (scope, dot) = (walked(&mut w, 0), walked(&mut w, 1));
     assert!(dot > scope * 1.3, "Rotpunkt {dot}, Zielfernrohr {scope}");
+}
+
+#[test]
+fn concept_island_windows_let_shots_and_sight_through() {
+    for (map, expected) in [("insel_konzept", true), ("insel", false)] {
+        let w = world(Config { rotation: on(map, false), ..quiet() });
+        // Fensterfelder sind die einzigen Steinwände, die bei 1,1 m enden.
+        let mut open = 0;
+        for wall in w.level.walls.iter().filter(|w| !w.frame) {
+            let b = wall.standing;
+            let (x, z) = ((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0);
+            let thick = (b.max.x - b.min.x).min(b.max.z - b.min.z);
+            if (b.max.y - w.level.height(x, z) - 1.1).abs() > 0.4 || b.vault || thick > 0.62 {
+                continue;
+            }
+            let thin_x = b.max.x - b.min.x < b.max.z - b.min.z;
+            let ray = |y: f32| {
+                let (o, d) = if thin_x { (v3(x - 0.6, y, z), v3(1.0, 0.0, 0.0)) } else { (v3(x, y, z - 0.6), v3(0.0, 0.0, 1.0)) };
+                w.level.raycast(o, d, 1.2)
+            };
+            if ray(b.max.y + 0.5) < 1.2 {
+                continue;
+            }
+            assert!(ray(b.max.y - 0.1) < 1.0, "{map} {x} {z}: Brüstung");
+            assert!(ray(b.max.y + 1.1) < 1.0, "{map} {x} {z}: Sturz");
+            open += 1;
+        }
+        println!("{map}: {open} Fenster");
+        assert_eq!(open > 15, expected, "{map}: {open}");
+    }
+}
+
+/// Eine Bombe reißt ein Loch in jedes Dach, durch das man schießen und die nächste Bombe werfen kann; das Haus steht noch.
+#[test]
+fn bombs_tear_holes_into_roofs() {
+    let (mut flat, mut arched) = (0, 0);
+    for map in ["insel_konzept", "flugplatz", "coast", "flusstal"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let me = Pilot::join(&mut w, "A", Class::Rifle);
+        for h in 0..w.level.houses.len() {
+            let house = w.level.houses[h].clone();
+            let panels: Vec<usize> = house.parts.iter().copied().filter(|p| w.level.walls[*p].panel).collect();
+            if panels.is_empty() {
+                continue; // Türme fallen nur im Ganzen
+            }
+            let c = house.roof.min.add(house.roof.max).scale(0.5);
+            let ground = w.level.height(c.x, c.z);
+            let down = |w: &World| w.level.raycast(v3(c.x + 0.1, ground + 30.0, c.z + 0.1), v3(0.0, -1.0, 0.0), 60.0);
+            let holes = |w: &World| panels.iter().filter(|p| w.level.walls[**p].felled).count();
+            let top = 30.0 - down(&w);
+            assert!(top > 2.0, "{map}: Dach hält auf");
+            // Eine Granate öffnet höchstens das Feld, auf dem sie liegt, und die daneben.
+            w.explode(v3(c.x + 0.1, ground + top + 0.2, c.z + 0.1), 5.0, 110.0, TEAM_PLAYERS, me.id, None);
+            let thick = w.level.walls[panels[0]].tough > 1;
+            assert!(if thick { holes(&w) == 0 } else { (1..=4).contains(&holes(&w)) }, "{map}: Granate öffnet {}", holes(&w));
+            w.level.rebuild();
+            w.spawn_device(gear::DEV_BOMB, me.id, v3(c.x + 0.1, ground + 28.0, c.z + 0.1), v3(0.0, -30.0, 0.0));
+            for _ in 0..60 {
+                w.step_devices();
+            }
+            let n = holes(&w);
+            assert!((4..=24).contains(&n) && n < panels.len(), "{map}: Bombe öffnet {n} von {} Feldern", panels.len());
+            assert!(!w.level.houses[h].fallen, "{map}: Haus steht");
+            assert!(down(&w) > 29.0, "{map}: freier Blick bis auf den Boden, {}", down(&w));
+            *(if house.roof.max.x - house.roof.min.x > 42.0 { &mut arched } else { &mut flat }) += 1;
+            w.level.rebuild();
+            assert!(holes(&w) == 0 && (30.0 - down(&w) - top).abs() < 0.01, "{map}: neue Runde, Dach heil");
+        }
+    }
+    println!("Dächer {flat}, Hangars {arched}");
+    assert!(flat > 40 && arched >= 3);
+}
+
+#[test]
+fn devices_on_a_roof_seam_fall_once_both_panels_are_gone() {
+    let mut w = world(Config { rotation: on("insel_konzept", false), ..quiet() });
+    let me = Pilot::join(&mut w, "A", Class::Rifle);
+    let panels: Vec<(usize, crate::level::Block)> = w.level.walls.iter().enumerate().filter(|(_, p)| p.panel && p.tough <= 1).map(|(n, p)| (n, p.standing)).collect();
+    // Zwei Nachbarn mit gemeinsamer Kante in x
+    let (a, b) = panels.iter().find_map(|a| panels.iter().find(|b| a.1.max.x == b.1.min.x && a.1.min.z == b.1.min.z && a.1.max.y == b.1.max.y).map(|b| (*a, *b))).expect("Fuge");
+    let seam = v3(a.1.max.x, a.1.max.y, (a.1.min.z + a.1.max.z) / 2.0);
+    w.spawn_device(gear::DEV_BOMB, me.id, seam, V3::default());
+    let d = w.devices.len() - 1;
+    w.devices[d].kind = gear::DEV_CLAYMORE;
+    // Jeweils am äußeren Rand gesprengt, damit das andere Stück stehen bleibt.
+    let blow = |w: &mut World, x: f32| w.explode(v3(x, seam.y + 0.2, seam.z), 2.0, 1.0, TEAM_PLAYERS, me.id, None);
+    blow(&mut w, a.1.min.x + 0.05);
+    assert!(w.level.walls[a.0].felled && !w.level.walls[b.0].felled, "nur das erste Stück weg");
+    assert_eq!((w.devices.len(), w.devices[d].pos.y), (d + 1, seam.y), "das Nachbarstück hält es noch");
+    blow(&mut w, b.1.max.x - 0.05);
+    assert!(w.level.walls[b.0].felled, "zweites Stück weg");
+    assert!(w.devices.len() == d + 1 && w.devices[d].pos.y < seam.y - 1.0, "fällt durch das Loch");
 }

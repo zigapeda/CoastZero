@@ -353,7 +353,7 @@ func paint(c: Control) -> void:
 			_prompt(c, Vector2(mid.x, size.y * 0.76), "E", "Heilen" if medical else "Munition auffüllen")
 		else:
 			_prompt(c, Vector2(mid.x, size.y * 0.76), "", "%s gesperrt – %s" % ["Sanitätsschrank" if medical else "Munitionsschrank",
-				"Ziel umkämpft" if game.goal_done(game.level.lockers[locker].goal) else "Ziel gehört nicht eurem Team"], Color(1.0, 0.75, 0.65))
+				"gehört dem Gegner" if game.level.lockers[locker].hq >= 0 else "Ziel umkämpft" if game.goal_done(game.level.lockers[locker].goal) else "Ziel gehört nicht eurem Team"], Color(1.0, 0.75, 0.65))
 	elif pickup >= 0:
 		var kind: int = s.devices[pickup].type - Game.DEV_WEAPON
 		_prompt(c, Vector2(mid.x, size.y * 0.76), "E", "%s aufheben (tauscht deine Hauptwaffe)" % Game.GUN_NAMES[kind])
@@ -984,9 +984,17 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 	var seat := "Richtschütze"
 	if not fixed:
 		help = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
-			"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · S langsamer · Rechts Bombe · E abspringen",
+			"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · ohne W sinkt es · Rechts Bombe · E abspringen",
 			"Maus richten · Klick halten feuert · E aussteigen"][v.type] if v.type <= 4 else \
 			"W/S Fahrt · A/D Ruder · Links feuern · Rechts Zielkarte · E verlassen"
+		if v.type == 3:
+			# Am Boden und im Tiefflug über Land zählt anderes als hoch in der Luft.
+			var ground: float = game.level.height(v.pos.x, v.pos.z)
+			var above: float = v.pos.y - maxf(0.0, ground)
+			if above < 0.4:
+				help = "W Gas (startet selbst) · A/D lenken · S bremsen, dann rückwärts · E aussteigen"
+			elif above < 15.0 and ground > 0.0:
+				help = "Landen: W loslassen, flach aufsetzen, S bremst · W durchstarten · E abspringen"
 		if me.seat != 0:
 			help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Klick schießen · Rechts zielen · R nachladen · 1/2 Waffe · E aussteigen" if game.rides_ego() else "Maus zielen · Klick schießen · E aussteigen"
 			if Game.deck_flak(v.type, me.seat):

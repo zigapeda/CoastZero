@@ -234,7 +234,7 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/panzer.jpg" alt="Zwei Panzer mit Infanterie auf einer Straße"><br><b>Panzer</b><br>Kanone und MG, Platz für drei. Fährt Bäume einfach um.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab. Ohne Gas wird er langsamer und sinkt: So landet ihr flach auf Land oder Träger, S bremst, A/D lenkt am Boden.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/hubschrauber.jpg" alt="Hubschrauber mit Besatzung über der Steinbrücke"><br><b>Hubschrauber</b><br>Der Pilot fliegt und feuert das Bord-MG, zwei Mitfahrer schießen mit ihrer eigenen Waffe.</td>
@@ -260,7 +260,7 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 
 Alle tragen zusätzlich eine Pistole. Ist die Munition leer, könnt ihr die Waffe eines Gefallenen aufheben oder sie am Munitionsschrank auffüllen.
 
-An jedem Ziel stehen ein **Munitionsschrank** (olivgrün) und ein **Sanitätsschrank** (weiß mit grünem Kreuz). Stellt euch davor und drückt **E**: Der eine füllt eure Ersatzmunition auf und gibt alle paar Sekunden ein Stück Ausrüstung dazu, der andere heilt euch ganz. Beides dauert 2,5 Sekunden; wer schießt, sich abwendet oder weggeht, bricht ab. Das Magazin füllt der Schrank nicht: Ladet vorher mit R nach, dann nehmt ihr am meisten mit. Beide gehen nur, solange das Ziel eurem Team gehört und kein Gegner im Kreis steht; dann leuchtet ihre Lampe grün, sonst rot.
+An den Zielen stehen **Munitionsschränke** (olivgrün) und **Sanitätsschränke** (weiß mit grünem Kreuz). Auf Insel, Insel (Konzept) und Flugplatz sind es wenige, immer an oder in Gebäuden, dazu ein Paar in jedem Hauptquartier, das nur dem eigenen Team dient. Stellt euch davor und drückt **E**: Der eine füllt eure Ersatzmunition auf und gibt alle paar Sekunden ein Stück Ausrüstung dazu, der andere heilt euch ganz. Beides dauert 2,5 Sekunden; wer schießt, sich abwendet oder weggeht, bricht ab. Das Magazin füllt der Schrank nicht: Ladet vorher mit R nach, dann nehmt ihr am meisten mit. Beide gehen nur, solange das Ziel eurem Team gehört und kein Gegner im Kreis steht; dann leuchtet ihre Lampe grün, sonst rot.
 
 <table>
 <tr>
@@ -345,6 +345,6 @@ Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.
 
 ## Lizenz
 
-© 2026 Coast Zero contributors. Code, Karten und Modelle stehen unter der [GNU GPL Version 3](LICENSE). Für Soundeffekte und Titelmusik gelten die Bedingungen von ElevenLabs bzw. Suno.
+© 2026 Coast Zero contributors. Code, Karten und Modelle stehen unter der [GNU GPL Version 3](LICENSE). Die Soundeffekte entstanden mit MOSS-SoundEffect v2.0 (Apache 2.0), der Flugzeugmotor ist berechnet (`tools/soundmodell/flugmotor.py`); für `land.wav` und die Titelmusik gelten die Bedingungen von ElevenLabs bzw. Suno.
 
 Die Client-Pakete enthalten die MIT-Lizenz von Godot, Hinweise zu Drittkomponenten und die Namensnennung für das Godot-Symbol (CC BY 4.0). Die Hinweise sind im Hauptmenü unter **Einstellungen → Lizenzen** und im Quellbaum verfügbar. Den Server-Binärdateien liegen die Lizenzhinweise der Rust-Standardbibliothek bei. [Lizenzhinweise des Clients](client/licenses/NOTICE.txt)

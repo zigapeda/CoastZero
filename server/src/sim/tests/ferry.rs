@@ -3,7 +3,7 @@
 use super::super::ferry::CAST_OFF;
 use super::*;
 
-const LANDINGS: [(&str, bool); 4] = [("coast", false), ("coast", true), ("insel", false), ("insel", true)];
+const LANDINGS: [(&str, bool); 6] = [("coast", false), ("coast", true), ("insel", false), ("insel", true), ("insel_konzept", false), ("insel_konzept", true)];
 
 /// Bots greifen an, gemeinsam mit oder gegen einen Menschen, der abseits steht.
 fn assault(map: &str, back: bool, bots: usize, difficulty: u8) -> (World, Pilot, u8) {
@@ -181,7 +181,7 @@ fn dummies_stay_on_deck_and_other_maps_have_no_landing() {
         for back in [false, true] {
             let w = world(Config { rotation: on(m.id, back), ..quiet() });
             let team = if back { TEAM_BOTS } else { TEAM_PLAYERS };
-            assert_eq!(w.seaborne(team), ["coast", "insel"].contains(&m.id), "{} {back}", m.id);
+            assert_eq!(w.seaborne(team), ["coast", "insel", "insel_konzept"].contains(&m.id), "{} {back}", m.id);
             assert!(!w.seaborne(enemy_of(team)) || w.round.mode == Mode::Battle);
         }
     }
