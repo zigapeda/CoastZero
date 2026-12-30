@@ -7,11 +7,12 @@ const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
 const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt", "insel": "Insel",
-	"hafen": "Hafen", "oelfeld": "Ölfeld", "polar": "Polarstation", "staudamm": "Staudamm", "dschungel": "Dschungel"}
+	"hafen": "Hafen", "oelfeld": "Ölfeld", "polar": "Polarstation", "staudamm": "Staudamm", "dschungel": "Dschungel", "insel_konzept": "Insel (Konzept)"}
 ## Startseiten von Team 1, vorwärts und in Gegenrichtung; wie `sides` im Server.
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
 	"silo": ["Westkehre", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Flugzeugträger", "Nordplateau"],
-	"hafen": ["Landseite", "Hafenamt"], "oelfeld": ["Südlager", "Nordlager"], "polar": ["Südlager", "Nordlager"], "staudamm": ["Tal", "Westplateau"], "dschungel": ["Südwestbasis", "Nordostbasis"]}
+	"hafen": ["Landseite", "Hafenamt"], "oelfeld": ["Südlager", "Nordlager"], "polar": ["Südlager", "Nordlager"], "staudamm": ["Tal", "Westplateau"], "dschungel": ["Südwestbasis", "Nordostbasis"],
+	"insel_konzept": ["Flugzeugträger", "Nordplateau"]}
 ## Spielmodi aus Sicht einer Seite, Reihenfolge wie `level::Mode` im Server.
 enum Mode { ATTACK, DEFEND, BATTLE }
 const MODE_TITLES := ["Angriff", "Verteidigung", "Gefecht"]
@@ -100,13 +101,19 @@ var decks: Array[Dictionary] = []
 var paint := PackedByteArray()
 var paint_size := Vector2i.ZERO
 ## {kind: String, x, z, team}
+## `look fein`: rund schattiertes Gelände, weiche Bodenübergänge, runde Kronen (nur Optik).
+var fine_look := false
+var windows := false
+## Bahnen [x1, z1, x2, z2, Breite, Mittellinie] und Landeplätze für den Bodenshader (nur Optik)
+var lanes: Array[PackedFloat64Array] = []
+var pads: PackedVector2Array = []
 var props: Array[Dictionary] = []
 var labels := PackedStringArray(["A", "B", "C", "D", "E"])
 ## Bäume, die ein Panzer umfahren kann: {block, min, max, felled}; Gegenstück zu Level::trees im Server.
 var trees: Array[Dictionary] = []
 ## Wandstücke, die Explosionen herausreißen: {solid, index, min, max, felled, bay, bays, width, base}; wie Level::walls im Server.
 ## Pfosten, Stürze und Dächer (`frame`) fallen nur mit dem ganzen Haus; `roof` ist die Nummer seines Dachs in `walls` oder -1.
-## `bay` zählt die Felder einer Wand, `width` ist deren ganze Länge.
+## `bay` zählt die Felder einer Wand, `width` ist deren ganze Länge. Dachfelder haben `panel`: ihr Platz (Spalte, Reihe) im Dach.
 var walls: Array[Dictionary] = []
 ## Wachtürme: x, z, deck (Oberkante des Bodens), roof (Dach in `walls`)
 var lookouts: Array[Dictionary] = []
@@ -119,6 +126,10 @@ const SOLID_SLAB := 1
 const SLIT_WALL := 5.0
 const SLIT_LOW := 1.3
 const SLIT_HIGH := 1.85
+## Offene Fenster (`fenster`), wie WINDOW und MAT_WINDOWS im Server
+const WINDOW_LOW := 1.1
+const WINDOW_HIGH := 2.1
+const WINDOW_WALL := 7
 const WALL_BAY := 1.0
 const WALL_POST := 0.4
 const WALL_HOLE := 2.6
@@ -132,6 +143,11 @@ const BUILDINGS := {
 	"control": {"half": Vector2(1.0, 1.0), "tall": 20.0, "mat": 0, "roof": Vector3(12.4, 4.0, 12.4), "lift": 19.2},
 }
 const SHAFT_FOOT := 4.0
+## Dachfelder, siehe roof_panels im Server
+const PANEL := 1.5
+const ARCH_PANELS := Vector2i(14, 22)
+## Dächer mit Feldern: roof (Nummer in `walls`), count (Spalten, Reihen), wall und block (erste Nummer), lo und hi (Umriss)
+var ceilings: Array[Dictionary] = []
 ## Wachtürme zum Hinaufklettern; Gegenstück: `Lookout` in server/src/level.rs
 const LOOKOUT_DECK := 5.15
 const LOOKOUT_HALF := 2.3
@@ -372,6 +388,14 @@ func parse(text: String) -> void:
 					decos.append(look)
 				else:
 					_split_solid(lo, hi, look)
+			"bahn":
+				lanes.append(PackedFloat64Array(Array(p.slice(1)).map(func(v: String) -> float: return v.to_float())))
+			"pad":
+				pads.append(Vector2(p[1].to_float(), p[2].to_float()))
+			"fenster":
+				windows = true
+			"look":
+				fine_look = p[1] == "fein"
 			"sky":
 				sky = p.slice(1)
 			"obj":
@@ -700,6 +724,7 @@ func _split_box(base: float, h: float, b: Dictionary, building: bool) -> void:
 	var n := maxi(1, roundi((length - 2.0 * WALL_POST) / WALL_BAY + 0.01))
 	var w := (length - 2.0 * WALL_POST) / n
 	var slit := bunker and length > SLIT_WALL
+	var top: float = field.max.y
 	if slit:
 		var lintel := b.duplicate()
 		lintel.min.y = base + SLIT_HIGH
@@ -707,9 +732,21 @@ func _split_box(base: float, h: float, b: Dictionary, building: bool) -> void:
 		_piece(lintel, axis, WALL_POST + w, length - WALL_POST - w)
 	for k in n:
 		field.max.y = base + SLIT_LOW if slit and k > 0 and k < n - 1 else minf(hi.y, field.max.y) if not slit else hi.y
+		if windows and b.material == WINDOW_WALL and not building and window_bay(k, n):
+			var lintel := field.duplicate()
+			lintel.min.y = base + WINDOW_HIGH
+			lintel.overhead = true
+			_piece(lintel, axis, WALL_POST + k * w, WALL_POST + (k + 1) * w)
+			field.max.y = base + WINDOW_LOW
 		_piece(field, axis, WALL_POST + k * w, WALL_POST + (k + 1) * w)
+		field.max.y = top
 		walls.append({"solid": false, "index": blocks.size() - 1, "min": blocks[-1].min, "max": blocks[-1].max, "felled": false,
 			"bay": k, "bays": n, "width": length, "base": base, "frame": false, "roof": -1})
+
+
+## Jedes dritte Feld einer Wand ist ein Fenster, die äußeren bleiben zu; wie im Server.
+static func window_bay(k: int, n: int) -> bool:
+	return k % 3 == 1 and k + 1 < n
 
 
 ## Wandfelder, Pfosten und Stürze dem Dach zuordnen, unter dem sie stehen; Gegenstück zu found_houses im Server.
@@ -733,15 +770,56 @@ func _found_houses() -> void:
 		if own.size() < HOUSE_FIELDS:
 			continue
 		var base: float = own[0].base
+		var cover := _roof_panels(roof)
 		for i in blocks.size():
 			if blocks[i].has("wall") and not fields.has(i) and not taken.has(i) and under.call(blocks[i]):
 				taken[i] = true
 				own.append(_frame(i, base))
+		if not cover.is_empty():
+			roof["hollow"] = true
+			var count: Vector2i = cover.count
+			var lo: Vector3 = roof.min
+			var hi: Vector3 = roof.max
+			ceilings.append({"roof": walls.size() + cover.blocks.size(), "count": count, "wall": walls.size(), "block": blocks.size(), "arched": cover.arched})
+			for k: int in cover.blocks.size():
+				var b: Dictionary = cover.blocks[k]
+				taken[blocks.size()] = true
+				lo = lo.min(b.min)
+				hi = hi.max(b.max)
+				walls.append({"solid": false, "index": blocks.size(), "min": b.min, "max": b.max, "felled": false, "base": base, "frame": false, "roof": -1,
+					"panel": Vector2i(k % count.x, k / count.x)})
+				blocks.append(b)
+				own.append(walls[-1])
+			ceilings[-1].merge({"lo": lo, "hi": hi})
 		own.append(_frame(r, base))
 		roof["wall"] = true
 		taken[r] = true
 		for w in own:
 			w.roof = walls.size() - 1
+
+
+## Ein Dach in Felder teilen, den Hangar entlang seines Bogens; Gegenstück zu roof_panels im Server.
+func _roof_panels(roof: Dictionary) -> Dictionary:
+	var size: Vector3 = roof.max - roof.min
+	var arched: bool = roof.has("hollow") and size.x > 40.0
+	if roof.has("hollow") and not arched:
+		return {}
+	var count := ARCH_PANELS if arched else Vector2i(maxi(1, int(size.x / PANEL + 0.51)), maxi(1, int(size.z / PANEL + 0.51)))
+	var foot: float = roof.min.y - BUILDINGS.hangar.lift
+	var crest := func(j: int) -> float: return maxf(hangar_arch((clampi(j, 0, count.y - 1) + 0.5) / count.y * 2.0 - 1.0), 9.62)
+	var out: Array[Dictionary] = []
+	for j in count.y:
+		var low: float = roof.min.y
+		var high: float = roof.max.y
+		if arched:
+			var top: float = crest.call(j)
+			low = foot + minf(top, minf(crest.call(j - 1), crest.call(j + 1))) - 0.25
+			high = foot + top + 0.25
+		for i in count.x:
+			out.append({"min": Vector3(roof.min.x + size.x * i / count.x, low, roof.min.z + size.z * j / count.y),
+				"max": Vector3(roof.min.x + size.x * (i + 1) / count.x, high, roof.min.z + size.z * (j + 1) / count.y),
+				"material": roof.material, "overhead": true, "vault": false, "wall": true})
+	return {"count": count, "blocks": out, "arched": arched}
 
 
 func _frame(index: int, base: float) -> Dictionary:
@@ -1239,7 +1317,7 @@ static func hangar_arch(u: float) -> float:
 	return 7.0 + 5.5 * sqrt(1.0 - u * u * 0.92)
 
 
-## Gegenstück: `roof_cover` im Server; die Maße sind die von `_hangar_roof` in level_view.gd.
+## Beim Hangar nur die Giebel, das Dach selbst sind seine Felder. Gegenstück: `roof_cover` im Server; die Maße sind die von `_hangar_roof` in level_view.gd.
 func _roof_cover(kind: String, foot: Vector3, roof: Dictionary) -> Array[Dictionary]:
 	if kind != "hangar":
 		return [_cover_part(roof.min, roof.max)]
@@ -1249,12 +1327,8 @@ func _roof_cover(kind: String, foot: Vector3, roof: Dictionary) -> Array[Diction
 	for i in 11:
 		var u := (i + 0.5) / 11.0 * 2.0 - 1.0
 		var y := hangar_arch(u)
-		part.call(Vector3(0, y, u * 22.0), Vector3(43.0, 0.5, 4.3))
 		for side: float in [-20.5, 20.5]:
 			part.call(Vector3(side, (y + 9.4) / 2.0, u * 22.0), Vector3(1.0, absf(y - 9.4), 4.2))
-		if i > 0:
-			var before := hangar_arch((i - 0.5) / 11.0 * 2.0 - 1.0)
-			part.call(Vector3(0, (y + before) / 2.0, u * 22.0 - 2.0), Vector3(43.0, absf(y - before) + 0.4, 0.4))
 	return cover
 
 
@@ -1374,13 +1448,26 @@ func _inside(at: Vector2) -> Vector2:
 	return Vector2(clampf(at.x, xmin + HALF, xmax - HALF), clampf(at.y, zmin + HALF, zmax - HALF))
 
 
+func _blocks_open(from: int, to: int, a: Vector3, b: Vector3) -> bool:
+	for i in range(from, to):
+		var lo: Vector3 = blocks[i].min
+		if AABB(lo, blocks[i].max - lo).intersects_segment(a, b) != null:
+			return false
+	return true
+
+
 ## Freie Sicht zwischen zwei Punkten (nur Quader und Gelände).
 func line_of_sight(a: Vector3, b: Vector3) -> bool:
-	for block in blocks:
-		var lo: Vector3 = block.min
-		var hi: Vector3 = block.max
-		if AABB(lo, hi - lo).intersects_segment(a, b) != null:
+	# Dächer bestehen aus vielen Feldern: nur prüfen, wo die Linie das ganze Dach trifft.
+	var from := 0
+	for c in ceilings:
+		if not _blocks_open(from, c.block, a, b):
 			return false
+		from = c.block + c.count.x * c.count.y
+		if not walls[c.roof].felled and AABB(c.lo, c.hi - c.lo).grow(0.01).intersects_segment(a, b) != null and not _blocks_open(c.block, from, a, b):
+			return false
+	if not _blocks_open(from, blocks.size(), a, b):
+		return false
 	if has_floors():
 		# Der Rand der Suchfelder deckt die Lücken zwischen den Abtastpunkten.
 		var seen := {}

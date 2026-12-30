@@ -16,7 +16,8 @@ use coastzero_server::sim::{Config, MAX_DIFFICULTY, MAX_SOLDIERS, MIN_PLAYERS};
 const HELP: &str = "Coast Zero – LAN-Server
 
   --map LISTE        Mapreihenfolge, durch Komma getrennt: coast, flusstal, flugplatz,
-                     silo, stadt, insel, hafen, oelfeld, polar, staudamm, dschungel
+                     silo, stadt, insel, hafen, oelfeld, polar, staudamm, dschungel,
+                     insel_konzept
                      (ohne Angabe fragt der Server im Terminal nach, sonst coast).
                      Zusätze je Map, mit Doppelpunkt angehängt:
                        front | back  Startseite von Team 1 (Standard front)

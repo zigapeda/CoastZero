@@ -810,7 +810,7 @@ fn ordered_mode_offers_the_base_and_captured_objectives() {
         let ids = |w: &World| w.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>();
         let bases = match map {
             "coast" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
-            "insel" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
+            "insel" | "insel_konzept" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
             _ => vec![SPAWN_BASE],
         };
         assert_eq!(ids(&w), bases);
@@ -5079,7 +5079,7 @@ fn explosions_open_house_walls_until_the_next_round() {
             let (c, out) = facing(&w.level.walls[*n].standing);
             w.level.raycast(c.add(out.scale(0.4)), out, 0.5) > 0.4
         };
-        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame && free(n)).min_by_key(|n| n.abs_diff(half)).unwrap();
+        let n = (0..w.level.walls.len()).filter(|n| !w.level.walls[*n].frame && !w.level.walls[*n].panel && free(n)).min_by_key(|n| n.abs_diff(half)).unwrap();
         let b = w.level.walls[n].standing;
         let (c, out) = facing(&b);
         let through = |w: &World| w.level.raycast(c.add(out.scale(0.4)), out.scale(-1.0), 0.8);
@@ -5163,7 +5163,7 @@ fn a_house_collapses_once_half_its_walls_are_gone() {
         w.soldiers[foe].pos = v3(c.x, ground, c.z);
         let i = w.index_of(me.id).unwrap();
         w.soldiers[i].pos = v3(c.x + 0.8, ground, c.z);
-        let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame).collect();
+        let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame && !w.level.walls[*p].panel).collect();
         for (k, p) in fields.iter().enumerate() {
             let down = |w: &World| fields.iter().filter(|p| w.level.walls[**p].felled).count();
             if w.level.houses[h].fallen {
@@ -5323,7 +5323,7 @@ fn towers_and_hangars_can_be_blown_up() {
             let width = house.roof.max.x - house.roof.min.x;
             let kind = if (width - 4.4).abs() < 0.01 && house.parts.len() == 5 { 0 } else if (width - 43.0).abs() < 0.01 { 1 } else if (width - 12.4).abs() < 0.01 { 2 } else { continue };
             seen[kind] += 1;
-            let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame).collect();
+            let fields: Vec<usize> = house.parts.iter().copied().filter(|p| !w.level.walls[*p].frame && !w.level.walls[*p].panel).collect();
             let mut shells = 0;
             for p in (0..5).flat_map(|_| fields.clone()) {
                 if w.level.houses[h].fallen {
@@ -5344,7 +5344,7 @@ fn towers_and_hangars_can_be_blown_up() {
         assert!(w.level.walls.iter().all(|x| !x.felled), "{}: neue Runde", m.id);
     }
     println!("Türme und Hangars: {seen:?}");
-    assert_eq!(seen[1..], [3, 2]);
+    assert_eq!(seen[1..], [4, 3]);
     assert!(seen[0] >= 20, "{seen:?}");
 }
 
@@ -5435,7 +5435,7 @@ fn island_bunkers_fall_but_the_headquarters_stands() {
         assert_eq!(out(EYE), 4.0, "{x} {z}: Scharte zu");
         assert!(out(EYE - CROUCH_DROP) < 3.0, "{x} {z}: keine Deckung");
         // Ein Feld hält zwei Granaten aus, erst die dritte öffnet es; von Bomben reichen zwei.
-        let first = house.parts.iter().copied().find(|p| !w.level.walls[*p].frame).unwrap();
+        let first = house.parts.iter().copied().find(|p| !w.level.walls[*p].frame && !w.level.walls[*p].panel).unwrap();
         let b = w.level.walls[first].standing;
         let c = b.min.add(b.max).scale(0.5);
         for (reach, needed) in [(1.62, 3), (4.0, 2)] {
@@ -5451,7 +5451,7 @@ fn island_bunkers_fall_but_the_headquarters_stands() {
                 if w.level.houses[h].fallen {
                     break;
                 }
-                if w.level.walls[p].felled || w.level.walls[p].frame {
+                if w.level.walls[p].felled || w.level.walls[p].frame || w.level.walls[p].panel {
                     continue;
                 }
                 let b = w.level.walls[p].standing;
@@ -5544,10 +5544,10 @@ fn hangar_and_control_tower_roofs_stop_bombs() {
             for (radius, damage, needed) in [(6.0, 140.0, 12), (gear::BOMB_RADIUS, 220.0, 3)] {
                 (w.soldiers[foe].hp, w.soldiers[foe].alive) = (hp, true);
                 for n in 1..=needed {
-                    if hangar {
-                        assert_eq!(w.soldiers[foe].hp, hp, "{map}: unter dem Dach geschützt");
-                    }
                     w.explode(top, radius, damage, TEAM_PLAYERS, me.id, None);
+                    if hangar && n == 1 {
+                        assert_eq!(w.soldiers[foe].hp, hp, "{map}: unter dem heilen Dach geschützt");
+                    }
                     assert_eq!(w.level.houses[h].fallen, n == needed, "{map}: Treffer {n} von {needed}");
                 }
                 assert!(house.parts.iter().all(|p| w.level.walls[*p].felled));
@@ -5569,7 +5569,7 @@ fn hangar_and_control_tower_roofs_stop_bombs() {
                 }
                 w.level.rebuild();
             }
-            for p in (0..5).flat_map(|_| house.parts.clone()).filter(|p| !w.level.walls[*p].frame).collect::<Vec<_>>() {
+            for p in (0..5).flat_map(|_| house.parts.clone()).filter(|p| !w.level.walls[*p].frame && !w.level.walls[*p].panel).collect::<Vec<_>>() {
                 let b = w.level.walls[p].standing;
                 w.explode(v3((b.min.x + b.max.x) / 2.0, b.min.y + 1.5, (b.min.z + b.max.z) / 2.0), 6.0, 140.0, TEAM_PLAYERS, me.id, None);
             }
@@ -5854,4 +5854,96 @@ fn only_the_heavy_scope_slows_the_sniper() {
     };
     let (scope, dot) = (walked(&mut w, 0), walked(&mut w, 1));
     assert!(dot > scope * 1.3, "Rotpunkt {dot}, Zielfernrohr {scope}");
+}
+
+#[test]
+fn concept_island_windows_let_shots_and_sight_through() {
+    for (map, expected) in [("insel_konzept", true), ("insel", false)] {
+        let w = world(Config { rotation: on(map, false), ..quiet() });
+        // Fensterfelder sind die einzigen Steinwände, die bei 1,1 m enden.
+        let mut open = 0;
+        for wall in w.level.walls.iter().filter(|w| !w.frame) {
+            let b = wall.standing;
+            let (x, z) = ((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0);
+            let thick = (b.max.x - b.min.x).min(b.max.z - b.min.z);
+            if (b.max.y - w.level.height(x, z) - 1.1).abs() > 0.4 || b.vault || thick > 0.62 {
+                continue;
+            }
+            let thin_x = b.max.x - b.min.x < b.max.z - b.min.z;
+            let ray = |y: f32| {
+                let (o, d) = if thin_x { (v3(x - 0.6, y, z), v3(1.0, 0.0, 0.0)) } else { (v3(x, y, z - 0.6), v3(0.0, 0.0, 1.0)) };
+                w.level.raycast(o, d, 1.2)
+            };
+            if ray(b.max.y + 0.5) < 1.2 {
+                continue;
+            }
+            assert!(ray(b.max.y - 0.1) < 1.0, "{map} {x} {z}: Brüstung");
+            assert!(ray(b.max.y + 1.1) < 1.0, "{map} {x} {z}: Sturz");
+            open += 1;
+        }
+        println!("{map}: {open} Fenster");
+        assert_eq!(open > 15, expected, "{map}: {open}");
+    }
+}
+
+/// Eine Bombe reißt ein Loch in jedes Dach, durch das man schießen und die nächste Bombe werfen kann; das Haus steht noch.
+#[test]
+fn bombs_tear_holes_into_roofs() {
+    let (mut flat, mut arched) = (0, 0);
+    for map in ["insel_konzept", "flugplatz", "coast", "flusstal"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let me = Pilot::join(&mut w, "A", Class::Rifle);
+        for h in 0..w.level.houses.len() {
+            let house = w.level.houses[h].clone();
+            let panels: Vec<usize> = house.parts.iter().copied().filter(|p| w.level.walls[*p].panel).collect();
+            if panels.is_empty() {
+                continue; // Türme fallen nur im Ganzen
+            }
+            let c = house.roof.min.add(house.roof.max).scale(0.5);
+            let ground = w.level.height(c.x, c.z);
+            let down = |w: &World| w.level.raycast(v3(c.x + 0.1, ground + 30.0, c.z + 0.1), v3(0.0, -1.0, 0.0), 60.0);
+            let holes = |w: &World| panels.iter().filter(|p| w.level.walls[**p].felled).count();
+            let top = 30.0 - down(&w);
+            assert!(top > 2.0, "{map}: Dach hält auf");
+            // Eine Granate öffnet höchstens das Feld, auf dem sie liegt, und die daneben.
+            w.explode(v3(c.x + 0.1, ground + top + 0.2, c.z + 0.1), 5.0, 110.0, TEAM_PLAYERS, me.id, None);
+            let thick = w.level.walls[panels[0]].tough > 1;
+            assert!(if thick { holes(&w) == 0 } else { (1..=4).contains(&holes(&w)) }, "{map}: Granate öffnet {}", holes(&w));
+            w.level.rebuild();
+            w.spawn_device(gear::DEV_BOMB, me.id, v3(c.x + 0.1, ground + 28.0, c.z + 0.1), v3(0.0, -30.0, 0.0));
+            for _ in 0..60 {
+                w.step_devices();
+            }
+            let n = holes(&w);
+            assert!((4..=24).contains(&n) && n < panels.len(), "{map}: Bombe öffnet {n} von {} Feldern", panels.len());
+            assert!(!w.level.houses[h].fallen, "{map}: Haus steht");
+            assert!(down(&w) > 29.0, "{map}: freier Blick bis auf den Boden, {}", down(&w));
+            *(if house.roof.max.x - house.roof.min.x > 42.0 { &mut arched } else { &mut flat }) += 1;
+            w.level.rebuild();
+            assert!(holes(&w) == 0 && (30.0 - down(&w) - top).abs() < 0.01, "{map}: neue Runde, Dach heil");
+        }
+    }
+    println!("Dächer {flat}, Hangars {arched}");
+    assert!(flat > 40 && arched >= 3);
+}
+
+#[test]
+fn devices_on_a_roof_seam_fall_once_both_panels_are_gone() {
+    let mut w = world(Config { rotation: on("insel_konzept", false), ..quiet() });
+    let me = Pilot::join(&mut w, "A", Class::Rifle);
+    let panels: Vec<(usize, crate::level::Block)> = w.level.walls.iter().enumerate().filter(|(_, p)| p.panel && p.tough <= 1).map(|(n, p)| (n, p.standing)).collect();
+    // Zwei Nachbarn mit gemeinsamer Kante in x
+    let (a, b) = panels.iter().find_map(|a| panels.iter().find(|b| a.1.max.x == b.1.min.x && a.1.min.z == b.1.min.z && a.1.max.y == b.1.max.y).map(|b| (*a, *b))).expect("Fuge");
+    let seam = v3(a.1.max.x, a.1.max.y, (a.1.min.z + a.1.max.z) / 2.0);
+    w.spawn_device(gear::DEV_BOMB, me.id, seam, V3::default());
+    let d = w.devices.len() - 1;
+    w.devices[d].kind = gear::DEV_CLAYMORE;
+    // Jeweils am äußeren Rand gesprengt, damit das andere Stück stehen bleibt.
+    let blow = |w: &mut World, x: f32| w.explode(v3(x, seam.y + 0.2, seam.z), 2.0, 1.0, TEAM_PLAYERS, me.id, None);
+    blow(&mut w, a.1.min.x + 0.05);
+    assert!(w.level.walls[a.0].felled && !w.level.walls[b.0].felled, "nur das erste Stück weg");
+    assert_eq!((w.devices.len(), w.devices[d].pos.y), (d + 1, seam.y), "das Nachbarstück hält es noch");
+    blow(&mut w, b.1.max.x - 0.05);
+    assert!(w.level.walls[b.0].felled, "zweites Stück weg");
+    assert!(w.devices.len() == d + 1 && w.devices[d].pos.y < seam.y - 1.0, "fällt durch das Loch");
 }

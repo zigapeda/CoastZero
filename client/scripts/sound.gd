@@ -8,7 +8,7 @@ const RATE := 22050
 const SOUNDS := [
 	"step1", "step2", "step3", "step4", "splash1", "splash2", "land", "reload",
 	"rifle", "sniper", "smg", "carbine", "pistol", "mg", "cannon", "naval", "flak", "flakburst",
-	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap", "tree", "wall", "collapse", "plunge",
+	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap", "tree", "wall", "collapse", "plunge", "glass",
 ]
 ## Untergrund aus underfoot.gd -> Name der Aufnahmen und ihre Anzahl
 const SURFACES := {
@@ -250,6 +250,12 @@ func on_event(e: Dictionary, game: Game) -> void:
 			_world("zap", e.from, -9.0)
 		Game.EV_CAPTURE:
 			_local("heal", -12, 0.6 if e.b == 1 else 1.33)
+
+
+## Zersprungene Scheiben; bei einer Explosion klirren höchstens drei.
+func glass(places: PackedVector3Array) -> void:
+	for at in places.slice(0, 3):
+		_world("glass", at, -6.0, _rng.randf_range(0.9, 1.12))
 
 
 func update_player(game: Game) -> void:

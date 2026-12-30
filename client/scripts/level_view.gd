@@ -35,6 +35,8 @@ const HORIZON := 1000.0
 const CRATER_REACH := 2.25
 
 const TankWreck := preload("res://scripts/tank_wreck.gd")
+const Tank := preload("res://scripts/tank.gd")
+const Greenery := preload("res://scripts/greenery.gd")
 
 var level: LevelData
 var flags: Array[Dictionary] = []
@@ -50,7 +52,9 @@ var _wires: Array[Transform3D] = []
 
 func build(data: LevelData) -> void:
 	level = data
+	Models.Surfaces.refine(level.fine_look)
 	_environment()
+	clouds.puffy = level.fine_look
 	add_child(clouds)
 	add_child(_debris)
 	var scenery := Node3D.new()
@@ -63,6 +67,8 @@ func build(data: LevelData) -> void:
 		_terrain()
 	_blocks(scenery)
 	for n in level.walls.size():
+		if level.walls[n].has("panel"):
+			continue  # Dachfelder zeichnet ihr Dach.
 		var key := _bay_of(n)
 		_bays.get_or_add(key, {"walls": [], "node": null}).walls.append(n)
 	_batch = Models.BatchGrid.new()
@@ -80,6 +86,8 @@ func build(data: LevelData) -> void:
 	_place_hedgehogs()
 	_place_many(_wire_fence, _wires)
 	_place_sacks()
+	_lay_bags()
+	_plant_shrubs()
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	Models.bake(scenery, [], true)
 	for top: Node3D in _tops.values():
@@ -387,7 +395,7 @@ func _blocks(scenery: Node3D) -> void:
 			continue  # _carrier
 		if b.has("wall"):
 			if not fields.has(i) and not b.has("hollow"):  # Die herausreißbaren Felder zeichnet _bake_bay.
-				Models.box(scenery, size, center, BOX_COLORS[mat])
+				_part(scenery, size, center, _look(mat))
 			continue
 		if mat == BOX_HEDGEHOG:
 			# Derselbe Igel wie in der Stadt, passend zum Quader; nur die Spitzen ragen etwas heraus.
@@ -399,6 +407,8 @@ func _blocks(scenery: Node3D) -> void:
 			_wires.append(_on_slope(center, Vector3.RIGHT if size.x >= size.z else Vector3.BACK, maxf(size.x, size.z)))
 			continue
 		if mat == BOX_WRECK:
+			continue
+		if level.fine_look and _fine_block(scenery, mat, i, lo, hi):
 			continue
 		if mat == FENCE:  # Gezeichnet wird er dünner als sein Kollisionsquader.
 			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
@@ -474,16 +484,44 @@ func _bake_bay(key: Vector2i) -> void:
 		elif w.solid:
 			_scars.seed = 1944 + n
 			_solid(boxes, w.index, w.min, w.max, level.solid_look[w.index])
+		elif w.frame and w.roof == n and _holed(node, boxes, n):
+			pass
 		elif w.frame and _tops.has(n):
 			pass  # Das Dach eines Turms oder Hangars steht für sich.
 		elif w.frame:
-			Models.box(boxes, w.max - w.min, (w.min + w.max) / 2.0, _wall_color(w))
+			_part(boxes, w.max - w.min, (w.min + w.max) / 2.0, _wall_color(w))
+			if _wall_color(w) == "corrugated":
+				_tin_roof(boxes, w.min, w.max)
+			elif level.fine_look and _wall_color(w) == "concrete" and minf(w.max.x - w.min.x, w.max.z - w.min.z) > 4.0:
+				_bunker_roof(boxes, w.min, w.max)
 		else:
 			_wall_field(boxes, w)
 	_batch.commit(node)
 	_masonry.commit(node, Models.brick_material())
 	Models.bake(boxes, [], true)
 	bay.node = node
+	for n: int in bay.walls:
+		_glaze(node, n)
+
+
+## Zeichnet ein Dach, in dem schon Felder fehlen; false, wenn es heil ist. Dann gilt das normale Aussehen.
+func _holed(node: Node3D, boxes: Node3D, roof: int) -> bool:
+	collapse.level = level
+	var w := level.walls[roof]
+	var color := _wall_color(w)
+	var broken := collapse.broken(roof, color, _falling)
+	if _tops.has(roof) and _tops[roof].has_node("Dach"):
+		_tops[roof].get_node("Dach").visible = broken == null
+	if broken == null:
+		return false
+	node.add_child(broken)
+	if not _tops.has(roof):
+		var gaps := collapse.gaps(collapse.ceiling(roof))
+		if color == "corrugated":
+			_tin_roof(boxes, w.min, w.max, gaps)
+		elif level.fine_look and color == "concrete" and minf(w.max.x - w.min.x, w.max.z - w.min.z) > 4.0:
+			_roof_pipes(boxes, w.min, w.max, gaps)
+	return true
 
 
 ## Ein Wandfeld mit seinem Anteil an den Fenstern, die sich etwa alle 3,5 m über die ganze Wand verteilen.
@@ -491,7 +529,11 @@ func _wall_field(parent: Node3D, w: Dictionary) -> void:
 	var size: Vector3 = w.max - w.min
 	var c: Vector3 = (w.min + w.max) / 2.0
 	var mat: int = level.blocks[w.index].material
-	Models.box(parent, size, c, BOX_COLORS[mat])
+	_part(parent, size, c, _look(mat))
+	if level.fine_look and mat in [0, 7]:
+		_wall_trim(parent, w, size, c, mat)
+	if level.windows and mat == LevelData.WINDOW_WALL and LevelData.window_bay(w.bay, w.bays):
+		_open_window(parent, w, size, c)
 	if not mat in [2, 8, ADOBE] or w.width < 3.5:
 		return
 	var axis := 0 if size.x >= size.z else 2
@@ -507,13 +549,63 @@ func _wall_field(parent: Node3D, w: Dictionary) -> void:
 		pane[axis] = to - from
 		var at := Vector3(c.x, w.base + 1.9, c.z)
 		at[axis] = w.min[axis] + (from + to) / 2.0 - start
-		Models.box(parent, pane, at, "dark")
+		_window(parent, pane, at, axis, from <= middle - 0.64, to >= middle + 0.64)
 
 
 func _wall_color(w: Dictionary) -> String:
 	if w.solid:
 		return {SLAB: "slab", FACADE: "facade", BRICK: "brick", STONE: "church"}[int(level.solid_look[w.index].material)]
-	return BOX_COLORS[level.blocks[w.index].material]
+	return _look(level.blocks[w.index].material)
+
+
+## Maps mit Flugzeughallen: Blech ist dort Wellblech, die Bahnen sind aus Betonplatten.
+func _has_halls() -> bool:
+	return level.props.any(func(p: Dictionary) -> bool: return p.kind == "hangar")
+
+
+func _look(mat: int) -> String:
+	return "corrugated" if mat == 11 and _has_halls() else BOX_COLORS[mat]
+
+
+func _over_gap(gaps: Array[Rect2], x: float, z: float) -> bool:
+	return gaps.any(func(r: Rect2) -> bool: return r.grow(0.2).has_point(Vector2(x, z)))
+
+
+## Blechdach: Traufe und Lüfter; gehört zum Dachstück und fällt mit ihm.
+func _tin_roof(parent: Node3D, lo: Vector3, hi: Vector3, gaps: Array[Rect2] = []) -> void:
+	var c := (lo + hi) / 2.0
+	var size := hi - lo
+	for side: float in [-1.0, 1.0]:
+		Models.box(parent, Vector3(size.x + 0.3, 0.22, 0.18), Vector3(c.x, hi.y - 0.06, c.z + side * (size.z / 2.0 + 0.06)), "iron")
+		Models.box(parent, Vector3(0.18, 0.22, size.z + 0.3), Vector3(c.x + side * (size.x / 2.0 + 0.06), hi.y - 0.06, c.z), "iron")
+		var along := Vector3(side * size.x * 0.28, 0, 0) if size.x >= size.z else Vector3(0, 0, side * size.z * 0.28)
+		if _over_gap(gaps, c.x + along.x, c.z + along.z):
+			continue
+		Models.box(parent, Vector3(0.7, 0.5, 0.7), Vector3(c.x, hi.y + 0.25, c.z) + along, "steel")
+		Models.box(parent, Vector3(1.0, 0.12, 1.0), Vector3(c.x, hi.y + 0.56, c.z) + along, "iron")
+
+
+## Fenster in einer Wand: Scheibe, Rahmen und Fensterbank; `axis` ist die Laufrichtung der Wand. Liegt es auf einer
+## Feldgrenze, zeichnet jedes Feld seinen Teil, und der seitliche Rahmen steht nur am echten Rand (`left`, `right`).
+func _window(parent: Node3D, pane: Vector3, at: Vector3, axis: int, left: bool, right: bool) -> void:
+	Models.box(parent, pane, at, "dark")
+	var deep := pane + Vector3(0.08, 0, 0.08)
+	var wide: float = pane[axis]
+	for side: float in [-1.0, 1.0]:
+		if left if side < 0.0 else right:
+			var post := deep
+			post[axis] = 0.1
+			var shift := Vector3.ZERO
+			shift[axis] = side * (wide / 2.0 - 0.05)
+			Models.box(parent, post, at + shift, "wood")
+		var beam := deep
+		beam[axis] = wide
+		beam.y = 0.1
+		Models.box(parent, beam, at + Vector3(0, side * pane.y / 2.0, 0), "wood")
+	var sill := deep + Vector3(0.2, 0, 0.2)
+	sill[axis] = wide
+	sill.y = 0.1
+	Models.box(parent, sill, at - Vector3(0, pane.y / 2.0 + 0.1, 0), "concrete")
 
 
 ## Rand eines Lochs: gezackte Reste am Sturz und an stehenden Nachbarn, Schutt am Boden. Nur Optik, nichts davon hält auf.
@@ -543,8 +635,11 @@ func _breach_edge(parent: Node3D, n: int) -> void:
 		at[axis] = along
 		Models.box(parent, size, at, color)
 	# Zacken entlang der Oberkante, bei Etagen auch der Unterkante, soweit dort noch Wand steht
+	var top: float = w.max.y
+	if level.windows and not w.solid and level.blocks[w.index].material == LevelData.WINDOW_WALL and LevelData.window_bay(w.bay, w.bays):
+		top = w.base + LevelData.WINDOW_HIGH  # Über der Brüstung ist das Fenster, die Zacken hängen am Sturz darüber.
 	for up: int in ([1, -1] if w.solid else [1]):
-		var edge: float = w.max.y if up > 0 else w.min.y
+		var edge: float = top if up > 0 else w.min.y
 		if w.solid and not _wall_stands(Vector3(c.x, edge + up * 0.1, c.z)):
 			continue
 		var x: float = w.min[axis]
@@ -573,20 +668,15 @@ func _breach_edge(parent: Node3D, n: int) -> void:
 			y += tall
 
 
-## Trümmer eines eingestürzten Hauses: gekippte Dachplatten und Brocken, flach genug zum Darüberlaufen. Nur Optik.
+## Trümmer eines eingestürzten Hauses: Dachstücke dort, wo sie aufschlugen (collapse.gd), und Brocken, flach genug zum Darüberlaufen. Nur Optik.
 func _ruin(parent: Node3D, n: int) -> void:
 	var w := level.walls[n]
 	var size: Vector3 = w.max - w.min
 	var c: Vector3 = (w.min + w.max) / 2.0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 991 + n
-	var color := _wall_color(w)
 	var area := size.x * size.z
-	for k in clampi(int(area / 14.0), 3, 24 if area < 900.0 else 70):
-		var plate := Vector3(rng.randf_range(1.4, 3.2), 0.18, rng.randf_range(1.2, 2.6))
-		var at := Vector3(c.x + rng.randf_range(-0.42, 0.42) * size.x, 0, c.z + rng.randf_range(-0.42, 0.42) * size.z)
-		at.y = level.height(at.x, at.z) + rng.randf_range(0.1, 0.3)
-		Models.box(parent, plate, at, color).rotation = Vector3(rng.randf_range(-0.16, 0.16), rng.randf() * TAU, rng.randf_range(-0.16, 0.16))
+	parent.get_parent().add_child(collapse.ruin(_collapse_plan(n)))
 	for k in clampi(int(area / 5.0), 8, 60 if area < 900.0 else 140):
 		var lump := Vector3(rng.randf_range(0.3, 0.8), rng.randf_range(0.2, 0.45), rng.randf_range(0.3, 0.8))
 		var at := Vector3(c.x + rng.randf_range(-0.52, 0.52) * size.x, 0, c.z + rng.randf_range(-0.52, 0.52) * size.z)
@@ -613,17 +703,53 @@ func _ruin_wall(roof: int) -> String:
 ## Merkt gerade gefallene Teile eingestürzter Häuser: Ihre Trümmer erscheinen erst beim Aufschlag.
 func hold_ruins(walls: PackedInt32Array) -> void:
 	var held := PackedInt32Array()
+	_break_roofs(walls)
 	for n in walls:
 		var w := level.walls[n]
+		if w.has("panel"):
+			continue
 		if w.felled and w.roof >= 0 and level.walls[w.roof].felled:
 			_falling[n] = true
-			held.append(n)
+			if w.roof == n:  # Die Dachstücke bleiben als Trümmer liegen, sobald das letzte unten ist.
+				after(_collapse_plan(n).length, func() -> void:
+					_falling.erase(n)
+					refresh_walls(PackedInt32Array([n])))
+			else:
+				held.append(n)
 	if held.is_empty():
 		return
 	after(0.75, func() -> void:
 		for n in held:
 			_falling.erase(n)
 		refresh_walls(held))
+
+
+## Löcher, die im Dach waren, bevor das Haus einstürzte: Dach → Grundrisse
+var _gaps := {}
+
+
+## Herausgebrochene Dachfelder stehender Häuser fallen hinein; liegen bleiben sie nach dem Aufschlag.
+func _break_roofs(walls: PackedInt32Array) -> void:
+	collapse.level = level
+	var fresh := {}
+	for n in walls:
+		var w := level.walls[n]
+		if w.has("panel") and w.felled and not level.walls[w.roof].felled:
+			fresh.get_or_add(w.roof, []).append(n)
+	for roof: int in fresh:
+		_gaps[roof] = collapse.gaps(collapse.ceiling(roof))
+		var color := _wall_color(level.walls[roof])
+		var plan := {"pieces": [], "tower": false, "length": 0.0}
+		for n: int in fresh[roof]:
+			var p := collapse.panel_piece(n, color)
+			plan.pieces.append(p)
+			plan.length = maxf(plan.length, p.start + p.secs)
+			_falling[n] = true
+		collapse.play(_debris, plan, null)
+		after(plan.length, func() -> void:
+			for n: int in fresh[roof]:
+				_falling.erase(n)
+			refresh_walls(PackedInt32Array([roof])))
 
 
 ## Ruft `what` in `secs` Sekunden auf, solange der Einsturz bis dahin nicht verworfen ist.
@@ -634,72 +760,42 @@ func after(secs: float, what: Callable) -> void:
 ## Die Häuser stehen wieder: laufende Einstürze samt fallender Teile verwerfen.
 func drop_collapses() -> void:
 	_falling.clear()
+	_gaps.clear()
 	_debris.free()
 	_debris = Node3D.new()
 	add_child(_debris)
 
 
-## Einsturz: Das Dach bricht in Platten und schlägt auf, darunter erscheinen die Trümmer, dann versinken die Platten darin.
-## Kippt dabei ein Turm um, kommt zurück, wohin seine Spitze fällt, sonst der Nullvektor.
+## Pläne für Dächer und Türme, siehe collapse.gd
+var collapse := preload("res://scripts/collapse.gd").new()
+
+
+func _collapse_plan(roof: int) -> Dictionary:
+	collapse.level = level
+	return collapse.plan(roof, _wall_color(level.walls[roof]), _tops.get(roof))
+
+
+## Einsturz eines Dachs oder Turms. Kippt ein Turm um, kommt zurück, wohin seine Spitze fällt, sonst der Nullvektor.
 func drop_roof(roof: int) -> Vector3:
-	var w := level.walls[roof]
-	var middle: Vector3 = (w.min + w.max) / 2.0
-	var size: Vector3 = w.max - w.min
-	if _tops.has(roof) and size.x < 20.0:
-		return _topple(roof)
-	var nx := clampi(roundi(size.x / 3.0), 1, 6)
-	var nz := clampi(roundi(size.z / 3.0), 1, 6)
-	var slab := Vector3(size.x / nx, size.y, size.z / nz)
-	for x in nx:
-		for z in nz:
-			var at := Vector3(w.min.x + (x + 0.5) * slab.x, middle.y, w.min.z + (z + 0.5) * slab.z)
-			if _tops.has(roof):  # Bogendach
-				at.y = _tops[roof].position.y + _hangar_arch((z + 0.5) / nz * 2.0 - 1.0)
-			var lean := Vector3(randf_range(-0.3, 0.3), randf_range(-0.12, 0.12), randf_range(-0.3, 0.3))
-			var delay := randf_range(0.0, 0.22)
-			_drop(slab, _wall_color(w), at, Vector3.ZERO, lean, delay, randf_range(0.62, 0.8))
-	return Vector3.ZERO
+	var plan := _collapse_plan(roof)
+	var gaps: Array[Rect2] = []
+	gaps.assign(_gaps.get(roof, []))
+	collapse.play(_debris, plan, _tops.get(roof), gaps)
+	return plan.tip
 
 
-## So lange braucht ein Turm dieser Höhe bis zum Aufschlag.
-static func topple_time(height: float) -> float:
-	return 0.35 * sqrt(height)
-
-
-## Ein Turm kippt als Ganzes um, samt dem Schaft eines Kontrollturms, und versinkt dann im Schutt.
-func _topple(roof: int) -> Vector3:
-	var w := level.walls[roof]
-	var top: Node3D = _tops[roof]
-	var tall: float = w.max.y - top.position.y
-	var lift: float = (w.max.x - w.min.x) * 0.41
-	var piece: Node3D = top.duplicate()
-	for part in level.walls:
-		if part.roof == roof and part.frame and part != w:
-			var shaft := Node3D.new()
-			piece.add_child(shaft)
-			Models.box(shaft, part.max - part.min, (part.min + part.max) / 2.0 - top.position, _wall_color(part))
-			Models.bake(shaft, [], true)
-	piece.visible = true
-	_debris.add_child(piece)
-	piece.position = top.position
-	var side := randf() * TAU
-	var axis := Vector3(cos(side), 0, sin(side))
-	var fall := func(t: float) -> void:
-		piece.basis = Basis(axis, 1.45 * t * t)
-		piece.position.y = top.position.y + lift * t * t  # Liegend ragt die Kanzel um ihre halbe Breite auf.
-	var tw := piece.create_tween()
-	tw.tween_method(fall, 0.0, 1.0, topple_time(tall))
-	tw.tween_interval(1.6)
-	tw.tween_property(piece, "position:y", top.position.y - lift - 1.0, 1.4)
-	tw.tween_callback(piece.queue_free)
-	return axis.cross(Vector3.UP) * tall
+## Sekunden, bis ein einstürzendes Dach oder ein Turm am Boden aufschlägt
+func crash_time(roof: int) -> float:
+	return _collapse_plan(roof).crash
 
 
 ## Ein Wandstück eines einstürzenden Hauses kippt nach außen.
 func drop_wall(n: int) -> void:
 	var part := level.walls[n]
+	if part.has("panel"):
+		return  # Das Dach fällt als Ganzes, siehe drop_roof.
 	if part.frame and _tops.has(part.roof) and part.max.y - part.min.y > 10.0:
-		return  # Der Schaft fällt mit der Kanzel, siehe _topple.
+		return  # Der Schaft fällt mit der Kanzel, siehe collapse.gd.
 	var house := level.walls[part.roof]
 	var middle: Vector3 = (house.min + house.max) / 2.0
 	var span: Vector3 = part.max - part.min
@@ -748,6 +844,8 @@ func refresh_walls(changed: PackedInt32Array) -> void:
 			for k in level.walls.size():
 				if level.walls[k].roof == n:
 					all.append(k)
+		elif level.walls[n].has("panel"):
+			all.append(level.walls[n].roof)
 	for n in all:
 		if _tops.has(n):
 			_tops[n].visible = not level.walls[n].felled
@@ -763,6 +861,8 @@ func refresh_walls(changed: PackedInt32Array) -> void:
 ## Brocken fliegen aus der Wand und verschwinden nach kurzer Zeit.
 func scatter_wall(n: int) -> void:
 	var w := level.walls[n]
+	if w.has("panel"):
+		return  # Dachstücke fallen ins Haus, siehe _break_roofs.
 	var size: Vector3 = w.max - w.min
 	for k in 3:
 		var from := Vector3(randf_range(w.min.x, w.max.x), randf_range(maxf(w.min.y, w.max.y - 2.6), w.max.y), randf_range(w.min.z, w.max.z))
@@ -1025,7 +1125,7 @@ func _place_many(make: Callable, spots: Array[Transform3D]) -> void:
 		return
 	var model := Node3D.new()
 	make.call(model)
-	Models.bake(model)
+	Models.bake(model, [], level.fine_look)
 	var many := MultiMesh.new()
 	many.transform_format = MultiMesh.TRANSFORM_3D
 	many.mesh = (model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
@@ -1211,10 +1311,14 @@ func _grid_terrain() -> void:
 	zs.sort()
 	var extent := Vector2(level.xmax - level.xmin, level.zmax - level.zmin)
 	var points := PackedVector3Array()
+	var rounded := PackedVector3Array()  # Normalen je Punkt für `look fein`
 	var uvs := PackedVector2Array()
 	for z in zs:
 		for x in xs:
 			points.append(Vector3(x, level.ground(x, z), z))
+			if level.fine_look:
+				var e := level.grid_cell * 0.6
+				rounded.append(Vector3(level.ground(x - e, z) - level.ground(x + e, z), e * 2.0, level.ground(x, z - e) - level.ground(x, z + e)).normalized())
 			uvs.append(Vector2((x - level.xmin) / extent.x, (z - level.zmin) / extent.y))
 	# Eigene Ecken je Dreieck: kantige Schattierung, passend zu den Blockmodellen.
 	var tiles := {}
@@ -1233,9 +1337,15 @@ func _grid_terrain() -> void:
 				var normal := (points[t[2]] - points[t[0]]).cross(points[t[1]] - points[t[0]]).normalized()
 				for v: int in t:
 					tile[0].append(points[v])
-					tile[1].append(normal)
+					tile[1].append(rounded[v] if level.fine_look else normal)
 					tile[2].append(uvs[v])
-	var mat := Models.Surfaces.ground(ImageTexture.create_from_image(_paint_image()), level.paint, level.paint_size)
+	var codes := level.paint
+	if not level.lanes.is_empty():  # Bahnen zeichnet der Shader als Strecken, darunter liegt Gras
+		codes = level.paint.duplicate()
+		for i in codes.size():
+			if codes[i] in [97, 119, 121]:  # a, w, y
+				codes[i] = 103  # g
+	var mat := Models.Surfaces.ground(ImageTexture.create_from_image(_paint_image(codes)), codes, level.paint_size, _has_halls(), level.fine_look, level.lanes, level.pads, [PAINT.a, PAINT.w, PAINT.y])
 	for tile: Array in tiles.values():
 		var data := []
 		data.resize(Mesh.ARRAY_MAX)
@@ -1361,14 +1471,16 @@ func _craters(road: Material, extent: Vector2) -> void:
 	add_child(mi)
 
 
-func _paint_image() -> Image:
+func _paint_image(codes: PackedByteArray) -> Image:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1944
 	var bytes := PackedByteArray()
 	var palette := {}
 	for key: String in PAINT:
 		palette[key.unicode_at(0)] = PAINT[key]
-	for code in level.paint:
+	if level.fine_look:  # schwarzer Lavasand statt Graugrün
+		palette["b".unicode_at(0)] = Color("4b4947")
+	for code in codes:
 		var color: Color = palette[code]
 		var shade := rng.randf_range(0.985, 1.015) if level.id == "stadt" else rng.randf_range(0.93, 1.07)
 		bytes.append(int(minf(color.r * shade, 1.0) * 255.0))
@@ -1509,6 +1621,13 @@ func _props(scenery: Node3D) -> void:
 				for k in 3 + p.team % 2:  # Triebe aus dem Boden, im Laub sichtbar
 					var a: float = k * TAU / (3 + p.team % 2) + turn
 					_branch(at, Vector3(0, 0, 0), Vector3(cos(a) * r * 0.5, r * 0.62, sin(a) * r * 0.4), 0.12)  # endet im unteren Block
+				if level.fine_look:
+					var kind := int(turn * 10.0) % Greenery.VARIANTS
+					var fit := r / Greenery.BUSH
+					var part: Array = Greenery.bush_clumps(kind)[0]
+					Models.blob(at, part[1] * 1.7 * fit, part[0] * fit, "leaf_dark")
+					_shrubs.append([kind, at.transform * Transform3D(Basis.from_scale(Vector3.ONE * fit), Vector3.ZERO)])
+					continue
 				Models.box(at, Vector3(r * 1.7, r * 0.75, r * 1.3), Vector3(0, r * 0.37, 0), "bush_dark")
 				Models.box(at, Vector3(r * 1.1, r * 0.65, r * 1.4), Vector3(r * 0.3, r * 0.8, -r * 0.15), "bush")
 				Models.box(at, Vector3(r * 0.7, r * 0.5, r * 0.7), Vector3(-r * 0.35, r * 0.95, r * 0.25), "bush_dark" if int(turn * 10) % 2 == 0 else "bush")
@@ -1523,8 +1642,13 @@ func _props(scenery: Node3D) -> void:
 						Models.box(at, Vector3(0.25, 2.4, 0.25), Vector3(side * 1.9, 6.3, other * 1.9), "wood")
 				for i in 15:
 					Models.box(at, Vector3(0.8, 0.07, 0.09), Vector3(0, -0.4 + i * 0.4, -2.28), "steel")
-				Models.box(at, Vector3(5.2, 0.35, 5.2), Vector3(0, 7.6, 0), "stone")
-				Models.box(at, Vector3(3.2, 0.35, 3.2), Vector3(0, 7.95, 0), "stone")
+				Models.box(at, Vector3(5.2, 0.2, 5.2), Vector3(0, 7.6, 0), "wood")
+				Models.box(at, Vector3(5.4, 0.12, 5.4), Vector3(0, 7.76, 0), "roof")
+				Models.box(at, Vector3(3.4, 0.35, 3.4), Vector3(0, 7.95, 0), "roof")
+				for side: float in [-1.0, 1.0]:  # Kreuzstreben an drei Seiten, die Leiter bleibt frei
+					Models.rod(at, Vector3(side * 1.6, 0.4, -1.6), Vector3(side * 1.6, 4.7, 1.6), 0.08, "wood")
+					Models.rod(at, Vector3(side * 1.6, 0.4, 1.6), Vector3(side * 1.6, 4.7, -1.6), 0.08, "wood")
+					Models.rod(at, Vector3(-side * 1.6, 0.4, 1.6), Vector3(side * 1.6, 4.7, 1.6), 0.08, "wood")
 				Models.box(at, Vector3(1.4, 2.6, 0.08), Vector3(0, 3.6, 2.25), flag)
 			"dish":
 				Models.cylinder(at, 2.4, 1.0, Vector3(0, 0.5, 0), "concrete")
@@ -1688,6 +1812,22 @@ func _props(scenery: Node3D) -> void:
 				Models.box(at, Vector3(3.4, 2.4, 3.4), Vector3(0, 24.4, 0), "white")
 				Models.box(at, Vector3(2.4, 3.2, 2.4), Vector3(0, 24.6, 0), "white")
 				Models.box(at, Vector3(0.3, 4.0, 0.3), Vector3(4.4, 25.2, 4.4), "steel")
+				for side: float in [-1.0, 1.0]:
+					for k in 3:  # Sprossen der Kanzel
+						Models.box(at, Vector3(0.16, 2.6, 0.16), Vector3((k - 1) * 2.6, 21.3, side * 5.32), "iron")
+						Models.box(at, Vector3(0.16, 2.6, 0.16), Vector3(side * 5.32, 21.3, (k - 1) * 2.6), "iron")
+					for ry: float in [20.5, 21.0]:  # Geländer am Umgang
+						Models.box(at, Vector3(12.0, 0.08, 0.08), Vector3(0, ry, side * 5.95), "yellow")
+						Models.box(at, Vector3(0.08, 0.08, 12.0), Vector3(side * 5.95, ry, 0), "yellow")
+					for k in 7:
+						Models.box(at, Vector3(0.08, 1.0, 0.08), Vector3((k - 3) * 1.98, 20.5, side * 5.95), "yellow")
+						Models.box(at, Vector3(0.08, 1.0, 0.08), Vector3(side * 5.95, 20.5, (k - 3) * 1.98), "yellow")
+				for spot: Vector2 in [Vector2(-4.6, 4.6), Vector2(-3.6, 4.8)]:
+					Models.cylinder(at, 0.05, 3.4, Vector3(spot.x, 24.9, spot.y), "iron", 6)
+				Models.cylinder(at, 0.08, 4.0, Vector3(4.8, 25.2, -4.8), "steel", 8)  # Windsack
+				for k in 5:
+					var ring := Models.cylinder(at, 0.5 - k * 0.07, 0.6, Vector3(5.2 + k * 0.6, 27.0 - k * 0.08, -4.8), "mark" if k % 2 == 0 else "white", 12)
+					ring.rotation.z = PI / 2.0
 			"radar":  # Antenne auf dem Flachdach (6 m)
 				Models.box(at, Vector3(2.0, 3.0, 2.0), Vector3(0, 7.5, 0), "steel")
 				var dish := Models.pivot(at, Vector3(0, 10.4, 0))
@@ -1909,32 +2049,486 @@ static func _hangar_arch(u: float) -> float:
 
 
 func _hangar_roof(at: Node3D) -> void:
-	const STRIPS := 11
-	for i in STRIPS:
-		var u := (i + 0.5) / STRIPS * 2.0 - 1.0
-		var y := _hangar_arch(u)
-		var z := u * 22.0
-		Models.box(at, Vector3(43.0, 0.5, 4.3), Vector3(0, y, z), "steel" if i % 2 == 0 else "stone")
-		for side: float in [-1.0, 1.0]:
-			Models.box(at, Vector3(1.0, y - 9.4, 4.2), Vector3(side * 20.5, (y + 9.4) / 2.0, z), "steel")
-		# Lücke zwischen den gestuften Dachstreifen schließen
-		if i > 0:
-			var v := (i - 0.5) / STRIPS * 2.0 - 1.0
-			var other := _hangar_arch(v)
-			Models.box(at, Vector3(43.0, absf(y - other) + 0.4, 0.4), Vector3(0, (y + other) / 2.0, z - 2.0), "steel")
+	var hall := Models.pivot(at, Vector3.ZERO, "Hall")
+	const HALF_X := 21.5
+	const EAVE := 9.4
+	# Am Rand läuft das Dach flach über die 9,5 m hohen Wände aus, sonst stießen deren Ecken hindurch.
+	var profile := func(u: float) -> Vector3: return Vector3(0, maxf(_hangar_arch(clampf(u, -1.0, 1.0)), 9.62), u * 22.0)
+	var outward := func(u: float) -> Vector3:
+		var along: Vector3 = (profile.call(u + 0.01) - profile.call(u - 0.01)).normalized()
+		return Vector3(0, along.z, -along.y)
+	# Wellblechdach: durchgehende Wölbung, die Wellen laufen über den Bogen (Abstand 0,6 m)
+	var steps := 40
+	var rings_out := []
+	var rings_in := []
+	var x := -HALF_X
+	while x <= HALF_X + 0.001:
+		var ring_o := []
+		var ring_i := []
+		for k in steps + 1:
+			var u := lerpf(-1.02, 1.02, float(k) / steps)
+			var p: Vector3 = profile.call(u)
+			var normal: Vector3 = outward.call(u)
+			ring_o.append(Vector3(x, p.y, p.z) + normal * 0.25)
+			ring_i.append(Vector3(x, p.y, p.z) + normal * 0.05)
+		rings_out.append(ring_o)
+		rings_in.append(ring_i)
+		x += 1.0
+	# Eigener Knoten: Hat das Dach Löcher, zeichnet es collapse.gd, Giebel und Pfeiler bleiben.
+	var skin := Models.pivot(at, Vector3.ZERO, "Dach")
+	_sheet(skin, rings_out, "corrugated", true)
+	_sheet(skin, rings_in, "corrugated_in", false)
+	# Dachkanten rundum schließen, sonst sieht man von unten zwischen den Blechen hindurch
+	var edges := [[rings_out[0], rings_in[0]], [rings_out[-1], rings_in[-1]]]
+	for k: int in [0, -1]:
+		edges.append([rings_out.map(func(r: Array) -> Vector3: return r[k]), rings_in.map(func(r: Array) -> Vector3: return r[k])])
+	for edge: Array in edges:
+		for flip: bool in [false, true]:
+			_sheet(skin, edge, "iron", flip)
+	# Bogenrippen mit Nietreihen alle 4,3 m
+	var rib_x := -HALF_X
+	while rib_x <= HALF_X + 0.001:
+		var rib := []
+		for k in steps + 1:
+			var u := lerpf(-1.02, 1.02, float(k) / steps)
+			var p: Vector3 = profile.call(u)
+			var lift: Vector3 = outward.call(u)
+			var c := Vector3(rib_x, p.y, p.z) + lift * 0.2
+			rib.append([c + Vector3(-0.18, 0, 0), c + Vector3(0.18, 0, 0), c + Vector3(0.18, 0, 0) + lift * 0.16, c + Vector3(-0.18, 0, 0) + lift * 0.16])
+		Tank.loft(skin, rib, "iron")
+		for k in range(1, steps, 2):
+			var at_u := lerpf(-1.02, 1.02, float(k) / steps)
+			var p: Vector3 = profile.call(at_u)
+			var lift: Vector3 = outward.call(at_u)
+			for side: float in [-1.0, 1.0]:
+				Models.box(skin, Vector3(0.09, 0.09, 0.09), Vector3(rib_x + side * 0.27, p.y, p.z) + lift * 0.27, "steel")
+		rib_x += 4.3
+	# Giebel unter dem Bogen: glatt statt gestuft, vorn über dem Tor mit Laufschiene
+	for side: float in [-1.0, 1.0]:
+		var gx := side * 20.5
+		var top := []
+		var low := []
+		for k in steps + 1:
+			var p: Vector3 = profile.call(lerpf(-1.02, 1.02, float(k) / steps))
+			top.append(Vector3(gx, p.y + 0.1, p.z))
+			low.append(Vector3(gx, EAVE, p.z))
+		for face: float in [-0.5, 0.5]:
+			var shift := Vector3(face, 0, 0)
+			var a := []
+			var b := []
+			for k in top.size():
+				a.append(top[k] + shift)
+				b.append(low[k] + shift)
+			_sheet(hall, [a, b], "corrugated", face > 0.0)
+		Models.box(hall, Vector3(1.2, 0.4, 38.0), Vector3(gx + side * 0.2, EAVE - 0.05, 0), "iron")   # Laufschiene der Tore
+	# Die Wände sind Quader der Map (_look gibt ihnen das Blech), so verschwindet es mit jedem herausgesprengten Stück.
 	for side: float in [-1.0, 1.0]:
 		for i in 5:
-			var x := (i - 2) * 9.0
-			Models.box(at, Vector3(0.7, 9.4, 0.5), Vector3(x, 4.7, side * 20.8), "stone")
+			var px := (i - 2) * 9.0
+			Models.box(hall, Vector3(0.7, 9.4, 0.5), Vector3(px, 4.7, side * 20.8), "stone")
 			if i < 4:
-				Models.box(at, Vector3(5.5, 1.3, 1.1), Vector3(x + 4.5, 6.6, side * 21.5), "glass")
-		for x: float in [-12.0, 0.0, 12.0]:
-			Models.box(at, Vector3(4.0, 0.15, 0.5), Vector3(x, 10.4, side * 8.0), "white", true)
+				Models.box(hall, Vector3(5.5, 1.3, 1.1), Vector3(px + 4.5, 6.6, side * 21.5), "glass")
+				for wy: float in [5.9, 7.3]:
+					Models.box(hall, Vector3(5.7, 0.14, 1.2), Vector3(px + 4.5, wy, side * 21.5), "iron")
+				for k in 5:
+					Models.box(hall, Vector3(0.1, 1.3, 1.16), Vector3(px + 1.75 + k * 1.375, 6.6, side * 21.5), "iron")
+		for lx: float in [-12.0, 0.0, 12.0]:
+			Models.box(at, Vector3(4.0, 0.15, 0.5), Vector3(lx, 10.4, side * 8.0), "white", true)
+	Models.bake(hall, [], true)
+	Models.bake(skin, [], true)
+
+
+## Offene Fläche aus Reihen gleich vieler Punkte, ohne die Enden einer Reihe zu verbinden.
+func _sheet(parent: Node3D, rings: Array, color: String, flip: bool) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_color(Models.COLORS[color])
+	st.set_uv(Models.Surfaces.layer(color))
+	for i in rings.size() - 1:
+		for k in rings[i].size() - 1:
+			var a0: Vector3 = rings[i][k]
+			var a1: Vector3 = rings[i][k + 1]
+			var b0: Vector3 = rings[i + 1][k]
+			var b1: Vector3 = rings[i + 1][k + 1]
+			for v: Vector3 in ([a0, b1, a1, a0, b0, b1] if flip else [a0, a1, b1, a0, b1, b0]):
+				st.add_vertex(v)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = Models.Surfaces.baked()
+	parent.add_child(mi)
+
+
+## Tragendes Bauteil: mit `look fein` haben Beton, Stein und Holz gerundete Kanten, Pfosten sind rund.
+func _part(parent: Node3D, size: Vector3, c: Vector3, color: String) -> void:
+	if not level.fine_look or not color in ["concrete", "stone", "wood", "plaster"]:
+		Models.box(parent, size, c, color)
+	elif color == "wood" and maxf(size.x, size.z) < 0.7 and size.y > 1.5:
+		Models.cylinder(parent, size.x * 0.5, size.y, c, "wood", 14)
+	else:
+		Models.round_box(parent, size, c, color, 0.13 if size.x + size.z < 1.6 else 0.07)
+
+
+## Zersprungene Scheiben; nur Optik, jeder Client führt sie selbst. Zur neuen Runde sind alle wieder heil.
+var _shattered := {}
+var _panes := {}
+
+
+func _has_pane(n: int) -> bool:
+	var w := level.walls[n]
+	return level.windows and not w.solid and not w.frame and not w.felled and level.blocks[w.index].material == LevelData.WINDOW_WALL and LevelData.window_bay(w.bay, w.bays)
+
+
+## Die Öffnung über Brüstungsfeld `n`
+func _opening(n: int) -> AABB:
+	var w := level.walls[n]
+	return AABB(w.min + Vector3(0, w.max.y - w.min.y, 0), Vector3(w.max.x - w.min.x, w.base + LevelData.WINDOW_HIGH - w.max.y, w.max.z - w.min.z))
+
+
+## Scheibe einsetzen, nach einem Treffer nur noch die Zacken am Rahmen.
+func _glaze(bay: Node3D, n: int) -> void:
+	_panes.erase(n)
+	if not _has_pane(n):
+		return
+	var hole := _opening(n)
+	var axis := 0 if hole.size.x >= hole.size.z else 2
+	var pane := Node3D.new()
+	bay.add_child(pane)
+	_panes[n] = pane
+	if not _shattered.has(n):
+		Models.box(pane, _glass(n).size, hole.get_center(), "pane").cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var bar := Vector3(0.05, 0.05, 0.05)
+		bar.y = hole.size.y
+		Models.box(pane, bar, hole.get_center(), "deck_wood")
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5000 + n
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := Vector2(hole.size[axis] / 2.0 - 0.07, hole.size.y / 2.0 - 0.07)
+	for side in 4:
+		var edge := Vector2.RIGHT.rotated(side * PI / 2.0)
+		var out := absf(edge.x) * half.x + absf(edge.y) * half.y
+		var wide := absf(edge.y) * half.x + absf(edge.x) * half.y
+		var at := -wide
+		while at < wide - 0.05:
+			var to := minf(at + rng.randf_range(0.1, 0.26), wide)
+			if rng.randf() < 0.75:
+				var tip := edge * (out - rng.randf_range(0.06, 0.24)) + edge.orthogonal() * rng.randf_range(at, to)
+				for p: Vector2 in [edge * out + edge.orthogonal() * at, tip, edge * out + edge.orthogonal() * to]:
+					var v := Vector3(0, p.y, 0)
+					v[axis] = p.x
+					st.add_vertex(v)
+			at = to
+	st.generate_normals()
+	var rest := MeshInstance3D.new()
+	rest.mesh = st.commit()
+	rest.material_override = _shard_material()
+	rest.position = hole.get_center()
+	rest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pane.add_child(rest)
+
+
+static var _shard_look: StandardMaterial3D
+
+
+static func _shard_material() -> StandardMaterial3D:
+	if _shard_look == null:
+		_shard_look = StandardMaterial3D.new()
+		_shard_look.albedo_color = Color(0.78, 0.92, 0.96, 0.6)
+		_shard_look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_shard_look.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_shard_look.roughness = 0.1
+	return _shard_look
+
+
+## Die Scheibe selbst, dünn in der Mitte der Öffnung.
+func _glass(n: int) -> AABB:
+	var hole := _opening(n)
+	var size := hole.size - Vector3(0, 0.1, 0)
+	size[2 if hole.size.x >= hole.size.z else 0] = 0.02
+	return AABB(hole.get_center() - size / 2.0, size)
+
+
+## Schuss von `from` nach `to`: Jede heile Scheibe auf dem Weg zerspringt. Zurück kommen die Stellen.
+func shoot_glass(from: Vector3, to: Vector3) -> PackedVector3Array:
+	var hits := PackedVector3Array()
+	for n: int in _panes.keys():
+		if not _shattered.has(n) and _glass(n).intersects_segment(from, to) != null:
+			hits.append(_shatter(n, (to - from).normalized() * 3.0))
+	return hits
+
+
+## Explosion: Scheiben im Umkreis zerspringen, von ihr weg.
+func blast_glass(at: Vector3, reach: float) -> PackedVector3Array:
+	var hits := PackedVector3Array()
+	for n: int in _panes.keys():
+		var away := _opening(n).get_center() - at
+		if not _shattered.has(n) and away.length() < reach:
+			hits.append(_shatter(n, away.normalized() * 5.0))
+	return hits
+
+
+func _shatter(n: int, push: Vector3) -> Vector3:
+	_shattered[n] = true
+	var hole := _opening(n)
+	var old: Node3D = _panes[n]
+	var bay: Node3D = old.get_parent()
+	old.queue_free()
+	_glaze(bay, n)
+	var shard := PrismMesh.new()
+	shard.size = Vector3(0.12, 0.15, 0.008)
+	shard.material = _shard_material()
+	var rain := CPUParticles3D.new()
+	rain.mesh = shard
+	rain.amount = 34
+	rain.lifetime = 1.1
+	rain.one_shot = true
+	rain.explosiveness = 1.0
+	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents = hole.size * 0.42
+	rain.direction = push.normalized()
+	rain.spread = 40.0
+	rain.initial_velocity_min = push.length() * 0.2
+	rain.initial_velocity_max = push.length()
+	rain.gravity = Vector3(0, -9.8, 0)
+	rain.particle_flag_rotate_y = true
+	rain.angle_min = 0.0
+	rain.angle_max = 360.0
+	rain.scale_amount_min = 0.4
+	rain.scale_amount_max = 1.3
+	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rain.position = hole.get_center()
+	add_child(rain)
+	rain.emitting = true
+	rain.finished.connect(rain.queue_free)
+	return hole.get_center()
+
+
+## Zur neuen Runde sind alle Scheiben wieder ganz.
+func mend_glass() -> void:
+	var broken := _shattered.keys()
+	_shattered.clear()
+	for n: int in broken:
+		if _panes.has(n):
+			var old: Node3D = _panes[n]
+			var bay: Node3D = old.get_parent()
+			old.queue_free()
+			_glaze(bay, n)
+
+
+## Offenes Fenster über einem Brüstungsfeld: Holzrahmen und Fensterbank, dazwischen freie Sicht.
+func _open_window(parent: Node3D, w: Dictionary, size: Vector3, c: Vector3) -> void:
+	var axis := 0 if size.x >= size.z else 2
+	var high := LevelData.WINDOW_HIGH - LevelData.WINDOW_LOW
+	var deep: float = size[2 - axis] + 0.08
+	# Kern hinter den runden Kanten von Sturz und Nachbarfeldern, sonst blitzt in den Ecken der Himmel durch.
+	var core := Vector3(size[2 - axis] - 0.12, 0.62, size[2 - axis] - 0.12)
+	core[axis] = size[axis] + 0.3
+	Models.box(parent, core, Vector3(c.x, w.base + LevelData.WINDOW_HIGH + 0.32, c.z), _look(level.blocks[w.index].material))
+	for side: float in [-1.0, 1.0]:
+		var post := Vector3(deep, high, deep)
+		post[axis] = 0.08
+		var at := Vector3(c.x, w.max.y + high / 2.0, c.z)
+		at[axis] += side * (size[axis] / 2.0 - 0.04)
+		Models.round_box(parent, post, at, "deck_wood", 0.02)
+	var beam := Vector3(deep, 0.08, deep)
+	beam[axis] = size[axis]
+	Models.round_box(parent, beam, Vector3(c.x, w.max.y + high - 0.04, c.z), "deck_wood", 0.02)
+	var sill := Vector3(deep + 0.18, 0.09, deep + 0.18)
+	sill[axis] = size[axis] + 0.12
+	Models.round_box(parent, sill, Vector3(c.x, w.max.y + 0.01, c.z), "concrete", 0.03)
+
+
+## Sockel an der Außenwand; bei Bunkern dazu eine Stahlkante unter der Schießscharte.
+func _wall_trim(parent: Node3D, w: Dictionary, size: Vector3, c: Vector3, mat: int) -> void:
+	Models.round_box(parent, Vector3(size.x + 0.14, 0.7, size.z + 0.14), Vector3(c.x, w.base + 0.1, c.z), "rubble" if mat == 7 else "slab", 0.07)
+	if mat == 0 and size.y < 1.9:
+		var ledge := Vector3(size.x, 0.07, size.z)
+		ledge[2 if size.x >= size.z else 0] += 0.12
+		Models.box(parent, ledge, Vector3(c.x, w.max.y, c.z), "iron")
+
+
+## Bunkerdach: dicke gerundete Platte mit Erde und Gras darauf, Lüftungsrohren und Scherenfernrohr.
+func _bunker_roof(parent: Node3D, lo: Vector3, hi: Vector3) -> void:
+	var c := (lo + hi) / 2.0
+	var size := hi - lo
+	Models.round_box(parent, Vector3(size.x + 0.24, 0.5, size.z + 0.24), Vector3(c.x, hi.y - 0.26, c.z), "concrete", 0.24)
+	Models.round_box(parent, Vector3(size.x - 1.0, 0.36, size.z - 1.0), Vector3(c.x, hi.y, c.z), "turf", 0.17)
+	_roof_pipes(parent, lo, hi, [])
+
+
+func _roof_pipes(parent: Node3D, lo: Vector3, hi: Vector3, gaps: Array[Rect2]) -> void:
+	var c := (lo + hi) / 2.0
+	var size := hi - lo
+	for side: float in [-1.0, 1.0]:
+		var at := Vector3(c.x + side * size.x * 0.27, hi.y, c.z - side * size.z * 0.2)
+		if _over_gap(gaps, at.x, at.z):
+			continue
+		Models.cylinder(parent, 0.11, 0.9, at + Vector3(0, 0.45, 0), "steel", 14)
+		Models.cylinder(parent, 0.2, 0.1, at + Vector3(0, 0.92, 0), "iron", 14)
+	if _over_gap(gaps, c.x, c.z + size.z * 0.3):
+		return
+	Models.cylinder(parent, 0.05, 1.1, Vector3(c.x, hi.y + 0.55, c.z + size.z * 0.3), "olive", 10)
+	Models.box(parent, Vector3(0.34, 0.1, 0.12), Vector3(c.x, hi.y + 1.05, c.z + size.z * 0.3), "olive")
+
+
+## Reihen aus halben Würfeln (tools/make_insel.py) als Lagen echter Säcke; die Kollision bleibt der Quader.
+var _bag_spots: Array[Vector3] = []
+
+
+## Einzelne Quader mit `look fein`; true, wenn der Block damit fertig gezeichnet ist.
+func _fine_block(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) -> bool:
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	var floor_y := level.height(c.x, c.z)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = index
+	if mat == 0:  # Der Block, auf dem eine Flak steht: runder Betonsockel in gleicher Höhe
+		for home in level.vehicle_homes:
+			if home.type == 4 and Vector2(home.x - c.x, home.z - c.z).length() < 0.6:
+				Models.cylinder(scenery, 1.24, size.y, c, "concrete", 32)
+				Models.cylinder(scenery, 1.29, 0.12, Vector3(c.x, hi.y - 0.1, c.z), "iron", 32)
+				Models.cylinder(scenery, 1.5, 0.5, Vector3(c.x, floor_y, c.z), "slab", 32)
+				return true
+	match mat:
+		12:
+			_detail(scenery, CONT_RED, index, lo, hi)
+		3:
+			if maxf(size.x, size.z) > 0.6:
+				return false
+			_bag_spots.append(Vector3(c.x, hi.y, c.z))
+		4:  # Fels: großer Brocken, der den Quader füllt, mit kleineren daran
+			Models.round_box(scenery, size, c, "boulder", minf(size.x, minf(size.y, size.z)) * 0.32)
+			for k in 4:
+				var a := k * TAU / 4.0 + rng.randf()
+				var lump := size * rng.randf_range(0.35, 0.55)
+				var at := Vector3(c.x + cos(a) * size.x * 0.4, lerpf(floor_y, hi.y, rng.randf_range(0.1, 0.65)), c.z + sin(a) * size.z * 0.4)
+				Models.round_box(scenery, lump, at, "rock" if k % 2 == 0 else "boulder", lump[lump.min_axis_index()] * 0.36).rotation = Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4))
+		1:
+			if minf(size.x, size.z) < 0.8:
+				return false
+			# Kiste: Bretter, Eckleisten und Deckelrahmen
+			Models.box(scenery, size - Vector3(0.1, 0.06, 0.1), c, "wood")
+			for sx: float in [-1.0, 1.0]:
+				for sz: float in [-1.0, 1.0]:
+					Models.round_box(scenery, Vector3(0.14, size.y, 0.14), Vector3(c.x + sx * (size.x / 2.0 - 0.06), c.y, c.z + sz * (size.z / 2.0 - 0.06)), "deck_wood", 0.03)
+				for y: float in [floor_y + 0.1, hi.y - 0.07]:
+					Models.round_box(scenery, Vector3(size.x, 0.14, 0.1), Vector3(c.x, y, c.z + sx * (size.z / 2.0 - 0.04)), "deck_wood", 0.03)
+					Models.round_box(scenery, Vector3(0.1, 0.14, size.z), Vector3(c.x + sx * (size.x / 2.0 - 0.04), y, c.z), "deck_wood", 0.03)
+		6:  # Zelt: gewölbte Plane über Bögen
+			var ends := [[lo.z, size.x / 2.0 + 0.1], [hi.z, size.x / 2.0 + 0.1]]
+			var rings := []
+			for k in 9:  # zwischen den Bögen hängt die Plane leicht durch
+				var ring := []
+				var sag := 0.07 * absf(sin(k * PI / 2.0))
+				for i in 17:
+					var a := PI * i / 16.0
+					ring.append(Vector3(c.x + cos(a) * (ends[0][1] - sag), floor_y - 0.3 + pow(sin(a), 0.75) * (hi.y - floor_y + 1.2 - sag), lerpf(lo.z, hi.z, k / 8.0)))
+				rings.append(ring)
+			for up: bool in [false, true]:
+				Tank.loft(scenery, rings, "canvas", up, true, true).material_override = Models.Surfaces.baked()
+			Models.round_box(scenery, Vector3(1.8, 2.2, 0.12), Vector3(c.x, floor_y + 1.0, hi.z + 0.02), "dark", 0.05)
+		FENCE:  # Blechzaun mit runden Pfosten und Rohren als Riegel
+			var along := Vector3(1, 0, 0) if size.x >= size.z else Vector3(0, 0, 1)
+			var reach := maxf(size.x, size.z)
+			Models.box(scenery, Vector3(maxf(size.x - 0.8, 0.08), size.y, maxf(size.z - 0.8, 0.08)), c, "corrugated")
+			var posts := maxi(1, roundi(reach / 4.0))
+			for k in posts + 1:
+				var at := c + along * (k / float(posts) - 0.5) * reach
+				Models.cylinder(scenery, 0.09, 2.6, Vector3(at.x, floor_y + 1.2, at.z), "steel", 12)
+			for y: float in [hi.y, hi.y - 1.2]:
+				Models.rod(scenery, Vector3(c.x, y, c.z) - along * reach / 2.0, Vector3(c.x, y, c.z) + along * reach / 2.0, 0.06, "steel")
+		_:
+			if mat in [0, 7, 10]:
+				_part(scenery, size, c, BOX_COLORS[mat])
+				return not (mat == 0 and hi.y - floor_y > 2.4)
+			return false
+	return true
+
+
+## Büsche mit `look fein`: [Netz, Lage], kachelweise als MultiMesh
+var _shrubs: Array[Array] = []
+
+
+func _plant_shrubs() -> void:
+	var tiles := {}
+	for spot: Array in _shrubs:
+		var at: Vector3 = spot[1].origin
+		tiles.get_or_add(Vector3i(floori(at.x / 60.0), floori(at.z / 60.0), spot[0]), []).append(spot[1])
+	for key: Vector3i in tiles:
+		var many := MultiMesh.new()
+		many.transform_format = MultiMesh.TRANSFORM_3D
+		many.mesh = Greenery.bush(key.z)
+		many.instance_count = tiles[key].size()
+		for i in many.instance_count:
+			many.set_instance_transform(i, tiles[key][i])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = many
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+
+
+## Läuferverband: Jede Lage nutzt jeden zweiten Platz der Reihe, die nächste die anderen.
+func _lay_bags() -> void:
+	const LAYERS := 4
+	var tiles := {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1945
+	for i in _bag_spots.size():
+		var p := _bag_spots[i]
+		var way := Vector3.ZERO
+		for k: int in [i - 1, i + 1]:
+			if k >= 0 and k < _bag_spots.size():
+				var d := _bag_spots[k] - p
+				d.y = 0.0
+				if d.length() < 0.75:
+					way += d if k > i else -d
+		var step := way.length() / (2.0 if way.length() > 0.75 else 1.0)
+		if step < 0.1:
+			step = 0.45
+			way = Vector3.RIGHT
+		var floor_y := level.height(p.x, p.z)
+		var high := (p.y - floor_y) / LAYERS
+		for layer in LAYERS:
+			if (i + layer) % 2 == 0:
+				var turn := Basis(Vector3.UP, atan2(-way.z, way.x) + rng.randf_range(-0.09, 0.09)) * Basis(Vector3.RIGHT, rng.randf_range(-0.07, 0.07))
+				var at := Vector3(p.x, floor_y + (layer + 0.5) * high, p.z) + Vector3(-way.z, 0, way.x).normalized() * rng.randf_range(-0.03, 0.03)
+				tiles.get_or_add(Vector2i((Vector2(p.x, p.z) / 40.0).floor()), []).append(Transform3D(turn * Basis.from_scale(Vector3(step * 2.12, high * 1.3, 0.52)), at))
+	for spots: Array in tiles.values():
+		var many := MultiMesh.new()
+		many.transform_format = MultiMesh.TRANSFORM_3D
+		many.use_colors = true
+		many.mesh = Models.sack(true)
+		many.instance_count = spots.size()
+		for i in spots.size():
+			many.set_instance_transform(i, spots[i])
+			many.set_instance_color(i, (Models.COLORS.burlap as Color).darkened(0.05 + 0.2 * absf(sin(i * 2.7))))
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = many
+		add_child(node)
+
+
+## Runder Stamm mit Wurzelansatz, oben schlanker.
+func _round_trunk(parent: Node3D, width: float, from: Vector3, to: Vector3, color: String) -> void:
+	var length := from.distance_to(to)
+	for part: Array in [[width * 0.5, width * 0.34, 0.0, 1.0], [width * 0.85, width * 0.47, -0.02, 0.13]]:
+		var mesh := CylinderMesh.new()
+		mesh.bottom_radius = part[0]
+		mesh.top_radius = part[1]
+		mesh.height = length * (part[3] - part[2])
+		mesh.radial_segments = 14
+		mesh.rings = 0
+		var mi := Models._instance(parent, mesh, from.lerp(to, (part[2] + part[3]) / 2.0), color, false)
+		mi.quaternion = Quaternion(Vector3.UP, (to - from).normalized())
 
 
 ## Aufbauten, die nur zur Optik gehören; die Kollision ist immer der Quader.
 ## Ast als gedrehter Rindenblock von `from` nach `to`; im Laub durch die Lücken zu sehen.
 func _branch(parent: Node3D, from: Vector3, to: Vector3, thick: float) -> void:
+	if level.fine_look:
+		Models.rod(parent, from, to, thick * 0.5, "bark")
+		return
 	var part := Models.box(parent, Vector3(thick, thick, from.distance_to(to) + thick), (from + to) / 2.0, "bark")
 	part.basis = Basis.looking_at(to - from, Vector3.UP if absf((to - from).normalized().y) < 0.99 else Vector3.RIGHT)
 
@@ -1979,6 +2573,16 @@ func _trunk(parent: Node3D, n: int) -> void:
 	var size: Vector3 = t.max - t.min
 	var c: Vector3 = (t.min + t.max) / 2.0
 	var index: int = t.block
+	if level.fine_look and int(level.blocks[index].material) in [5, PALM]:
+		var foot := Vector3(c.x, tree_foot(n).y, c.z)
+		if int(level.blocks[index].material) == PALM:
+			_round_trunk(parent, size.x * 0.7, foot, Vector3(c.x + _palm_lean(index), t.max.y + 2.5, c.z), "palm_bark")
+			for k in 9:  # Blattnarben
+				var at := foot.lerp(Vector3(c.x + _palm_lean(index), t.max.y + 2.5, c.z), 0.16 + k * 0.09)
+				Models.cylinder(parent, size.x * (0.35 - k * 0.011), 0.09, at, "bark", 14)
+		else:
+			_round_trunk(parent, size.x, foot, Vector3(c.x, t.max.y, c.z), "bark")
+		return
 	match int(level.blocks[index].material):
 		PALM:
 			Models.box(parent, size, c, "palm_trunk")
@@ -2001,9 +2605,88 @@ func _jungle_rise(index: int) -> float:
 	return 3.0 + index % 4
 
 
+static var _fronds: ArrayMesh
+
+
+## Palmkrone aus gebogenen, gefiederten Wedeln; ein Netz für alle Palmen.
+static func _palm_fronds() -> ArrayMesh:
+	if _fronds != null:
+		return _fronds
+	const LEAFLETS := 17
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_uv(Vector2(0, 1))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	# Das Licht fällt auf beide Seiten wie von oben, sonst wäre die Unterseite schwarz.
+	var face := func(a: Vector3, b: Vector3, c: Vector3, ca: Color, cc: Color) -> void:
+		var n := (b - a).cross(c - a).normalized()
+		n = ((n if n.y > 0.0 else -n) + Vector3.UP * 0.6).normalized()
+		for v: Vector3 in [a, b, c]:
+			st.set_normal(n)
+			st.set_color(cc if v == c else ca)
+			st.add_vertex(v)
+	# Kränze: [Anzahl, Anstieg, Durchhang, Länge, Farbe]; der unterste ist welk
+	for ring: Array in [[5, 1.0, 0.27, 3.0, Color("6fa23a")], [7, 0.5, 0.21, 3.7, Color("5b9433")], [6, 0.05, 0.17, 3.5, Color("4a7f2c")], [4, -0.9, 0.12, 2.2, Color("93733c")]]:
+		var count: int = ring[0]
+		var shift := rng.randf() * TAU
+		for k in count:
+			var a := shift + (k + rng.randf_range(-0.22, 0.22)) * TAU / count
+			var ahead := Vector3(sin(a), 0, cos(a))
+			var side := Vector3(ahead.z, 0, -ahead.x)
+			var climb: float = ring[1] + rng.randf_range(-0.12, 0.12)
+			var reach: float = ring[3] * rng.randf_range(0.9, 1.1)
+			var base: Color = ring[4]
+			var spine := func(t: float) -> Vector3:
+				var s := t * reach
+				return ahead * (s * (1.0 - 0.1 * t) + 0.12) + Vector3.UP * (climb * s - ring[2] * s * s)
+			for j in 8:  # Mittelrippe
+				var p: Vector3 = spine.call(j / 8.0)
+				var q: Vector3 = spine.call((j + 1) / 8.0)
+				var w0 := side * lerpf(0.07, 0.015, j / 8.0)
+				var w1 := side * lerpf(0.07, 0.015, (j + 1) / 8.0)
+				var rib := base.lerp(Color("a8a052"), 0.5)
+				face.call(p - w0, p + w0, q + w1, rib, rib)
+				face.call(p - w0, q - w1, q + w1, rib, rib)
+			for j in LEAFLETS:
+				var t := lerpf(0.1, 0.99, j / float(LEAFLETS - 1))
+				var p: Vector3 = spine.call(t)
+				var on: Vector3 = (spine.call(minf(t + 0.03, 1.03)) - p).normalized()
+				var long := 0.25 + 0.85 * sin(PI * clampf(t * 0.8 + 0.14, 0.0, 1.0))
+				for s: float in [-1.0, 1.0]:
+					var way := (side * s * (1.0 - 0.45 * t) + on * (0.45 + 0.5 * t) + Vector3.DOWN * rng.randf_range(0.25, 0.5)).normalized()
+					var wide := on * 0.095
+					var middle := p + way * long * 0.45 + Vector3.UP * 0.05
+					var tint := base.darkened(rng.randf_range(0.0, 0.18))
+					face.call(p - wide * 0.6, middle - wide, middle + wide, tint, tint)
+					face.call(p - wide * 0.6, p + wide * 0.6, middle + wide, tint, tint)
+					face.call(middle - wide, middle + wide, p + way * long + Vector3.DOWN * long * 0.12, tint, base.lightened(0.14))
+	for k in 5:  # Kokosnüsse
+		var nut := SphereMesh.new()
+		nut.radius = 0.15
+		nut.height = 0.32
+		nut.radial_segments = 8
+		nut.rings = 4
+		var arrays := nut.get_mesh_arrays()
+		var at := Vector3(sin(k * TAU / 5.0) * 0.27, -0.2, cos(k * TAU / 5.0) * 0.27)
+		for i: int in arrays[Mesh.ARRAY_INDEX]:
+			st.set_normal(arrays[Mesh.ARRAY_NORMAL][i])
+			st.set_color(Color("6b4a2a") if k % 2 == 0 else Color("6f7a35"))
+			st.add_vertex(arrays[Mesh.ARRAY_VERTEX][i] + at)
+	_fronds = st.commit()
+	return _fronds
+
+
 func _palm_crown(parent: Node3D, index: int, c: Vector3, top: float) -> void:
 	var crown := Models.pivot(parent, Vector3(c.x + _palm_lean(index), top + 2.4, c.z))
 	crown.rotation.y = index * 0.7
+	if level.fine_look:
+		var fronds := MeshInstance3D.new()
+		fronds.mesh = _palm_fronds()
+		fronds.material_override = Models.Surfaces.leaves()
+		fronds.scale = Vector3.ONE * (0.92 + index % 4 * 0.07)
+		crown.add_child(fronds)
+		return
 	for i in 7:
 		var leaf_at := Models.pivot(crown, Vector3.ZERO)
 		leaf_at.rotation.y = i * TAU / 7.0
@@ -2067,6 +2750,18 @@ func _crown(parent: Node3D, n: int) -> void:
 		var tip: Vector3 = inside.call(to + out.rotated(Vector3.UP, rng.randf_range(-0.9, 0.9)) * r * 0.15 + Vector3(0, rng.randf_range(0.3, 0.7), 0))
 		_branch(parent, to, tip, 0.16)
 	var leaf := "leaf" if index % 3 != 0 else "leaf_dark"
+	if level.fine_look:  # Blätter auf Laubballen um die Äste
+		var kind := index % Greenery.VARIANTS
+		var fit := r / Greenery.CROWN
+		var spin := Basis(Vector3.UP, turn)
+		for part: Array in Greenery.clumps(kind):
+			Models.blob(parent, part[1] * 1.7 * Vector3(fit, 1, fit), Vector3(c.x, floor_y, c.z) + spin * (part[0] * Vector3(fit, 1, fit)), "leaf_dark")
+		var leaves := MeshInstance3D.new()
+		leaves.mesh = Greenery.crown(kind)
+		leaves.transform = Transform3D(spin * Basis.from_scale(Vector3(fit, 1, fit)), Vector3(c.x, floor_y, c.z))
+		leaves.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # den Schatten wirft der Kern
+		parent.add_child(leaves)
+		return
 	Models.box(parent, Vector3(r, 3.4, r), Vector3(c.x, floor_y + 5.0, c.z), leaf)
 	Models.box(parent, Vector3(r * 0.65, 1.5, r * 0.65), Vector3(c.x + 0.3, floor_y + 7.3, c.z - 0.2), "leaf")
 	Models.box(parent, Vector3(r * 1.2, 2.0, r * 0.7), Vector3(c.x, floor_y + 4.6, c.z + 0.2), "leaf_dark")

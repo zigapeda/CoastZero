@@ -25,6 +25,7 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "polar", title: "Polarstation – Depot, Flugzeugwrack, Gletscherspalte, Forschungsstation", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/polar.txt") },
     MapInfo { id: "staudamm", title: "Staudamm – Dorf, Kraftwerk, Kehre, Dammkrone, Leitwarte", sides: ["Tal", "Westplateau"], text: include_str!("../../client/level/staudamm.txt") },
     MapInfo { id: "dschungel", title: "Dschungel – Fischerdorf, Holzbrücke, Tempel, Flugzeugwrack, Funklager", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/dschungel.txt") },
+    MapInfo { id: "insel_konzept", title: "Insel (Konzept) – weiches Gelände und Fahrweg auf den Vulkan, zum Vergleich mit Insel", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel_konzept.txt") },
 ];
 
 /// Wer in einer Runde angreift. Die Map legt es fest: Mit `sections` greift die erste Startseite an und die
@@ -517,8 +518,10 @@ pub struct Wall {
     pub felled: bool,
     /// Pfosten, Sturz oder Dach: hält Explosionen stand und fällt nur mit dem ganzen Haus.
     pub frame: bool,
-    /// Dach, das nur zu sehen ist (Turm, Hangar): hält weder Schüsse noch Fahrzeuge auf.
+    /// Dach, das nicht selbst aufhält: Bei Turm und Kanzel tun das eigene Quader, sonst seine Felder (`panel`).
     hollow: bool,
+    /// Dachfeld: bricht einzeln heraus, trägt aber nichts und zählt nicht zu den Wandfeldern des Hauses.
+    pub panel: bool,
     /// Platz in `Level::houses`
     pub house: Option<usize>,
     /// So viele Treffer braucht es, und so viele hat es schon.
@@ -533,6 +536,8 @@ pub struct House {
     /// Seine Stücke in `Level::walls`, das Dach zuletzt
     pub parts: Vec<usize>,
     pub fallen: bool,
+    /// Seine Dachfelder in `Level::blocks`: erste Nummer und Anzahl
+    panels: (usize, usize),
     /// So viel haben Schiffsgranaten schon angerichtet, siehe `bombard`.
     shaken: u8,
 }
@@ -558,6 +563,9 @@ const BUNKER_THICK: std::ops::Range<f32> = 0.7..0.9;
 const BUNKER_HITS: u8 = 3;
 const SLIT_WALL: f32 = 5.0;
 const SLIT: (f32, f32) = (1.3, 1.85);
+/// Offene Fenster in dünnen Steinwänden, nur auf Maps mit der Zeile `fenster`: Brüstung und Sturz.
+const WINDOW: (f32, f32) = (1.1, 2.1);
+const MAT_WINDOWS: u8 = 7;
 const WALL_BAY: f32 = 1.0;
 const WALL_POST: f32 = 0.4;
 const WALL_HOLE: f32 = 2.6;
@@ -597,6 +605,48 @@ fn hangar_arch(u: f32) -> f32 {
     7.0 + 5.5 * (1.0 - u * u * 0.92).sqrt()
 }
 
+/// Dachfelder: Kantenlänge, und wie weit eine Explosion sie im Verhältnis zu Wandfeldern aufreißt (von Feldmitte gemessen).
+/// Die großen Felder der Hangars reißen so weit wie Wände.
+const PANEL: f32 = 1.5;
+const PANEL_SHARE: f32 = 0.65;
+const PANEL_TOUCH: f32 = 0.35;
+/// Hangardach: Felder längs und quer zum Bogen
+const ARCH_PANELS: (usize, usize) = (14, 22);
+
+/// Ein Dach in Felder teilen, der Hangar entlang seines Bogens. Türme (`hollow`, aber kein Hangar) haben keine.
+/// Gegenstück: `_roof_panels` in level_data.gd
+fn roof_panels(roof: &Block, hollow: bool) -> Vec<Block> {
+    let (sx, sz) = (roof.max.x - roof.min.x, roof.max.z - roof.min.z);
+    let arched = hollow && sx > 40.0;
+    if hollow && !arched {
+        return vec![];
+    }
+    let count = |s: f32| ((s / PANEL + 0.51) as usize).max(1);
+    let (nx, nz) = if arched { ARCH_PANELS } else { (count(sx), count(sz)) };
+    let base = roof.min.y - BUILDINGS[1].4[3];
+    let crest = |j: usize| hangar_arch((j as f32 + 0.5) / nz as f32 * 2.0 - 1.0).max(9.62);
+    let mut out = vec![];
+    for j in 0..nz {
+        let (mut low, mut high) = (roof.min.y, roof.max.y);
+        if arched {
+            // Bis zum tieferen Nachbarn hinab, damit zwischen den Stufen des Bogens keine Lücke bleibt.
+            let beside = crest(j.saturating_sub(1)).min(crest((j + 1).min(nz - 1)));
+            (low, high) = (base + crest(j).min(beside) - 0.25, base + crest(j) + 0.25);
+        }
+        for i in 0..nx {
+            let at = |k: usize, n: usize, from: f32, size: f32| from + size * k as f32 / n as f32;
+            out.push(Block {
+                min: v3(at(i, nx, roof.min.x, sx), low, at(j, nz, roof.min.z, sz)),
+                max: v3(at(i + 1, nx, roof.min.x, sx), high, at(j + 1, nz, roof.min.z, sz)),
+                overhead: true,
+                vault: false,
+            });
+        }
+    }
+    out
+}
+
+/// Beim Hangar nur die Giebel, das Dach selbst sind seine Felder.
 fn roof_cover(kind: &str, x: f32, base: f32, z: f32, roof: &Block) -> Vec<Block> {
     if kind != "hangar" {
         return vec![*roof];
@@ -611,12 +661,7 @@ fn roof_cover(kind: &str, x: f32, base: f32, z: f32, roof: &Block) -> Vec<Block>
     for i in 0..11 {
         let u = (i as f32 + 0.5) / 11.0 * 2.0 - 1.0;
         let y = hangar_arch(u);
-        out.push(part(0.0, y, u * 22.0, 43.0, 0.5, 4.3));
         out.extend([-20.5, 20.5].map(|side| part(side, (y + 9.4) / 2.0, u * 22.0, 1.0, (y - 9.4).abs(), 4.2)));
-        if i > 0 {
-            let before = hangar_arch((i as f32 - 0.5) / 11.0 * 2.0 - 1.0);
-            out.push(part(0.0, (y + before) / 2.0, u * 22.0 - 2.0, 43.0, (y - before).abs() + 0.4, 0.4));
-        }
     }
     out
 }
@@ -732,7 +777,7 @@ fn is_bunker(b: &Block, mat: u8) -> bool {
     mat == 0 && !b.overhead && BUNKER_THICK.contains(&(b.max.x - b.min.x).min(b.max.z - b.min.z))
 }
 
-fn split_box(b: Block, mat: u8, base: f32, h: f32, building: bool) -> Vec<(Block, bool)> {
+fn split_box(b: Block, mat: u8, base: f32, h: f32, building: bool, windows: bool) -> Vec<(Block, bool)> {
     let (sx, sz) = (b.max.x - b.min.x, b.max.z - b.min.z);
     let (along_x, length) = (sx >= sz, sx.max(sz));
     if building && length < 1.93 {
@@ -779,8 +824,22 @@ fn split_box(b: Block, mat: u8, base: f32, h: f32, building: bool) -> Vec<(Block
         }
         return out;
     }
-    out.extend((0..n).map(|k| (cut(&field, along_x, WALL_POST + k as f32 * w, WALL_POST + (k + 1) as f32 * w), true)));
+    for k in 0..n {
+        let mut c = cut(&field, along_x, WALL_POST + k as f32 * w, WALL_POST + (k + 1) as f32 * w);
+        if windows && mat == MAT_WINDOWS && !building && window_bay(k, n) {
+            let mut lintel = c;
+            (lintel.min.y, lintel.overhead) = (base + WINDOW.1, true);
+            out.push((lintel, false));
+            c.max.y = base + WINDOW.0;
+        }
+        out.push((c, true));
+    }
     out
+}
+
+/// Jedes dritte Feld einer Wand ist ein Fenster, die äußeren bleiben zu. Gegenstück: `window_bay` in client/scripts/level_data.gd
+fn window_bay(k: usize, n: usize) -> bool {
+    k % 3 == 1 && k + 1 < n
 }
 
 /// Wandstücke der Etagen-Maps in ein Raster von etwa 1 m Breite und 0,5 bis 1 m Höhe zerlegen. Stürze bleiben:
@@ -989,6 +1048,7 @@ impl Level {
             hash: text_hash(text),
         };
         let mut boxes = vec![];
+        let mut windows = false;
         let mut buildings = vec![];
         let mut solids = vec![];
         for (n, line) in text.lines().enumerate() {
@@ -1030,6 +1090,7 @@ impl Level {
                 }
                 "waterline" => l.waterline = num(1)?,
                 "climb" => l.climb = num(1)?,
+                "fenster" => windows = true,
                 "wade" => l.wade = num(1)?,
                 "tankmax" => l.tankmax = num(1)?,
                 "boatmin" => l.boatmin = num(1)?,
@@ -1064,7 +1125,7 @@ impl Level {
                     let b = Block { min: v3(num(1)?, num(2)?, num(3)?), max: v3(num(4)?, num(5)?, num(6)?), overhead: false, vault: false };
                     for (standing, wall) in split_solid(b, num(7)? as u8, p.get(8).unwrap_or(&"")) {
                         if wall {
-                            l.walls.push(Wall { solid: true, index: solids.len(), standing, felled: false, frame: false, hollow: false, house: None, tough: 1, hits: 0 });
+                            l.walls.push(Wall { solid: true, index: solids.len(), standing, felled: false, frame: false, hollow: false, panel: false, house: None, tough: 1, hits: 0 });
                         }
                         solids.push(standing);
                     }
@@ -1104,7 +1165,7 @@ impl Level {
                 }),
                 // Nur Optik bzw. Anzeige im Client
                 "hq" => l.hq = Some(Hq { team: num(1)? as u8, x0: num(2)?, z0: num(3)?, x1: num(4)?, z1: num(5)? }),
-                "sky" | "deco" | "strip" | "labels" | "paint" | "p" => {}
+                "look" | "bahn" | "pad" | "sky" | "deco" | "strip" | "labels" | "paint" | "p" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
             }
         }
@@ -1161,7 +1222,7 @@ impl Level {
                 roofs.push((l.blocks.len(), whole, false));
             }
             let this = (cx, cz, sx, sz, h, clearance, mat);
-            let pieces = split_box(whole, mat, base, h, buildings.iter().any(|(k, x, z)| part_of(k, *x, *z, &this)));
+            let pieces = split_box(whole, mat, base, h, buildings.iter().any(|(k, x, z)| part_of(k, *x, *z, &this)), windows);
             let split = pieces.len() > 1;
             let shaft = buildings.iter().any(|(k, x, z)| k.0 == "control" && part_of(k, *x, *z, &this));
             let tough = if shaft { CONTROL_FOOT } else if is_bunker(&whole, mat) { BUNKER_HITS } else { 1 };
@@ -1170,7 +1231,7 @@ impl Level {
                     frames.push(l.blocks.len());
                 }
                 if wall {
-                    l.walls.push(Wall { solid: false, index: l.blocks.len(), standing, felled: false, frame: false, hollow: false, house: None, tough, hits: 0 });
+                    l.walls.push(Wall { solid: false, index: l.blocks.len(), standing, felled: false, frame: false, hollow: false, panel: false, house: None, tough, hits: 0 });
                 }
                 l.blocks.push(standing);
             }
@@ -1290,17 +1351,32 @@ impl Level {
             if parts.len() < HOUSE_FIELDS {
                 continue;
             }
-            for &index in frames.iter().filter(|f| under(&self.blocks[**f])).chain(std::iter::once(&r)) {
+            let cover = roof_panels(&roof, hollow);
+            let panels = (self.blocks.len(), cover.len());
+            // Bunkerdächer sind dick: Eine Bombe reißt sie auf, eine einzelne Granate nicht.
+            let tough = if parts.iter().any(|p| self.walls[*p].tough == BUNKER_HITS) { 2 } else { 1 };
+            let split = !cover.is_empty();
+            for &index in frames.iter().filter(|f| under(&self.blocks[**f])) {
                 if self.walls.iter().any(|w| w.frame && w.index == index) {
                     continue; // gehört schon zum Nachbarhaus
                 }
                 parts.push(self.walls.len());
-                self.walls.push(Wall { solid: false, index, standing: if index == r { roof } else { self.blocks[index] }, felled: false, frame: true, hollow: hollow && index == r, house: Some(id), tough: 1, hits: 0 });
+                self.walls.push(Wall { solid: false, index, standing: self.blocks[index], felled: false, frame: true, hollow: false, panel: false, house: Some(id), tough: 1, hits: 0 });
+            }
+            for standing in cover {
+                parts.push(self.walls.len());
+                self.walls.push(Wall { solid: false, index: self.blocks.len(), standing, felled: false, frame: false, hollow: false, panel: true, house: Some(id), tough, hits: 0 });
+                self.blocks.push(standing);
+            }
+            parts.push(self.walls.len());
+            self.walls.push(Wall { solid: false, index: r, standing: roof, felled: false, frame: true, hollow: hollow || split, panel: false, house: Some(id), tough: 1, hits: 0 });
+            if split {
+                self.blocks[r] = GONE;
             }
             for &n in &parts {
                 self.walls[n].house = Some(id);
             }
-            self.houses.push(House { roof, parts, fallen: false, shaken: 0 });
+            self.houses.push(House { roof, parts, fallen: false, panels, shaken: 0 });
         }
     }
 
@@ -1313,7 +1389,7 @@ impl Level {
     /// Lässt das Haus einstürzen, zu dem Wandstück `n` gehört, wenn genug fehlt: (Dach, neu gefallene Stücke).
     pub fn collapse(&mut self, n: usize) -> Option<(Block, Vec<usize>)> {
         let h = self.walls[n].house?;
-        let fields = self.houses[h].parts.iter().filter(|p| !self.walls[**p].frame);
+        let fields = self.houses[h].parts.iter().filter(|p| !self.walls[**p].frame && !self.walls[**p].panel);
         let (all, down) = fields.fold((0, 0), |(a, d), p| (a + 1, d + self.walls[*p].felled as usize));
         if self.houses[h].fallen || down * 2 < all && down < HOUSE_BREAKS {
             return None;
@@ -1325,9 +1401,10 @@ impl Level {
     pub fn batter(&mut self, center: V3, reach: f32) -> Vec<(Block, Vec<usize>)> {
         let force = if reach > 3.0 { BOMB_FORCE } else { 1 };
         let mut down = vec![];
-        for s in &mut self.shells {
+        let through: Vec<bool> = self.shells.iter().map(|s| self.fell_in(s.house, center)).collect();
+        for (s, through) in self.shells.iter_mut().zip(through) {
             let near = |b: &Block| v3(center.x.clamp(b.min.x, b.max.x), center.y.clamp(b.min.y, b.max.y), center.z.clamp(b.min.z, b.max.z)).sub(center).len() <= reach;
-            if !self.houses[s.house].fallen && s.cover.iter().chain(&s.shaft).any(near) {
+            if !self.houses[s.house].fallen && (through || self.houses[s.house].parts.iter().any(|p| self.walls[*p].panel && near(&self.walls[*p].standing)) || s.cover.iter().chain(&s.shaft).any(near)) {
                 s.hits = s.hits.saturating_add(force);
                 if s.hits >= s.tough {
                     down.push(s.house);
@@ -1343,6 +1420,7 @@ impl Level {
         const TOUCH: f32 = 0.7;
         let near = |b: &Block| v3(center.x.clamp(b.min.x, b.max.x), center.y.clamp(b.min.y, b.max.y), center.z.clamp(b.min.z, b.max.z)).sub(center).len() <= TOUCH;
         let mut down = vec![];
+        let through: Vec<bool> = (0..self.houses.len()).map(|h| self.fell_in(h, center)).collect();
         for (n, h) in self.houses.iter_mut().enumerate().filter(|(_, h)| !h.fallen) {
             let shell = self.shells.iter().find(|s| s.house == n);
             if shell.is_some_and(|s| s.shaft.is_some()) {
@@ -1350,7 +1428,7 @@ impl Level {
             }
             let r = &h.roof;
             let inside = center.x > r.min.x && center.x < r.max.x && center.z > r.min.z && center.z < r.max.z && center.y < r.max.y && center.y > self.walls[h.parts[0]].standing.min.y;
-            let hit = if near(r) {
+            let hit = if near(r) || through[n] {
                 2
             } else if inside || h.parts.iter().any(|p| near(&self.walls[*p].standing)) {
                 1
@@ -1364,6 +1442,13 @@ impl Level {
             }
         }
         down.into_iter().map(|h| self.bring_down(h)).collect()
+    }
+
+    /// Durch ein Loch im Dach hineingefallen: zählt wie ein Treffer auf das Dach selbst.
+    fn fell_in(&self, h: usize, center: V3) -> bool {
+        let over = |b: &Block| center.x >= b.min.x && center.x <= b.max.x && center.z >= b.min.z && center.z <= b.max.z && center.y < b.max.y;
+        let house = &self.houses[h];
+        !house.fallen && over(&house.roof) && center.y > self.walls[house.parts[0]].standing.min.y && house.parts.iter().any(|p| self.walls[*p].panel && self.walls[*p].felled && over(&self.walls[*p].standing))
     }
 
     fn bring_down(&mut self, h: usize) -> (Block, Vec<usize>) {
@@ -1384,6 +1469,10 @@ impl Level {
         let hit = |w: &Wall| {
             let (a, b) = (w.standing.min, w.standing.max);
             let near = v3(center.x.clamp(a.x, b.x), center.y.clamp(a.y, b.y), center.z.clamp(a.z, b.z));
+            if w.panel {
+                let middle = v3((a.x + b.x) / 2.0, near.y, (a.z + b.z) / 2.0);
+                return near.sub(center).len() <= PANEL_TOUCH || middle.sub(center).len() <= reach * if b.x - a.x > 2.0 * PANEL { 1.0 } else { PANEL_SHARE };
+            }
             near.sub(center).len() <= reach
         };
         let force = if reach > 3.0 { 2 } else { 1 };
@@ -1964,13 +2053,27 @@ impl Level {
     /// Distanz bis zum ersten Treffer auf Quader oder Gelände, höchstens `range`.
     pub fn raycast(&self, o: V3, d: V3, range: f32) -> f32 {
         let mut best = range;
-        for b in &self.blocks {
-            if let Some(t) = ray_aabb(o, d, b.min, b.max) {
-                if t < best {
-                    best = t;
+        let mut check = |blocks: &[Block]| {
+            for b in blocks {
+                if let Some(t) = ray_aabb(o, d, b.min, b.max) {
+                    if t < best {
+                        best = t;
+                    }
                 }
             }
+        };
+        // Dächer bestehen aus vielen Feldern: Sie werden nur geprüft, wo der Strahl das ganze Dach trifft.
+        let mut from = 0;
+        for h in self.houses.iter().filter(|h| h.panels.1 > 0) {
+            let (first, n) = h.panels;
+            check(&self.blocks[from..first]);
+            from = first + n;
+            let (r, tall) = (&h.roof, if n == ARCH_PANELS.0 * ARCH_PANELS.1 { 3.0 } else { 0.0 });
+            if !h.fallen && ray_aabb(o, d, r.min.sub(v3(0.01, tall + 0.01, 0.01)), r.max.add(v3(0.01, tall + 0.01, 0.01))).is_some() {
+                check(&self.blocks[first..from]);
+            }
         }
+        check(&self.blocks[from..]);
         best = self.solids.raycast(o, d, best);
         // Gelände abtasten; das Profil ist flach genug für 2-m-Schritte mit Nachverfeinerung.
         let step = 2.0f32;
@@ -2614,7 +2717,9 @@ mod tests {
         for (m, l) in both_directions() {
             // Die Dachstreifen der Hangars gehören zu einem Raum, den schon seine Stürze prüfen.
             let shell = |n: usize| l.shells.iter().any(|s| (s.first..s.first + s.cover.len()).contains(&n));
-            for (_, r) in l.blocks.iter().enumerate().filter(|(n, b)| b.overhead && !shell(*n)) {
+            let panel = |n: usize| l.houses.iter().any(|h| (h.panels.0..h.panels.0 + h.panels.1).contains(&n));
+            let whole = l.houses.iter().filter(|h| h.panels.1 > 0).map(|h| &h.roof);
+            for r in l.blocks.iter().enumerate().filter(|(n, b)| b.overhead && !shell(*n) && !panel(*n)).map(|(_, b)| b).chain(whole) {
                 let (cx, cz) = ((r.min.x + r.max.x) / 2.0, (r.min.z + r.max.z) / 2.0);
                 let reach = (r.max.x - r.min.x).max(r.max.z - r.min.z) / 2.0 + 2.0;
                 const STEP: f32 = 0.25;

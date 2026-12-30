@@ -927,6 +927,7 @@ func _rebuild() -> void:
 		else:
 			walls.append(n - level.trees.size())
 	view.drop_collapses()
+	view.mend_glass()
 	view.refresh_walls(walls)
 	minimap.changed()
 
@@ -985,11 +986,14 @@ func _update_trees(s: Dictionary, first: bool) -> void:
 func _house_falls(roof: int, at: Vector3) -> void:
 	var tip := view.drop_roof(roof)
 	sound.house_falls(at)
+	var crash := view.crash_time(roof)
+	if tip != Vector3.ZERO:
+		view.after(crash, func() -> void: sound.house_falls(at + tip))
 	# Ein umgekippter Turm wirbelt auf ganzer Länge Staub auf, wenn er aufschlägt.
 	for k in int(tip.length() / 2.5):
 		var spot := at + tip * ((k + 1) * 2.5 / tip.length())
 		spot.y = level.height(spot.x, spot.z) + 0.8
-		view.after(LevelView.topple_time(tip.length()), func() -> void: _burst(spot, randf_range(1.8, 3.0), "dust", randf_range(1.8, 2.8), 0.4))
+		view.after(crash * (0.75 + 0.25 * k * 2.5 / tip.length()), func() -> void: _burst(spot, randf_range(1.8, 3.0), "dust", randf_range(1.8, 2.8), 0.4))
 	var size: Vector3 = level.walls[roof].max - level.walls[roof].min
 	var wide := minf(size.x, size.z)
 	# Erst quillt Staub aus den Wänden, dann steigt beim Aufschlag die Wolke auf und wälzt sich nach außen.
@@ -1000,7 +1004,7 @@ func _house_falls(roof: int, at: Vector3) -> void:
 		spot.y = level.height(spot.x, spot.z) + (0.7 if k < 14 else 1.4)
 		var out := edge.normalized() * randf_range(1.0, 2.2) if k < 14 else Vector3.ZERO
 		var puff := func() -> void: _burst(spot, wide * randf_range(0.22, 0.34) + 0.7, "dust", randf_range(2.2, 3.6), randf_range(0.3, 0.9), out)
-		view.after(0.05 + (k % 7) * 0.05 if k < 14 else randf_range(0.5, 0.95), puff)
+		view.after(0.05 + (k % 7) * 0.05 if k < 14 else crash + randf_range(-0.15, 0.35), puff)
 
 
 func _complete_snapshot(s: Dictionary) -> void:
@@ -2553,6 +2557,8 @@ func _on_event(e: Dictionary) -> void:
 					_burst(from, 1.5, "haze", 0.7, 0.6)
 			elif not own and from.y < 2.6:  # Schüsse vom Boot beginnen auf der Welle.
 				from.y += view.swell(from)
+			if not highlights.showing() and e.b != 3:
+				sound.glass(view.shoot_glass(e.from, e.to))
 			if e.b == 3:  # Schiffsgeschütz: Die Granate fliegt als Gerät, hier nur das Mündungsfeuer.
 				var out: Vector3 = (e.to - e.from).normalized()
 				if e.a == my_id and not highlights.showing():
@@ -2596,6 +2602,7 @@ func _on_event(e: Dictionary) -> void:
 			# `value` ist der Radius; über dem der Handgranate (5 m) wächst der Feuerball mit, bis gut doppelt so groß (Bombe, 15 m).
 			var big := clampf(float(e.value) / 5.0, 1.0, 2.3)
 			if e.value > 0 and not highlights.showing():  # Ohne Radius ist es nur Schein, etwa ein Wrack oder eine Rakete in der Übung.
+				sound.glass(view.blast_glass(e.to, float(e.value) + 2.0))
 				view.scar_roof(e.to, 4.0 if e.b == 3 else clampf(float(e.value) * 0.27, 1.2, 4.0))
 			_burst(e.to, 3.2 * big, "fire", 0.45 * sqrt(big))
 			_burst(e.to + Vector3(0, 1.0 * big, 0), 2.0 * big, "smoke", 0.8 * sqrt(big))

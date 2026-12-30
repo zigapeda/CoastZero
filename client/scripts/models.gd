@@ -11,8 +11,8 @@ const COLORS := {
 	"skin": Color("c8956d"), "medic": Color("2f9e57"), "white": Color("eeeeea"), "hull": Color("5d6b4a"),
 	"steel": Color("6c747a"), "glass": Color("9fd0e0"), "pane": Color(0.62, 0.82, 0.88, 0.28), "tracer": Color("ffe08a"), "fire": Color("ff8a2a"), "laser": Color(1.0, 0.12, 0.08, 0.35),
 	"stone": Color("8b8a84"), "facade": Color("cbb28b"), "slab": Color("93939a"), "interior": Color("4b4a4b"),
-	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "olive": Color("6b7257"), "brass": Color("c29a48"), "burlap": Color("b3945f"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "bush": Color("4a8a24"), "bush_dark": Color("336b19"), "bark": Color("6e5238"), "canvas": Color("5b6440"),
-	"palm_leaf": Color("4f8f2c"), "palm_trunk": Color("8a6238"), "fir": Color("24502f"), "fir_light": Color("2f6339"), "snow": Color("c3ccd6"),
+	"tile": Color("9c4636"), "brick": Color("9a6450"), "church": Color("a8a196"), "rust": Color("6b4a3a"), "wall_in": Color("94805f"), "ceiling": Color("dcd8cc"), "chip": Color("a08b6a"), "hole": Color("1d1b1a"), "chip_brick": Color("b98a76"), "chip_stone": Color("7f7a72"), "olive": Color("6b7257"), "corrugated": Color("9aa2a6"), "corrugated_in": Color("6a7176"), "brass": Color("c29a48"), "burlap": Color("b3945f"), "corten": Color("6e4636"), "corten_dark": Color("55362b"), "block": Color("9f9e9d"), "iron": Color("38383c"), "rubble": Color("938f89"), "leaf": Color("33691a"), "leaf_dark": Color("285614"), "bush": Color("4a8a24"), "bush_dark": Color("336b19"), "bark": Color("6e5238"), "canvas": Color("5b6440"),
+	"palm_leaf": Color("4f8f2c"), "palm_trunk": Color("8a6238"), "palm_bark": Color("8d7a62"), "fir": Color("24502f"), "fir_light": Color("2f6339"), "snow": Color("c3ccd6"),
 	"cont_red": Color("a83a30"), "cont_blue": Color("2f5c9c"), "cont_green": Color("3f7d3a"), "cont_orange": Color("cf6a26"), "crane": Color("e0741c"),
 	"adobe": Color("c79a66"), "adobe_dark": Color("9c5f42"), "temple": Color("7f8279"), "moss": Color("5b7a34"), "ice": Color("6f9fc2"), "ship_red": Color("8c3226"), "ship_blue": Color("26394d"), "ship_deck": Color("5f7466"), "ship_panel": Color("b4bdb8"), "ship_green": Color("5d8271"), "yellow": Color("d9a321"),
 	"smoke": Color("b9b6ae"), "haze": Color(0.55, 0.55, 0.53, 0.5), "dust": Color(0.76, 0.71, 0.62, 0.65), "soot": Color(0.1, 0.1, 0.1, 0.7), "blast": Color(0.3, 0.25, 0.2, 0.9), "spray": Color(0.94, 0.97, 0.99, 0.9), "cloud": Color(0.82, 0.83, 0.82, 0.96), "flag_ours": Color("2f7fd0"), "flag_theirs": Color("b33a2c"), "flag_neutral": Color("8c8c86"), "lamplight": Color("fff3cf"), "flarelight": Color("ffb35c"), "heal": Color(0.3, 1.0, 0.5, 0.35),
@@ -53,6 +53,58 @@ static func cylinder(parent: Node3D, radius: float, length: float, at: Vector3, 
 	return _instance(parent, mesh, at, color, false)
 
 
+## Quader mit gerundeten Kanten; die Rundung entsteht beim Backen.
+static func round_box(parent: Node3D, size: Vector3, at: Vector3, color: String, radius: float) -> MeshInstance3D:
+	var mi := box(parent, size, at, color)
+	mi.set_meta("round", minf(radius, minf(size.x, minf(size.y, size.z)) * 0.499))
+	return mi
+
+
+static func _round_box_arrays(size: Vector3, radius: float) -> Array:
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var order := PackedInt32Array()
+	var half := size / 2.0
+	var core := half - Vector3.ONE * radius
+	for axis in 3:
+		var u := (axis + 1) % 3
+		var v := (axis + 2) % 3
+		for side: float in [-1.0, 1.0]:
+			var base := points.size()
+			for a: float in [-half[u], -core[u], core[u], half[u]]:
+				for b: float in [-half[v], -core[v], core[v], half[v]]:
+					var p := Vector3.ZERO
+					p[axis] = side * half[axis]
+					p[u] = a
+					p[v] = b
+					var inner := p.clamp(-core, core)
+					var n := (p - inner).normalized()
+					points.append(inner + n * radius)
+					normals.append(n)
+			for i in 3:
+				for j in 3:
+					var k := base + i * 4 + j
+					order.append_array([k, k + 1, k + 4, k + 1, k + 5, k + 4] if side > 0.0 else [k, k + 4, k + 1, k + 1, k + 4, k + 5])
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = points
+	out[Mesh.ARRAY_NORMAL] = normals
+	out[Mesh.ARRAY_INDEX] = order
+	return out
+
+
+## Rundlicher Klumpen, etwa für Laub.
+static func blob(parent: Node3D, size: Vector3, at: Vector3, color: String) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.5
+	mesh.height = 1.0
+	mesh.radial_segments = 9 if size.y > 1.6 else 8
+	mesh.rings = 4
+	var mi := _instance(parent, mesh, at, color, false)
+	mi.scale = size
+	return mi
+
+
 ## Runder Stab zwischen zwei Punkten.
 static func rod(parent: Node3D, from: Vector3, to: Vector3, radius: float, color: String) -> MeshInstance3D:
 	var mi := cylinder(parent, radius, from.distance_to(to), (from + to) / 2.0, color, 8)
@@ -61,17 +113,20 @@ static func rod(parent: Node3D, from: Vector3, to: Vector3, radius: float, color
 
 
 static var _sack: ArrayMesh
+static var _coarse_sack: ArrayMesh
 
 
 ## Gefüllter Sandsack, 1 x 1 x 1: Kissenform mit flachen Seiten und eingezogenen Ecken.
-static func sack() -> ArrayMesh:
-	if _sack != null:
+static func sack(coarse := false) -> ArrayMesh:
+	if coarse and _coarse_sack != null:
+		return _coarse_sack
+	if not coarse and _sack != null:
 		return _sack
 	var soft := func(v: float, power: float) -> float: return signf(v) * pow(absf(v), power)
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const AROUND := 16
-	const UP := 8
+	var AROUND := 12 if coarse else 16  # grob: für die langen Reihen im Gelände
+	var UP := 5 if coarse else 8
 	for j in UP + 1:
 		for i in AROUND + 1:
 			var a := i * TAU / AROUND
@@ -84,9 +139,13 @@ static func sack() -> ArrayMesh:
 			for index: int in [k, k + 1, k + AROUND + 1, k + 1, k + AROUND + 2, k + AROUND + 1]:
 				tool.add_index(index)
 	tool.generate_normals()
-	tool.set_material(_vertex_color_material())
-	_sack = tool.commit()
-	return _sack
+	tool.set_material(Surfaces.sacking())
+	var mesh := tool.commit()
+	if coarse:
+		_coarse_sack = mesh
+	else:
+		_sack = mesh
+	return mesh
 
 
 ## Pyramidenstumpf mit kantiger Schattierung: Panzersperren und Schutt.
@@ -284,7 +343,8 @@ static func _bake_parts(root: Node3D, parts: Array, textured: bool, material: Ma
 		var mesh := mi.mesh as PrimitiveMesh
 		var mat: StandardMaterial3D = mi.material_override if mi.material_override != null else mesh.material
 		var layer := Surfaces.layer(mat.resource_name)
-		var arrays := mesh.get_mesh_arrays()
+		var arrays: Array = _round_box_arrays((mesh as BoxMesh).size, mi.get_meta("round")) if mi.has_meta("round") else mesh.get_mesh_arrays()
+		var turn := xf.basis.inverse().transposed()  # richtig auch für gestauchte Teile
 		var base := vertices.size()
 		if mi.has_meta("flat"):
 			# Eigene Ecken je Dreieck, sonst wirken die Kanten rund.
@@ -309,7 +369,7 @@ static func _bake_parts(root: Node3D, parts: Array, textured: bool, material: Ma
 		for v: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
 			vertices.append(xf * v)
 		for n: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
-			normals.append((xf.basis * n).normalized())
+			normals.append((turn * n).normalized())
 			colors.append(mat.albedo_color)
 			layers.append(layer)
 		for i: int in arrays[Mesh.ARRAY_INDEX]:
@@ -696,18 +756,8 @@ static func vehicle(kind: int, livery := "ally") -> Node3D:
 				cylinder(mg, 0.022, 0.15, Vector3(0.07 * side, -0.01, 0.46), "wood", 8)
 				box(mg, Vector3(0.03, 0.02, 0.1), Vector3(0.07 * side, 0.07, 0.42), "dark")
 				box(mg, Vector3(0.03, 0.02, 0.1), Vector3(0.07 * side, -0.09, 0.42), "dark")
-		4:  # Flak: Zwillingsgeschütz auf drehbarer Lafette
-			cylinder(body, 0.8, 0.25, Vector3(0, 0.12, 0), "steel", 10)
-			var mount := pivot(body, Vector3(0, 0.25, 0), "Turret")
-			for side in [-1.0, 1.0]:
-				box(mount, Vector3(0.16, 0.8, 0.7), Vector3(0.62 * side, 0.4, 0), "hull")
-			box(mount, Vector3(0.7, 0.12, 0.7), Vector3(0, 0.06, 0.7), "dark")
-			var guns := pivot(mount, Vector3(0, 0.65, 0), "Gun")
-			box(guns, Vector3(1.0, 0.42, 0.9), Vector3.ZERO, "hull")
-			for side in [-0.32, 0.32]:
-				box(guns, Vector3(0.14, 0.14, 2.8), Vector3(side, 0.05, -1.7), "dark")
-				box(guns, Vector3(0.2, 0.2, 0.35), Vector3(side, 0.05, -3.0), "steel")
-				box(guns, Vector3(0.18, 0.4, 0.3), Vector3(side, 0.35, 0.1), "steel")
+		4:  # Feldflak auf Kreuzlafette
+			load("res://scripts/deck_gun.gd").build_field(body)
 	bake(body, ["Turret"], true)
 	var turned := body.get_node_or_null("Turret") as Node3D
 	if turned != null:
