@@ -15,6 +15,7 @@ import numpy as np
 
 import bushes
 import clutter
+import lockers
 import rooms
 from emplace import SANDBAG_H, nest, settle
 
@@ -504,7 +505,7 @@ class Map:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(out) + "\n")
         # Begehbare Gebäude, Kulisse und Büsche wie auf den anderen Maps
-        print(f"{self.ident}: {rooms.add_to(path)} Gebäude begehbar, {clutter.add_to(path)} Kulissenquader, {bushes.add_to(path)} Büsche")
+        print(f"{self.ident}: {rooms.add_to(path)} Gebäude begehbar, {clutter.add_to(path)} Kulissenquader, {bushes.add_to(path)} Büsche, {lockers.add_to(path)} Schränke")
         way = [int(self.reach[int((o["z"] + self.hz) / NAV), int((o["x"] + self.hx) / NAV)] * NAV) for o in g]
         print(f"{self.ident}: {len(self.boxes)} Quader, davon {sum(b[5] in TREES for b in self.boxes)} Bäume; Höhe {self.H.min():.1f} bis {self.H.max():.1f} m; "
               f"Fußweg ab Start {way} m; {os.path.getsize(path) // 1024} KB")

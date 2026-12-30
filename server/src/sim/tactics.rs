@@ -134,7 +134,7 @@ impl World {
         }
         let plan = match mode {
             Mode::Combat => self.plan_combat(i),
-            Mode::Guard => self.plan_guard(i),
+            Mode::Guard if !self.at_sea(i) => self.plan_guard(i),
             _ => None,
         };
         if plan.is_some() {
@@ -152,13 +152,8 @@ impl World {
             o.alive && o.team == s.team && o.hp <= 60.0 && o.pos.sub(s.pos).len_xz() <= HEAL_RADIUS && (o.pos.y - s.pos.y).abs() < 4.0
         });
         if hurt {
-            self.bot_heal_now(i);
+            self.start_heal(i);
         }
-    }
-
-    fn bot_heal_now(&mut self, i: usize) {
-        self.heal_pulse(i);
-        self.soldiers[i].ability_cd = skill(self.cfg.difficulty).heal_pause;
     }
 
     fn plan_combat(&mut self, i: usize) -> Option<(u8, Use)> {
@@ -381,7 +376,7 @@ impl World {
         let (job, t) = (b.job, b.job_t);
         let Some(job) = job else { return false };
         let pos = self.soldiers[i].pos;
-        let limit = if matches!(job, Job::Repair(_)) { 30.0 } else { 10.0 };
+        let limit = if matches!(job, Job::Repair(_)) { 30.0 } else { 10.0 + WORK_SECS };
         // (Ziel, Abstand zum Arbeiten); None, wenn nichts mehr zu tun ist
         let place = match job {
             Job::Revive(id) => self.index_of(id).map(|k| &self.soldiers[k]).filter(|o| !o.alive && o.down_t > 0.0).map(|o| (o.pos, 1.8)),
@@ -398,7 +393,7 @@ impl World {
             return true;
         }
         if matches!(job, Job::Heal(_)) {
-            self.bot_heal_now(i);
+            self.start_heal(i);
             self.end_job(i, Mode::Move);
             return true;
         }
@@ -406,14 +401,17 @@ impl World {
         s.select_slot(2);
         s.yaw = turn_towards(s.yaw, yaw_pitch_to(pos, at).0, 6.0 * DT);
         s.pitch = -0.3;
-        if s.cooldown > 0.0 {
+        // Läuft die Wiederbelebung, bleibt er dabei, bis der Gefallene steht.
+        if s.cooldown > 0.0 || s.work.is_some() {
             return true;
         }
         if matches!(job, Job::Repair(_)) {
             self.weld(i);
         } else {
             self.use_gadget(i, true);
-            self.end_job(i, Mode::Move);
+            if self.soldiers[i].work.is_none() {
+                self.end_job(i, Mode::Move);
+            }
         }
         true
     }

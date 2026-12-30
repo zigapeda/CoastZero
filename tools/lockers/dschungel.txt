@@ -1,0 +1,16 @@
+# Schränke im Dschungel: locker ammo|med ziel x z türrichtung
+# A Fischerdorf: an der Kiste neben der Fahne, außerhalb der Schussrichtung des MG-Nests
+locker ammo 0 -90 56.85 0
+locker med 0 -88.85 58 270
+# B Holzbrücke: Ostufer südlich des Wegs, an Tempelmauer und Sandsäcken
+locker ammo 1 -22.5 25 180
+locker med 1 -27.5 25.5 270
+# C Tempel: unter dem Dach an den beiden westlichen Pfeilern
+locker ammo 2 19 2.15 180
+locker med 2 19 9.85 0
+# D Flugzeugwrack: im Winkel zwischen Rumpf und Tragfläche
+locker ammo 3 109.65 36.5 90
+locker med 3 106.25 40.25 0
+# E Funklager: an der Ecke des Zelts südwestlich der Fahne
+locker ammo 4 81.25 -104.25 180
+locker med 4 82.75 -106.5 270

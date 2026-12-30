@@ -1,0 +1,16 @@
+# Flusstal: Schränke je Ziel (Format siehe tools/lockers.py)
+# Dorf: an zwei Seiten des Kistenstapels östlich der Fahne
+locker ammo 0 10.2 102.48 0
+locker med 0 9.16 103.55 90
+# Steinbrücke: an der südlichen Brüstung hinter der Sandsackreihe, die dort ohnehin die Fahrbahn verengt
+locker ammo 1 6 4.68 0
+locker med 1 8.5 4.68 0
+# Burgruine: nebeneinander an der Mauer nördlich der Fahne
+locker ammo 2 -84.35 -16.14 180
+locker med 2 -82.75 -16.14 180
+# Waldlager: an der Wand östlich der Fahne
+locker ammo 3 105.96 5 90
+locker med 3 105.96 7.2 90
+# Depot: außen an der Hallenwand zur Fahne hin, zwischen den beiden Fenstern südlich der Tür
+locker ammo 4 -1.18 -95 270
+locker med 4 -1.18 -92.9 270

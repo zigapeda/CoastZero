@@ -3,15 +3,18 @@
 pub mod bots;
 pub mod combat;
 pub mod cover;
+pub mod ferry;
 pub mod gear;
 pub mod kit;
 mod night;
 pub mod goals;
 pub mod round;
 pub mod routes;
+mod senses;
 pub mod snapshot;
 pub mod tactics;
 pub mod vehicles;
+pub mod work;
 
 #[cfg(test)]
 mod tests;
@@ -21,6 +24,7 @@ use std::collections::VecDeque;
 use crate::level::*;
 use crate::math::*;
 use crate::nav::Nav;
+use work::{Work, WORK_SECS};
 use crate::rotation::{self, Leg, Stop, Weather};
 
 pub const TICK_RATE: u32 = 30;
@@ -254,11 +258,15 @@ pub struct Soldier {
     pub lamp: bool,
     /// Restliche Kadenzzeit der weggesteckten Hauptwaffe.
     pub stowed_cd: f32,
+    /// So lange gibt der Munitionsschrank noch keine weiteren Geräte aus.
+    pub locker_cd: f32,
     /// Von einem Sensor der Gegner erfasst: Bots spüren ihn auf, Menschen sehen ihn markiert.
     pub spotted: bool,
     pub reload_t: f32,
     pub cooldown: f32,
     pub ability_cd: f32,
+    /// Laufende Tätigkeit und ihre Restzeit, siehe work.rs.
+    pub work: Option<(Work, f32)>,
     pub fired_t: f32,
     /// Der letzte Schuss kam aus einem Schalldämpfer: kein Mündungsfeuer.
     pub fired_quiet: bool,
@@ -349,6 +357,8 @@ pub const EV_REVIVE: u8 = 8;
 pub const EV_REPAIR: u8 = 9;
 /// Treffer an einem Fahrzeug: a Fahrzeug, b Schütze, `value` der Schaden (0 = prallt ab).
 pub const EV_VEHICLE_HIT: u8 = 10;
+/// Schrank benutzt: `b` 0 = Munition, 1 = Heilung.
+pub const EV_LOCKER: u8 = 11;
 
 pub const MSG_TOO_DEEP: u8 = 1;
 pub const MSG_NO_TICKETS: u8 = 2;
@@ -425,6 +435,8 @@ pub struct World {
     current: Leg,
     pub level: Level,
     pub nav: Nav,
+    /// Seekarte, wo Angreifer von Schiffen aus kommen, siehe `ferry`.
+    pub sea: Option<ferry::Sea>,
     pub rng: Rng,
     weather_rng: Rng,
     pub tick: u32,
@@ -456,6 +468,7 @@ impl World {
         let legs = rotation::legs(&cfg.rotation);
         let level = Level::load(legs[0].map, legs[0].reversed);
         let nav = Nav::build(&level);
+        let sea = ferry::Sea::chart(&level, &nav);
         let rng = Rng::new(cfg.seed);
         let mut weather_rng = Rng::new(cfg.weather_seed);
         let current = Leg { weather: legs[0].weather.roll(&mut weather_rng), ..legs[0] };
@@ -468,6 +481,7 @@ impl World {
             leg: 0,
             level,
             nav,
+            sea,
             rng,
             weather_rng,
             tick: 0,
@@ -525,6 +539,7 @@ impl World {
         if now != before {
             self.level = Level::load(now.map, now.reversed);
             self.nav = Nav::build(&self.level);
+            self.sea = ferry::Sea::chart(&self.level, &self.nav);
             self.vehicles = vehicles::park(&self.level);
             for s in &mut self.soldiers {
                 s.vehicle = None;
@@ -598,10 +613,12 @@ impl World {
             flare_cd: 0.0,
             lamp: false,
             stowed_cd: 0.0,
+            locker_cd: 0.0,
             spotted: false,
             reload_t: 0.0,
             cooldown: 0.0,
             ability_cd: 0.0,
+            work: None,
             fired_t: 10.0,
             fired_quiet: false,
             queued_shot: 0.0,
@@ -739,6 +756,7 @@ impl World {
                 }
             }
         }
+        self.step_work();
         self.step_vehicles();
         self.step_hq();
         self.step_devices();
@@ -852,11 +870,14 @@ impl World {
         if (new_class || new_kit) && self.switch_class(i) {
             return;
         }
+        if shot || cmd.buttons & BTN_FIRE != 0 {
+            self.drop_work(i);
+        }
         self.soldiers[i].select_slot(cmd.slot);
         if let Some(seat) = (cmd.stance >> STANCE_SEAT_SHIFT).checked_sub(1) {
             self.change_seat(i, seat as usize);
         }
-        if use_ && !self.pick_up_weapon(i) {
+        if use_ && !self.use_locker(i) && !self.pick_up_weapon(i) {
             self.toggle_vehicle(i);
         }
         if self.soldiers[i].vehicle.is_none() {
@@ -864,7 +885,7 @@ impl World {
             self.soldiers[i].move_on_foot(&self.level, &boats, cmd.stance);
         }
         if ability {
-            self.heal_pulse(i);
+            self.start_heal(i);
         }
         if edge(6) {
             self.fire_flare(i);
@@ -986,13 +1007,18 @@ impl World {
         s.history = [s.pos; HISTORY];
     }
 
-    pub fn heal_pulse(&mut self, i: usize) {
+    /// Teamheilung beginnen; sie wirkt nach WORK_SECS.
+    pub fn start_heal(&mut self, i: usize) {
         let s = &self.soldiers[i];
-        if s.class != Class::Medic || s.ability_cd > 0.0 || !s.alive {
-            return;
+        if s.class == Class::Medic && s.ability_cd <= 0.0 && s.alive {
+            self.start_work(i, Work::Heal);
         }
+    }
+
+    fn heal_pulse(&mut self, i: usize) {
+        let s = &self.soldiers[i];
         let (pos, id, team) = (s.pos, s.id, s.team);
-        self.soldiers[i].ability_cd = HEAL_COOLDOWN;
+        self.soldiers[i].ability_cd = if s.bot.is_some() { tactics::skill(self.cfg.difficulty).heal_pause } else { HEAL_COOLDOWN };
         for o in &mut self.soldiers {
             if o.alive && o.team == team && o.pos.sub(pos).len_xz() <= HEAL_RADIUS && (o.pos.y - pos.y).abs() < 4.0 {
                 o.hp = (o.hp + HEAL_AMOUNT).min(100.0);

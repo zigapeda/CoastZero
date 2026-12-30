@@ -203,6 +203,24 @@ impl Floors {
     }
 }
 
+/// Wohin Bots für ein Fahrzeug gehen: zu ihm selbst, für ein Boot neben einem Schiff an die Deckkante davor.
+fn berth(l: &Level, v: &crate::level::VehicleSpot) -> Option<V3> {
+    use crate::sim::vehicles::KIND_BOAT;
+    if for_bots(v) {
+        return Some(v3(v.x, v.floor.unwrap_or(l.height(v.x, v.z)), v.z));
+    }
+    if v.kind != KIND_BOAT {
+        return None;
+    }
+    // Zellenmitten im 2-m-Gitter an Deck
+    let cells = (-4..=4).flat_map(|a| (-4..=4).map(move |b| (a as f32, b as f32))).map(|(a, b)| {
+        (l.xmin + (((v.x - l.xmin) / CELL).floor() + a + 0.5) * CELL, l.zmin + (((v.z - l.zmin) / CELL).floor() + b + 0.5) * CELL)
+    });
+    cells.filter(|(x, z)| l.decks.iter().any(|d| d.hull && d.contains(*x, *z, -0.1)) && !l.overlaps_block(*x, *z, 0.6))
+        .min_by(|a, b| (a.0 - v.x).hypot(a.1 - v.z).total_cmp(&(b.0 - v.x).hypot(b.1 - v.z)))
+        .map(|(x, z)| v3(x, l.height(x, z), z))
+}
+
 /// Kommt das Fahrzeug je für Bots in Frage?
 fn for_bots(v: &crate::level::VehicleSpot) -> bool {
     use crate::sim::vehicles::{KIND_BOAT, KIND_CRUISER};
@@ -216,7 +234,7 @@ impl Nav {
         let mut nav = Nav { w, h, xmin: l.xmin, zmin: l.zmin, fields: vec![], berths: vec![], driving: vec![], heights: vec![], floors: None,
             blocked: vec![], gaps: HashMap::new(), severed: HashSet::new(), goals: vec![], news: VecDeque::new(), altered: false };
         nav.goals = l.guards.iter().map(|g| Some(v3(g.x, g.y, g.z)))
-            .chain(l.vehicles.iter().map(|v| for_bots(v).then(|| v3(v.x, v.floor.unwrap_or(l.height(v.x, v.z)), v.z)))).collect();
+            .chain(l.vehicles.iter().map(|v| berth(l, v))).collect();
         if !l.solids.boxes.is_empty() {
             let floors = Floors::build(l);
             nav.fields = l.guards.iter().map(|g| floors.field(v3(g.x, g.y, g.z))).collect();
@@ -237,7 +255,7 @@ impl Nav {
         }
         nav.blocked = blocked.clone();
         nav.berths = l.vehicles.iter().map(|v| {
-            for_bots(v).then(|| nav.field(&blocked, nav.cell(v.x, v.z)))
+            berth(l, v).map(|p| nav.field(&blocked, nav.cell(p.x, p.z)))
         }).collect();
         nav.plan_drives(l);
         nav
@@ -256,9 +274,13 @@ impl Nav {
             self.heights = self.surface(l);
         }
         let cells = self.w * self.h;
+        // Feste Geschütze am Boden halten Panzer auf; Platz für den Panzer in jeder Richtung außer genau diagonal.
+        let guns: Vec<(f32, f32, f32)> = l.vehicles.iter()
+            .filter(|v| crate::sim::vehicles::fixed_gun(v.kind) && v.floor.is_none_or(|y| y < l.height(v.x, v.z) + 2.0))
+            .map(|v| (v.x, v.z, crate::level::footprint_parts(v.kind)[0][2] + 2.6)).collect();
         let blocked: Vec<bool> = (0..cells).map(|c| {
             let (x, z) = self.center(c);
-            l.footprint_deep(x, z, 2.0) || l.footprint_ledge(x, z, 2.0) || l.overlaps_block(x, z, 2.25)
+            guns.iter().any(|g| (x - g.0).abs() < g.2 && (z - g.1).abs() < g.2) || l.footprint_deep(x, z, 2.0) || l.footprint_ledge(x, z, 2.0) || l.overlaps_block(x, z, 2.25)
         }).collect();
         // Am Ziel endet der Weg auf Land, das die Panzer von ihrem Platz aus erreichen, nicht etwa im Rumpf eines Schiffs.
         let mut reach = vec![false; cells];

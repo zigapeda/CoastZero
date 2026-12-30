@@ -126,6 +126,8 @@ const PLANE_ROLL: f32 = 1.6;
 const CHUTE_MIN: f32 = 2.5;
 pub const CEILING: f32 = 60.0;
 const ENTER_REACH: f32 = 2.2;
+/// Bots gehen an Deck nur bis zur Mitte der äußersten Zelle ihres Wegenetzes.
+const BOAT_CREW_REACH: f32 = 4.0;
 /// Turm-MG des Panzers gegen Fußtruppen, unabhängig von der Kanone.
 const MG_INTERVAL: f32 = 0.1;
 const MG_DAMAGE: f32 = 18.0;
@@ -321,6 +323,8 @@ pub struct Vehicle {
     pub target: V3,
     /// Kreuzer: Bogenschuss statt flacher Bahn
     pub lob: bool,
+    /// Überfahrt mit Bots, siehe `ferry`.
+    pub ferry: super::ferry::Ferry,
     pub flak: [DeckFlak; 2],
     pub news: snapshot::News,
 }
@@ -369,6 +373,7 @@ impl Vehicle {
             throttle: 0.0,
             target: v3(home.x, y, home.z),
             lob: false,
+            ferry: Default::default(),
             flak: Default::default(),
             news: Default::default(),
         }
@@ -596,6 +601,56 @@ pub fn park(level: &Level) -> Vec<Vehicle> {
     all
 }
 
+/// Grundriss in der Welt: Mitte (x, z), Gierwinkel, halbe Breite und Länge.
+type Outline = (f32, f32, f32, f32, f32);
+
+/// Teile eines Fahrzeugs in der Welt: Grundriss, Unter- und Oberkante.
+fn solid_parts(kind: u8, pos: V3, yaw: f32) -> impl Iterator<Item = (Outline, f32, f32)> {
+    let (s, c) = yaw.sin_cos();
+    footprint_parts(kind).iter()
+        .map(move |p| ((pos.x + c * p[0] + s * p[1], pos.z - s * p[0] + c * p[1], yaw, p[2], p[3]), pos.y + p[4], pos.y + p[5]))
+}
+
+/// Was von einem Fahrzeug, Geschütz oder Wrack einem Panzer auf Höhe `y` im Weg steht.
+fn tank_obstacles(o: &Vehicle, y: f32) -> impl Iterator<Item = Outline> {
+    let tall = footprint_parts(KIND_TANK)[0][5];
+    solid_parts(o.kind, o.pos, o.yaw).filter(move |(_, low, high)| *low < y + tall && *high > y).map(|(outline, ..)| outline)
+}
+
+/// Wie tief ein Fahrzeug dieser Art in dieser Lage in `o` steckt, waagerecht oder senkrecht; 0 oder weniger heißt frei.
+fn clash(kind: u8, pos: V3, yaw: f32, o: &Vehicle) -> f32 {
+    solid_parts(kind, pos, yaw).flat_map(|a| solid_parts(o.kind, o.pos, o.yaw).map(move |b| (a, b)))
+        .map(|((a, a0, a1), (b, b0, b1))| outline_depth(a, b).min(a1.min(b1) - a0.max(b0)))
+        .fold(f32::MIN, f32::max)
+}
+
+/// Fahrzeuge, die nicht immer an derselben Stelle stehen: Um sie muss ein Bot herumlenken, um Geschütze führt schon sein Weg.
+pub fn may_block(kind: u8) -> bool {
+    leaves_wreck(kind)
+}
+
+fn tank_outline(x: f32, z: f32, yaw: f32) -> Outline {
+    let [_, _, hx, hz, ..] = footprint_parts(KIND_TANK)[0];
+    (x, z, yaw, hx, hz)
+}
+
+/// Wie tief ein Panzer im Grundriss in einem anderen Fahrzeug steckt (kürzester Weg heraus in Metern); 0 oder weniger heißt frei.
+#[cfg(test)]
+pub fn tank_depth(tank: &Vehicle, other: &Vehicle) -> f32 {
+    let own = tank_outline(tank.pos.x, tank.pos.z, tank.yaw);
+    tank_obstacles(other, tank.pos.y).map(|o| outline_depth(own, o)).fold(f32::MIN, f32::max)
+}
+
+/// Kleinste Überlappung zweier Grundrisse längs ihrer vier Kantenrichtungen.
+fn outline_depth(a: Outline, b: Outline) -> f32 {
+    let sides = |yaw: f32| [(yaw.cos(), -yaw.sin()), (yaw.sin(), yaw.cos())];
+    let (sa, sb) = (sides(a.2), sides(b.2));
+    let reach = |o: Outline, s: &[(f32, f32); 2], n: (f32, f32)| o.3 * (s[0].0 * n.0 + s[0].1 * n.1).abs() + o.4 * (s[1].0 * n.0 + s[1].1 * n.1).abs();
+    sa.iter().chain(&sb)
+        .map(|&n| reach(a, &sa, n) + reach(b, &sb, n) - ((a.0 - b.0) * n.0 + (a.1 - b.1) * n.1).abs())
+        .fold(f32::MAX, f32::min)
+}
+
 impl World {
     /// Rümpfe aller Boote im Wasser, ohne das Boot `except`; ein Wrack zählt, bis es unter der Oberfläche ist.
     pub fn boats(&self, except: Option<usize>) -> Vec<Boat> {
@@ -763,7 +818,7 @@ impl World {
         let s = &self.soldiers[i];
         let v = &self.vehicles[k];
         let (id, pos) = (s.id, s.pos);
-        let reach = if v.kind == KIND_FLAK && s.bot.is_some() { FLAK_CREW_REACH - spec(v.kind).radius } else { ENTER_REACH };
+        let reach = if v.kind == KIND_FLAK && s.bot.is_some() { FLAK_CREW_REACH - spec(v.kind).radius } else if v.kind == KIND_BOAT && s.bot.is_some() { BOAT_CREW_REACH } else { ENTER_REACH };
         // Kreuzer steuern nur Menschen.
         if s.vehicle.is_some() || !v.alive || (v.pos.y - pos.y).abs() >= reach_height(v.kind)
             || v.reach_from(pos) > reach
@@ -854,7 +909,7 @@ impl World {
     }
 
     /// Setzt den Ausgestiegenen ab; in der Luft öffnet sich der Fallschirm.
-    fn put_down(&mut self, i: usize, at: V3, chute: bool) {
+    pub(super) fn put_down(&mut self, i: usize, at: V3, chute: bool) {
         let s = &mut self.soldiers[i];
         s.pos = at;
         s.vy = 0.0;
@@ -1227,7 +1282,7 @@ impl World {
             return;
         }
         v.idle_t += DT;
-        let limit = if v.kind == KIND_PLANE { 8.0 } else { 90.0 };
+        let limit = if v.kind == KIND_PLANE { 8.0 } else if v.ferry.landed { super::ferry::BOAT_BACK } else { 90.0 };
         if v.idle_t > limit {
             if v.home.restock_secs > 0.0 {
                 v.wait_for_berth();
@@ -1581,25 +1636,27 @@ impl World {
         true
     }
 
+    /// Passt ein Boot hierhin? `aground` ist der höchste Grund unter ihm an der jetzigen Stelle.
+    pub fn boat_clear(&self, x: f32, z: f32, yaw: f32, aground: f32, others: &[Boat]) -> bool {
+        let l = &self.level;
+        let boat = Boat { pos: v3(x, 0.0, z), yaw };
+        let draft = l.boat_draft(&boat);
+        (draft < crate::level::BOAT_SHORE || draft <= aground) && !l.overlaps_block(x, z, 2.0) && !l.boat_hits_deck(&boat) && !others.iter().any(|b| b.overlaps(&boat))
+    }
+
     fn step_boat(&mut self, k: usize) {
         let v = &self.vehicles[k];
-        let (gas, steer) = Self::throttle(v.buttons);
-        let target = if gas > 0.0 { 13.0 } else if gas < 0.0 { -5.0 } else { 0.0 };
-        let speed = approach(v.speed, target, 7.0 * DT);
-        let yaw = wrap_angle(v.yaw + steer * 1.1 * (speed.abs() / 5.0).clamp(0.3, 1.0) * DT);
-        let (dx, dz) = (-yaw.sin() * speed * DT, -yaw.cos() * speed * DT);
+        let (x, z, yaw, speed) = boat_ahead(v.pos.x, v.pos.z, v.yaw, v.speed, v.buttons, DT);
+        let dz = z - v.pos.z;
         let l = &self.level;
-        let x = (v.pos.x + dx).clamp(l.xmin + 3.0, l.xmax - 3.0);
-        let z = (v.pos.z + dz).clamp(l.boatmin, l.zmax - 3.0);
+        let x = x.clamp(l.xmin + 3.0, l.xmax - 3.0);
+        let z = z.clamp(l.boatmin, l.zmax - 3.0);
         // Wer nach dem Wiedereinsetzen schon in einem anderen Boot steckt, darf heraus.
         let others: Vec<Boat> = self.boats(Some(k)).into_iter().filter(|b| !b.overlaps(&v.boat())).collect();
         // Wer schon aufgelaufen ist, darf sich vom Ufer lösen, aber nicht weiter hinauf.
         let aground = l.boat_draft(&v.boat());
-        let clear = |x: f32, z: f32, yaw: f32| {
-            let boat = Boat { pos: v3(x, 0.0, z), yaw };
-            let draft = l.boat_draft(&boat);
-            (draft < crate::level::BOAT_SHORE || draft <= aground) && !l.overlaps_block(x, z, 2.0) && !l.boat_hits_deck(&boat) && !others.iter().any(|b| b.overlaps(&boat))
-        };
+        let room = self.room_for(k);
+        let clear = |x: f32, z: f32, yaw: f32| self.boat_clear(x, z, yaw, aground, &others) && room(v3(x, l.boat_height(x, z), z), yaw);
         // Am Hindernis erst ohne Drehung, dann entlanggleiten, zuletzt nur drehen.
         let (px, pz) = (v.pos.x, v.pos.z);
         let (x, z, yaw) = [(x, z, yaw), (x, z, v.yaw), (x, pz, yaw), (x, pz, v.yaw), (px, z, yaw), (px, z, v.yaw), (px, pz, yaw)]
@@ -1607,11 +1664,23 @@ impl World {
             .find(|(x, z, yaw)| clear(*x, *z, *yaw))
             .unwrap_or((px, pz, v.yaw));
         let blocked = (dz < 0.0 && v.pos.z + dz < l.boatmin) || (x - v.pos.x).hypot(z - v.pos.z) < 0.001;
+        drop(room);
         let y = l.boat_height(x, z);
         let v = &mut self.vehicles[k];
         v.speed = if blocked { speed * 0.6 } else { speed };
         v.yaw = yaw;
         v.pos = v3(x, y, z);
+    }
+
+    /// Prüft Lagen (Ort, Gierwinkel) des Fahrzeugs `k` gegen alle anderen Fahrzeuge, Geschütze und Wracks: Wer schon in einem
+    /// steckt, darf heraus, aber nicht tiefer hinein. Boote unter sich prüft `boat_clear`.
+    fn room_for(&self, k: usize) -> impl Fn(V3, f32) -> bool + '_ {
+        let v = &self.vehicles[k];
+        let others: Vec<(&Vehicle, f32)> = self.vehicles.iter().enumerate()
+            .filter(|(n, o)| *n != k && o.solid() && !(v.kind == KIND_BOAT && o.kind == KIND_BOAT) && o.pos.sub(v.pos).len_xz() < if o.kind == KIND_CRUISER { 35.0 } else { 16.0 })
+            .map(|(_, o)| (o, clash(v.kind, v.pos, v.yaw, o).max(0.0)))
+            .collect();
+        move |pos, yaw| others.iter().all(|(o, now)| clash(v.kind, pos, yaw, o) <= now + 0.0001)
     }
 
     pub(super) fn step_tank(&mut self, k: usize) {
@@ -1668,6 +1737,32 @@ impl World {
         }
         if (x, z) == (from.x, from.z) && l.deck_ledge((from.x, from.z), (from.x + dx, from.z + dz)) {
             speed = 0.0;
+        }
+        // Alle anderen Fahrzeuge, Geschütze und Wracks halten auf. Wer schon in einem steckt (etwa nach dem Wiedereinsetzen), darf heraus,
+        // aber nicht tiefer hinein. Am Hindernis erst ohne Drehung, dann daran entlang, zuletzt nur drehen.
+        let mut yaw = yaw;
+        let others: Vec<Outline> = self.vehicles.iter().enumerate()
+            .filter(|(n, o)| *n != k && o.solid() && o.pos.sub(from).len_xz() < 12.0)
+            .flat_map(|(_, o)| tank_obstacles(o, from.y))
+            .collect();
+        let old = (from.x, from.z, v.yaw);
+        let depth = |at: (f32, f32, f32), o: &Outline| outline_depth(tank_outline(at.0, at.1, at.2), *o);
+        let clear = |to: (f32, f32, f32)| others.iter().all(|o| depth(to, o) <= depth(old, o).max(0.0) + 0.0001);
+        if !clear((x, z, yaw)) {
+            let (mx, mz) = (x - from.x, z - from.z);
+            let mut along: Vec<(f32, f32)> = others.iter()
+                .flat_map(|o| [(o.2.cos(), -o.2.sin()), (o.2.sin(), o.2.cos())])
+                .map(|(ax, az)| (ax * (mx * ax + mz * az), az * (mx * ax + mz * az)))
+                .map(|(ax, az)| go(ax, az))
+                .collect();
+            along.sort_by(|a, b| gain(*b).total_cmp(&gain(*a)));
+            let turned = yaw;
+            (x, z, yaw) = std::iter::once((x, z)).chain(along).chain([(from.x, from.z)])
+                .flat_map(|(x, z)| [(x, z, turned), (x, z, old.2)])
+                .find(|to| clear(*to))
+                .unwrap_or(old);
+            // Nur die wirkliche Fahrt bleibt übrig.
+            speed = speed.signum() * speed.abs().min((x - from.x).hypot(z - from.z) / DT);
         }
         // Neigung aus der Geländehöhe vorn/hinten und rechts/links; an Brückenrändern und Steilkanten zählt die Mitte.
         let y = l.height(x, z);
@@ -1742,6 +1837,17 @@ impl World {
         let y = (v.pos.y + vy * DT).clamp(floor, CEILING);
         // Wer dicht über dem Boden aussteigt, setzt ihn nur hart auf.
         crash |= adrift && y <= floor && vy < -7.0;
+        // Andere Fahrzeuge halten ihn auf: erst ohne Drehung, dann ohne Vorwärtsfahrt, zuletzt ohne Höhenänderung.
+        let to = [(v3(x, y, z), yaw), (v3(x, y, z), v.yaw), (v3(v.pos.x, y, v.pos.z), yaw), (v3(v.pos.x, y, v.pos.z), v.yaw), (v3(x, v.pos.y, z), yaw), (v3(x, v.pos.y, z), v.yaw)];
+        let room = self.room_for(k);
+        let (at, yaw) = to.into_iter().find(|(at, yaw)| room(*at, *yaw)).unwrap_or((v.pos, v.yaw));
+        drop(room);
+        let held = (at.x != x || at.z != z, at.y != y);
+        // Ohne Pilot zerschellt er daran.
+        crash |= adrift && (held.0 || held.1);
+        let (vx, vz) = if held.0 { (0.0, 0.0) } else { (vx, vz) };
+        let vy = if held.1 { 0.0 } else { vy };
+        let V3 { x, y, z } = at;
         let (pitch, roll) = (v.pitch, v.roll);
         let v = &mut self.vehicles[k];
         v.vel = v3(vx, if y <= floor || y >= CEILING { 0.0 } else { vy }, vz);
@@ -1822,6 +1928,12 @@ impl World {
             y = floor + 0.5;
         }
         y = y.clamp(floor, CEILING);
+        // An anderen Fahrzeugen zerschellt es wie an Mauern, beim langsamen Rollen bleibt es davor stehen.
+        let mut speed = speed;
+        if speed.abs() > 0.01 && !self.room_for(k)(v3(x, y, z), yaw) {
+            crash |= speed > 5.0;
+            (x, z, speed) = (v.pos.x, v.pos.z, 0.0);
+        }
         let roll = approach(v.roll, if airborne { wrap_angle(v.aim_yaw - yaw).clamp(-0.7, 0.7) } else { 0.0 }, PLANE_ROLL * DT);
         let v = &mut self.vehicles[k];
         v.speed = speed;
@@ -2011,6 +2123,15 @@ pub fn muzzle_height(kind: u8) -> f32 {
         KIND_FLAK => 0.9,
         _ => BOAT_GUN.y,
     }
+}
+
+/// Lage, Richtung und Fahrt eines Boots nach `dt` Sekunden mit diesen Tasten, ohne Hindernisse.
+pub fn boat_ahead(x: f32, z: f32, yaw: f32, speed: f32, buttons: u8, dt: f32) -> (f32, f32, f32, f32) {
+    let (gas, steer) = World::throttle(buttons);
+    let target = if gas > 0.0 { 13.0 } else if gas < 0.0 { -5.0 } else { 0.0 };
+    let speed = approach(speed, target, 7.0 * dt);
+    let yaw = wrap_angle(yaw + steer * 1.1 * (speed.abs() / 5.0).clamp(0.3, 1.0) * dt);
+    (x - yaw.sin() * speed * dt, z - yaw.cos() * speed * dt, yaw, speed)
 }
 
 fn drive(v: &mut Vehicle, buttons: u8, yaw: f32, pitch: f32, shot: bool) {

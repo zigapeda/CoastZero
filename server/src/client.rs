@@ -119,6 +119,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
         r.u8()?; // Slot, Ausrüstung, Liegezeit, Bomben, Zeit außerhalb, Ersatzmunition, Hauptwaffe
     }
     r.u16()?; // Anbauteile
+    r.u8()?; // laufende Tätigkeit
     for _ in 0..r.u8()? {
         let (id, flags, hp) = (r.u8()?, r.u8()?, r.u8()?);
         let seat = if flags & 0x40 != 0 { Some((r.u8()?, r.u8()?)) } else { None };

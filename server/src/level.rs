@@ -133,6 +133,47 @@ pub struct Spot {
     pub lookout: bool,
 }
 
+/// Schrank an einem Ziel (`locker`-Zeile): Wer dort steht, versorgt sich, solange das Ziel seinem Team sicher gehört.
+/// Einer im Hauptquartier versorgt immer, aber nur dessen Team.
+/// Gegenstück: `lockers` in client/scripts/level_data.gd
+#[derive(Clone, Copy, Debug)]
+pub struct Locker {
+    /// Sanitätsschrank statt Munitionsschrank
+    pub medical: bool,
+    /// Ohne Bedeutung, wenn `hq` gesetzt ist
+    pub goal: usize,
+    /// Team, dessen Hauptquartier ihn beherbergt
+    pub hq: Option<u8>,
+    /// Mitte am Boden
+    pub pos: V3,
+    /// Dorthin zeigen die Türen, immer im rechten Winkel.
+    pub yaw: f32,
+}
+
+/// Breite, Tiefe und Höhe eines Schranks.
+pub const LOCKER_SIZE: (f32, f32, f32) = (1.0, 0.5, 1.9);
+/// So nah steht man an seiner Mitte, um ihn zu benutzen, und so weit darf man danebenschauen.
+pub const LOCKER_REACH: f32 = 2.0;
+const LOCKER_VIEW: f32 = 1.0;
+/// Material des Quaders; der Client zeichnet dafür den Schrank.
+const MAT_LOCKER: u8 = 36;
+
+impl Locker {
+    /// Steht jemand mit Füßen auf `at` und Blick nach `yaw` davor und sieht hin?
+    pub fn serves(&self, at: V3, yaw: f32) -> bool {
+        let (dx, dz) = (at.x - self.pos.x, at.z - self.pos.z);
+        dx.hypot(dz) <= LOCKER_REACH
+            && (at.y - self.pos.y).abs() < 1.2
+            && -dx * self.yaw.sin() - dz * self.yaw.cos() > 0.0
+            && crate::math::wrap_angle(dx.atan2(dz) - yaw).abs() < LOCKER_VIEW
+    }
+
+    /// Standplatz mitten vor den Türen.
+    pub fn front(&self) -> (f32, f32) {
+        (self.pos.x - self.yaw.sin() * 1.1, self.pos.z - self.yaw.cos() * 1.1)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct VehicleSpot {
     pub kind: u8,
@@ -219,6 +260,12 @@ pub fn footprint_parts(kind: u8) -> &'static [[f32; 6]] {
         2 => &[[0.0, -0.58, 1.15, 2.43, 0.0, 2.6], [0.0, 3.98, 0.29, 2.12, 1.4, 3.55]],
         // Jäger (fighter.gd): Rumpf vorn, Rumpf hinten, Tragflächen, Höhenleitwerk
         3 => &[[0.0, -1.55, 0.8, 2.05, 0.0, 2.5], [0.0, 2.15, 0.45, 1.65, 0.0, 2.2], [0.0, -0.05, 5.1, 1.15, 0.7, 1.9], [0.0, 3.2, 1.95, 0.6, 0.8, 1.9]],
+        // Flugplatz-Flak auf ihrem Sockel: Lafette in jeder Drehung
+        4 => &[[0.0, 0.0, 0.8, 0.8, 0.0, 1.11]],
+        // Festgeschütz und Küstenflak: Bodenplatte bis zur Oberkante des Verschlusses (gun_parts in sim/vehicles.rs)
+        5 | 6 => &[[0.0, 0.0, 1.25, 1.25, 0.0, 1.68]],
+        // MG-Stellung: Dreibein und Gehäuse, schmaler als die Füße, damit der Schütze (seat_offset) dahinter Platz hat
+        7 => &[[0.0, 0.0, 0.45, 0.45, 0.0, 1.37]],
         // Kreuzer: Aufbauten an Deck (Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill); den Rumpf hält das Deck
         8 => &[
             [0.0, 3.48, 4.0, 5.8, 0.0, 4.5],
@@ -965,6 +1012,7 @@ pub struct Level {
     pub lamps: Vec<(f32, f32)>,
     pub solids: Solids,
     pub objectives: Vec<Objective>,
+    pub lockers: Vec<Locker>,
     pub spawns: Vec<Spot>,
     pub bot_spawns: Vec<Spot>,
     /// Nachschubplätze für Bots von Team 1: die der Gegenrichtung.
@@ -1032,6 +1080,7 @@ impl Level {
             lamps: vec![],
             solids: Solids::default(),
             objectives: vec![],
+            lockers: vec![],
             spawns: vec![],
             bot_spawns: vec![],
             ally_spawns: vec![],
@@ -1141,6 +1190,34 @@ impl Level {
                     let floor = num(2)?;
                     let k = num(1)? as usize;
                     l.objectives.get_mut(k).ok_or_else(|| format!("Zeile {}: objfloor vor obj {k}", n + 1))?.floor = Some(floor);
+                }
+                // Mit Etage ist der Schrank ein `solid`, sonst ein `box` auf dem Gelände.
+                "locker" => {
+                    let medical = match p.get(1) {
+                        Some(&"ammo") => false,
+                        Some(&"med") => true,
+                        _ => return Err(format!("Zeile {}: locker braucht ammo oder med", n + 1)),
+                    };
+                    // hq0 ist das Hauptquartier, in dem vorwärts Team 0 beginnt; in der Gegenrichtung gehört es Team 1.
+                    let hq = match p.get(2) {
+                        Some(&"hq0") => Some(reversed as u8),
+                        Some(&"hq1") => Some(!reversed as u8),
+                        _ => None,
+                    };
+                    let goal = if hq.is_some() { 0 } else { num(2)? as usize };
+                    let (x, z, turn) = (num(3)?, num(4)?, num(5)?);
+                    if goal >= l.objectives.len() || turn.rem_euclid(90.0) != 0.0 {
+                        return Err(format!("Zeile {}: locker vor seinem obj oder schräg", n + 1));
+                    }
+                    let (w, d, h) = LOCKER_SIZE;
+                    let (w, d) = if turn.rem_euclid(180.0) == 0.0 { (w, d) } else { (d, w) };
+                    let floor = if p.len() > 6 { Some(num(6)?) } else { None };
+                    if let Some(y) = floor {
+                        solids.push(Block { min: v3(x - w / 2.0, y, z - d / 2.0), max: v3(x + w / 2.0, y + h, z + d / 2.0), overhead: false, vault: false });
+                    } else {
+                        boxes.push((x, z, w, d, h, None, MAT_LOCKER));
+                    }
+                    l.lockers.push(Locker { medical, goal, hq, pos: v3(x, floor.unwrap_or(f32::NAN), z), yaw: turn.to_radians() });
                 }
                 // Vorwärts zählt nur der Start; weiter vorn steigt man an den Zielen selbst ein.
                 "spawn" if only == Some(false) && num(1)? != 0.0 => {}
@@ -1276,6 +1353,12 @@ impl Level {
         // Der Snapshot zählt die Fenster zu je 64 Stück in zwei Bytes.
         if l.trees.len() + l.walls.len() > 65536 * 64 {
             return Err("zu viele Bäume und Wandstücke".into());
+        }
+        for k in 0..l.lockers.len() {
+            let p = l.lockers[k].pos;
+            if p.y.is_nan() {
+                l.lockers[k].pos.y = l.height(p.x, p.z);
+            }
         }
         let on_floor = |s: &Spot| Spot { y: if s.y.is_nan() { l.height(s.x, s.z) } else { l.floor_at(s.x, s.z, s.y) }, ..*s };
         let [spawns, bot_base, bot_spawns, ally_spawns, guards] = [&l.spawns, &l.bot_base, &l.bot_spawns, &l.ally_spawns, &l.guards].map(|list| list.iter().map(on_floor).collect::<Vec<Spot>>());

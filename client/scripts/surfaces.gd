@@ -14,7 +14,7 @@ const LAYERS := {
 	"concrete": CONCRETE, "stone": MASONRY, "rust": RUST, "corten": RUST, "corten_dark": RUST, "slab": CONCRETE, "block": CONCRETE, "church": CONCRETE,
 	"asphalt": ASPHALT, "wood": WOOD, "deck_wood": WOOD, "sandbag": SANDBAGS, "linen": BURLAP, "canvas": BURLAP, "roof": ROOF, "tile": ROOF,
 	"plaster": PLASTER, "facade": PLASTER, "wall_in": PLASTER,
-	"hull": METAL, "steel": METAL, "enemy": METAL, "leaf": LEAF, "leaf_dark": LEAF, "bush": BUSH, "bush_dark": BUSH, "bark": BARK,
+	"hull": METAL, "locker_white": PLASTER, "locker_green": PLASTER, "steel": METAL, "enemy": METAL, "leaf": LEAF, "leaf_dark": LEAF, "bush": BUSH, "bush_dark": BUSH, "bark": BARK,
 	"palm_leaf": LEAF, "fir": LEAF, "fir_light": LEAF, "moss": GRASS, "palm_trunk": PALM, "palm_bark": PALM, "adobe": PLASTER, "adobe_dark": PLASTER, "temple": ROCK,
 	"cont_red": METAL, "cont_blue": METAL, "cont_green": METAL, "cont_orange": METAL, "crane": METAL, "ship_red": METAL, "ship_blue": METAL, "ship_deck": METAL, "flight_deck": DECK, "corrugated": CORRUGATED, "corrugated_in": CORRUGATED, "ship_panel": METAL, "ship_green": METAL,
 }

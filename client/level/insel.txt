@@ -2332,3 +2332,12 @@ botvehicle 7 142.46 1.6 135
 botvehicle 7 80.8 -126.61 135
 fwd vehicle 3 5.59 -179.39 -105.4 4
 fwd vehicle 3 8.38 -189.52 -105.4 4
+# locker ammo|med ziel|hq0|hq1 x z türrichtung [etage]: Schrank am Ziel, aus tools/lockers/
+locker ammo hq0 118 287.23 0
+locker med hq0 121 287.23 0
+locker ammo hq1 106 -264.13 180
+locker med hq1 111 -264.13 180
+locker ammo 1 -96.93 130.5 270
+locker med 1 -96.93 133.5 270
+locker med 2 157.3 -107.6 180
+locker ammo 4 63.3 -156.55 180

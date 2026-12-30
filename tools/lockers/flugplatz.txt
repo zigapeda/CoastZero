@@ -1,0 +1,10 @@
+# Wenige Schränke, immer an oder in einem Gebäude: beide Hauptquartiere und das Lager. Zeilenformat: siehe tools/lockers.py
+# Südwestbasis: an der Halle hinter den Startplätzen
+locker ammo hq0 -141 162.63 0
+locker med hq0 -138 162.63 0
+# Nordostbasis: am großen Gebäude hinter den Startplätzen
+locker ammo hq1 133 -150.03 180
+locker med hq1 136.5 -150.03 180
+# Lager: an der Westwand der östlichen Halle, Türen zum Hof
+locker ammo 1 102.05 5.5 90
+locker med 1 102.05 8.5 90

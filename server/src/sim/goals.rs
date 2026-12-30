@@ -8,7 +8,7 @@ use super::vehicles::{fixed_gun, KIND_HELI, KIND_PLANE, KIND_TANK};
 use super::*;
 
 const ORDER_EVERY: u32 = TICK_RATE / 2;
-const ORDER_DT: f32 = ORDER_EVERY as f32 * DT;
+pub const ORDER_DT: f32 = ORDER_EVERY as f32 * DT;
 /// Größe eines Trupps, für Rückeroberung und Patrouille.
 const TEAM: usize = 3;
 /// Bis auf diesen Fußweg rückt ein Trupp heran, dann wartet er auf die anderen und stürmt gemeinsam.
@@ -61,6 +61,8 @@ pub enum Goal {
     Position,
     /// Fahrzeug oder Geschütz holen; gilt weiter, solange der Bot darin sitzt.
     Vehicle(usize),
+    /// An Deck zu einem Landungsboot; gilt weiter bis zum Strand.
+    Ferry(usize),
     /// Mit dem Trupp ein Ziel erobern.
     Capture(usize),
     /// In den Kreis eines angegriffenen Ziels.
@@ -75,7 +77,7 @@ impl Goal {
 }
 
 impl World {
-    fn brain(&self, i: usize) -> &Bot {
+    pub(super) fn brain(&self, i: usize) -> &Bot {
         self.soldiers[i].bot.as_ref().unwrap()
     }
 
@@ -123,7 +125,7 @@ impl World {
     }
 
     /// Posten, an denen ein Bot für das Ziel zählt; notfalls der nächstgelegene.
-    fn circle_posts(&self, k: usize) -> Vec<usize> {
+    pub(super) fn circle_posts(&self, k: usize) -> Vec<usize> {
         let o = &self.level.objectives[k];
         let far = |g: &usize| (self.level.guards[*g].x - o.x).hypot(self.level.guards[*g].z - o.z);
         let all: Vec<usize> = (0..self.level.guards.len()).filter(|g| self.level.guards[*g].stage == k).collect();
@@ -178,7 +180,7 @@ impl World {
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|c| c.2)
     }
 
-    fn give_goal(&mut self, i: usize, goal: Goal, guard: usize) {
+    pub(super) fn give_goal(&mut self, i: usize, goal: Goal, guard: usize) {
         let post = self.free_post(i, guard);
         // Ein Scharfschütze bleibt länger liegen.
         let hold = if self.soldiers[i].class == Class::Sniper { self.rng.range(18.0, 30.0) } else { self.rng.range(4.0, 10.0) };
@@ -244,7 +246,7 @@ impl World {
 
     /// Nächster Posten, oder sammeln, wenn es am eigenen Ziel nichts zu halten gibt.
     fn settle_down(&mut self, i: usize) {
-        if self.unstationed(i) {
+        if self.unstationed(i) || self.at_sea(i) {
             self.muster(i);
         } else {
             self.pick_position(i);
@@ -253,7 +255,7 @@ impl World {
 
     /// Zurück an den zugewiesenen Posten.
     pub fn go_home(&mut self, i: usize) {
-        if self.unstationed(i) {
+        if self.unstationed(i) || self.at_sea(i) {
             return self.muster(i);
         }
         let guard = self.brain(i).guard;
@@ -276,7 +278,7 @@ impl World {
     }
 
     /// Flakschützen bleiben in Reichweite ihres Geschützes, solange genug andere da sind.
-    fn flak_crew(&self, i: usize) -> bool {
+    pub(super) fn flak_crew(&self, i: usize) -> bool {
         !self.short_handed(self.soldiers[i].team) && self.mans_flak(self.level.guards[self.brain(i).guard])
     }
 
@@ -301,6 +303,7 @@ impl World {
                 // Sonst wären alle schon in Trupps vergeben, bevor jemand den Panzer holt.
                 self.order_vehicles(team);
             }
+            self.order_ferries(team);
             self.order_raid(team);
             self.order_vehicles(team);
         }
@@ -318,6 +321,7 @@ impl World {
             let over = match b.goal {
                 Goal::Position | Goal::Muster => false,
                 Goal::Vehicle(k) => !self.vehicle_free(team, k) || b.goal_t > GIVE_UP,
+                Goal::Ferry(k) => !self.docked(team, k) || b.goal_t > GIVE_UP,
                 Goal::Capture(k) => !targets[team as usize].contains(&k),
                 Goal::Defend(k) => !self.threatened(team, k),
             };
@@ -336,7 +340,7 @@ impl World {
             let wanted = (2 + 2 * self.attackers(team, k)).min(10);
             let have = self.soldiers.iter().filter(|s| s.team == team && s.alive && s.bot.as_ref().is_some_and(|b| b.goal == Goal::Defend(k))).count();
             let Some(&gate) = self.circle_posts(k).first() else { continue };
-            let mut near: Vec<(f32, usize)> = self.crew(team).into_iter().filter_map(|i| {
+            let mut near: Vec<(f32, usize)> = self.crew(team).into_iter().filter(|i| !self.at_sea(*i)).filter_map(|i| {
                 let b = self.brain(i);
                 let far = self.path_to(i, gate);
                 let local = b.stage == k;
@@ -513,7 +517,7 @@ impl World {
     /// Bots, die gerade für einen Trupp in Frage kommen.
     fn free_raiders(&self, team: u8) -> Vec<usize> {
         self.crew(team).into_iter()
-            .filter(|i| !self.flak_crew(*i))
+            .filter(|i| !self.flak_crew(*i) && !self.at_sea(*i))
             .filter(|i| {
                 // Ein Schusswechsel über große Entfernung hält niemanden ab.
                 let b = self.brain(*i);
@@ -624,7 +628,7 @@ impl World {
                 // Im Kreis den Platz wechseln, statt auf einen Versteckten zu warten.
                 Goal::Capture(_) if b.rally => {}
                 Goal::Defend(k) | Goal::Capture(k) => self.send_to_circle(i, b.goal, k),
-                Goal::Vehicle(_) | Goal::Muster => {}
+                Goal::Vehicle(_) | Goal::Ferry(_) | Goal::Muster => {}
                 Goal::Position if self.flak_crew(i) => {}
                 Goal::Position => {
                     self.pick_position(i);

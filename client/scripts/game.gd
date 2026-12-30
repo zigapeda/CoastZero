@@ -73,6 +73,11 @@ const EV_MESSAGE := 7
 const EV_REVIVE := 8
 const EV_REPAIR := 9
 const EV_VEHICLE_HIT := 10
+const EV_LOCKER := 11
+## Tätigkeiten, die Zeit kosten. Gegenstück: server/src/sim/work.rs
+const WORK_SECS := 2.5
+const WORK_BEING_REVIVED := 5
+const WORK_NAMES := ["", "Munition auffüllen", "Heilen", "Team heilen", "Wiederbeleben", "Ein Sanitäter hilft dir"]
 
 const REJECTIONS := {
 	Net.REJECT_FULL: "Server ist voll.",
@@ -378,6 +383,9 @@ func _change_level(s: Dictionary) -> bool:
 	_vehicle_smoke.clear()
 	_tree_windows.clear()
 	_clear_wrecks()
+	for chute: Node3D in _chutes.values():  # Farbe der alten Map
+		chute.queue_free()
+	_chutes.clear()
 	for fx in _effects:
 		fx.node.queue_free()
 	_effects.clear()
@@ -842,6 +850,7 @@ func _on_snapshot(s: Dictionary) -> void:
 		open |= int(goal_open(i)) << i
 		neutral |= int(goal_owner(i) == 0) << i
 	view.set_goals(s.done, open, neutral)
+	view.set_lockers(s.done & ~int(s.contested))
 	if first or new_round or new_team:
 		render_tick = s.tick - INTERP_TICKS
 		_smooth = Vector2.ZERO
@@ -1773,20 +1782,11 @@ func _update_soldiers(delta: float) -> void:
 		var armed: bool = not gunner and not swims and not (ride != null and (b.seat in [0, gunner_seat(kind)] or deck_flak(kind, b.seat)))
 		var kit: int = roster.get(id, {}).get("kit", 0)
 		var rec: Dictionary = _soldiers.get(id, {})
-		if rec.is_empty() or rec.cls != b.cls or rec.foe != b.foe or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed or rec.kit != kit:
+		if rec.is_empty() or rec.cls != b.cls or rec.foe != b.foe or rec.rocket != b.rocket or rec.slot != b.slot or rec.armed != armed or rec.kit != kit or rec.camo != level.camo():
 			if not rec.is_empty():
 				rec.node.queue_free()
-			var node := Models.soldier(b.foe, b.cls, b.rocket, b.slot, armed, kit)
+			var node := Models.soldier(b.foe, b.cls, b.rocket, b.slot, armed, kit, level.camo())
 			add_child(node)
-			var mark := Label3D.new()
-			mark.text = "!"
-			mark.font_size = 96
-			mark.pixel_size = 0.008
-			mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			mark.modulate = Color(1.0, 0.75, 0.1)
-			mark.outline_size = 16
-			mark.position = Vector3(0, 2.35, 0)
-			node.add_child(mark)
 			var spot := Label3D.new()
 			spot.text = "◆"
 			spot.font_size = 64
@@ -1797,7 +1797,7 @@ func _update_soldiers(delta: float) -> void:
 			spot.modulate = Color(1.0, 0.3, 0.2)
 			spot.position = Vector3(0, 1.2, 0)
 			node.add_child(spot)
-			rec = {"node": node, "slot": b.slot, "spot": spot, "mark": mark, "cls": b.cls, "foe": b.foe, "rocket": b.rocket, "armed": armed, "kit": kit, "last": b.pos}
+			rec = {"node": node, "slot": b.slot, "spot": spot, "cls": b.cls, "foe": b.foe, "rocket": b.rocket, "armed": armed, "kit": kit, "camo": level.camo(), "last": b.pos}
 			_soldiers[id] = rec
 		var node: Node3D = rec.node
 		var pos := _lerp_pos(a.pos, b.pos, t)
@@ -1834,7 +1834,6 @@ func _update_soldiers(delta: float) -> void:
 		var lies: bool = b.prone and b.alive
 		body.rotation.x = _slope_under(pos, node.rotation.y) if lies else 0.0 if b.alive else PI / 2.0
 		body.position.y = 0.0 if b.alive else 0.2
-		rec.mark.visible = b.alive and b.alert
 		rec.spot.visible = b.alive and b.spotted
 		var moved: Vector3 = (pos - rec.last) / maxf(delta, 0.001)
 		rec.last = pos
@@ -1875,7 +1874,7 @@ func _show_chute(id: int, open: bool, enemy: bool, at: Vector3, heading: float) 
 			_chutes.erase(id)
 		return
 	if not _chutes.has(id):
-		_chutes[id] = Models.parachute(enemy)
+		_chutes[id] = Models.parachute(enemy, level.camo())
 		add_child(_chutes[id])
 	# Den eigenen führt die Kamera nach.
 	if id != my_id:
@@ -2620,6 +2619,11 @@ func _on_event(e: Dictionary) -> void:
 			if e.a == my_id:
 				_notice("cross", "Team geheilt")
 			_burst(e.from + Vector3(0, 0.5, 0), 9.0, "heal", 0.6)
+		EV_LOCKER:
+			if e.b == 1:
+				_burst(e.from + Vector3(0, 1.0, 0), 1.2, "heal", 0.5)
+			if e.a == my_id:
+				_notice("cross" if e.b == 1 else "ammo", "Geheilt" if e.b == 1 else "Munition aufgefüllt")
 		EV_REVIVE:
 			_burst(e.from + Vector3(0, 0.6, 0), 1.6, "heal", 0.5)
 			_report(e.a, "cross", e.b)
@@ -2784,6 +2788,27 @@ func vehicle_locked(id: int) -> int:
 
 
 ## Fahrzeug in Einstiegsreichweite (für den Hinweis), sonst -1.
+## Schrank, vor dem man steht und auf den man sieht, sonst -1; einer, der gerade versorgt, geht vor.
+## Gegenstück: use_locker in server/src/sim/gear.rs
+func locker_in_reach() -> int:
+	if not alive() or me.in_vehicle or vehicle_in_reach() >= 0:
+		return -1
+	var shut := -1
+	for i in level.lockers.size():
+		if LevelData.locker_serves(level.lockers[i], Vector3(_pred.x, _feet, _pred.y), yaw):
+			if locker_open(i):
+				return i
+			shut = i
+	return shut
+
+
+func locker_open(i: int) -> bool:
+	if level.lockers[i].hq >= 0:
+		return level.lockers[i].hq == level.team
+	var goal: int = level.lockers[i].goal
+	return goal_done(goal) and not goal_contested(goal)
+
+
 ## Nächste liegende Waffe in Reichweite zum Aufheben (wie PICKUP_REACH im Server), sonst -1.
 func weapon_in_reach() -> int:
 	if not alive() or me.in_vehicle:

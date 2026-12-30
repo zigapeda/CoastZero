@@ -90,7 +90,7 @@ func _shot(port: SubViewport, view: LevelView, f: Dictionary, top: bool, title: 
 	for m: Dictionary in f.men:
 		if top or not m.alive or m.rides or m.id == f.who:
 			continue
-		var man := Models.soldier(m.team != 0, m.class, false)
+		var man := Models.soldier(m.team != 0, m.class, false, 0, true, 0, level.camo())
 		stage.add_child(man)
 		man.position = m.pos
 		man.rotation.y = m.yaw

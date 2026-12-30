@@ -1,0 +1,9 @@
+# Markthalle: innen an der Wand (z = 16), zwischen den Toren, unter dem Dach
+locker ammo 0 -100.5 16.75 180 2.00
+locker med 0 -97.5 16.75 180 2.00
+# Platz: am Haus hinter der Fahne, links und rechts der Tür
+locker ammo 1 2.5 20.25 180 2.00
+locker med 1 -2.5 20.25 180 2.00
+# Kirche: im Schiff an der Längswand (x = 92), links und rechts des Fensters
+locker ammo 2 92.75 25.75 270 2.00
+locker med 2 92.75 30.25 270 2.00

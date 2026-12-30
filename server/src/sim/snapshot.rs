@@ -223,6 +223,7 @@ impl World {
         w.u8(reserve as u8);
         w.u8(me.primary as u8);
         w.u16(me.kit.0);
+        w.u8(self.work_byte(i));
         w.u8(self.soldiers.len() as u8);
         for s in &self.soldiers {
             let alert = s.bot.as_ref().is_some_and(|b| b.mode == bots::Mode::Combat);
