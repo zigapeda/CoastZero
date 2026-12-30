@@ -23,6 +23,8 @@ var _mouse := _slider(0.0008, 0.006, 0.0001)
 var _view := _slider(60.0, 100.0, 1.0)
 var _loudness := _slider(0.0, 1.0, 0.05)
 var _invert := CheckBox.new()
+## Eine Taste wurde neu belegt oder das Fenster dafür geschlossen.
+signal keys_changed
 
 
 static func restore() -> void:
@@ -77,6 +79,16 @@ func _ready() -> void:
 	_row("Effektlautstärke", _loudness)
 	_invert.text = "Maus senkrecht umkehren"
 	_invert.tooltip_text = "Maus zurückziehen hebt den Blick. Im Flugzeug ist das immer so."
+	var keys := Button.new()
+	keys.text = "Tasten belegen …"
+	add_child(Control.new())
+	add_child(keys)
+	add_child(Control.new())
+	# Erst hier geladen: Die Belegung braucht ihrerseits dieses Skript.
+	var dialog: AcceptDialog = load("res://scripts/bindings_dialog.gd").new()
+	add_child(dialog)
+	keys.pressed.connect(dialog.open)
+	dialog.visibility_changed.connect(func() -> void: keys_changed.emit())
 	refresh()
 	_mouse.value_changed.connect(func(value: float) -> void:
 		sensitivity = value

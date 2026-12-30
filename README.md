@@ -300,6 +300,8 @@ Je Klasse gibt es drei Loadouts, zwischen denen du auf der Karte (M) mit 1, 2 un
 
 ## Steuerung
 
+Das sind die Standardtasten. Unter **Einstellungen → Tasten belegen …** (im Hauptmenü und im Esc-Menü) legst du jede Aktion auf eine andere Taste oder Maustaste, auf Wunsch auf zwei. Doppelt belegte Tasten sind rot; zu Fuß und im Fahrzeug darf dieselbe Taste Verschiedenes tun. **Standard wiederherstellen** setzt alles zurück. Esc, Enter, F11, F12 und die Ziffern auf der Einstiegskarte sind fest.
+
 | Taste | Zu Fuß |
 | --- | --- |
 | WASD, Shift, Leertaste | Laufen, sprinten, springen |
