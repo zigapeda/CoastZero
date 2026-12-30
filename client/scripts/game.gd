@@ -76,6 +76,7 @@ const EV_VEHICLE_HIT := 10
 const EV_LOCKER := 11
 ## Tätigkeiten, die Zeit kosten. Gegenstück: server/src/sim/work.rs
 const WORK_SECS := 2.5
+const WORK_REVIVE := 4
 const WORK_BEING_REVIVED := 5
 const WORK_NAMES := ["", "Munition auffüllen", "Heilen", "Team heilen", "Wiederbeleben", "Ein Sanitäter hilft dir"]
 
@@ -91,6 +92,8 @@ const DEV_ROCKET := 3
 const DEV_BOMB := 7
 const DEV_FLARE := 12
 const DEV_SHELL := 13
+## So nah an der Mündung taucht eine gerade abgefeuerte Schiffsgranate auf; weiter weg fliegt sie schon.
+const SHELL_NEAR := 10.0
 ## Liegende Hauptwaffe eines Gefallenen: DEV_WEAPON + Klasse der Waffe (DEV_WEAPON in server/src/sim/gear.rs)
 const DEV_WEAPON := 8
 
@@ -949,6 +952,7 @@ func _rebuild() -> void:
 		else:
 			walls.append(n - level.trees.size())
 	view.drop_collapses()
+	view.mend_glass()
 	view.refresh_walls(walls)
 	minimap.changed()
 
@@ -1007,11 +1011,14 @@ func _update_trees(s: Dictionary, first: bool) -> void:
 func _house_falls(roof: int, at: Vector3) -> void:
 	var tip := view.drop_roof(roof)
 	sound.house_falls(at)
+	var crash := view.crash_time(roof)
+	if tip != Vector3.ZERO:
+		view.after(crash, func() -> void: sound.house_falls(at + tip))
 	# Ein umgekippter Turm wirbelt auf ganzer Länge Staub auf, wenn er aufschlägt.
 	for k in int(tip.length() / 2.5):
 		var spot := at + tip * ((k + 1) * 2.5 / tip.length())
 		spot.y = level.height(spot.x, spot.z) + 0.8
-		view.after(LevelView.topple_time(tip.length()), func() -> void: _burst(spot, randf_range(1.8, 3.0), "dust", randf_range(1.8, 2.8), 0.4))
+		view.after(crash * (0.75 + 0.25 * k * 2.5 / tip.length()), func() -> void: _burst(spot, randf_range(1.8, 3.0), "dust", randf_range(1.8, 2.8), 0.4))
 	var size: Vector3 = level.walls[roof].max - level.walls[roof].min
 	var wide := minf(size.x, size.z)
 	# Erst quillt Staub aus den Wänden, dann steigt beim Aufschlag die Wolke auf und wälzt sich nach außen.
@@ -1022,7 +1029,7 @@ func _house_falls(roof: int, at: Vector3) -> void:
 		spot.y = level.height(spot.x, spot.z) + (0.7 if k < 14 else 1.4)
 		var out := edge.normalized() * randf_range(1.0, 2.2) if k < 14 else Vector3.ZERO
 		var puff := func() -> void: _burst(spot, wide * randf_range(0.22, 0.34) + 0.7, "dust", randf_range(2.2, 3.6), randf_range(0.3, 0.9), out)
-		view.after(0.05 + (k % 7) * 0.05 if k < 14 else randf_range(0.5, 0.95), puff)
+		view.after(0.05 + (k % 7) * 0.05 if k < 14 else crash + randf_range(-0.15, 0.35), puff)
 
 
 func _complete_snapshot(s: Dictionary) -> void:
@@ -2101,7 +2108,10 @@ func _update_vehicles(delta: float) -> void:
 					(body.get_node("TailRotor") as Node3D).rotate_x(delta * 30.0)
 			3:
 				if now.driver != 0 or _aloft(now):
-					(body.get_node("Prop") as Node3D).rotate_z(delta * 35.0)
+					var idle: bool = me.in_vehicle and me.vehicle == id and not Input.is_physical_key_pressed(KEY_W)
+					var spin := move_toward(node.get_meta("spin", 35.0), 12.0 if idle else 35.0, delta * 30.0)
+					node.set_meta("spin", spin)
+					(body.get_node("Prop") as Node3D).rotate_z(delta * spin)
 				# Am Boden auf dem Spornrad mit hoher Nase, ab gut einem Meter Höhe waagerecht.
 				# Weich, denn an der Deckkante des Trägers liegt der Boden plötzlich viel tiefer.
 				var want := plane_stance(node.position)
@@ -2252,6 +2262,8 @@ func _update_devices(_delta: float) -> void:
 			rec = {"node": node, "type": b.type, "shift": Vector3.ZERO, "size": 1.0, "age": 0.0}
 			if b.type == DEV_ROCKET:
 				_leave_tube(rec, b.pos)
+			elif b.type == DEV_SHELL:
+				_leave_turret(rec, b.pos)
 			elif b.type == DEV_FLARE and br[0].devices.has(id):
 				# Brannte schon, bevor wir dazukamen: Nach 2 s steht sie 25,6 m hoch und sinkt dann 1,1 m/s.
 				rec.age = clampf(2.0 + (level.surface(b.pos.x, b.pos.z) + 25.6 - b.pos.y) / 1.1, 2.0, 25.0)
@@ -2330,6 +2342,19 @@ func _leave_tube(rec: Dictionary, start: Vector3) -> void:
 	if tip != Vector3.INF:
 		rec.shift = tip - start
 		rec.node.position = tip
+
+
+## Schiffsgranaten beginnen auf der Bahn durch die Turmmitte; gezeigt wird der Start an einem der beiden Rohre.
+func _leave_turret(rec: Dictionary, start: Vector3) -> void:
+	for id: int in _vehicles:
+		if latest.vehicles.get(id, {}).get("type", -1) != 8:
+			continue
+		var barrel: Array = Barrels.of_vehicle(_vehicles[id], 8, true, 0, start)
+		var tip: Vector3 = (barrel[0] as Node3D).global_transform * (barrel[1] as Vector3)
+		if tip.distance_to(start) < SHELL_NEAR:
+			rec.shift = tip - start
+			rec.node.position = tip
+			return
 
 
 func vehicle_position(id: int) -> Vector3:
@@ -2634,6 +2659,8 @@ func _on_event(e: Dictionary) -> void:
 					_burst(from, 1.5, "haze", 0.7, 0.6)
 			elif not own and from.y < 2.6:  # Schüsse vom Boot beginnen auf der Welle.
 				from.y += view.swell(from)
+			if not highlights.showing() and e.b != 3:
+				sound.glass(view.shoot_glass(e.from, e.to))
 			if e.b == 3:  # Schiffsgeschütz: Die Granate fliegt als Gerät, hier nur das Mündungsfeuer.
 				var out: Vector3 = (e.to - e.from).normalized()
 				if e.a == my_id and not highlights.showing():
@@ -2677,6 +2704,7 @@ func _on_event(e: Dictionary) -> void:
 			# `value` ist der Radius; über dem der Handgranate (5 m) wächst der Feuerball mit, bis gut doppelt so groß (Bombe, 15 m).
 			var big := clampf(float(e.value) / 5.0, 1.0, 2.3)
 			if e.value > 0 and not highlights.showing():  # Ohne Radius ist es nur Schein, etwa ein Wrack oder eine Rakete in der Übung.
+				sound.glass(view.blast_glass(e.to, float(e.value) + 2.0))
 				view.scar_roof(e.to, 4.0 if e.b == 3 else clampf(float(e.value) * 0.27, 1.2, 4.0))
 			_burst(e.to, 3.2 * big, "fire", 0.45 * sqrt(big))
 			_burst(e.to + Vector3(0, 1.0 * big, 0), 2.0 * big, "smoke", 0.8 * sqrt(big))
@@ -2878,6 +2906,8 @@ func locker_in_reach() -> int:
 
 
 func locker_open(i: int) -> bool:
+	if level.lockers[i].hq >= 0:
+		return level.lockers[i].hq == level.team
 	var goal: int = level.lockers[i].goal
 	return goal_done(goal) and not goal_contested(goal)
 

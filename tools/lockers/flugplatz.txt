@@ -1,13 +1,10 @@
-# Schränke an den Zielen von flugplatz, von Hand gewählt. Zeilenformat: siehe tools/lockers.py
-# Flakstellung: innen am östlichen Sandsackbogen
-locker ammo 0 140.5 126 90
-locker med 0 140.5 128.75 90
+# Wenige Schränke, immer an oder in einem Gebäude: beide Hauptquartiere und das Lager. Zeilenformat: siehe tools/lockers.py
+# Südwestbasis: an der Halle hinter den Startplätzen
+locker ammo hq0 -141 162.63 0
+locker med hq0 -138 162.63 0
+# Nordostbasis: am großen Gebäude hinter den Startplätzen
+locker ammo hq1 133 -150.03 180
+locker med hq1 136.5 -150.03 180
 # Lager: an der Westwand der östlichen Halle, Türen zum Hof
 locker ammo 1 102.05 5.5 90
 locker med 1 102.05 8.5 90
-# Rollfeld: auf dem Gras beim Lichtmast vor den südlichen Sandsäcken, abseits von Startbahn und Rollwegen
-locker ammo 2 -16.5 -7.5 180
-locker med 2 -18.75 -7.5 180
-# Höhenposten: innen am westlichen Sandsackbogen
-locker ammo 3 -127.95 -139 270
-locker med 3 -127.35 -137.25 270

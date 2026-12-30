@@ -51,6 +51,8 @@ pub const CRUISER_TURRETS: [f32; 2] = [-16.0, 18.56];
 /// Erhöhung der Rohre (rad), unten und oben.
 pub const CRUISER_PITCH: (f32, f32) = (-0.05, 0.6);
 const CRUISER_GUN_Y: f32 = 1.3;
+/// Vom Drehpunkt eines Turms bis zur Rohrmündung, siehe `turret` in client/scripts/cruiser.gd.
+pub const CRUISER_BARREL: f32 = 6.6;
 /// Kein Turm schießt durch die eigenen Aufbauten: so weit (rad) darf er sich aus seiner Richtung drehen.
 const CRUISER_ARC: f32 = 2.6;
 /// Steuerstand vor der Brücke, an dem man an Bord geht, und Augpunkt über dem Schiff fürs Zielen.
@@ -114,7 +116,16 @@ const BOAT_GUNNER_BACK: f32 = 0.75;
 const BOAT_DECK: f32 = 0.4;
 const BOAT_BENCH: f32 = 0.65;
 
-pub const PLANE_TAKEOFF: f32 = 22.0;
+/// Tempo, ab dem ein Flugzeug abhebt und in der Luft voll getragen wird; darunter sackt es durch.
+pub const PLANE_TAKEOFF: f32 = 28.0;
+/// Langsamer wird es in der Luft nicht.
+const PLANE_STALL: f32 = 14.0;
+/// Sinken bei PLANE_STALL in m/s, und wie viel davon das Fahrwerk beim Aufsetzen aushält.
+const PLANE_SINK: f32 = 7.3;
+const PLANE_GEAR: f32 = 8.0;
+const PLANE_REVERSE: f32 = 3.0;
+/// So tief darf das Wasser sein, durch das es noch rollt.
+const PLANE_WADE: f32 = 0.6;
 const PLANE_MAX: f32 = 34.0;
 /// Drehraten des Flugzeugs in rad/s: Es folgt der Maus träge.
 const PLANE_TURN: f32 = 0.95;
@@ -122,6 +133,8 @@ const PLANE_TILT: f32 = 0.7;
 /// Bis zur Spitze des Leitwerks
 const PLANE_HEIGHT: f32 = 3.2;
 const PLANE_ROLL: f32 = 1.6;
+/// So viele Sekunden wartet ein gelandetes, verlassenes Flugzeug, bevor es an seinen Platz zurückkehrt.
+const PLANE_PARKED: f32 = 30.0;
 /// Ab dieser Höhe über Grund springt man mit dem Fallschirm ab.
 const CHUTE_MIN: f32 = 2.5;
 pub const CEILING: f32 = 60.0;
@@ -1282,7 +1295,7 @@ impl World {
             return;
         }
         v.idle_t += DT;
-        let limit = if v.kind == KIND_PLANE { 8.0 } else if v.ferry.landed { super::ferry::BOAT_BACK } else { 90.0 };
+        let limit = if v.kind == KIND_PLANE { PLANE_PARKED } else if v.ferry.landed { super::ferry::BOAT_BACK } else { 90.0 };
         if v.idle_t > limit {
             if v.home.restock_secs > 0.0 {
                 v.wait_for_berth();
@@ -1573,9 +1586,14 @@ impl World {
             // Nur Mündungsfeuer und Knall; die Granate selbst sehen alle als Gerät fliegen. `to` ist die Mitte des
             // Streukreises, den die Zielkarte bis zum Einschlag zeigt.
             self.event(EV_SHOT, captain, SHOT_NAVAL, origin, middle);
+            // Gerechnet wird ab dem Drehpunkt, sichtbar wird die Granate auf derselben Bahn erst an der Mündung.
+            // Steht schon davor etwas im Weg, beginnt sie am Turm und trifft es.
+            let clear = self.naval_impact(k, by, origin, dir, speed).sub(origin).len() > CRUISER_BARREL + 1.0;
+            let t = if clear { CRUISER_BARREL / speed } else { 0.0 };
+            let start = origin.add(dir.scale(speed * t)).sub(v3(0.0, NAVAL_FALL * t * t / 2.0, 0.0));
             // Ein halber Takt Fall vorweg, dann liegt die schrittweise Bahn genau auf der gerechneten.
-            let vel = dir.scale(speed).sub(v3(0.0, NAVAL_FALL * DT / 2.0, 0.0));
-            self.spawn_device(gear::DEV_SHELL, captain, origin, vel);
+            let vel = dir.scale(speed).sub(v3(0.0, NAVAL_FALL * (t + DT / 2.0), 0.0));
+            self.spawn_device(gear::DEV_SHELL, captain, start, vel);
             self.devices.last_mut().unwrap().rounds = k as u16;
         }
         (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
@@ -1864,26 +1882,43 @@ impl World {
         }
     }
 
+    /// Wie viele Randpunkte eines rollenden Flugzeugs in Mauern stecken.
+    fn plane_scrapes(&self, pos: V3, yaw: f32) -> usize {
+        let (s, c) = yaw.sin_cos();
+        PLANE_EDGES.iter().filter(|e| {
+            let p = v3(pos.x + c * e.x + s * e.z, pos.y + e.y, pos.z - s * e.x + c * e.z);
+            self.level.blocks.iter().any(|b| p.y > b.min.y && p.y < b.max.y && p.x > b.min.x - 0.2 && p.x < b.max.x + 0.2 && p.z > b.min.z - 0.2 && p.z < b.max.z + 0.2)
+        }).count()
+    }
+
     fn step_plane(&mut self, k: usize) {
         let v = &self.vehicles[k];
         let piloted = v.seats[0].is_some();
         let bot_pilot = v.seats[0].and_then(|id| self.index_of(id)).is_some_and(|i| self.soldiers[i].bot.is_some());
-        let (gas, _) = Self::throttle(v.buttons);
+        let (gas, steer) = Self::throttle(v.buttons);
         let l = &self.level;
         let ground = l.height(v.pos.x, v.pos.z).max(0.0);
         let airborne = v.pos.y > ground + 0.4;
         // Ohne Pilot in der Luft: Das Flugzeug behält seine Fahrt, senkt die Nase und schlägt weiter vorn auf.
         let adrift = !piloted && airborne;
         let speed = if adrift {
-            approach(v.speed, PLANE_TAKEOFF + 6.0, 4.0 * DT)
+            approach(v.speed, PLANE_TAKEOFF, 4.0 * DT)
         } else if !piloted {
             approach(v.speed, 0.0, 12.0 * DT)
         } else if airborne {
-            let target = if gas > 0.0 { PLANE_MAX } else { PLANE_TAKEOFF + if gas < 0.0 { 0.0 } else { 6.0 } };
-            approach(v.speed, target, 9.0 * DT)
+            if gas > 0.0 {
+                approach(v.speed, PLANE_MAX, 9.0 * DT)
+            } else if v.speed < PLANE_STALL {
+                approach(v.speed, PLANE_STALL, 9.0 * DT) // über eine Kante gerollt, auch rückwärts: fällt und nimmt erst dabei Fahrt auf
+            } else {
+                // Leerlauf: Luftwiderstand bremst, Steigen kostet Fahrt, im Sinkflug kommt sie zurück. S bremst zusätzlich.
+                let drag = 4.5 * (v.speed / PLANE_TAKEOFF).powi(2) + 8.0 * v.pitch.sin() - 4.0 * gas;
+                (v.speed - drag * DT).clamp(PLANE_STALL, PLANE_MAX)
+            }
         } else {
-            let target = if gas > 0.0 { PLANE_MAX } else if gas < 0.0 { 0.0 } else { v.speed.min(PLANE_TAKEOFF - 1.0) };
-            approach(v.speed, target, 13.0 * DT)
+            // S bremst bis zum Stand und rollt dann langsam rückwärts.
+            let target = if gas > 0.0 { PLANE_MAX } else if gas < 0.0 { if v.speed > 0.0 { 0.0 } else { -PLANE_REVERSE } } else { v.speed.clamp(0.0, PLANE_TAKEOFF - 1.0) };
+            approach(v.speed, target, if gas < 0.0 && v.speed <= 0.0 { 3.0 } else if gas > 0.0 { 12.0 } else { 13.0 } * DT) // der vordere Jäger auf dem Träger der Insel hat 38 m Deck vor sich
         };
         let mut yaw = v.yaw;
         let mut pitch = 0.0;
@@ -1899,9 +1934,13 @@ impl World {
         } else if adrift {
             yaw = wrap_angle(yaw - v.roll * 0.3 * DT);
             pitch = approach(v.pitch, -0.7, 0.35 * DT);
+        } else if piloted {
+            // Am Boden lenkt das Spornrad mit A/D, auch im Stand, bei Tempo nur noch wenig.
+            yaw = wrap_angle(yaw + steer * (1.0 - speed / PLANE_MAX).clamp(0.15, 1.0) * DT);
         }
-        let takeoff = piloted && !airborne && speed >= PLANE_TAKEOFF;
-        let climb = if takeoff { 7.0 } else if airborne { pitch.sin() * speed } else { 0.0 };
+        let takeoff = piloted && !airborne && gas > 0.0 && speed >= PLANE_TAKEOFF;
+        let slow = if piloted { ((PLANE_TAKEOFF - speed) / (PLANE_TAKEOFF - PLANE_STALL)).clamp(0.0, 1.0) } else { 0.0 };
+        let climb = if takeoff { 7.0 } else if airborne { pitch.sin() * speed - PLANE_SINK * slow * slow } else { 0.0 };
         let mut x = v.pos.x - yaw.sin() * pitch.cos() * speed * DT;
         let mut z = v.pos.z - yaw.cos() * pitch.cos() * speed * DT;
         let mut y = v.pos.y + climb * DT;
@@ -1921,18 +1960,27 @@ impl World {
                 .any(|b| edges.iter().any(|p| p.y > b.min.y && p.y < b.max.y && p.x > b.min.x - 0.2 && p.x < b.max.x + 0.2 && p.z > b.min.z - 0.2 && p.z < b.max.z + 0.2));
         }
         if airborne && y <= floor + 0.4 {
-            if pitch < -0.3 || !piloted {
-                crash = true;
-            }
-            // Flaches Streifen: knapp über dem Boden halten.
-            y = floor + 0.5;
+            // Landen: ohne Gas sanft auf Land oder ein Deck sinken, Wasser trägt nicht. Mit Gas hält es sich knapp darüber.
+            let landing = gas <= 0.0;
+            crash |= !piloted || if landing { climb < -PLANE_GEAR || l.height(x, z) <= 0.0 } else { pitch < -0.3 };
+            y = if landing { floor } else { floor + 0.5 };
+        } else if !airborne && !takeoff && y < floor + 1.0 {
+            y = floor; // rollt auch bergab auf den Rädern
+            crash |= piloted && l.height(x, z) < -PLANE_WADE; // ins Meer gerollt
         }
         y = y.clamp(floor, CEILING);
-        // An anderen Fahrzeugen zerschellt es wie an Mauern, beim langsamen Rollen bleibt es davor stehen.
+        // Beim langsamen Rollen hält es vor Mauern an, statt an ihnen zu zerschellen. Wer schon anstößt, kommt noch weg.
         let mut speed = speed;
-        if speed.abs() > 0.01 && !self.room_for(k)(v3(x, y, z), yaw) {
+        if !airborne && speed.abs() <= 5.0 && (speed != 0.0 || yaw != v.yaw) && self.plane_scrapes(v3(x, y, z), yaw) > self.plane_scrapes(v.pos, v.yaw) {
+            (x, z, yaw, speed) = (v.pos.x, v.pos.z, v.yaw, 0.0);
+        }
+        // An anderen Fahrzeugen zerschellt es wie an Mauern, beim langsamen Rollen bleibt es davor stehen.
+        if (speed.abs() > 0.01 || yaw != v.yaw) && !self.room_for(k)(v3(x, y, z), yaw) {
             crash |= speed > 5.0;
             (x, z, speed) = (v.pos.x, v.pos.z, 0.0);
+            if !airborne {
+                yaw = v.yaw;
+            }
         }
         let roll = approach(v.roll, if airborne { wrap_angle(v.aim_yaw - yaw).clamp(-0.7, 0.7) } else { 0.0 }, PLANE_ROLL * DT);
         let v = &mut self.vehicles[k];

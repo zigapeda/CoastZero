@@ -55,7 +55,7 @@ show() { grep -hE "^(CHECK|RESULT)|SCRIPT ERROR|^ERROR" "$@"; grep -hE "^\*|^[+-
 status=0
 # Zuerst: rechnet der Client die Bewegung wie der Server?
 if [ -z "${APP:-}${PACK:-}" ]; then
-	for map in coast flusstal flugplatz silo stadt insel hafen oelfeld polar staudamm dschungel; do
+	for map in coast flusstal flugplatz silo stadt insel insel_konzept hafen oelfeld polar staudamm dschungel; do
 		"$SERVER" --map "$map" --movement-vectors >"$OUT/vectors-$map.txt"
 		"$GODOT" --headless --path client --script res://tests/movement_test.gd -- "$OUT/vectors-$map.txt" "$map" >"$OUT/movement-$map.log" 2>&1 || status=1
 		grep -E "^(ok|FAIL)" "$OUT/movement-$map.log" || status=1

@@ -7,6 +7,8 @@ use crate::sim::vehicles;
 
 /// So weit neben dem Kreis des Ziels darf man noch stehen.
 const BESIDE: f32 = 4.0;
+/// So weit vom Ziel darf ein Schrank stehen, wenn er unter einem Dach steht.
+const INDOORS: f32 = 65.0;
 /// Freier Platz vor den Türen, gemessen ab der Mitte.
 const APRON: [f32; 4] = [0.75, 1.1, 1.6, 2.1];
 
@@ -24,7 +26,10 @@ pub fn locker_faults(l: &Level, nav: &Nav, k: &Locker) -> Vec<&'static str> {
     let o = &l.objectives[k.goal];
     let (fx, fz) = k.front();
     let front = v3(fx, k.pos.y, fz);
-    if (fx - o.x).hypot(fz - o.z) > o.radius + BESIDE || !l.at_goal_height(o, front) {
+    // In einem Gebäude darf er weiter weg stehen, im Hauptquartier überall.
+    let indoors = l.raycast(v3(fx, k.pos.y + 0.5, fz), v3(0.0, 1.0, 0.0), 40.0) < 40.0;
+    let far = (fx - o.x).hypot(fz - o.z);
+    if k.hq.is_none() && !(indoors && far < INDOORS) && (far > o.radius + BESIDE || !l.at_goal_height(o, front)) {
         out.push("zu weit vom Ziel");
     }
     let c = corners(k);
@@ -43,7 +48,9 @@ pub fn locker_faults(l: &Level, nav: &Nav, k: &Locker) -> Vec<&'static str> {
     }) {
         out.push("davor ist kein Platz");
     }
-    if !nav.on_net(front) || nav.node(front).is_none() || !(0..l.objectives.len()).any(|f| nav.reachable(f, nav.node(front).map_or(front, |n| nav.place(n)))) {
+    // Auf Schiffen haben die Bots kein Wegenetz.
+    let aboard = l.decks.iter().any(|d| d.contains(fx, fz, 0.0));
+    if !aboard && (!nav.on_net(front) || nav.node(front).is_none() || !(0..l.objectives.len()).any(|f| nav.reachable(f, nav.node(front).map_or(front, |n| nav.place(n))))) {
         out.push("nicht zu Fuß erreichbar");
     }
     let near = |x: f32, z: f32, y: f32, gap: f32| (x - k.pos.x).hypot(z - k.pos.z) < gap && (y - k.pos.y).abs() < 2.0;

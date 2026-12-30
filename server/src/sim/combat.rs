@@ -407,7 +407,17 @@ impl World {
             let mut fallen = vec![];
             for n in self.level.breach(center, reach) {
                 self.mark_fallen(trees + n);
-                gone.push(self.level.walls[n].standing);
+                let w = &self.level.walls[n];
+                if w.panel {
+                    // Was auf diesem Stück Dach lag, fällt durch das Loch; auf der Fuge hält es noch das Nachbarstück.
+                    let on = |b: &crate::level::Block, p: V3| p.y > b.min.y && p.y < b.max.y + 0.5 && p.x >= b.min.x && p.x <= b.max.x && p.z >= b.min.z && p.z <= b.max.z;
+                    let (b, walls) = (w.standing, &self.level.walls);
+                    for d in self.devices.iter_mut().filter(|d| d.vel == V3::default() && on(&b, d.pos) && !walls.iter().any(|o| o.panel && !o.felled && on(&o.standing, d.pos))) {
+                        d.pos.y = self.level.height(d.pos.x, d.pos.z);
+                    }
+                    continue;
+                }
+                gone.push(w.standing);
                 fallen.extend(self.level.collapse(n));
             }
             fallen.extend(self.level.batter(center, reach));
@@ -420,7 +430,7 @@ impl World {
                     d.pos.y = self.level.height(d.pos.x, d.pos.z);
                 }
                 parts.iter().for_each(|p| self.mark_fallen(trees + p));
-                gone.extend(parts.iter().map(|p| self.level.walls[*p].standing));
+                gone.extend(parts.iter().map(|p| &self.level.walls[*p]).filter(|w| !w.panel).map(|w| w.standing));
                 self.bury(roof, team, attacker);
             }
             self.open_ways(&gone);

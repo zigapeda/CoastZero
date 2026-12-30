@@ -46,7 +46,8 @@ func _run() -> void:
 		if level.walls[n].roof == roof:
 			house.append(n)
 	_collapse(roof)
-	_check(view._falling.size() == house.size() and view._debris.get_child_count() >= house.size(), "alle Teile fallen, Trümmer warten")
+	var solid := Array(house).filter(func(n: int) -> bool: return not level.walls[n].has("panel"))
+	_check(solid.all(func(n: int) -> bool: return view._falling.has(n)) and view._debris.get_child_count() == solid.size(), "alle Teile fallen, Trümmer warten")
 	var late := [false]
 	view.after(0.3, func() -> void: late[0] = true)
 	await create_timer(0.1).timeout
@@ -59,9 +60,32 @@ func _run() -> void:
 	_collapse(roof)
 	await create_timer(0.35).timeout
 	_check(view._falling.has(roof), "zweiter Einsturz wartet auf den eigenen Aufschlag")
-	await create_timer(0.7).timeout
+	await create_timer(view._collapse_plan(roof).length).timeout
 	_check(view._falling.is_empty(), "Trümmer liegen nach dem Aufschlag")
 	await create_timer(3.5).timeout
 	_check(view._debris.get_child_count() == 0, "gefallene Teile sind weg")
+	# Ein Loch im Dach: Das Stück fällt, danach zeichnet das Dach sich mit Loch; zur neuen Runde ist es heil.
+	level.rebuild()
+	view.drop_collapses()
+	view.refresh_walls(house)
+	var c: Dictionary = level.ceilings.filter(func(e: Dictionary) -> bool: return e.roof == roof)[0]
+	var hole := PackedInt32Array([c.wall + c.count.x * (c.count.y / 2) + c.count.x / 2])
+	var middle: Vector3 = (level.walls[hole[0]].min + level.walls[hole[0]].max) / 2.0
+	_check(not level.line_of_sight(middle + Vector3.UP * 5.0, middle - Vector3.UP * 1.5), "heiles Dach verdeckt die Sicht")
+	var k := hole[0] + level.trees.size()
+	level.set_fallen(k / 64, 1 << (k % 64))
+	view.hold_ruins(hole)
+	view.refresh_walls(hole)
+	_check(view._falling.has(hole[0]) and view._debris.get_child_count() == 1, "Dachstück fällt")
+	_check(level.line_of_sight(middle + Vector3.UP * 5.0, middle - Vector3.UP * 1.5), "freie Sicht durch das Loch")
+	await create_timer(1.5).timeout
+	var broken: Node = view.collapse.broken(roof, "stone", {})
+	_check(view._falling.is_empty() and view._debris.get_child_count() == 0 and broken != null, "Dachstück liegt")
+	if broken != null:
+		broken.free()
+	level.rebuild()
+	view.drop_collapses()
+	view.refresh_walls(hole)
+	_check(view.collapse.broken(roof, "stone", {}) == null, "neue Runde, Dach heil")
 	print("RESULT ", "pass" if ok else "FAIL")
 	quit(0 if ok else 1)

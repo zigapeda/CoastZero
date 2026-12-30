@@ -37,6 +37,7 @@ static func of_vehicle(car: Node3D, kind: int, heavy: bool, turn: int, from: Vec
 		var aft := body.get_node("Turret2") as Node3D
 		if aft.global_position.distance_to(from) < tower.global_position.distance_to(from):
 			tower = aft
+		turn = int(tower == aft)  # Je Turm immer dasselbe Rohr, dann passen Mündungsfeuer und Granate zusammen.
 	var tips: Array = TIPS[kind]
 	return [tower.get_node("Gun"), tips[turn % tips.size()]]
 

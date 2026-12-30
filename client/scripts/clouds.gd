@@ -9,6 +9,8 @@ const WIND := 2.5
 
 
 var _material := StandardMaterial3D.new()
+## Runde Ballen statt Quader (`look fein`); vor dem Einhängen setzen.
+var puffy := false
 
 
 func shade(by: Color) -> void:
@@ -34,7 +36,13 @@ func _ready() -> void:
 	material.vertex_color_use_as_albedo = true
 	material.vertex_color_is_srgb = true
 	material.disable_fog = true
-	var cube := BoxMesh.new()
+	var cube: PrimitiveMesh = BoxMesh.new()
+	if puffy:
+		cube = SphereMesh.new()
+		cube.radius = 0.62
+		cube.height = 1.24
+		cube.radial_segments = 14
+		cube.rings = 6
 	cube.material = material
 	var field := MultiMesh.new()
 	field.transform_format = MultiMesh.TRANSFORM_3D

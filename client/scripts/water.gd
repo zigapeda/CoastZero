@@ -78,6 +78,7 @@ void fragment() {
 			discard;
 		}
 	}
+//FRAGMENT
 	// Halbmeter-Raster wie bei den Pixeltexturen; in der Ferne gröber, damit nichts flimmert.
 	float far = length(VERTEX);
 	float px = far < 45.0 ? 0.25 : (far < 110.0 ? 0.5 : 1.0);
@@ -109,6 +110,66 @@ void fragment() {
 }
 "
 
+## Feines Wasser für Maps mit `look fein`, ersetzt den Teil von CODE hinter //FRAGMENT: Kräuselwellen und Schaumnetz aus
+## images/wasser.png, Spiegelung des Himmels, klares Flachwasser mit Lichtnetz am Grund. Die Dünung bleibt dieselbe.
+const FINE_HEAD := "
+uniform sampler2D ripples : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec3 zenith : source_color;
+"
+const FINE := "
+	float far = length(VERTEX);
+	vec2 p = world.xz;
+	float t = TIME;
+	float depth = depth_at(p);
+	float open = smoothstep(0.1, 2.5, depth);
+	vec3 a = texture(ripples, p / 9.0 + vec2(0.016, 0.03) * t).rgb;
+	vec3 b = texture(ripples, p.yx / 3.7 + vec2(-0.045, 0.028) * t).rgb;
+	vec3 c = texture(ripples, p / 41.0 + vec2(0.006, 0.009) * t).rgb;
+	// Neigung: Dünung, darüber drei Größen von Kräuselwellen; in der Ferne ruhiger, damit nichts flimmert
+	float e = 0.6;
+	float crest = wave(p, depth);
+	vec2 tilt = vec2(wave(p + vec2(e, 0.0), depth) - crest, wave(p + vec2(0.0, e), depth) - crest) / e;
+	vec2 small = (a.rg - 0.5) * 0.42 + (b.gr - 0.5) * 0.3 * (1.0 - smoothstep(20.0, 90.0, far)) + (c.rg - 0.5) * 0.4;
+	tilt += small * mix(0.45, 1.0, open) * mix(0.35, 1.0, sea) * mix(1.0, 0.22, smoothstep(15.0, 220.0, far));
+	vec3 up = normalize(vec3(-tilt.x, 1.0, -tilt.y));
+	vec3 n = (VIEW_MATRIX * vec4(up, 0.0)).xyz * (CAMERA_POSITION_WORLD.y < world.y ? -1.0 : 1.0);
+	// Flach gesehen kippen Rückseiten kleiner Wellen vom Betrachter weg: gerade noch sichtbar biegen statt umklappen
+	n = normalize(n + VIEW * max(0.06 - dot(n, VIEW), 0.0));
+	NORMAL = n;
+	// Farbe nach Tiefe; Wellenkämme lassen Licht durch
+	float murk = 1.0 - exp(-max(depth, 0.0) * 0.75);
+	vec3 color = mix(shallow * 1.12, deep, smoothstep(0.15, 1.0, murk));
+	color = mix(color, shallow, clamp(crest * 0.55 + tilt.y * 0.25, 0.0, 0.32) * open);
+	// Lichtnetz auf dem Grund
+	float net = texture(ripples, p / 5.0 + small * 0.12 + vec2(0.012, -0.018) * t).b * texture(ripples, p.yx / 6.3 - vec2(0.017, 0.011) * t).b;
+	color += shallow * pow(net, 3.0) * 0.7 * smoothstep(0.1, 0.5, depth) * (1.0 - smoothstep(0.8, 2.6, depth)) * (1.0 - smoothstep(25.0, 70.0, far));
+	// Himmel: flach gesehen heller Horizont, steil gesehen das Blau darüber
+	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float mirror = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+	vec3 bounce = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+	color = mix(color, mix(sky, zenith, smoothstep(0.0, 0.55, bounce.y)), clamp(mirror, 0.0, mix(0.66, 0.5, smoothstep(40.0, 250.0, far))));
+	// Schaum: `cover` ist der bedeckte Anteil, das Netz macht daraus Fäden und Flocken
+	float lace = texture(ripples, p / 4.2 + small * 0.1 + vec2(0.0, 0.012) * t).b * 0.65 + texture(ripples, p.yx / 1.9 + vec2(0.01, 0.0) * t).b * 0.35;
+	float breath = 1.0 + 0.6 * sin(t * 0.8 + noise(p * 0.08) * 6.0);
+	float shore = 1.0 - smoothstep(0.0, mix(0.1, 0.26, sea) * breath, depth);
+	float roll = surf(p, depth);
+	// Hinter dem Kamm zerfällt der Schaum langsam
+	float wake = pow(max(sin(depth * 5.5 + t * 1.1 + noise(p * 0.07) * 5.0 - 0.9), 0.0), 2.0) * smoothstep(0.1, 0.4, depth) * (1.0 - smoothstep(0.9, 2.0, depth));
+	float cover = max(shore * 0.72, max(roll * 0.86, wake * 0.36) * sea);
+	// Schaumkronen nur auf einzelnen Kämmen: Böen (langsam ziehendes Rauschen) brechen das Muster der Dünung auf.
+	float gust = noise(p * 0.031 + vec2(t * 0.05, 3.0)) * 0.6 + noise(p * vec2(0.13, 0.06) - vec2(t * 0.08, 0.0)) * 0.4;
+	cover = max(cover, smoothstep(0.3, 0.6, crest) * smoothstep(0.56, 0.74, gust) * 0.42 * step(0.5, sea) * smoothstep(1.8, 2.4, depth));
+	float soft = 0.1 + 0.25 * smoothstep(15.0, 120.0, far);
+	float foam = smoothstep(1.0 - cover - soft, 1.0 - cover + soft, lace) * smoothstep(0.02, 0.16, cover);
+	ALBEDO = mix(color, vec3(0.93, 0.97, 0.98) * mix(0.86, 1.04, lace), foam * 0.95);
+	// Am Ufer läuft das Wasser ohne harte Kante aus.
+	float brim = smoothstep(-0.02, 0.1, depth);
+	ALPHA = max(mix(0.28, 0.95, murk) * brim, max(foam * 0.92 * smoothstep(-0.03, 0.03, depth), mirror * brim * 0.8));
+	ROUGHNESS = mix(mix(0.09, 0.3, smoothstep(30.0, 300.0, far)), 1.0, foam);
+	SPECULAR = 0.5 * (1.0 - foam);
+}
+"
+
 
 func setup(level: LevelData, border: float) -> void:
 	_level = level
@@ -118,7 +179,12 @@ func setup(level: LevelData, border: float) -> void:
 		wet += int(h < 0.0)
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
-	m.shader.code = CODE
+	if level.fine_look:
+		m.shader.code = CODE.get_slice("//FRAGMENT", 0).replace("varying vec3 world;", FINE_HEAD + "varying vec3 world;") + FINE
+		m.set_shader_parameter("ripples", preload("res://images/wasser.png"))
+		m.set_shader_parameter("zenith", level.air(Color("0c1626") if level.night else Color("4f86b8")))
+	else:
+		m.shader.code = CODE
 	m.set_shader_parameter("ground", ImageTexture.create_from_image(
 		Image.create_from_data(level.grid_nx, level.grid_nz, false, Image.FORMAT_RF, heights.to_byte_array())))
 	m.set_shader_parameter("origin", level.grid_origin)

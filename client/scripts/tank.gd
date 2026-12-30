@@ -30,7 +30,7 @@ static var _pitch := 0.0
 
 
 ## Netz aus gleich langen Ringen. `up`: Die Ringe liegen waagerecht übereinander statt hintereinander.
-static func loft(parent: Node3D, rings: Array, color: String, up := false, closed := true) -> MeshInstance3D:
+static func loft(parent: Node3D, rings: Array, color: String, up := false, closed := true, crisp := false) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_color(M.COLORS[color])
@@ -47,6 +47,8 @@ static func loft(parent: Node3D, rings: Array, color: String, up := false, close
 			var b1: Vector3 = rings[i + 1][(k + 1) % n]
 			tri.call(a0, a1, b1)
 			tri.call(a0, b1, b0)
+	if crisp:  # Stirnflächen mit eigener Normale, sonst verzerrt dort die Textur
+		st.set_smooth_group(-1)
 	for last: bool in ([false, true] if closed else []):
 		var ring: Array = rings[-1] if last else rings[0]
 		var mid := Vector3.ZERO
