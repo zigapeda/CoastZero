@@ -49,7 +49,6 @@ SOUNDS = {
     "step4": (STEP.format("firm heel"), 0.6, 0.3, "shot"),
     "splash1": ("One single footstep wading through shallow water, close, short splash", 0.8, 0.5, "shot"),
     "splash2": ("One quick boot step into knee-deep water, close, short splash", 0.8, 0.5, "shot"),
-    "land": ("Soldier with gear landing on dirt after a small jump, short heavy thud with cloth rustle", 0.8, 0.5, "shot"),
     "rifle": (GUN.format("assault rifle gunshot, 5.56 mm"), 1.0, 0.7, "shot"),
     "sniper": (GUN.format("powerful bolt-action sniper rifle gunshot, .308 caliber, loud crack"), 1.6, 1.4, "shot"),
     "smg": (GUN.format("9 mm submachine gun shot, light and snappy"), 0.8, 0.5, "shot"),

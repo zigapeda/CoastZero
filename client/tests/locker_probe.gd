@@ -61,8 +61,10 @@ func _run() -> void:
 			await _tap(KEY_E)
 			await _wait(1.0)
 			_check(game.me.work == 1 and game.me.reserve == before, "Auffüllen braucht Zeit")
+			_check(is_instance_valid(game.sound._grab_voice) and game.sound._grab_voice.playing, "Beim Auffüllen hört man das Kramen")
 			await _shot(name + "_balken")
 			await _wait(2.2)
+			_check(not is_instance_valid(game.sound._grab_voice), "Danach ist es still")
 			_check(game.me.ammo == loaded, "Das Magazin bleibt, wie es war")
 			_check(game.me.reserve > before, "E füllt die Ersatzmunition auf (%d auf %d)" % [before, game.me.reserve])
 		else:

@@ -1,6 +1,6 @@
 # Stand der neuen Soundeffekte (30.12.2026)
 
-Ziel: alle ElevenLabs-Sounds in `client/sounds` durch eigene aus dem lokalen Modell ersetzen. **Alle bis auf `land.wav` sind ausgetauscht.**
+Ziel: alle ElevenLabs-Sounds in `client/sounds` durch eigene aus dem lokalen Modell ersetzen. **Alle sind ausgetauscht.**
 
 ## Weitermachen
 
@@ -39,7 +39,7 @@ die früheren Sounds angelehnt (`anlehnen`).
 
 ## Danach
 
-1. `land.wav` ist noch von ElevenLabs. Es dient als Treffergeräusch und für den Munitionsschrank.
+1. `land.wav`, der letzte von ElevenLabs, ist ersetzt: `hurt.wav` (selbst getroffen) und `ammo.wav` (Munitionsschrank).
 2. `arbeit/` und `gewaehlt/` löschen, wenn im Spiel alles passt. `tools/make_sounds.py` und `tools/derive_sounds.py` sind dann überflüssig.
 3. Titelmusik (Suno) ist ein eigenes Thema.
 

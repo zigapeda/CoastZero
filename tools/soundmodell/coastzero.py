@@ -63,6 +63,16 @@ ROH = {
     "aufprall": (4, 4, ["A massive concrete slab crashes onto the ground with a deep heavy thud and scattering debris."]),
     "aeste": (3, 4, ["Large wooden branches crack and splinter loudly."]),
     "stamm": (4, 4, ["A heavy log falls onto the forest floor with a deep thud and rustling leaves."]),
+    # Ersatz für `land.wav`, die letzte Aufnahme von ElevenLabs
+    "getroffen": (2, 2, ["A bullet hits a soldier's armor vest with one short dull heavy thud, close up.", "One hard punch lands on a thick padded jacket, a short muffled thump, close up.",
+                         "One hard slap of a heavy sandbag against leather, short dull thwack, close up."]),
+    "munition": (3, 3, ["A hand grabs rifle magazines out of a metal ammunition box, brass cartridges rattle briefly, close up.", "A soldier stuffs a handful of brass bullets and a magazine into a cloth pouch, short metallic jingle and fabric rustle, close up."]),
+    "munition2": (4, 3, ["A hand digs into a wooden crate full of heavy rifle cartridges, the big brass rounds clunk and rattle dully against each other, close up.",
+                         "A soldier reaches into a steel ammo can, scoops up a handful of heavy cartridges with a dull metallic rattle and drops them into a canvas pouch, close up."]),
+    "ausraeumen": (5, 2, ["A soldier rummages inside a steel supply locker and keeps taking out gear, items shift on the metal shelf, pouches rustle, dull clunks, close up.",
+                          "Hands take several loaded magazines out of a metal cabinet one after another and stuff them into canvas pouches, continuous handling, dull clacks and fabric rustle, close up.",
+                          "Someone quickly packs equipment from a metal shelf into a backpack, heavy objects bump softly, straps and cloth rustle, close up.",
+                          "Rummaging through a wooden box full of mixed metal gear and small boxes, steady busy handling with soft knocks and rattles, close up."]),
     "stift": (2, 4, ["The metal safety pin is pulled out of a hand grenade, a small crisp metallic click and ring."]),
 }
 # Sound: Bausteine (Rohfassung, Beginn in s, Pegel, Länge in s). "name:2" = immer Fassung 2, sonst je Variante die nächste.
@@ -300,9 +310,59 @@ def bauen() -> list[tuple[str, str, Path, list[np.ndarray], str]]:
     return fertig
 
 
+def schrank() -> list[np.ndarray]:
+    """Griff in die Patronenkiste, aufgebaut auf `munition_4`: langsamer und dunkler, damit die Patronen Gewicht haben."""
+    def patronen(tempo: float, hoch: float, hell: float) -> np.ndarray:
+        x = teil("munition_4", 1.1, 250, 11500, tempo)
+        y = band(x, 250, hoch) + hell * x
+        return y / laut(y)
+    kiste = teil("munition_3", .35, 90, 2600, .75)                     # Magazin stößt an die Kistenwand
+    griff = teil("getroffen_4", .2, 80, 900)                           # Hand und Tasche
+    tasche = schwelle(.35, 350, 2600, 5, 1.2) * np.hanning(int(.35 * R))
+    tasche /= laut(tasche)
+    grob, tief = patronen(.72, 4200, .25), patronen(.58, 3400, .2)
+    return [patronen(.8, 5000, .35), grob,
+            lege(1.5, (0, .5, kiste), (.06, 1, grob)),
+            lege(1.6, (0, .5, kiste), (.06, 1, grob), (1.0, .3, tasche), (1.12, .45, griff)),
+            lege(1.7, (0, .55, kiste), (.06, 1, tief), (1.1, .3, tasche), (1.22, .5, griff))]
+
+
+def schrank_folge() -> list[np.ndarray]:
+    """`munition2_5` und `munition2_6` (auf der Seite Neu 10 und 11) hintereinander: greifen, dann einstecken."""
+    def griff(nr: int, dauer: float) -> np.ndarray:
+        x = e.fertig(lies(roh("munition2")[nr - 1]), 1.4, 90, False)[:int(dauer * R)].copy()
+        n = int(.12 * R)
+        x[-n:] *= np.linspace(1, 0, n) ** 2
+        return x / laut(x)
+    a, z = griff(5, .8), griff(6, .85)
+    return [lege(1.65, (0, 1, a), (.75, 1, z)), lege(1.4, (0, 1, a), (.5, 1, z)), lege(1.2, (0, 1, a), (.3, .9, z)),
+            lege(1.65, (0, 1, z), (.75, 1, a)), lege(1.4, (0, .7, a), (.5, 1, z)),
+            lege(2.45, (0, 1, a), (.75, 1, z), (1.55, .9, np.interp(np.arange(0, len(a) - 1, .94), np.arange(len(a)), a)))]
+
+
+def ausraeumen() -> list[np.ndarray]:
+    """Je Aufnahme die 2,4 s, in denen am gleichmäßigsten hantiert wird; so lang dauert das Auffüllen am Schrank."""
+    out = []
+    for p in roh("ausraeumen"):
+        x, k, best = e.fertig(lies(p), 4.9, 90, False), int(2.4 * R), None
+        h = np.minimum(e.huelle(x, 50), .35 * laut(x))  # einzelne laute Schläge zählen nicht mehr als stetiges Kramen
+        for i in range(0, int(1.0 * R), R // 20):
+            wert = h[i:i + k].mean() + .5 * h[i:i + R // 4].mean()
+            if best is None or wert > best[0]:
+                best = wert, i
+        y = x[best[1]:best[1] + k].copy()
+        y[:R // 50] *= np.linspace(0, 1, R // 50)
+        y[-R // 4:] *= np.linspace(1, 0, R // 4)
+        out.append(y)
+    return out
+
+
+LANDUNG_LAUT = .227  # Lautheit der früheren `land.wav`, an der sich die Landungen ausrichten
+
+
 def landungen(sound: str) -> list[np.ndarray]:
     """Drei Fassungen, jede mit anderem Aufprall und anderer Schrittfolge."""
-    tritt, soll, out = [sf.read(HIER / "gewaehlt" / f"{sound}{i}.wav")[0] for i in (1, 2, 3)], laut(spiel("land")) * LEISER.get(sound, 1), []
+    tritt, soll, out = [sf.read(HIER / "gewaehlt" / f"{sound}{i}.wav")[0] for i in (1, 2, 3)], LANDUNG_LAUT * LEISER.get(sound, 1), []
     for i, p in enumerate((roh("land")[0], roh("land")[1], roh("land")[3])):
         mix = np.zeros(int(.65 * R))
         for y, start, pegel in ((e.fertig(lies(p), .6, 50, False), 0, .7), (tritt[i], 0, 1), (tritt[(i + 1) % 3], .045, .8)):
@@ -330,6 +390,20 @@ def seite() -> None:
         soll = laut(spiel(sound))
         toene = [e.fertig(lies(p), lang, tief, False) for p in roh(quelle)]
         eintrag(quelle, name, SPIEL / f"{sound}.wav", [begrenze(y * soll / laut(y)) for y in toene])
+    for kennung, name, sound, lang, tief, info in (("getroffen", "Du wirst getroffen", "hurt", .4, 45, "Kurz und dumpf; bei Dauerfeuer oft hintereinander zu hören"),
+                                                   ("munition", "Munitionsschrank: Griff in die Patronenkiste", "ammo", 1.1, 120, "Beim Auffüllen am Schrank")):
+        alt = spiel(sound)
+        toene = [e.fertig(lies(p), lang, tief, False) for p in roh(kennung)]
+        eintrag(kennung, name, SPIEL / f"{sound}.wav", [begrenze(y * laut(alt) / laut(y)) for y in toene], info)
+        if kennung == "munition" and roh("munition2"):
+            toene = schrank() + [e.fertig(lies(p), 1.4, 90, False) for p in roh("munition2")]
+            eintrag("munition2", "Munitionsschrank, zweite Runde", ziel / "munition_4.wav", [begrenze(y * laut(alt) / laut(y)) for y in toene],
+                    "Zum Vergleich steht oben deine Neu 4. 1 bis 5 sind daraus gebaut: 1 etwas schwerer, 2 viel schwerer, 3 mit Kiste, 4 mit Kiste und Tasche, 5 am tiefsten. 6 bis 11 sind neue Aufnahmen")
+            eintrag("ausraeumen", "Munitionsschrank: Sachen herausholen, ganze 2,4 s", SPIEL / "ammo.wav", [begrenze(y * laut(alt) / laut(y)) for y in ausraeumen()],
+                    "1 (im Spiel) und 2 im Metallspind kramen, 3 und 4 Magazine in Taschen stecken, 5 und 6 in den Rucksack packen, 7 und 8 in einer Holzkiste kramen")
+            eintrag("munition3", "Munitionsschrank: Neu 10 und 11 hintereinander", ziel / "munition2_10.wav",
+                    [begrenze(y * laut(alt) / laut(y)) for y in schrank_folge()],
+                    "1 nacheinander, 2 dichter, 3 greift ineinander, 4 umgekehrt (erst 11, dann 10), 5 wie 2 mit leiserem Anfang, 6 wie 1 mit drittem Griff, füllt die 2,5 s am Schrank")
     for sound, bausteine in MISCHUNG.items():
         vorrat = [[ARBEIT / "roh" / f"{q.replace(':', '_')}.flac"] if ":" in q else roh(q) for q, *_ in bausteine]
         leer = [q for v, (q, *_) in zip(vorrat, bausteine) if not (v and v[0].exists())]
@@ -348,7 +422,7 @@ def seite() -> None:
     if roh("naval2"):
         eintrag("naval2", "Kreuzergeschütz: harter Knall mit rollendem Echo", SPIEL / "naval.wav", kreuzer(), "1 bis 6 neue Aufnahmen, 7 und 8 aus deiner Panzerkanone, tiefer gestimmt")
     for sound, name in LANDUNG.items():
-        eintrag(f"land_{sound}", f"Landung nach Sprung: {name}", SPIEL / "land.wav", landungen(sound), "Aus deinen ausgewählten Schritten gemischt")
+        eintrag(f"land_{sound}", f"Landung nach Sprung: {name}", SPIEL / f"land_{sound}.wav", landungen(sound), "Aus deinen ausgewählten Schritten gemischt")
     for sound, (name, quellen, takt) in MOTOREN.items():
         alt = spiel(sound)
         toene = [anlehnen(e.fertig(lies(ARBEIT / "roh" / f"{q}.flac"), 4, 40, True), alt, takt, tiefe) for q in quellen for tiefe in (1.0, 1.7)]
