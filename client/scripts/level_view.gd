@@ -40,6 +40,7 @@ const CRATER_REACH := 2.25
 const TankWreck := preload("res://scripts/tank_wreck.gd")
 const Tank := preload("res://scripts/tank.gd")
 const Greenery := preload("res://scripts/greenery.gd")
+const Farm := preload("res://scripts/farm.gd")
 
 var level: LevelData
 var flags: Array[Dictionary] = []
@@ -55,6 +56,10 @@ var _sacks: Array[Transform3D] = []
 var _wires: Array[Transform3D] = []
 
 
+## Kommt während `build` immer wieder, damit der Aufbau großer Maps die Verbindung nicht abreißen lässt.
+signal building
+
+
 func build(data: LevelData) -> void:
 	level = data
 	Models.Surfaces.refine(level.fine_look)
@@ -66,8 +71,10 @@ func build(data: LevelData) -> void:
 	add_child(scenery)
 	if level.has_grid():
 		_grid_terrain()
+		building.emit()
 		_decks(scenery)
 		_props(scenery)
+		building.emit()
 	else:
 		_terrain()
 	_blocks(scenery)
@@ -90,8 +97,10 @@ func build(data: LevelData) -> void:
 	for k in level.solid_min.size():
 		if not level.solid_look[k].wall:  # _bake_bay
 			_solid(scenery, k, level.solid_min[k], level.solid_max[k], level.solid_look[k])
+	building.emit()
 	for k in level.decos.size():
 		_solid(scenery, k, level.decos[k].min, level.decos[k].max, level.decos[k])
+		building.emit()
 	_batch.commit(self)
 	_masonry.commit(self, Models.brick_material())
 	_bunker.commit(self)
@@ -101,12 +110,15 @@ func build(data: LevelData) -> void:
 	_lay_bags()
 	_plant_shrubs()
 	# Hunderte unbewegte Quader werden zu einem Mesh.
+	building.emit()
 	Models.bake(scenery, [], true)
+	building.emit()
 	for top: Node3D in _tops.values():
 		Models.bake(top, [], true)
 	_plant_trees()
 	for key: Vector2i in _bays:
 		_bake_bay(key)
+		building.emit()
 	for o in level.objectives:
 		var x: float = o.x
 		var z: float = o.z
@@ -1625,6 +1637,9 @@ func _props(scenery: Node3D) -> void:
 			_tops[roof] = at
 		# Die Basen wechseln mit der Richtung den Besitzer.
 		var flag := "flag_ours" if (p.team == 0) != level.from_back else "flag_theirs"
+		if p.kind in Farm.KINDS:
+			Farm.build(p.kind, at, p.team, 0.0 if is_nan(p.y) else p.y, level)
+			continue
 		match p.kind:
 			"bush":  # Busch aus Blätterblöcken, `team` ist die Größe (0-3); kein Hindernis
 				var r: float = 1.1 + p.team * 0.35
@@ -2564,6 +2579,9 @@ func _plant_trees() -> void:
 		_groves[key].trees.append(n)
 	for key: Vector2i in _groves:
 		_bake_grove(key)
+		building.emit()
+	if level.fine_look:
+		_gather_crowns()
 
 
 func _bake_grove(key: Vector2i) -> void:
@@ -2577,7 +2595,66 @@ func _bake_grove(key: Vector2i) -> void:
 			_trunk(node, n)
 			_crown(node, n)
 	Models.bake(node, [], true)
+	for part in node.get_children():
+		if _canopy.has(part.get_meta("crown", -1)):  # steht schon dort
+			node.remove_child(part)
+			part.free()
 	grove.node = node
+
+
+static var _cores := {}
+
+
+## Dunkler Kern einer Laubkrone; ein Netz je Form für alle Bäume.
+static func _crown_core(kind: int) -> Mesh:
+	if not _cores.has(kind):
+		var model := Node3D.new()
+		for part: Array in Greenery.clumps(kind):
+			Models.blob(model, part[1] * 1.7, part[0], "leaf_dark")
+		Models.bake(model, [], true)
+		_cores[kind] = (model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		model.free()
+	return _cores[kind]
+
+
+## Kantenlänge der Kacheln, in denen gleiche Laubkronen gemeinsam gezeichnet werden.
+const CANOPY := 96.0
+## Weiter weg als das (ab Kachelmitte) genügt der Kern: Einzelne Blätter sieht man dort im Dunst nicht mehr.
+const CANOPY_LEAVES := 220.0
+## Je Baum seine Plätze darin: [MultiMesh, Nummer, Lage]. Fällt er, verschwindet nur seine Krone.
+var _canopy := {}
+
+
+## Nimmt die Kronen aller Kacheln von `_groves` aus deren Netzen heraus und fasst sie zusammen.
+func _gather_crowns() -> void:
+	var same := {}
+	for grove: Dictionary in _groves.values():
+		for part: Node in grove.node.get_children():
+			if part.has_meta("crown"):
+				var at: Vector3 = part.position
+				same.get_or_add([floori(at.x / CANOPY), floori(at.z / CANOPY), part.mesh], []).append(part)
+	for key: Array in same:
+		var many := MultiMesh.new()
+		many.transform_format = MultiMesh.TRANSFORM_3D
+		many.mesh = key[2]
+		many.instance_count = same[key].size()
+		var all := MultiMeshInstance3D.new()
+		all.multimesh = many
+		all.cast_shadow = same[key][0].cast_shadow
+		if key[2] in Greenery._crowns:
+			all.visibility_range_end = CANOPY_LEAVES
+		add_child(all)
+		for i in many.instance_count:
+			var part: MeshInstance3D = same[key][i]
+			many.set_instance_transform(i, part.transform)
+			_canopy.get_or_add(part.get_meta("crown"), []).append([many, i, part.transform])
+			part.get_parent().remove_child(part)
+			part.free()
+
+
+func _show_crown(n: int, shown: bool) -> void:
+	for spot: Array in _canopy.get(n, []):
+		spot[0].set_instance_transform(spot[1], spot[2] if shown else Transform3D(Basis.from_scale(Vector3.ZERO), spot[2].origin))
 
 
 func _trunk(parent: Node3D, n: int) -> void:
@@ -2766,13 +2843,14 @@ func _crown(parent: Node3D, n: int) -> void:
 		var kind := index % Greenery.VARIANTS
 		var fit := r / Greenery.CROWN
 		var spin := Basis(Vector3.UP, turn)
-		for part: Array in Greenery.clumps(kind):
-			Models.blob(parent, part[1] * 1.7 * Vector3(fit, 1, fit), Vector3(c.x, floor_y, c.z) + spin * (part[0] * Vector3(fit, 1, fit)), "leaf_dark")
-		var leaves := MeshInstance3D.new()
-		leaves.mesh = Greenery.crown(kind)
-		leaves.transform = Transform3D(spin * Basis.from_scale(Vector3(fit, 1, fit)), Vector3(c.x, floor_y, c.z))
-		leaves.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # den Schatten wirft der Kern
-		parent.add_child(leaves)
+		for mesh: Mesh in [_crown_core(kind), Greenery.crown(kind)]:
+			var part := MeshInstance3D.new()
+			part.mesh = mesh
+			part.transform = Transform3D(spin * Basis.from_scale(Vector3(fit, 1, fit)), Vector3(c.x, floor_y, c.z))
+			if mesh == Greenery.crown(kind):
+				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # den Schatten wirft der Kern
+			part.set_meta("crown", n)
+			parent.add_child(part)
 		return
 	Models.box(parent, Vector3(r, 3.4, r), Vector3(c.x, floor_y + 5.0, c.z), leaf)
 	Models.box(parent, Vector3(r * 0.65, 1.5, r * 0.65), Vector3(c.x + 0.3, floor_y + 7.3, c.z - 0.2), "leaf")
@@ -2788,6 +2866,7 @@ func tree_foot(n: int) -> Vector3:
 ## Baum `n` fällt in Richtung `dir` (waagerecht) um und bleibt ohne Krone als Stamm liegen.
 func fell_tree(n: int, dir: Vector3, animate: bool) -> void:
 	_bake_grove(_grove_of(n))
+	_show_crown(n, false)
 	var foot := tree_foot(n)
 	var log := Node3D.new()
 	add_child(log)
@@ -2825,6 +2904,7 @@ func raise_tree(n: int) -> void:
 		_logs[n].queue_free()
 		_logs.erase(n)
 	_bake_grove(_grove_of(n))
+	_show_crown(n, true)
 
 
 func _detail(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3) -> void:
