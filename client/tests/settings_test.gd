@@ -37,7 +37,11 @@ func _run() -> void:
 	one._mouse.value = 0.003
 	one._view.value = 90.0
 	one._loudness.value = 0.5
+	_check(not script.invert and script.invert_plane and one._invert_plane.button_pressed, "ab Werk ist die Maus nur im Flugzeug umgekehrt")
 	one._invert.button_pressed = true
+	_check(script.invert_plane, "der allgemeine Schalter lässt das Flugzeug in Ruhe")
+	one._invert_plane.button_pressed = false
+	_check(script.invert and not script.invert_plane and not two._invert_plane.button_pressed, "das Flugzeug hat einen eigenen Schalter")
 	_check(absf(script.sensitivity - 0.003) < 0.00001 and script.fov == 90.0 and script.invert, "Änderungen gelten sofort")
 	_check(script.aimed_fov() > 72.0 and script.aimed_fov() < 76.0, "Zielen vergrößert auch bei weitem Sichtfeld (%.1f°)" % script.aimed_fov())
 	_check(absf(AudioServer.get_bus_volume_db(bus) - linear_to_db(0.25)) < 0.01, "Regler ändert die Effektlautstärke")
@@ -46,9 +50,10 @@ func _run() -> void:
 	_check(AudioServer.is_bus_mute(bus), "ganz links sind Effekte aus")
 	script.fov = 78.0
 	script.invert = false
+	script.invert_plane = true
 	script.effects = 1.0
 	script.restore()
-	_check(script.fov == 90.0 and script.invert and script.effects == 0.0, "nach dem Neustart wieder geladen")
+	_check(script.fov == 90.0 and script.invert and not script.invert_plane and script.effects == 0.0, "nach dem Neustart wieder geladen")
 	config = ConfigFile.new()
 	config.load(script.path)
 	_check(config.get_value("player", "name") == "Anna", "andere Einstellungen bleiben stehen")

@@ -4,6 +4,7 @@ extends Node
 const Graphics = preload("res://scripts/graphics.gd")
 const MenuStyle = preload("res://scripts/menu_style.gd")
 const Settings = preload("res://scripts/settings.gd")
+const Bindings := preload("res://scripts/bindings.gd")
 const Kit = preload("res://scripts/kit.gd")
 const LoadoutMenu = preload("res://scripts/loadout_menu.gd")
 const UpdateMenu = preload("res://scripts/update_menu.gd")
@@ -60,6 +61,7 @@ func _ready() -> void:
 	elif not _scripted() and not _options.has("menu-shot"):
 		Graphics.restore()
 		Settings.restore()
+		Bindings.restore()
 		Kit.restore()
 	Kit.frozen = _scripted()
 	_build_menu()
@@ -270,7 +272,8 @@ func _build_settings(page: VBoxContainer) -> void:
 		side.add_theme_constant_override("separation", 8)
 		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		columns.add_child(side)
-	left.add_child(Settings.new())
+	var settings := Settings.new()
+	left.add_child(settings)
 	var sound := HBoxContainer.new()
 	sound.add_theme_constant_override("separation", 12)
 	sound.add_child(_label("Titelmusik"))
@@ -306,9 +309,17 @@ func _build_settings(page: VBoxContainer) -> void:
 
 	page.add_child(HSeparator.new())
 	page.add_child(MenuStyle.heading("Tasten", 16))
-	var help := _label("WASD laufen · Shift sprinten · Leertaste springen · Strg ducken · C hinlegen\nLinksklick schießen · Rechts halten zum Zielen\n1–4 oder Mausrad: Hauptwaffe, Pistole, Ausrüstung · M Karte mit Klasse und Team\nE ein-/aussteigen · F1–F8 Sitzplatz · F heilen · R nachladen · Tab Liste · Esc Menü · F11 Vollbild")
+	var help := _label(_key_help())
+	settings.keys_changed.connect(func() -> void: help.text = _key_help())
 	help.add_theme_font_size_override("font_size", 14)
 	page.add_child(help)
+
+
+func _key_help() -> String:
+	var k := Bindings.label
+	return "%s laufen · %s sprinten · %s springen · %s ducken · %s hinlegen\n%s schießen · %s zielen\n%s, %s, %s, %s: Hauptwaffe, Pistole, Ausrüstung · %s Karte mit Klasse und Team\n%s ein-/aussteigen · %s heilen · %s nachladen · %s Liste · Esc Menü · F11 Vollbild" % [
+		Bindings.moves(), k.call("sprint"), k.call("jump"), k.call("crouch"), k.call("prone"), k.call("fire"), k.call("aim"),
+		k.call("slot1"), k.call("slot2"), k.call("slot3"), k.call("slot4"), k.call("map"), k.call("use"), k.call("ability"), k.call("reload"), k.call("score")]
 
 
 func _build_join(column: VBoxContainer, config: ConfigFile) -> void:
@@ -468,7 +479,7 @@ func _connect_to(address: String, remember_address := true) -> void:
 	add_child(_game)
 	if _options.has("input-test"):
 		_game.force_captured = true
-		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "locker": "res://tests/locker_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "weather": "res://tests/weather_probe.gd", "hud": "res://tests/hud_probe.gd", "naval": "res://tests/naval_probe.gd", "kit": "res://tests/kit_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
+		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "locker": "res://tests/locker_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "weather": "res://tests/weather_probe.gd", "hud": "res://tests/hud_probe.gd", "naval": "res://tests/naval_probe.gd", "keys": "res://tests/keys_probe.gd", "kit": "res://tests/kit_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
 		probe.set("game", _game)
 		_game.add_child(probe)
 
