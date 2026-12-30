@@ -365,6 +365,7 @@ func _load_level(wanted: int, from_back: bool, at_night: bool, weather: int) -> 
 		view.queue_free()
 	view = LevelView.new()
 	add_child(view)
+	view.building.connect(_stay_connected)
 	view.build(level)
 	if _map_open:
 		view.show_from_above(true)
@@ -373,6 +374,16 @@ func _load_level(wanted: int, from_back: bool, at_night: bool, weather: int) -> 
 	minimap.show_level(level, view)
 	_warm_up()
 	return true
+
+
+var _stayed := 0
+
+
+## Leeres Lebenszeichen, höchstens alle halbe Sekunde: Der Server trennt nach 5 Sekunden Stille.
+func _stay_connected() -> void:
+	if replay == null and Time.get_ticks_msec() - _stayed > 500:
+		_stayed = Time.get_ticks_msec()
+		net.send_input(session, [])
 
 
 ## Verteilt das Übersetzen der Shader auf mehrere Bilder, damit die Verbindung dabei nicht abreißt.
@@ -683,13 +694,13 @@ func _receive(delta: float) -> void:
 						net.send_bye(msg.session)
 						_leave("Das Spiel wurde aktualisiert – bitte ganz schließen und neu starten.")
 						return
+					session = msg.session
 					if not _load_level(msg.level_hash, (msg.how & 1) != 0, (msg.how & 2) != 0, (msg.how >> 2) & 3):
 						# Abmelden, damit der Platz auf dem Server sofort frei wird.
 						net.send_bye(msg.session)
 						_leave("Die Map des Servers fehlt hier – Client und Server aus demselben Stand bauen.")
 						return
 					connected = true
-					session = msg.session
 					_silence = 0.0
 					if join_seal != null and not _challenge.is_empty():
 						join_seal.settle(seal_address)
