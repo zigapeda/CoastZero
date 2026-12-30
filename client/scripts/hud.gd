@@ -1346,6 +1346,8 @@ const BOT_MARK_RANGE := 70.0
 func _markers(c: Control, size: Vector2) -> void:
 	var s := game.latest
 	var aiming := game.scoped or game.ads_blend > 0.5
+	# Dicht neben der Kamera liegen Punkte Hunderttausende Pixel außerhalb; dort scheitert das Zeichnen der Dreiecke.
+	var visible_area := Rect2(Vector2.ZERO, size).grow(200.0)
 	for id: int in s.entities:
 		var e: Dictionary = s.entities[id]
 		if id == game.my_id or e.foe:
@@ -1354,7 +1356,7 @@ func _markers(c: Control, size: Vector2) -> void:
 		if e.bot and (e.seated or not e.alive and not (e.down and game.me.cls == 2) or pos.distance_to(game.camera.position) > BOT_MARK_RANGE):
 			continue
 		var p := _screen(c, pos + Vector3(0, 2.2, 0))
-		if p == Vector2.INF or (aiming and p.distance_to(size * 0.5) < 70.0):
+		if not visible_area.has_point(p) or (aiming and p.distance_to(size * 0.5) < 70.0):
 			continue
 		if e.bot:
 			# Verbündete Bots nur dezent, sonst verdecken sie das Gefecht.
