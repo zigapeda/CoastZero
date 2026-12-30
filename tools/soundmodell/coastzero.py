@@ -84,7 +84,7 @@ MISCHNAMEN = {"collapse": "Gebäude stürzt ein: Einschlag, Fall, Aufschlag", "t
 # Motoren, die sich an den jetzigen anlehnen: Name, Rohfassungen, gesuchter Takt in Hz
 MOTOREN: dict[str, tuple] = {}  # alle gewählt, gebaut mit `anlehnen`
 # Schritte: Name auf der Seite, wie viele im Spiel abwechseln
-# Landung nach einem Sprung je Untergrund: beide Stiefel der ausgewählten Schritte (gewaehlt/), darunter ein dumpfer Aufprall
+# Landung nach einem Sprung je Untergrund: beide Stiefel der ausgewählten Schritte (client/sounds), darunter ein dumpfer Aufprall
 LANDUNG: dict[str, str] = {}  # alle Böden gewählt
 SCHRITTE: dict[str, tuple[str, int]] = {}  # alle gewählt
 # Rohfassung, wenn sie anders heißt als der Sound im Spiel, und Pegel gegenüber dem jetzigen Sound
@@ -191,7 +191,7 @@ def anlehnen(x: np.ndarray, alt: np.ndarray, takt: tuple[float, float], tiefe: f
 
 def anschlag(name: str, sek: float, tief: float) -> np.ndarray:
     """Der erste Schlag eines schon gewählten Schusses, auf Spitze 1."""
-    x = sf.read(HIER / "gewaehlt" / f"{name}.wav")[0]
+    x = spiel(name)
     x = x[max(0, int(np.argmax(np.abs(x) > .3 * np.abs(x).max())) - 48):][:int(sek * R)]
     x = band(np.pad(x, (0, R // 10)), tief, 11500)[:len(x)] * np.linspace(1, 0, len(x)) ** 2
     return x / np.abs(x).max()
@@ -238,7 +238,7 @@ def schwelle(sek: float, tief: float, hoch: float, seed: int, form: float) -> np
 def kreuzer() -> list[np.ndarray]:
     """Schiffsgeschütz: harter Knall, Druckwelle, dann ein Echo, das immer dumpfer über das Wasser wegrollt."""
     kern = [teil(p.stem, 3.2, 30) for p in roh("naval2")]
-    kanone = sf.read(HIER / "gewaehlt" / "cannon.wav")[0]
+    kanone = spiel("cannon")
     kern += [np.interp(np.arange(0, len(kanone) - 1, v), np.arange(len(kanone)), kanone) / laut(kanone) for v in (.62, .75)]
     out = []
     for i, k in enumerate(kern):
@@ -255,7 +255,7 @@ def pistole() -> list[np.ndarray]:
     """Die bisherige Wahl heller und lauter, dazu neue Schüsse; alle für das Ohr so laut wie der Karabiner minus 2 dB."""
     def gehoert(x: np.ndarray) -> float:
         return laut(band(x, 500, 5000))
-    wahl = sf.read(HIER / "gewaehlt" / "pistol.wav")[0]
+    wahl = spiel("pistol")
     hell = wahl + 1.2 * band(wahl, 700, 3500)
     out = []
     for y in [hell] + [e.fertig(lies(p), .75, 70, False) for p in roh("pistol4")]:
@@ -362,7 +362,7 @@ LANDUNG_LAUT = .227  # Lautheit der früheren `land.wav`, an der sich die Landun
 
 def landungen(sound: str) -> list[np.ndarray]:
     """Drei Fassungen, jede mit anderem Aufprall und anderer Schrittfolge."""
-    tritt, soll, out = [sf.read(HIER / "gewaehlt" / f"{sound}{i}.wav")[0] for i in (1, 2, 3)], LANDUNG_LAUT * LEISER.get(sound, 1), []
+    tritt, soll, out = [spiel(f"{sound}{i}") for i in (1, 2, 3)], LANDUNG_LAUT * LEISER.get(sound, 1), []
     for i, p in enumerate((roh("land")[0], roh("land")[1], roh("land")[3])):
         mix = np.zeros(int(.65 * R))
         for y, start, pegel in ((e.fertig(lies(p), .6, 50, False), 0, .7), (tritt[i], 0, 1), (tritt[(i + 1) % 3], .045, .8)):
@@ -377,10 +377,10 @@ def seite() -> None:
     ziel, liste = ARBEIT / "fertig", []
     ziel.mkdir(parents=True, exist_ok=True)
 
-    def eintrag(kennung: str, name: str, alt: Path, toene: list[np.ndarray], info: str = "", schleife: bool = False) -> None:
+    def eintrag(kennung: str, name: str, alt: Path, toene: list[np.ndarray], info: str = "", schleife: bool = False, vergleich: str = "Jetzt im Spiel") -> None:
         if not toene:
             return
-        varianten = [dict(name="Jetzt im Spiel", datei=str(alt))]
+        varianten = [dict(name=vergleich, datei=str(alt))]
         for i, y in enumerate(toene, 1):
             e.schreibe(ziel / f"{kennung}_{i}.wav", y, R)
             varianten.append(dict(name=f"Neu {i}", datei=str(ziel / f"{kennung}_{i}.wav")))
@@ -398,12 +398,12 @@ def seite() -> None:
         if kennung == "munition" and roh("munition2"):
             toene = schrank() + [e.fertig(lies(p), 1.4, 90, False) for p in roh("munition2")]
             eintrag("munition2", "Munitionsschrank, zweite Runde", ziel / "munition_4.wav", [begrenze(y * laut(alt) / laut(y)) for y in toene],
-                    "Zum Vergleich steht oben deine Neu 4. 1 bis 5 sind daraus gebaut: 1 etwas schwerer, 2 viel schwerer, 3 mit Kiste, 4 mit Kiste und Tasche, 5 am tiefsten. 6 bis 11 sind neue Aufnahmen")
+                    "Zum Vergleich steht oben deine Neu 4. 1 bis 5 sind daraus gebaut: 1 etwas schwerer, 2 viel schwerer, 3 mit Kiste, 4 mit Kiste und Tasche, 5 am tiefsten. 6 bis 11 sind neue Aufnahmen", vergleich="Neu 4 der ersten Runde")
             eintrag("ausraeumen", "Munitionsschrank: Sachen herausholen, ganze 2,4 s", SPIEL / "ammo.wav", [begrenze(y * laut(alt) / laut(y)) for y in ausraeumen()],
                     "1 (im Spiel) und 2 im Metallspind kramen, 3 und 4 Magazine in Taschen stecken, 5 und 6 in den Rucksack packen, 7 und 8 in einer Holzkiste kramen")
             eintrag("munition3", "Munitionsschrank: Neu 10 und 11 hintereinander", ziel / "munition2_10.wav",
                     [begrenze(y * laut(alt) / laut(y)) for y in schrank_folge()],
-                    "1 nacheinander, 2 dichter, 3 greift ineinander, 4 umgekehrt (erst 11, dann 10), 5 wie 2 mit leiserem Anfang, 6 wie 1 mit drittem Griff, füllt die 2,5 s am Schrank")
+                    "1 nacheinander, 2 dichter, 3 greift ineinander, 4 umgekehrt (erst 11, dann 10), 5 wie 2 mit leiserem Anfang, 6 wie 1 mit drittem Griff, füllt die 2,5 s am Schrank", vergleich="Neu 10 der zweiten Runde")
     for sound, bausteine in MISCHUNG.items():
         vorrat = [[ARBEIT / "roh" / f"{q.replace(':', '_')}.flac"] if ":" in q else roh(q) for q, *_ in bausteine]
         leer = [q for v, (q, *_) in zip(vorrat, bausteine) if not (v and v[0].exists())]
