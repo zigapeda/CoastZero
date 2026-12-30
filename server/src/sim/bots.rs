@@ -236,15 +236,20 @@ impl World {
             .collect()
     }
 
-    /// Freier Platz um einen Startpunkt, in wachsenden Ringen, damit auch viele Angreifer nebeneinander passen.
-    pub(super) fn room_at(&self, spot: Spot) -> (f32, f32) {
+    /// Begehbare Stellen um einen Startpunkt, in bis zu `rings` wachsenden Ringen.
+    pub(super) fn rooms(&self, spot: Spot, rings: i32) -> impl Iterator<Item = (f32, f32)> + '_ {
         let at = v3(spot.x, spot.y, spot.z);
         let floors = !self.level.solids.boxes.is_empty();
-        (0..=6).flat_map(|ring: i32| (-ring..=ring).flat_map(move |a| (-ring..=ring).map(move |b| (ring, a, b))))
+        (0..=rings).flat_map(|ring: i32| (-ring..=ring).flat_map(move |a| (-ring..=ring).map(move |b| (ring, a, b))))
             .filter(|(ring, a, b)| a.abs().max(b.abs()) == *ring)
-            .map(|(_, a, b)| (spot.x + a as f32 * 1.5, spot.z + b as f32 * 1.5))
-            .filter(|(x, z)| !self.level.overlaps_at(*x, *z, spot.y, BODY_HALF) && !self.level.too_deep_at(*x, *z, spot.y))
-            .filter(|(x, z)| if floors { self.level.walk_clear(at, *x, *z).is_some() } else { (self.level.height(*x, *z) - spot.y).abs() < 2.0 })
+            .map(move |(_, a, b)| (spot.x + a as f32 * 1.5, spot.z + b as f32 * 1.5))
+            .filter(move |(x, z)| !self.level.overlaps_at(*x, *z, spot.y, BODY_HALF) && !self.level.too_deep_at(*x, *z, spot.y))
+            .filter(move |(x, z)| if floors { self.level.walk_clear(at, *x, *z).is_some() } else { (self.level.height(*x, *z) - spot.y).abs() < 2.0 })
+    }
+
+    /// Freier Platz um einen Startpunkt, damit auch viele Angreifer nebeneinander passen.
+    pub(super) fn room_at(&self, spot: Spot) -> (f32, f32) {
+        self.rooms(spot, 6)
             .find(|(x, z)| self.soldiers.iter().all(|s| (s.pos.x - x).hypot(s.pos.z - z) > 0.9))
             .unwrap_or((spot.x, spot.z))
     }

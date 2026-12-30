@@ -1058,11 +1058,11 @@ func _battle_area(c: Control, size: Vector2, me: Dictionary) -> void:
 	if not me.alive or outside <= 0.0:
 		return
 	var pos: Vector3 = game.my_vehicle().get("pos", game.predicted_position()) if me.in_vehicle else game.predicted_position()
-	var in_hq: bool = game.level.in_hq(pos.x, pos.z)
+	var in_hq: bool = game.level.in_enemy_hq(pos.x, pos.z)
 	var left := maxf(0.0, OUTSIDE_SECS - outside)
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 8.0)
 	c.draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.05, 0.0, 0.10 + 0.08 * pulse))
-	var title := "Gegnerisches Hauptquartier – kein Zutritt!" if in_hq else "Du verlässt das Kampfgebiet!"
+	var title := "Gegnerische Basis – kein Zutritt!" if in_hq else "Du verlässt das Kampfgebiet!"
 	_text(c, Vector2(size.x / 2.0, size.y * 0.3), title, 34, Color(1.0, 0.4, 0.3), HORIZONTAL_ALIGNMENT_CENTER)
 	_text(c, Vector2(size.x / 2.0, size.y * 0.3 + 40), ("Raus hier – noch %.0f s" if in_hq else "Kehr um – noch %.0f s") % ceilf(left), 26, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -1110,6 +1110,7 @@ func _map_allies(c: Control, s: Dictionary) -> void:
 
 ## Übersichtskarte (M): Ziele, Verbündete, Fahrzeuge, aufgeklärte Gegner und der eigene Standort.
 func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
+	_closed_bases(c)
 	for id: int in s.vehicles:
 		var v: Dictionary = s.vehicles[id]
 		if v.alive and Game.mobile(v.type) and not game.enemy_vehicle(v):
@@ -1140,8 +1141,20 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 	_team_button(c, size)
 
 
+## Gesperrte Basis der Gegner auf beiden Karten.
+func _closed_bases(c: Control) -> void:
+	for area: Rect2 in game.level.enemy_hqs():
+		var a := _screen(c, Vector3(area.position.x, 0, area.position.y))
+		var b := _screen(c, Vector3(area.end.x, 0, area.end.y))
+		var rect := Rect2(a, b - a).abs()
+		c.draw_rect(rect, Color(0.9, 0.1, 0.05, 0.25))
+		c.draw_rect(rect, Color(1.0, 0.4, 0.32), false, 2.0)
+		_text(c, rect.get_center() + Vector2(0, 5), "Gesperrt", 13, Color(1.0, 0.75, 0.65), HORIZONTAL_ALIGNMENT_CENTER)
+
+
 ## Einstiegskarte: Verbündete, offene Ziele und wählbare Punkte.
 func _deploy(c: Control, size: Vector2, s: Dictionary, me: Dictionary) -> void:
+	_closed_bases(c)
 	for i in game.level.objectives.size():
 		# Eigene Ziele sind Einstiegspunkte, außer der Gegner steht gerade darin.
 		if not game.goal_open(i) or (game.goal_done(i) and not game.goal_contested(i)):

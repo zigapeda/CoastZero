@@ -169,22 +169,45 @@ var objectives: Array[Dictionary] = []
 var lockers: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
 var strips: Array[Dictionary] = []
-## Gesperrtes Hauptquartier (Zeile "hq"): team, x0, z0, x1, z1; leer, wenn die Map keins hat.
-var hq: Dictionary = {}
+## Gesperrte Hauptquartiere als {team, area}, höchstens eines je Team: aus den Zeilen "hq", sonst aus den Startplätzen.
+var hqs: Array[Dictionary] = []
+## Rand der Sperrzone um die Startplätze und Mindestabstand zum Kreis eines Ziels (wie in server/src/level.rs)
+const HQ_MARGIN := 15.0
+const HQ_CLEARANCE := 20.0
+## Startplätze beider Teams, nur für die Sperrzonen
+var _starts: Array[PackedVector2Array] = [PackedVector2Array(), PackedVector2Array()]
 
 
 ## Dürfen eigene Schiffsgranaten hier nicht einschlagen? Gegnerisches HQ samt Splitterrand.
 ## Gegenstück: hq_closed in server/src/sim/vehicles.rs
 func hq_closed(at: Vector3, margin: float) -> bool:
-	return not hq.is_empty() and hq.team != team and hq_area().grow(margin).has_point(Vector2(at.x, at.z))
+	return enemy_hqs().any(func(area: Rect2) -> bool: return area.grow(margin).has_point(Vector2(at.x, at.z)))
 
 
-func hq_area() -> Rect2:
-	return Rect2(hq.x0, hq.z0, hq.x1 - hq.x0, hq.z1 - hq.z0).abs()
+## Flächen, die für das eigene Team gesperrt sind.
+func enemy_hqs() -> Array:
+	return hqs.filter(func(hq: Dictionary) -> bool: return hq.team != team).map(func(hq: Dictionary) -> Rect2: return hq.area)
 
 
-func in_hq(x: float, z: float) -> bool:
-	return not hq.is_empty() and x >= minf(hq.x0, hq.x1) and x <= maxf(hq.x0, hq.x1) and z >= minf(hq.z0, hq.z1) and z <= maxf(hq.z0, hq.z1)
+func in_enemy_hq(x: float, z: float) -> bool:
+	return hq_closed(Vector3(x, 0, z), 0.0)
+
+
+## Ohne eigene Zeile "hq" ist jede Basis an Land gesperrt; Schiffe nicht, und neben einem Ziel bleibt der Weg frei.
+## Gegenstück: fence_bases in server/src/level.rs
+func _fence_bases() -> void:
+	for t in 2:
+		if Array(_starts[t]).any(func(at: Vector2) -> bool: return decks.any(func(d: Dictionary) -> bool: return _on_deck(d, at.x, at.y))):
+			continue
+		var area := Rect2(_starts[t][0], Vector2.ZERO)
+		for at in _starts[t]:
+			area = area.expand(at)
+		area = area.grow(HQ_MARGIN)
+		var beside := func(o: Dictionary) -> bool:
+			var middle := Vector2(o.x, o.z)
+			return middle.distance_to(middle.clamp(area.position, area.end)) < o.radius + HQ_CLEARANCE
+		if not objectives.any(beside):
+			hqs.append({"team": t, "area": area})
 var hash_value := 0
 ## Dateiname ohne Endung
 var id := ""
@@ -319,6 +342,8 @@ func parse(text: String) -> void:
 			# Vorwärts zählt nur der Start; weiter vorn steigt man an den Zielen selbst ein.
 			var back := p[0] == "rev"
 			p = p.slice(int(p[0] != "spawn"))
+			if back or p[1].to_int() == 0:
+				_starts[int(back != reversed)].append(Vector2(p[2].to_float(), p[3].to_float()))
 			if back != from_back or not back and p[1].to_int() != 0:
 				continue
 		if p[0] in ["fwd", "rev"]:
@@ -328,7 +353,8 @@ func parse(text: String) -> void:
 				continue
 		match p[0]:
 			"hq":
-				hq = {"team": p[1].to_int(), "x0": p[2].to_float(), "z0": p[3].to_float(), "x1": p[4].to_float(), "z1": p[5].to_float()}
+				var corner := Vector2(p[2].to_float(), p[3].to_float())
+				hqs.append({"team": p[1].to_int(), "area": Rect2(corner, Vector2(p[4].to_float(), p[5].to_float()) - corner).abs()})
 			"bounds":
 				xmin = p[1].to_float()
 				xmax = p[2].to_float()
@@ -411,6 +437,8 @@ func parse(text: String) -> void:
 					"needs": p[5].to_int() if p[0] == "vehicle" and p.size() > 5 else -1})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
+	if hqs.is_empty():
+		_fence_bases()
 	_hand_out_vehicles()
 	_bind_cruisers()
 	for l in lockers:

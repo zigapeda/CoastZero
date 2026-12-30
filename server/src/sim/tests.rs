@@ -5574,7 +5574,7 @@ fn cruiser_shells_bring_houses_down_within_a_few_hits() {
     for map in ["coast", "insel"] {
         let mut w = world(Config { rotation: on(map, false), ..quiet() });
         // Hier zählt nur, was die Häuser aushalten: auch die im sonst gesperrten HQ.
-        w.level.hq = None;
+        w.level.hqs.clear();
         let me = Pilot::join(&mut w, "K", Class::Rifle);
         let ship = cruiser(&w);
         let mut kinds = std::collections::HashMap::new();
@@ -6063,6 +6063,7 @@ fn a_shell_explodes_once_even_when_it_makes_weapons_drop() {
 #[test]
 fn a_collapsing_house_leaves_passing_shells_in_the_air() {
     let mut w = world(quiet());
+    w.level.hqs.clear(); // Das Haus steht in der Basis der Verteidiger.
     let k = cruiser(&w);
     let me = Pilot::join(&mut w, "K", Class::Rifle);
     let roof = w.level.houses[0].roof;
@@ -6083,7 +6084,7 @@ fn a_collapsing_house_leaves_passing_shells_in_the_air() {
 #[test]
 fn the_cruiser_cannot_shell_the_enemy_hq() {
     let mut w = world(Config { rotation: on("insel", false), ..quiet() });
-    let hq = w.level.hq.unwrap();
+    let hq = w.level.hqs[0];
     let k = cruiser(&w);
     let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
     let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
@@ -6146,7 +6147,7 @@ fn the_cruiser_cannot_shell_the_enemy_hq() {
 fn whoever_enters_the_enemy_island_hq_has_eight_seconds_to_leave() {
     for back in [false, true] {
         let mut w = world(Config { rotation: on("insel", back), ..quiet() });
-        let hq = w.level.hq.expect("die Insel hat ein Land-HQ");
+        let hq = w.level.hqs[0];
         assert_eq!(hq.team, if back { TEAM_PLAYERS } else { TEAM_BOTS });
         let (x, z) = ((hq.x0 + hq.x1) / 2.0, (hq.z0 + hq.z1) / 2.0);
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);

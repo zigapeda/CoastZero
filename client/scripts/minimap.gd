@@ -137,8 +137,8 @@ func draw_target(c: Control, hud: Hud, mid: Vector2, big: float) -> void:
 	c.draw_set_transform(mid, 0.0, Vector2.ONE * big)
 	_sheet(c, hud, Vector2.ZERO, at, heading, REACH_TARGET)
 	var spot := func(world: Vector3) -> Vector2: return place(world, at, heading, REACH_TARGET)
-	if not game.level.hq.is_empty() and game.level.hq.team != game.level.team:
-		_no_fire(c, hud, spot, game.level.hq_area().grow(naval.SPLASH))
+	for area: Rect2 in game.level.enemy_hqs():
+		_no_fire(c, hud, spot, area.grow(naval.SPLASH))
 	for hit in naval.hits:
 		var p: Vector2 = spot.call(hit.at)
 		if _to_edge(p, 8.0) == p:

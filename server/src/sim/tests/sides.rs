@@ -306,3 +306,130 @@ fn balance_of_full_rounds() {
         }
     });
 }
+
+fn both_ways() -> impl Iterator<Item = (&'static str, bool)> {
+    MAPS.iter().flat_map(|m| [(m.id, false), (m.id, true)])
+}
+
+/// Keiner steht in jemand anderem oder in Geometrie, und jeder kommt weg.
+fn check_places(w: &World, nav: &Nav, ids: &[u8], what: &str) {
+    let places: Vec<V3> = ids.iter().map(|id| w.soldiers[w.index_of(*id).unwrap()].pos).collect();
+    for (n, p) in places.iter().enumerate() {
+        assert!(places[..n].iter().all(|q| q.sub(*p).len() > 0.85), "{what}: zwei an derselben Stelle {p:?}");
+        assert!(!w.level.overlaps_at(p.x, p.z, p.y, BODY_HALF), "{what}: steckt fest {p:?}");
+        let afloat = w.level.decks.iter().any(|d| d.contains(p.x, p.z, 0.0));
+        let out = nav.node(*p).is_some_and(|n| (0..w.level.objectives.len()).any(|f| nav.reachable(f, nav.place(n))));
+        assert!(afloat || out, "{what}: kein Weg hinaus {p:?}");
+        if afloat {
+            assert!((p.y - w.level.height(p.x, p.z)).abs() < 0.6 || p.y > 1.0, "{what}: nicht an Deck {p:?}");
+        }
+    }
+}
+
+#[test]
+fn thirty_two_players_per_team_fit_at_every_base() {
+    for (map, back) in both_ways() {
+        let mut w = world(Config { rotation: on(map, back), ..quiet() });
+        for team in [TEAM_PLAYERS, TEAM_BOTS] {
+            let ids: Vec<u8> = (0..32).map(|_| w.add_human_to("x", Class::Rifle, team).unwrap()).collect();
+            // Alle an die Basis, auch auf Maps, wo Verteidiger sonst an den Zielen beginnen.
+            for id in &ids {
+                let i = w.index_of(*id).unwrap();
+                w.soldiers[i].alive = false;
+            }
+            for id in &ids {
+                let i = w.index_of(*id).unwrap();
+                let spots = w.level.base(team).to_vec();
+                w.spawn_at(i, spots);
+            }
+            check_places(&w, &w.nav, &ids, &format!("{map} back={back} Team {}", team + 1));
+        }
+        // Alle zugleich zum Rundenbeginn, wie es der Server macht.
+        w.restart_round();
+        let ids: Vec<u8> = w.soldiers.iter().map(|s| s.id).collect();
+        check_places(&w, &w.nav, &ids, &format!("{map} back={back} Rundenbeginn"));
+    }
+}
+
+#[test]
+fn eight_players_fit_at_every_goal() {
+    for (map, back) in both_ways() {
+        let mut w = world(Config { rotation: on(map, back), ..quiet() });
+        let ids: Vec<u8> = (0..8).map(|_| w.add_human("x", Class::Rifle).unwrap()).collect();
+        for k in 0..w.round.stages {
+            w.round.owner[k] = TEAM_PLAYERS;
+            let spots = w.rally_groups(TEAM_PLAYERS).into_iter().find(|g| g.0 == w.goal_spawn_of(TEAM_PLAYERS, k)).unwrap().1;
+            for id in &ids {
+                let i = w.index_of(*id).unwrap();
+                w.soldiers[i].alive = false;
+            }
+            for id in &ids {
+                let i = w.index_of(*id).unwrap();
+                w.spawn_at(i, spots.clone());
+            }
+            check_places(&w, &w.nav, &ids, &format!("{map} back={back} Ziel {k}"));
+        }
+    }
+}
+
+#[test]
+fn newcomers_appear_out_of_sight_of_nearby_enemies() {
+    let mut w = world(Config { rotation: on("flusstal", false), ..quiet() });
+    let a = w.add_human("A", Class::Rifle).unwrap();
+    let foe = w.add_human_to("B", Class::Sniper, TEAM_BOTS).unwrap();
+    let spots = w.level.base(TEAM_PLAYERS).to_vec();
+    let (i, j) = (w.index_of(a).unwrap(), w.index_of(foe).unwrap());
+    let mut spared = 0;
+    for s in &spots {
+        // Der Gegner lauert 20 m vor einem Platz.
+        let (x, z) = (s.x + 14.0, s.z - 14.0);
+        w.soldiers[j].pos = v3(x, w.level.height(x, z), z);
+        w.spawn_at(i, spots.clone());
+        let seen = |p: V3| w.level.line_of_sight(w.soldiers[j].head(), p.add(v3(0.0, 1.1, 0.0)));
+        let any_hidden = spots.iter().any(|p| !seen(v3(p.x, p.y, p.z)));
+        assert!(!any_hidden || !seen(w.soldiers[i].pos), "steigt im Blickfeld ein, obwohl es Deckung gibt");
+        spared += any_hidden as u32;
+    }
+    assert!(spared > 0, "der Test prüft etwas");
+}
+
+#[test]
+fn bases_on_land_are_closed_to_the_enemy() {
+    for (map, back) in both_ways() {
+        let l = Level::load(MAPS.iter().position(|m| m.id == map).unwrap(), back);
+        let nav = Nav::build(&l);
+        for team in [TEAM_PLAYERS, TEAM_BOTS] {
+            let afloat = l.base(team).iter().any(|s| l.decks.iter().any(|d| d.contains(s.x, s.z, 0.0)));
+            // Die Silokammer liegt direkt neben dem letzten Ziel.
+            let chamber = map == "silo" && (team == TEAM_BOTS) != back;
+            let hq = l.hqs.iter().find(|h| h.team == team);
+            assert_eq!(hq.is_none(), afloat || chamber, "{map} back={back} Team {}", team + 1);
+            let Some(hq) = hq else { continue };
+            assert!(l.base(team).iter().all(|s| hq.contains(s.x, s.z)));
+            assert!(l.guards.iter().all(|g| !hq.contains(g.x, g.z)), "{map}: Posten in der Sperrzone");
+            assert!(l.base(enemy_of(team)).iter().chain(l.reinforcements(enemy_of(team))).all(|s| !hq.contains(s.x, s.z)), "{map}: Gegner beginnt in der Sperrzone");
+            // Kein üblicher Weg zwischen zwei Zielen führt hindurch.
+            for (f, g) in (0..l.guards.len()).flat_map(|f| l.guards.iter().map(move |g| (f, g))).filter(|(f, g)| l.guards[*f].stage != g.stage) {
+                let Some(n) = nav.node(v3(g.x, g.y, g.z)) else { continue };
+                assert!(nav.usual_way(f, n).into_iter().all(|n| !hq.contains(nav.place(n).x, nav.place(n).z)), "{map}: Weg durch die Sperrzone");
+            }
+        }
+    }
+}
+
+/// Bots laufen in vollen Gefechten nicht in die Sperrzone der Gegner.
+#[test]
+fn bots_stay_out_of_the_enemy_base() {
+    std::thread::scope(|threads| {
+        for (map, back) in both_ways() {
+            threads.spawn(move || {
+                let mut w = world(Config { rotation: on(map, back), players: MAX_SOLDIERS, team_one: MAX_SOLDIERS / 2, ..Config::default() });
+                w.add_human("x", Class::Rifle).unwrap();
+                for _ in 0..TICK_RATE * 60 {
+                    w.step();
+                    assert!(w.soldiers.iter().all(|s| s.bot.is_none() || s.hq_t < 2.0), "{map} back={back}");
+                }
+            });
+        }
+    });
+}
