@@ -1,0 +1,142 @@
+{
+ "rifle": {
+  "beste": "Neu 1",
+  "kommentar": ""
+ },
+ "rifle_quiet": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "pistol_quiet": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "blast1": {
+  "beste": "Neu 1",
+  "kommentar": "Neu 1 explosion aber ein ganz klein wenig übersteuert und Neu 3 für das kreuzer geschütz"
+ },
+ "concrete1": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "tank": {
+  "beste": "Neu 3",
+  "kommentar": ""
+ },
+ "glass": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "blast1b": {
+  "beste": "Neu 1 bisher",
+  "kommentar": "Neu 1 ist immmer noch besser die entschärften sind sogar schlimmer geworden"
+ },
+ "naval": {
+  "beste": "Unverändert",
+  "kommentar": ""
+ },
+ "cannon": {
+  "beste": "keine",
+  "kommentar": "nochmal neu machen das hört sich alles schräklich an"
+ },
+ "sniper": {
+  "beste": "keine",
+  "kommentar": "kommt mir eher wie eine pistole rüber"
+ },
+ "smg": {
+  "beste": "keine",
+  "kommentar": "da müsste man die sound mehrfach hintereinander machen weil das ja nur ein schuss ist und kein dauerfuer"
+ },
+ "carbine": {
+  "beste": "keine",
+  "kommentar": "Neu 2 das beste aber wie bei maschinenpistole müsst man auch dauerfuer hören "
+ },
+ "pistol": {
+  "beste": "Neu 3",
+  "kommentar": "vielleicht ein wenig zu kurz"
+ },
+ "mg": {
+  "beste": "keine",
+  "kommentar": "passt garnichts fast nur rauschen bei allen nneuen"
+ },
+ "flak": {
+  "beste": "keine",
+  "kommentar": "auch nur rauschen"
+ },
+ "rifle_auto": {
+  "beste": "Neu 1",
+  "kommentar": ""
+ },
+ "cannon_r3": {
+  "beste": "Runde 3, 4",
+  "kommentar": ""
+ },
+ "sniper_r3": {
+  "beste": "Runde 3, 4",
+  "kommentar": ""
+ },
+ "smg_r3": {
+  "beste": "Runde 3, 3",
+  "kommentar": ""
+ },
+ "carbine_r3": {
+  "beste": "Runde 3, 3",
+  "kommentar": ""
+ },
+ "mg_r3": {
+  "beste": "Runde 3, 1",
+  "kommentar": ""
+ },
+ "flak_r3": {
+  "beste": "Runde 3, 1",
+  "kommentar": "hmm vielleicht noch ein bissel dummpfer da ja eine flack nen großeres kalieber hat"
+ },
+ "pistol_r3": {
+  "beste": "Neu 3 bisher",
+  "kommentar": ""
+ },
+ "flak_r4": {
+  "beste": "Dumpfer",
+  "kommentar": ""
+ },
+ "wreck_r4": {
+  "beste": "keine",
+  "kommentar": "sound qualität ist beim neuen besser aber beim jetztigen hört man halt noch trümmerteile, vielleicht auch aus mehreren zusammensetzen oder so"
+ },
+ "flakburst_r4": {
+  "beste": "Neu 4",
+  "kommentar": ""
+ },
+ "launch_r4": {
+  "beste": "keine",
+  "kommentar": "Neu 3 passt nach dem was im spiel ist am besten weil man ein wenig hört wie die rakete raus fliegt die anderen sind explosionen"
+ },
+ "wall_r4": {
+  "beste": "Neu 2",
+  "kommentar": "es ist gut weil man dierekt mit dem einsturz anfäng aber vielleicht noch mehr trümmer geräusche"
+ },
+ "collapse_r4": {
+  "beste": "keine",
+  "kommentar": "am ehesten noch neu 4 aber man braucht halt das aufbrechen beim einschlag und dann den fall der trümmer und wie es dann am boden aufkommt hier vielleicht auch aus 2 sounnds oder so zusammensetzen"
+ },
+ "tree_r4": {
+  "beste": "keine",
+  "kommentar": "hört sich nicht nach baum an, es müssen äste brechen und dann der umfallende stamm"
+ },
+ "reload_r4": {
+  "beste": "Neu 2",
+  "kommentar": "ich denkne für pisttole brauchen wir noch was eigenes und bei denn gewähren passt es vielleicht noch den sound wie er den laden bolzenn nach hinten zieht"
+ },
+ "throw_r4": {
+  "beste": "keine",
+  "kommentar": "im spiel hört man wie der sicherungstift gezogen wird das ist gut das muss mit rein"
+ },
+ "place_r4": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "blast2_r4": {
+  "beste": "Neu 1",
+  "kommentar": ""
+ }
+}
