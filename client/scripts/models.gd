@@ -435,7 +435,7 @@ const MUZZLE_LENGTHS := [0.0, 0.14, 0.24, 0.084, 0.07]
 const LASER_REACH := 7.0
 
 
-## Mündung der Waffe in der Hand; Maße wie in tools/make_weapons.py.
+## Mündung der Waffe in der Hand.
 static func muzzle_offset(cls: int, slot := 0, kit := 0) -> Vector3:
 	var end := Kit.number(kit, Kit.MUZZLE)
 	if slot == 0 and end > 0 and end < MUZZLE_LENGTHS.size():
@@ -451,7 +451,7 @@ static func muzzle_offset(cls: int, slot := 0, kit := 0) -> Vector3:
 		_: return Vector3(0, -0.024, -0.56) * VIEW_SCALE
 
 
-## Modelle aus tools/make_weapons.py: Lauf nach -z, Ursprung am Abzug, Visierlinie auf SIGHT_HEIGHT.
+## Waffenmodelle: Lauf nach -z, Ursprung am Abzug, Visierlinie auf SIGHT_HEIGHT.
 const GUNS := [
 	preload("res://models/waffen/sturmgewehr.glb"),
 	preload("res://models/waffen/scharfschuetzengewehr.glb"),

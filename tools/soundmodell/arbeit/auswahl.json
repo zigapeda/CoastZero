@@ -382,5 +382,21 @@
  "naval2_w": {
   "beste": "Neu 8",
   "kommentar": ""
+ },
+ "getroffen_w": {
+  "beste": "Neu 1",
+  "kommentar": ""
+ },
+ "munition_w": {
+  "beste": "Neu 4",
+  "kommentar": "neu 4 hört sich schon mal so an als würde er munition aus der kiste holen darauf müssen wir aufbauen da es noc nicht ganz passt"
+ },
+ "munition3_w": {
+  "beste": "Neu 1",
+  "kommentar": "mal schauen wie es im spiel rüber kommt"
+ },
+ "ausraeumen_w": {
+  "beste": "Neu 1",
+  "kommentar": ""
  }
 }

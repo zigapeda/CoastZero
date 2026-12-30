@@ -8,7 +8,6 @@ bugreports/
 # Zugangsdaten, niemals einchecken
 .env
 .env.*
-!.env.example
 client/host_bins/
 
 # Python-Zwischenspeicher der Map-Werkzeuge

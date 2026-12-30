@@ -1,12 +1,12 @@
 extends Node
-## Aufnahmen aus res://sounds (tools/make_sounds.py) abspielen; kurze Signaltöne entstehen im Code.
+## Aufnahmen aus res://sounds (tools/soundmodell) abspielen; kurze Signaltöne entstehen im Code.
 ## Eigene Aktionen bleiben mittig, fremde Schüsse und Explosionen liegen im Raum.
 
 const Settings = preload("res://scripts/settings.gd")
 const Underfoot = preload("res://scripts/underfoot.gd")
 const RATE := 22050
 const SOUNDS := [
-	"step1", "step2", "step3", "step4", "splash1", "splash2", "land", "reload",
+	"step1", "step2", "step3", "step4", "splash1", "splash2", "hurt", "ammo", "reload",
 	"rifle", "sniper", "smg", "carbine", "pistol", "mg", "cannon", "naval", "flak", "flakburst",
 	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap", "tree", "wall", "collapse", "plunge", "glass",
 	"rifle_quiet", "pistol_quiet", "reload_pistol", "charge",
@@ -41,6 +41,9 @@ var _spot := Vector2.ZERO
 var _stride := 0.0
 var _take := 0
 var _airborne := false
+var _grabbing := false
+var _grab_left := 0.0
+var _grab_voice: AudioStreamPlayer
 var _reloading := false
 var _charging := false
 const GLASS_REACH := 20.0   # Meter, bis zu denen man eine Scheibe klirren hört
@@ -103,7 +106,7 @@ func _make(key: String, layers: Array) -> void:
 	_clips[key] = clip
 
 
-func _local(key: String, db: float, pitch := 1.0) -> void:
+func _local(key: String, db: float, pitch := 1.0) -> AudioStreamPlayer:
 	var voice := AudioStreamPlayer.new()
 	voice.bus = Settings.BUS
 	voice.stream = _clips[key]
@@ -112,6 +115,7 @@ func _local(key: String, db: float, pitch := 1.0) -> void:
 	add_child(voice)
 	voice.finished.connect(voice.queue_free)
 	voice.play()
+	return voice
 
 
 func _speaker() -> AudioStreamPlayer3D:
@@ -249,7 +253,7 @@ func on_event(e: Dictionary, game: Game) -> void:
 				_world("blast%d" % _rng.randi_range(1, 2), e.to, -5.0, _rng.randf_range(0.9, 1.08))
 		Game.EV_HIT:
 			if e.a == game.my_id:
-				_local("land", -9, 0.8)
+				_local("hurt", -9, _rng.randf_range(0.94, 1.06))
 			elif e.b == game.my_id:
 				_local("hit", -11 if e.head else -15, 1.45 if e.head else 1.0)
 		Game.EV_VEHICLE_HIT:
@@ -262,8 +266,8 @@ func on_event(e: Dictionary, game: Game) -> void:
 		Game.EV_LOCKER:
 			if e.b == 1:
 				_world("heal", e.from, -14.0)
-			else:
-				_world("land", e.from, -9.0, 1.5)
+			elif e.a != game.my_id:  # den eigenen Griff spielt _grab schon während des Auffüllens
+				_world("ammo", e.from, -9.0, _rng.randf_range(0.97, 1.03))
 		Game.EV_REVIVE:
 			_world("zap", e.from, -9.0)
 		Game.EV_CAPTURE:
@@ -290,9 +294,25 @@ func _charge(me: Dictionary) -> void:
 	_charging = ready
 
 
+## Kramen im Munitionsschrank, solange das Auffüllen läuft; bricht es ab, verstummt auch der Griff.
+## Beim Nachladen ruht das Auffüllen (work.rs). Springt die Restzeit zurück, ist es ein neuer Vorgang (Wiederholung).
+func _grab(me: Dictionary) -> void:
+	var busy: bool = me.work == Game.WORK_AMMO and me.reload <= 0
+	var fresh: bool = busy and (not _grabbing or me.work_left > _grab_left + 0.3)
+	if _grabbing and (fresh or not busy) and is_instance_valid(_grab_voice):
+		var fade := _grab_voice.create_tween()
+		fade.tween_property(_grab_voice, "volume_db", -50.0, 0.12)
+		fade.tween_callback(_grab_voice.queue_free)
+	if fresh:
+		_grab_voice = _local("ammo", -9)
+	_grabbing = busy
+	_grab_left = me.work_left
+
+
 func update_player(game: Game) -> void:
 	var me := game.me
 	_charge(me)
+	_grab(me)
 	if not me.alive or me.in_vehicle or not game.playing():
 		_last = Vector3.INF
 		_reloading = false

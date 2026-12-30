@@ -117,6 +117,18 @@ func _build_menu() -> void:
 	back.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(back)
+	# Hinter Logo und Navigation dunkler, damit sie sich vom Bild abheben.
+	var shade := TextureRect.new()
+	var fade := GradientTexture1D.new()
+	fade.gradient = Gradient.new()
+	fade.gradient.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	fade.gradient.colors = PackedColorArray([Color(0.03, 0.05, 0.08, 0.88), Color(0.03, 0.05, 0.08, 0.74), Color(0.03, 0.05, 0.08, 0.0)])
+	shade.texture = fade
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	shade.offset_right = 520
+	_menu.add_child(shade)
 	MenuStyle.apply()
 	var frame := MenuStyle.margins(36, 30)
 	_menu.add_child(frame)
