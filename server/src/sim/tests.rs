@@ -1195,7 +1195,7 @@ fn plane_takes_off_turns_and_stays_on_the_map() {
     p.cmd.yaw = w.vehicles[k].home.yaw;
     p.cmd.buttons = BTN_FWD;
     p.cmd.pitch = 0.3;
-    p.run(&mut w, 90);
+    p.run(&mut w, 120);
     assert!(w.vehicles[k].alive);
     assert!(w.vehicles[k].pos.y > 8.0, "abgehoben: y={}", w.vehicles[k].pos.y);
     p.cmd.pitch = 0.05;
@@ -3971,6 +3971,140 @@ fn island_planes_take_off_from_the_airfield_the_hangar_and_the_carrier() {
 }
 
 #[test]
+fn planes_land_with_the_brake_and_take_off_again() {
+    // Von jedem Startplatz unter freiem Himmel (Träger, Graspiste): starten, 30 m vor dem Platz wieder anfliegen, aufsetzen.
+    let w = world(Config { rotation: on("insel", false), ..quiet() });
+    let open: Vec<usize> = (0..w.vehicles.len())
+        .filter(|k| w.vehicles[*k].kind == vehicles::KIND_PLANE && matches!(w.vehicles[*k].home.needs, None | Some(4))).collect();
+    assert_eq!(open.len(), 4);
+    for k in open {
+        for (land, gas) in [(true, BTN_BACK), (true, 0), (false, BTN_FWD)] {
+            let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+            let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            let home = w.vehicles[k].home;
+            if let Some(goal) = home.needs {
+                take(&mut w, goal);
+            }
+            p.place(&mut w, home.x, home.z + 3.0);
+            p.cmd.use_ += 1;
+            p.cmd.yaw = home.yaw;
+            p.run(&mut w, 1);
+            assert!(w.vehicles[k].occupied());
+            let floor = home_height(&w, k);
+            (w.vehicles[k].pos.y, w.vehicles[k].speed) = (floor + 2.0, 24.0);
+            if home.x == 102.0 {
+                w.vehicles[k].pos = v3(127.0, floor + 2.0, 280.0); // der vordere auf dem Träger: Deckmitte, am Turm vorbei
+            }
+            let from = w.vehicles[k].pos;
+            (p.cmd.pitch, p.cmd.buttons) = (-0.15, gas);
+            p.run(&mut w, 22);
+            let v = &w.vehicles[k];
+            assert!(v.alive, "Flugzeug {k} zerschellt");
+            let height = v.pos.y - w.level.height(v.pos.x, v.pos.z);
+            assert_eq!(height < 0.1, land, "Flugzeug {k}: Höhe {height}");
+            if !land {
+                continue;
+            }
+            p.cmd.buttons = BTN_BACK;
+            for _ in 0..90 {
+                if w.vehicles[k].speed > 0.0 {
+                    p.run(&mut w, 1);
+                }
+            }
+            let v = &w.vehicles[k];
+            let run = (v.pos.x - from.x).hypot(v.pos.z - from.z);
+            assert!(v.alive && v.speed == 0.0 && run < 60.0, "steht nach {run} m: lebt {}, {} m/s, {:?}", v.alive, v.speed, v.pos);
+            println!("Landung {k}: Ausrollen bis {run:.0} m");
+            // S weiter halten: langsam rückwärts, ohne S steht es wieder.
+            let stop = v.pos;
+            p.run(&mut w, 60);
+            let v = &w.vehicles[k];
+            let back = v.pos.sub(stop).len_xz();
+            assert!(v.alive && v.speed == -3.0 && back > 3.0 && back < 6.0, "rückwärts: {back} m, {} m/s", v.speed);
+            p.cmd.buttons = 0;
+            p.run(&mut w, 15);
+            assert_eq!(w.vehicles[k].speed, 0.0);
+            // Im Stand mit A drehen und zurück, dann wieder starten.
+            p.cmd.buttons = BTN_LEFT;
+            p.run(&mut w, 15);
+            let turned = wrap_angle(w.vehicles[k].yaw - home.yaw);
+            assert!(turned > 0.3, "am Boden lenken: {turned}");
+            w.vehicles[k].yaw = home.yaw;
+            w.vehicles[k].pos = v3(home.x, floor, home.z);
+            (p.cmd.pitch, p.cmd.buttons) = (0.3, BTN_FWD);
+            while w.vehicles[k].alive && w.vehicles[k].pos.y < w.level.height(w.vehicles[k].pos.x, w.vehicles[k].pos.z) + 0.05 {
+                p.run(&mut w, 1);
+            }
+            let v = &w.vehicles[k];
+            println!("Start {k}: hebt nach {:.0} m mit {:.0} m/s ab", (v.pos.x - home.x).hypot(v.pos.z - home.z), v.speed);
+            assert!(v.speed >= vehicles::PLANE_TAKEOFF && v.pos.sub(v3(home.x, v.pos.y, home.z)).len_xz() < 36.0, "hebt aus eigener Kraft ab, nicht über die Deckkante");
+            p.run(&mut w, 120);
+            assert!(w.vehicles[k].alive && w.vehicles[k].pos.y > floor + 8.0, "startet wieder");
+        }
+    }
+}
+
+#[test]
+fn a_reversing_plane_stops_at_the_carrier_tower() {
+    let mut w = world(Config { rotation: on("insel", false), ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let home = w.vehicles[9].home;
+    p.place(&mut w, home.x, home.z + 3.0);
+    p.cmd.use_ += 1;
+    p.run(&mut w, 1);
+    assert!(w.vehicles[9].occupied());
+    // Bug vom Turm (Wand bei z = 287,5) weg, also rückwärts darauf zu.
+    let floor = home_height(&w, 9);
+    (w.vehicles[9].pos, w.vehicles[9].yaw, w.vehicles[9].speed) = (v3(125.0, floor, 279.0), 0.0, 0.0);
+    p.cmd.buttons = BTN_BACK;
+    p.run(&mut w, 240);
+    let v = &w.vehicles[9];
+    assert!(v.alive && v.pos.z > 281.0 && v.pos.z < 285.0, "{:?}", v.pos);
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 20);
+    assert!(w.vehicles[9].pos.z < v3(0.0, 0.0, 284.0).z - 1.0, "kommt wieder weg: {:?}", w.vehicles[9].pos);
+}
+
+#[test]
+fn without_gas_a_plane_slows_down_and_sinks() {
+    let fly = |buttons: u8, pitch: f32| {
+        let mut w = world(quiet());
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+        (w.vehicles[k].pos, w.vehicles[k].speed, w.vehicles[k].pitch) = (v3(0.0, 60.0, 0.0), 34.0, pitch);
+        (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (w.vehicles[k].yaw, pitch, buttons);
+        p.run(&mut w, 150);
+        let v = &w.vehicles[k];
+        assert!(v.alive);
+        println!("Tasten {buttons}, Neigung {pitch}: nach 5 s {:.0} m/s, {:.1} m Höhe", v.speed, v.pos.y - 60.0);
+        (v.speed, v.pos.y)
+    };
+    let (gas, idle, brake) = (fly(BTN_FWD, 0.0), fly(0, 0.0), fly(BTN_BACK, 0.0));
+    assert!(gas.0 > 33.0 && (gas.1 - 60.0).abs() < 0.5);
+    assert!(idle.0 < 23.0 && idle.1 < 59.0);
+    assert!(brake.0 < idle.0 && brake.1 < idle.1);
+    assert!(fly(0, 0.4).0 < idle.0 && fly(0, -0.3).0 > idle.0, "Steigen kostet Fahrt, Sinken bringt sie");
+}
+
+#[test]
+fn a_steep_landing_and_water_are_no_runway() {
+    for (at, pitch) in [((0.0f32, 0.0f32), -0.55f32), ((0.0, 0.0), -0.2)] {
+        let mut w = world(quiet());
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+        let steep = pitch < -0.4;
+        let (x, z) = if steep { (w.vehicles[k].pos.x, w.vehicles[k].pos.z) } else { (at.0, w.level.zmax - 30.0) };
+        let floor = w.level.height(x, z);
+        assert_eq!(floor > 0.0, steep, "Boden {floor}");
+        (w.vehicles[k].pos, w.vehicles[k].speed, w.vehicles[k].pitch) = (v3(x, floor.max(0.0) + 3.0, z), 24.0, pitch);
+        (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (w.vehicles[k].yaw, pitch, BTN_BACK);
+        p.run(&mut w, 30);
+        let v = &w.vehicles[k];
+        assert!(!v.alive, "Neigung {pitch}");
+    }
+}
+
+#[test]
 fn aircraft_may_leave_the_battle_area_for_five_seconds() {
     for back_in_time in [true, false] {
         let mut w = world(quiet());
@@ -4324,6 +4458,11 @@ fn cruiser_shells_fly_in_an_arc_and_one_turret_fires_where_the_other_cannot_reac
         let shells = |w: &World| w.devices.iter().filter(|d| d.kind == gear::DEV_SHELL).map(|d| d.pos).collect::<Vec<_>>();
         let start = shells(&w);
         assert_eq!(start.len(), guns, "Türme nach ({x}, {z})");
+        for p in &start {
+            let away = vehicles::CRUISER_TURRETS.map(|along| p.sub(w.vehicles[k].flat_world(v3(0.0, 1.3, along))).len());
+            let away = away[0].min(away[1]);
+            assert!(away >= vehicles::CRUISER_BARREL - 0.1, "Granate beginnt {away:.1} m vom Drehpunkt, also noch im Turm");
+        }
         let (mut top, mut ticks, mut hits) = (start[0].y, 0, vec![]);
         while !shells(&w).is_empty() {
             top = shells(&w).iter().fold(top, |t, p| t.max(p.y));

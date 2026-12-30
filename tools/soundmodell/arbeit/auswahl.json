@@ -138,5 +138,249 @@
  "blast2_r4": {
   "beste": "Neu 1",
   "kommentar": ""
+ },
+ "smoke_w": {
+  "beste": "keine",
+  "kommentar": "muss mehr wie das im spiel klingen"
+ },
+ "zap_w": {
+  "beste": "keine",
+  "kommentar": "da brauch man das defri auflade geräusch und den kruzen schock"
+ },
+ "land_w": {
+  "beste": "keine",
+  "kommentar": "hmm passen alle aber irgendwie auch nicht das muss glaub abhängig vom untergrund sein wie es sich anhört"
+ },
+ "plunge_w": {
+  "beste": "Neu 1",
+  "kommentar": "vielleicht der platscher vom aufkommen noch mehr"
+ },
+ "weld_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "boat_w": {
+  "beste": "Neu 1",
+  "kommentar": ""
+ },
+ "heli_w": {
+  "beste": "keine",
+  "kommentar": "muss mehr wie das jetzt im spiel klingen das man die rotorblätter mehr hört"
+ },
+ "plane_w": {
+  "beste": "keine",
+  "kommentar": "Neu 1 kommt am ehesten hin aber da muss man auch mehr den typischen propeller flugzeug sound hören das jetzt im spiel passt noch am besten"
+ },
+ "concrete_w": {
+  "beste": "Neu 3",
+  "kommentar": ""
+ },
+ "grass_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "dirt_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "launch2_w": {
+  "beste": "keine",
+  "kommentar": "das klingt jetzt wie silvesterakete... "
+ },
+ "land_concrete_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "land_grass_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "land_dirt_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "step_w": {
+  "beste": "keine",
+  "kommentar": "sand muss doch recht leise sein weil man schritte auf sand fast nicht hört und klingt alle nach kies"
+ },
+ "gravel_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "wood_w": {
+  "beste": "Neu 3",
+  "kommentar": ""
+ },
+ "snow_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "metal_w": {
+  "beste": "Neu 1",
+  "kommentar": ""
+ },
+ "puddle_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "splash_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "swim_w": {
+  "beste": "Neu 3",
+  "kommentar": ""
+ },
+ "reload2_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "pistolreload_w": {
+  "beste": "Neu 1",
+  "kommentar": ""
+ },
+ "wreck_w": {
+  "beste": "Neu 2",
+  "kommentar": "vielleicht noch zu viel nois"
+ },
+ "wall_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "collapse_w": {
+  "beste": "keine",
+  "kommentar": "das aufbrechen vorher passt nicht das hört sich eher an als würde man eine nuss auf machen"
+ },
+ "tree_w": {
+  "beste": "keine",
+  "kommentar": "passt noch nicht ganz, äste sind schon fast ok aber man hört nicht das der baumstamm bricht und dann umkippt"
+ },
+ "throw_w": {
+  "beste": "keine",
+  "kommentar": "Neu 4 kommt am ehesten ran aber das sicherungs stifft ziehen passt noch nicht"
+ },
+ "land_gravel_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "land_wood_w": {
+  "beste": "Neu 3",
+  "kommentar": ""
+ },
+ "land_snow_w": {
+  "beste": "Neu 3",
+  "kommentar": ""
+ },
+ "land_metal_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "land_puddle_w": {
+  "beste": "Neu 3",
+  "kommentar": ""
+ },
+ "smoke2_w": {
+  "beste": "Neu 1",
+  "kommentar": "was am anfang vor dem start des rauch austtritts dran ist passt nicht der rest ist gut, am anfang müsste es stark sein am schluss immer leiser "
+ },
+ "launch3_w": {
+  "beste": "Neu 2",
+  "kommentar": "Der start müsst noch ein bissel krispier sein sonst passt es glaub"
+ },
+ "wreck2_w": {
+  "beste": "keine",
+  "kommentar": "nein das passt jetzt garnicht mehr es fehlt der erst explosions schock  darf nur nicht übersteuern"
+ },
+ "heli2_w": {
+  "beste": "keine",
+  "kommentar": "passt keins hören sich alle grausam an das was jetzt im spiel ist passt am besten bitte mehr dran anlehnen."
+ },
+ "plane2_w": {
+  "beste": "keine",
+  "kommentar": "Neu 4 passt am beseten was, aber des jetzige ist noch ein wenig besser. nochmal mehr in die richtung was jetzt im spiel ist "
+ },
+ "sand_w": {
+  "beste": "Neu 5",
+  "kommentar": ""
+ },
+ "baumfall_w": {
+  "beste": "keine",
+  "kommentar": "noch schlechter als vorher mach es irgendwie anders"
+ },
+ "collapse2_w": {
+  "beste": "keine",
+  "kommentar": "da hört sich der einschlag und das herunterfallen gleich an und sind zu weit auseinander  das dauert doch nicht so lang bis das am boden ankommt."
+ },
+ "tree2_w": {
+  "beste": "keine",
+  "kommentar": "da ist das umkippen und aufschlagen auch nicht mit drin...."
+ },
+ "throw2_w": {
+  "beste": "keine",
+  "kommentar": "müll, hat sich überhaupt was verändert, vielleicht nur den stift ziehen ohne wurf"
+ },
+ "zap2_w": {
+  "beste": "keine",
+  "kommentar": "??? ich weiß nicht was das sein soll"
+ },
+ "plunge2_w": {
+  "beste": "Neu 3",
+  "kommentar": ""
+ },
+ "smoke3_w": {
+  "beste": "Neu 1",
+  "kommentar": ""
+ },
+ "launch4_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "wreck3_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "land_step_w": {
+  "beste": "Neu 3",
+  "kommentar": ""
+ },
+ "heli3_w": {
+  "beste": "Neu 6",
+  "kommentar": "man muss aber drauf achten das es gut looped"
+ },
+ "plane3_w": {
+  "beste": "Neu 6",
+  "kommentar": "auch auf darauf achten das es richtig looped"
+ },
+ "collapse3_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "tree3_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "throw3_w": {
+  "beste": "keine",
+  "kommentar": "das sind synth sounds kein splint ziehen mehr am was jetzt im spiel ist orientieren"
+ },
+ "zap3_w": {
+  "beste": "keine",
+  "kommentar": "Neu 4 kommt am besten hin vorallem mit dem piepen wenn er aufgeladen ist aber der auflade sound passt noch nicht. "
+ },
+ "throw4_w": {
+  "beste": "Neu 4",
+  "kommentar": ""
+ },
+ "zap4_w": {
+  "beste": "Neu 5",
+  "kommentar": ""
+ },
+ "pistol4_w": {
+  "beste": "Neu 2",
+  "kommentar": ""
+ },
+ "naval2_w": {
+  "beste": "Neu 8",
+  "kommentar": ""
  }
 }

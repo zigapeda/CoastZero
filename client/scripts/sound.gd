@@ -9,17 +9,22 @@ const SOUNDS := [
 	"step1", "step2", "step3", "step4", "splash1", "splash2", "land", "reload",
 	"rifle", "sniper", "smg", "carbine", "pistol", "mg", "cannon", "naval", "flak", "flakburst",
 	"blast1", "blast2", "wreck", "launch", "throw", "place", "smoke", "zap", "tree", "wall", "collapse", "plunge", "glass",
+	"rifle_quiet", "pistol_quiet", "reload_pistol", "charge",
 ]
 ## Untergrund aus underfoot.gd -> Name der Aufnahmen und ihre Anzahl
 const SURFACES := {
 	"sand": ["step", 4], "grass": ["grass", 3], "dirt": ["dirt", 3], "concrete": ["concrete", 3], "gravel": ["gravel", 3],
 	"metal": ["metal", 3], "wood": ["wood", 3], "snow": ["snow", 3], "puddle": ["puddle", 3], "wade": ["splash", 2], "swim": ["swim", 3],
 }
+## Im Wasser gibt es keine eigene Landung, sondern nur den Schritt oder den Sprung hinein.
+const NO_LANDING := ["splash", "swim"]
 ## Weg je Schritt und je Schwimmzug in Metern
 const STEP := 1.65
 const STROKE := 2.4
 const LOOPS := ["weld", "tank", "boat", "heli", "plane"]
 const GUNS := ["rifle", "sniper", "smg", "carbine"]
+## Tonhöhe des gedämpften Schusses je Waffe, damit sie sich unterscheiden
+const QUIET_PITCH := {"rifle": 1.0, "sniper": 0.88, "smg": 1.12, "carbine": 1.05, "pistol": 1.0}
 ## So weit hört man einen Schuss mit Schalldämpfer.
 const QUIET_REACH := 35.0
 ## Je Fahrzeugtyp: Schleife, Tempo für die volle Drehzahl, Tonhöhe im Stand und bei vollem Tempo.
@@ -37,6 +42,8 @@ var _stride := 0.0
 var _take := 0
 var _airborne := false
 var _reloading := false
+var _charging := false
+const GLASS_REACH := 20.0   # Meter, bis zu denen man eine Scheibe klirren hört
 var _voices: Array[AudioStreamPlayer3D] = []
 
 
@@ -45,6 +52,8 @@ func _ready() -> void:
 	_rng.seed = 4267
 	var keys := SOUNDS + LOOPS
 	for set: Array in SURFACES.values():
+		if not set[0] in NO_LANDING:
+			keys.append("land_" + set[0])
 		for i: int in set[1]:
 			if not "%s%d" % [set[0], i + 1] in keys:
 				keys.append("%s%d" % [set[0], i + 1])
@@ -115,7 +124,7 @@ func _speaker() -> AudioStreamPlayer3D:
 	return voice
 
 
-func _world(key: String, at: Vector3, db := -12.0, pitch := 1.0) -> void:
+func _world(key: String, at: Vector3, db := -12.0, pitch := 1.0, unit := 12.0, reach := 200.0) -> void:
 	# Begrenzte Anzahl gleichzeitiger Quellen auch bei vielen Bots; sind alle belegt, weicht die älteste.
 	var voice: AudioStreamPlayer3D
 	for source in _voices:
@@ -132,6 +141,8 @@ func _world(key: String, at: Vector3, db := -12.0, pitch := 1.0) -> void:
 	voice.stream = _clips[key]
 	voice.pitch_scale = pitch
 	voice.volume_db = db
+	voice.unit_size = unit
+	voice.max_distance = reach
 	voice.play()
 
 
@@ -219,15 +230,17 @@ func on_event(e: Dictionary, game: Game) -> void:
 			elif shooter.get("slot", 0) == 1:
 				key = "pistol"
 			var pitch := _rng.randf_range(0.96, 1.04)
-			if e.b == Game.SHOT_QUIET:  # Schalldämpfer: dumpf und nur in der Nähe zu hören
+			if e.b == Game.SHOT_QUIET:  # Schalldämpfer: nur in der Nähe zu hören
+				pitch *= QUIET_PITCH.get(key, 1.0)
+				key = "pistol_quiet" if key == "pistol" else "rifle_quiet"
 				if mine:
-					_local(key, -23, pitch * 1.25)
+					_local(key, -21, pitch)
 				elif game.camera.position.distance_to(e.from) < QUIET_REACH:
-					_world(key, e.from, -25.0, pitch * 1.25)
+					_world(key, e.from, -23.0, pitch)
 			elif mine:
-				_local(key, {"cannon": -6, "naval": -4}.get(key, -10), pitch)
+				_local(key, {"cannon": 0, "naval": -5, "sniper": -5}.get(key, -10), pitch)
 			else:
-				_world(key, e.from, {"cannon": -6.0, "naval": -2.0, "flak": -8.0}.get(key, -11.0), pitch)
+				_world(key, e.from, {"cannon": 0.0, "naval": -3.0, "flak": -8.0, "sniper": -6.0}.get(key, -11.0), pitch)
 		Game.EV_EXPLOSION:
 			# Ohne Verursacher ist es ein zerstörtes Fahrzeug (destroy_vehicle im Server).
 			if e.a == 0:
@@ -257,14 +270,29 @@ func on_event(e: Dictionary, game: Game) -> void:
 			_local("heal", -12, 0.6 if e.b == 1 else 1.33)
 
 
-## Zersprungene Scheiben; bei einer Explosion klirren höchstens drei.
+## Zersprungene Scheiben: nur aus der Nähe zu hören, bei einer Explosion klirren höchstens die drei nächsten.
 func glass(places: PackedVector3Array) -> void:
-	for at in places.slice(0, 3):
-		_world("glass", at, -6.0, _rng.randf_range(0.9, 1.12))
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var ear := camera.global_position
+	var near := Array(places).filter(func(at: Vector3) -> bool: return at.distance_to(ear) < GLASS_REACH)
+	near.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.distance_squared_to(ear) < b.distance_squared_to(ear))
+	for at: Vector3 in near.slice(0, 3):
+		_world("glass", at, -8.0, _rng.randf_range(0.9, 1.12), 4.0, GLASS_REACH)
+
+
+## Der Defibrillator lädt am Ende des Wiederbelebens auf, damit der Stoß (`zap`) auf das Aufstehen fällt.
+func _charge(me: Dictionary) -> void:
+	var ready: bool = me.work in [Game.WORK_REVIVE, Game.WORK_BEING_REVIVED] and me.work_left <= _clips["charge"].get_length()
+	if ready and not _charging:
+		_local("charge", -12)
+	_charging = ready
 
 
 func update_player(game: Game) -> void:
 	var me := game.me
+	_charge(me)
 	if not me.alive or me.in_vehicle or not game.playing():
 		_last = Vector3.INF
 		_reloading = false
@@ -273,7 +301,8 @@ func update_player(game: Game) -> void:
 		_reloading = me.reload > 0
 		if _reloading:
 			# Die Aufnahme an die Nachladezeit der Waffe anpassen.
-			_local("reload", -10, clampf(_clips["reload"].get_length() / me.reload, 0.6, 1.5))
+			var key := "reload_pistol" if game.slot == 1 else "reload"
+			_local(key, -10, clampf(_clips[key].get_length() / me.reload, 0.6, 1.5))
 		else:
 			_local("bolt", -15, 1.05)
 	var pos: Vector3 = me.pos
@@ -292,9 +321,11 @@ func update_player(game: Game) -> void:
 		if air:
 			_step(game, pos, -18)
 		else:
-			_local("plunge" if game.swimming() else "land", -12, _rng.randf_range(0.95, 1.05))
-			if not game.swimming():
-				_step(game, pos, -17)
+			var ground: String = SURFACES["swim" if game.swimming() else Underfoot.at(game, pos)][0]
+			if ground == "splash":
+				_step(game, pos, -12)
+			else:
+				_local("plunge" if ground == "swim" else "land_" + ground, -12, _rng.randf_range(0.95, 1.05))
 	elif not air:
 		_stride += spot.distance_to(_spot)
 		var reach := STROKE if game.swimming() else STEP

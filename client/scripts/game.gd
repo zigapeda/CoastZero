@@ -76,6 +76,7 @@ const EV_VEHICLE_HIT := 10
 const EV_LOCKER := 11
 ## Tätigkeiten, die Zeit kosten. Gegenstück: server/src/sim/work.rs
 const WORK_SECS := 2.5
+const WORK_REVIVE := 4
 const WORK_BEING_REVIVED := 5
 const WORK_NAMES := ["", "Munition auffüllen", "Heilen", "Team heilen", "Wiederbeleben", "Ein Sanitäter hilft dir"]
 
@@ -91,6 +92,8 @@ const DEV_ROCKET := 3
 const DEV_BOMB := 7
 const DEV_FLARE := 12
 const DEV_SHELL := 13
+## So nah an der Mündung taucht eine gerade abgefeuerte Schiffsgranate auf; weiter weg fliegt sie schon.
+const SHELL_NEAR := 10.0
 ## Liegende Hauptwaffe eines Gefallenen: DEV_WEAPON + Klasse der Waffe (DEV_WEAPON in server/src/sim/gear.rs)
 const DEV_WEAPON := 8
 
@@ -2027,7 +2030,10 @@ func _update_vehicles(delta: float) -> void:
 					(body.get_node("TailRotor") as Node3D).rotate_x(delta * 30.0)
 			3:
 				if now.driver != 0 or _aloft(now):
-					(body.get_node("Prop") as Node3D).rotate_z(delta * 35.0)
+					var idle: bool = me.in_vehicle and me.vehicle == id and not Input.is_physical_key_pressed(KEY_W)
+					var spin := move_toward(node.get_meta("spin", 35.0), 12.0 if idle else 35.0, delta * 30.0)
+					node.set_meta("spin", spin)
+					(body.get_node("Prop") as Node3D).rotate_z(delta * spin)
 				# Am Boden auf dem Spornrad mit hoher Nase, ab gut einem Meter Höhe waagerecht.
 				# Weich, denn an der Deckkante des Trägers liegt der Boden plötzlich viel tiefer.
 				var want := plane_stance(node.position)
@@ -2178,6 +2184,8 @@ func _update_devices(_delta: float) -> void:
 			rec = {"node": node, "type": b.type, "shift": Vector3.ZERO, "size": 1.0, "age": 0.0}
 			if b.type == DEV_ROCKET:
 				_leave_tube(rec, b.pos)
+			elif b.type == DEV_SHELL:
+				_leave_turret(rec, b.pos)
 			elif b.type == DEV_FLARE and br[0].devices.has(id):
 				# Brannte schon, bevor wir dazukamen: Nach 2 s steht sie 25,6 m hoch und sinkt dann 1,1 m/s.
 				rec.age = clampf(2.0 + (level.surface(b.pos.x, b.pos.z) + 25.6 - b.pos.y) / 1.1, 2.0, 25.0)
@@ -2256,6 +2264,19 @@ func _leave_tube(rec: Dictionary, start: Vector3) -> void:
 	if tip != Vector3.INF:
 		rec.shift = tip - start
 		rec.node.position = tip
+
+
+## Schiffsgranaten beginnen auf der Bahn durch die Turmmitte; gezeigt wird der Start an einem der beiden Rohre.
+func _leave_turret(rec: Dictionary, start: Vector3) -> void:
+	for id: int in _vehicles:
+		if latest.vehicles.get(id, {}).get("type", -1) != 8:
+			continue
+		var barrel: Array = Barrels.of_vehicle(_vehicles[id], 8, true, 0, start)
+		var tip: Vector3 = (barrel[0] as Node3D).global_transform * (barrel[1] as Vector3)
+		if tip.distance_to(start) < SHELL_NEAR:
+			rec.shift = tip - start
+			rec.node.position = tip
+			return
 
 
 func vehicle_position(id: int) -> Vector3:

@@ -41,7 +41,22 @@ ROH = {
     "launch2": (4, 4, ["A firework rocket launches with a sharp ignition and a loud hissing whoosh as it flies away into the distance."]),
     "reload2": (4, 2, ["A rifle is reloaded: the magazine slides in with a click, then the charging handle is pulled back and snaps forward.", "The bolt of an assault rifle is pulled back and released with a loud metallic clack after a magazine is inserted."]),
     "pistolreload": (3, 2, ["A pistol is reloaded, a small magazine slides in with a click and the slide snaps forward.", "The slide of a handgun is racked after a fresh magazine clicks in, close up."]),
+    "smoke2": (5, 2, ["A smoke bomb burns and pours out thick smoke with a deep rushing, fizzing hiss, outdoors.", "A burning signal flare sputters and hisses with a low rushing roar.", "Steam rushes out of a broken pipe with a full, breathy, low hiss."]),
+    "heli2": (8, 3, ["An old Huey helicopter flies slowly overhead, loud distinct rotor blade slaps, wop wop wop, over a turbine.", "Loud rhythmic chopping of helicopter rotor blades, every single blade beat clearly audible."]),
+    "plane2": (8, 3, ["A World War II fighter plane with a big piston engine and propeller flies at a steady speed, deep throaty buzzing drone.", "The growling radial engine of a vintage propeller airplane runs steadily, close to the cockpit."]),
+    "sand": (8, 3, ["Quiet, soft, muffled footsteps on fine dry beach sand, each step a gentle dull shuffle.", "Someone walks barefoot over a soft sandy beach, very faint padded footsteps sinking into fine sand."]),
+    "pistol4": (3, 3, ["A 9mm handgun fires one single loud shot outdoors, a sharp bright crack with a short echo.", "One gunshot from a semi-automatic pistol at an outdoor shooting range, a hard snappy bang that rings out briefly."]),
+    "naval2": (6, 3, ["A battleship fires its huge naval gun at sea, one tremendous thunderous blast, the echo rolls far across the water.", "A heavy artillery cannon fires one shot, a violent cracking boom with a deep shockwave that rumbles away in the distance."]),
     # Bausteine, die `MISCHUNG` zusammensetzt
+    "abschuss": (3, 3, ["A bazooka fires, one deep hollow thump from the launch tube with a powerful blast of air, outdoors."]),
+    "rakete": (4, 3, ["A military rocket flies away, a deep roaring jet whoosh that quickly fades into the distance."]),
+    "laden": (3, 4, ["A defibrillator charges up with a rising high-pitched electronic whine."]),
+    "schock": (2, 4, ["A defibrillator delivers one short electric shock, a hard thump with a brief electric snap."]),
+    "klatsch": (3, 4, ["A heavy body slaps flat onto the water surface with one loud hard smack and splash."]),
+    "einschlag": (4, 2, ["A shell smashes into a building and the wall bursts open, a deep heavy boom with tearing masonry.", "A large concrete building starts to give way, a deep low rumbling groan and massive structural cracking."]),
+    "stammbruch": (5, 2, ["A thick tree trunk slowly gives way, deep creaking and groaning wood, then it snaps with a loud crack.", "A huge old tree trunk splits and breaks with a long deep tearing of wood fibers."]),
+    "baumfall": (8, 4, ["A tall tree is felled in a forest, the trunk cracks and creaks, the tree topples through the branches and crashes heavily onto the ground."]),
+    "splint": (2, 2, ["A thin metal cotter pin with a ring slides out of a grenade fuse with a short scraping metal sound and a tiny ring.", "A small steel ring is yanked and a metal pin pops out, followed by the bright ping of a spring lever."]),
     "schrott": (5, 4, ["Heavy metal parts and scrap crash down and clatter onto the ground after an accident."]),
     "geroell": (5, 4, ["Stones, bricks and rubble tumble down a slope and slowly settle."]),
     "aufbruch": (3, 4, ["Thick concrete cracks and breaks apart with a deep crunching snap."]),
@@ -51,21 +66,19 @@ ROH = {
     "stift": (2, 4, ["The metal safety pin is pulled out of a hand grenade, a small crisp metallic click and ring."]),
 }
 # Sound: Bausteine (Rohfassung, Beginn in s, Pegel, Länge in s). "name:2" = immer Fassung 2, sonst je Variante die nächste.
-MISCHUNG = {
-    "wreck": [("wreck", 0, 1, 2.4), ("schrott", .35, .7, 3.0)],
-    "wall": [("wall:2", 0, 1, 2.6), ("geroell", .25, .8, 2.6)],
-    "collapse": [("aufbruch", 0, .9, 1.2), ("collapse:4", .3, .8, 3.2), ("aufprall", 1.5, 1, 2.6)],
-    "tree": [("aeste", 0, .9, 1.4), ("stamm", 1.2, 1, 2.2)],
-    "throw": [("stift", 0, .6, .5), ("throw", .4, .8, .7)],
-}
+MISCHUNG: dict[str, list] = {}
 # Spielsound, Name auf der Seite, Rohfassung, Länge, Tiefbassgrenze in Hz
-EINZELN = [("smoke", "Rauchgranate", "smoke", 3.0, 120), ("zap", "Defibrillator", "zap", .9, 70), ("land", "Landung nach Sprung", "land", .6, 50), ("plunge", "Sprung ins Wasser", "plunge", 1.8, 60),
-           ("launch", "Raketenwerfer, 2. Versuch", "launch2", 1.6, 50), ("reload", "Gewehr nachladen mit Verschluss", "reload2", 1.7, 120), ("reload", "Pistole nachladen", "pistolreload", 1.2, 120)]
-SCHLEIFEN = [("weld", "Schweißen", 120), ("boat", "Boot", 35), ("heli", "Hubschrauber", 30), ("plane", "Flugzeug", 40)]
-MISCHNAMEN = {"wreck": "Fahrzeug explodiert, mit Trümmern", "wall": "Wand stürzt ein, mehr Trümmer", "collapse": "Gebäude stürzt ein: Aufbrechen, Fall, Aufschlag", "tree": "Baum: Äste brechen, Stamm fällt", "throw": "Granate: Stift und Wurf"}
+EINZELN: list[tuple] = []
+MISCHNAMEN = {"collapse": "Gebäude stürzt ein: Einschlag, Fall, Aufschlag", "tree": "Baum: Stamm bricht, Äste splittern, Aufschlag", "throw": "Granate: neuer Stift und Wurf",
+              "zap": "Defibrillator: Aufladen und Schock", "plunge": "Sprung ins Wasser, mehr Aufklatschen"}
+# Motoren, die sich an den jetzigen anlehnen: Name, Rohfassungen, gesuchter Takt in Hz
+MOTOREN: dict[str, tuple] = {}  # alle gewählt, gebaut mit `anlehnen`
 # Schritte: Name auf der Seite, wie viele im Spiel abwechseln
-SCHRITTE = {"concrete": ("Schritte auf Beton", 3), "grass": ("Schritte auf Gras", 3), "dirt": ("Schritte auf Erde", 3), "step": ("Schritte auf Sand", 4), "gravel": ("Schritte auf Kies", 3), "wood": ("Schritte auf Holz", 3),
-            "snow": ("Schritte auf Schnee", 3), "metal": ("Schritte auf Metall", 3), "puddle": ("Schritte in Pfützen", 3), "splash": ("Waten im Wasser", 2), "swim": ("Schwimmen", 3)}
+# Landung nach einem Sprung je Untergrund: beide Stiefel der ausgewählten Schritte (gewaehlt/), darunter ein dumpfer Aufprall
+LANDUNG: dict[str, str] = {}  # alle Böden gewählt
+SCHRITTE: dict[str, tuple[str, int]] = {}  # alle gewählt
+# Rohfassung, wenn sie anders heißt als der Sound im Spiel, und Pegel gegenüber dem jetzigen Sound
+ROHNAME, LEISER = {"step": "sand"}, {"step": .5}
 
 
 def roh(name: str) -> list[Path]:
@@ -123,6 +136,7 @@ def tritte(name: str, p: Path, zahl: int) -> list[np.ndarray]:
     mitte = np.median([t[0] for t in teile])
     teile.sort(key=lambda t: abs(np.log(t[0] / mitte)))
     soll = np.mean([laut(spiel(f"{name}{i + 1}")) for i in range(zahl)])
+    soll *= LEISER.get(name, 1)
     return [begrenze(y * soll / laut(y)) for _, y in teile[:zahl]]
 
 
@@ -133,6 +147,169 @@ def reihe(teile: list[np.ndarray], name: str) -> np.ndarray:
     for i in range(n):
         t = teile[i % len(teile)]
         out[i * takt:i * takt + len(t)] += t
+    return out
+
+
+def band(x: np.ndarray, tief: float, hoch: float) -> np.ndarray:
+    s, f = np.fft.rfft(x), np.fft.rfftfreq(len(x), 1 / R)
+    return np.fft.irfft(s / np.sqrt(1 + (tief / np.maximum(f, 1e-3)) ** 8) / np.sqrt(1 + (f / hoch) ** 8), len(x))
+
+
+def anlehnen(x: np.ndarray, alt: np.ndarray, takt: tuple[float, float], tiefe: float) -> np.ndarray:
+    """Gibt einer Motoraufnahme Klangfarbe und Schlagrhythmus des jetzigen Sounds; die Schleife enthält ganze Schläge."""
+    f, g = np.fft.rfftfreq(len(x), 1 / R), np.geomspace(30, 11000, 60)
+    def farbe(y: np.ndarray) -> np.ndarray:
+        s, q = np.abs(np.fft.rfft(y)) ** 2, np.fft.rfftfreq(len(y), 1 / R)
+        return np.array([s[(q >= m / 1.15) & (q < m * 1.15)].mean() for m in g]) / len(y)
+    db = np.clip(5 * np.log10(farbe(alt) / farbe(x)), -10, 10) * 2
+    x = np.fft.irfft(np.fft.rfft(x) * 10 ** (np.interp(np.log(np.maximum(f, 1)), np.log(g), db) / 20), len(x))
+    zeit, best = np.arange(len(alt)) / R, (0.0, takt[0])
+    h = e.huelle(alt, 4)
+    for hz in np.arange(*takt, .02):
+        best = max(best, (abs((h * np.exp(-2j * np.pi * hz * zeit)).mean()), hz))
+    schlaege, out = round(best[1] * len(x) / R), np.zeros(len(x))
+    for lo, hi in ((20, 150), (150, 450), (450, 1500), (1500, 11500)):
+        h, y = e.huelle(band(alt, lo, hi), 4), band(x, lo, hi)
+        fach = (zeit * best[1] % 1 * 48).astype(int)
+        form = np.array([h[fach == k].mean() for k in range(48)])
+        form = np.maximum(1 + tiefe * (form / form.mean() - 1), .05)
+        phase = np.arange(len(x)) * schlaege / len(x) % 1 * 48
+        eigen = np.interp(np.arange(len(x)), np.arange(0, len(x), 2400), e.huelle(np.tile(y, 3), 200)[len(x):2 * len(x)][::2400])
+        out += y / (eigen + 1e-6) * eigen.mean() * np.interp(phase, np.arange(49), np.append(form, form[0]))
+    return out
+
+
+def anschlag(name: str, sek: float, tief: float) -> np.ndarray:
+    """Der erste Schlag eines schon gewählten Schusses, auf Spitze 1."""
+    x = sf.read(HIER / "gewaehlt" / f"{name}.wav")[0]
+    x = x[max(0, int(np.argmax(np.abs(x) > .3 * np.abs(x).max())) - 48):][:int(sek * R)]
+    x = band(np.pad(x, (0, R // 10)), tief, 11500)[:len(x)] * np.linspace(1, 0, len(x)) ** 2
+    return x / np.abs(x).max()
+
+
+def dazu(x: np.ndarray, y: np.ndarray, start: float = 0) -> np.ndarray:
+    out, s = x.copy(), int(start * R)
+    out[s:s + len(y)] += y
+    return out
+
+
+def ton(sek: float, verlauf: list[tuple[float, float]], ab: float) -> np.ndarray:
+    """Sinus, dessen Höhe (Zeit, Hz) folgt und mit `ab` Sekunden ausklingt."""
+    t = np.arange(int(sek * R)) / R
+    hz = np.interp(t, [v[0] for v in verlauf], [v[1] for v in verlauf])
+    return np.sin(2 * np.pi * np.cumsum(hz) / R) * np.exp(-t / ab) * np.minimum(t / .002, 1)
+
+
+def teil(name: str, sek: float, tief: float, hoch: float = 11500, tempo: float = 1) -> np.ndarray:
+    """Eine Rohaufnahme ab ihrem Einsatz auf Pegel 1; `tempo` < 1 macht sie langsamer und tiefer, also größer."""
+    x = e.fertig(lies(ARBEIT / "roh" / f"{name}.flac"), sek * tempo, 30, False)
+    x = np.interp(np.arange(0, len(x) - 1, tempo), np.arange(len(x)), x)
+    x = band(np.pad(x, (0, R // 10)), tief, hoch)[:len(x)]
+    return x / laut(x)
+
+
+def lege(sek: float, *teile: tuple[float, float, np.ndarray]) -> np.ndarray:
+    """Teile (Beginn in s, Pegel, Ton) übereinander; die letzten 0,4 s blenden aus."""
+    out = np.zeros(int(sek * R))
+    for start, pegel, y in teile:
+        s = int(start * R)
+        y = y[:len(out) - s]
+        out[s:s + len(y)] += pegel * y
+    out[-int(.4 * R):] *= np.linspace(1, 0, int(.4 * R))
+    return out
+
+
+def schwelle(sek: float, tief: float, hoch: float, seed: int, form: float) -> np.ndarray:
+    """Rauschen, das bis zum Ende anschwillt: Fallwind und Laub."""
+    x = band(np.random.default_rng(seed).standard_normal(int(sek * R)), tief, hoch)
+    return x / x.std() * .3 * np.linspace(0, 1, len(x)) ** form
+
+
+def kreuzer() -> list[np.ndarray]:
+    """Schiffsgeschütz: harter Knall, Druckwelle, dann ein Echo, das immer dumpfer über das Wasser wegrollt."""
+    kern = [teil(p.stem, 3.2, 30) for p in roh("naval2")]
+    kanone = sf.read(HIER / "gewaehlt" / "cannon.wav")[0]
+    kern += [np.interp(np.arange(0, len(kanone) - 1, v), np.arange(len(kanone)), kanone) / laut(kanone) for v in (.62, .75)]
+    out = []
+    for i, k in enumerate(kern):
+        k = dazu(k, anschlag(("cannon", "sniper")[i % 2], .12, 250) * .9)
+        k = dazu(k, ton(.9, [(0, 70), (.15, 42), (.9, 28)], .3) * .8)
+        echo = [(t, g, band(k, 30, f)) for t, g, f in ((.35, .32, 700), (.75, .24, 450), (1.25, .17, 320), (1.9, .11, 220))]
+        y = lege(4.4, (0, 1, k), *echo)
+        y[-R:] *= np.linspace(1, 0, R)
+        out.append(begrenze(y * .95 / np.abs(y).max()))
+    return out
+
+
+def pistole() -> list[np.ndarray]:
+    """Die bisherige Wahl heller und lauter, dazu neue Schüsse; alle für das Ohr so laut wie der Karabiner minus 2 dB."""
+    def gehoert(x: np.ndarray) -> float:
+        return laut(band(x, 500, 5000))
+    wahl = sf.read(HIER / "gewaehlt" / "pistol.wav")[0]
+    hell = wahl + 1.2 * band(wahl, 700, 3500)
+    out = []
+    for y in [hell] + [e.fertig(lies(p), .75, 70, False) for p in roh("pistol4")]:
+        y = y * gehoert(spiel("carbine")) * .8 / gehoert(y)
+        out.append(begrenze(y))
+    return out
+
+
+def nachformen(x: np.ndarray, alt: np.ndarray) -> np.ndarray:
+    """Gibt einer kurzen Aufnahme Klangfarbe und Lautstärkeverlauf des jetzigen Sounds, der Inhalt bleibt der neue."""
+    n = min(len(x), len(alt))
+    x, alt, g, f = x[:n], alt[:n], np.geomspace(200, 11000, 30), np.fft.rfftfreq(n, 1 / R)
+    def farbe(y: np.ndarray) -> np.ndarray:
+        s = np.abs(np.fft.rfft(y)) ** 2
+        return np.array([s[(f >= m / 1.2) & (f < m * 1.2)].mean() for m in g])
+    db = np.clip(10 * np.log10(farbe(alt) / farbe(x)), -18, 18)
+    db -= db.max()
+    y = np.fft.irfft(np.fft.rfft(x) * 10 ** (np.interp(np.log(np.maximum(f, 1)), np.log(g), db) / 20), n)
+    ist, soll = e.huelle(y, 12), e.huelle(alt, 12)
+    return y / (ist + .03 * ist.max()) * soll
+
+
+def bauen() -> list[tuple[str, str, Path, list[np.ndarray], str]]:
+    """Fünfte Runde: Teil für Teil gebaut, die Aufschläge sitzen auf den Zeiten von level_view.gd."""
+    haus, baum, stift, defi = [], [], [], []
+    for i in range(1, 5):
+        wums = ton(.7, [(0, 75), (.12, 48), (.7, 34)], .22)
+        rutsch = teil(f"geroell_{i}", .8, 350) * np.linspace(.25, 1, int(.8 * R))[:len(teil(f"geroell_{i}", .8, 350))]
+        haus.append(lege(3.0, (0, 2.8, anschlag(("cannon", "naval", "blast2", "cannon")[i - 1], .3, 60)), (.12, 1.5, rutsch),
+                         (.88, 1.1, wums), (.88, 1.0, teil(f"aufprall_{i}", 1.4, 40)), (1.0, .4, teil(f"geroell_{i % 4 + 1}", 2.0, 250))))
+        riss = teil(f"aeste_{i}", .9, 60, 6000, .5)
+        baum.append(lege(2.6, (0, 1.0, riss), (.1, .45, teil(f"aeste_{i % 4 + 1}", .8, 200, tempo=.8)), (.25, 1.2, schwelle(.75, 300, 5000, i, 1.8)),
+                         (1.0, 1.2, ton(.6, [(0, 82), (.1, 50), (.6, 38)], .16)), (1.0, 1.0, teil(f"stamm_{i}", 1.4, 40)), (1.02, .5, teil(f"aeste_{(i + 1) % 4 + 1}", .5, 500)),
+                         (1.0, .5, schwelle(.9, 900, 7000, i + 9, 1.5)[::-1])))
+    for name in ("stift_1", "stift_2", "stift_3", "stift_4", "splint_1", "splint_3"):
+        stift.append(nachformen(e.fertig(lies(ARBEIT / "roh" / f"{name}.flac"), .5, 200, False), spiel("throw")[:int(.5 * R)]))
+    t = np.arange(int(.9 * R)) / R
+    kondensator = (np.sin(2 * np.pi * np.cumsum(1400 + 2600 * (1 - np.exp(-t / .35))) / R) * .5 + .5 * np.sin(2 * np.pi * np.cumsum(700 + 1300 * (1 - np.exp(-t / .35))) / R)) * (.3 + .7 * t / .9)
+    brummen = np.tanh(3 * np.sin(2 * np.pi * 100 * t)) * .5 * (.4 + .6 * t / .9) + .35 * np.sin(2 * np.pi * np.cumsum(900 + 700 * t / .9) / R) * t / .9
+    knister = band(np.random.default_rng(3).standard_normal(int(.16 * R)), 2500, 11000)
+    knister *= (np.random.default_rng(4).random(len(knister) // 60 + 1).repeat(60)[:len(knister)] > .45) * np.exp(-np.arange(len(knister)) / R / .05)
+    piep = ton(.08, [(0, 2000)], .5) * np.hanning(int(.08 * R))
+    for lauf in [teil(f"laden_{i}", .9, 200) for i in range(1, 5)] + [kondensator, brummen]:
+        lauf = lauf[:len(t)] * np.minimum(1, (.9 - t[:len(lauf)]) / .03) * np.minimum(1, t[:len(lauf)] / .02)
+        defi.append(lege(1.95, (0, .28 / max(laut(lauf), 1e-6) * .7, lauf), (.93, .3, piep), (1.04, .3, piep), (1.2, 1.0, ton(.35, [(0, 120), (.06, 62), (.35, 45)], .09)),
+                         (1.2, .4, knister), (1.215, .5, teil("land_1", .3, 60, 1500))))
+    fertig = []
+    for sound, kennung, name, toene, info in (("throw", "throw4", "Granate: Stift, echte Aufnahmen wie der jetzige Klang geformt", stift, "Sechs verschiedene Aufnahmen mit Klangfarbe und Verlauf des jetzigen Sounds"),
+                                              ("zap", "zap4", "Defibrillator: neues Aufladen, Piepen und Stoß wie deine Neu 4", defi, "1 bis 4 aufgenommen, 5 hohes Kondensatorpfeifen, 6 tiefes Brummen")):
+        soll = laut(spiel(sound)) * (1 if sound != "throw" else .8)
+        fertig.append((kennung, name, SPIEL / f"{sound}.wav", [begrenze(y * soll / laut(y)) for y in toene], info))
+    return fertig
+
+
+def landungen(sound: str) -> list[np.ndarray]:
+    """Drei Fassungen, jede mit anderem Aufprall und anderer Schrittfolge."""
+    tritt, soll, out = [sf.read(HIER / "gewaehlt" / f"{sound}{i}.wav")[0] for i in (1, 2, 3)], laut(spiel("land")) * LEISER.get(sound, 1), []
+    for i, p in enumerate((roh("land")[0], roh("land")[1], roh("land")[3])):
+        mix = np.zeros(int(.65 * R))
+        for y, start, pegel in ((e.fertig(lies(p), .6, 50, False), 0, .7), (tritt[i], 0, 1), (tritt[(i + 1) % 3], .045, .8)):
+            s = int(start * R)
+            y = y[:len(mix) - s]
+            mix[s:s + len(y)] += y * pegel / laut(y)
+        out.append(begrenze(mix * soll / laut(mix)))
     return out
 
 
@@ -167,21 +344,25 @@ def seite() -> None:
                 s = int(start * R)
                 mix[s:s + len(y)] += y * pegel / laut(y)
             toene.append(begrenze(mix * soll / laut(mix)))
-        eintrag(sound, MISCHNAMEN[sound], SPIEL / f"{sound}.wav", toene, "Aus mehreren Aufnahmen gemischt")
-    for sound, name, tief in SCHLEIFEN:
+        eintrag(sound + "2", MISCHNAMEN[sound], SPIEL / f"{sound}.wav", toene, "Aus mehreren Aufnahmen gemischt")
+    if roh("naval2"):
+        eintrag("naval2", "Kreuzergeschütz: harter Knall mit rollendem Echo", SPIEL / "naval.wav", kreuzer(), "1 bis 6 neue Aufnahmen, 7 und 8 aus deiner Panzerkanone, tiefer gestimmt")
+    for sound, name in LANDUNG.items():
+        eintrag(f"land_{sound}", f"Landung nach Sprung: {name}", SPIEL / "land.wav", landungen(sound), "Aus deinen ausgewählten Schritten gemischt")
+    for sound, (name, quellen, takt) in MOTOREN.items():
         alt = spiel(sound)
-        toene = [e.fertig(lies(p), 4, tief, True) for p in roh(sound)]
-        eintrag(sound, name, SPIEL / f"{sound}.wav", [begrenze(y * np.sqrt((alt ** 2).mean() / (y ** 2).mean())) for y in toene], "Läuft in Schleife", True)
+        toene = [anlehnen(e.fertig(lies(ARBEIT / "roh" / f"{q}.flac"), 4, 40, True), alt, takt, tiefe) for q in quellen for tiefe in (1.0, 1.7)]
+        eintrag(sound + "3", name, SPIEL / f"{sound}.wav", [begrenze(y * np.sqrt((alt ** 2).mean() / (y ** 2).mean())) for y in toene], "Läuft in Schleife; Klangfarbe und Takt an den jetzigen angelehnt, gerade Nummern mit stärkeren Schlägen", True)
     for sound, (name, zahl) in SCHRITTE.items():
         e.schreibe(ziel / f"alt_{sound}.wav", reihe([spiel(f"{sound}{i + 1}") for i in range(zahl)], sound), R)
         reihen = []
-        for p in roh(sound):
+        for p in roh(ROHNAME.get(sound, sound)):
             teile = tritte(sound, p, zahl)
             if teile:
                 reihen.append(reihe(teile, sound))
                 for i, t in enumerate(teile, 1):  # einzeln für das Spiel: tritt_<sound>_<Neu-Nummer>_<i>.wav
                     e.schreibe(ziel / f"tritt_{sound}_{len(reihen)}_{i}.wav", t, R)
-        eintrag(sound, name, ziel / f"alt_{sound}.wav", reihen, "Mehrere hintereinander im Tempo des Spiels")
+        eintrag(ROHNAME.get(sound, sound), name, ziel / f"alt_{sound}.wav", reihen, "Mehrere hintereinander im Tempo des Spiels")
     (ARBEIT / "liste.json").write_text(json.dumps(liste, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{len(liste)} Sounds auf der Seite. Starten: {sys.executable} {HIER / 'hoerprobe.py'} {ARBEIT}")
 
