@@ -49,6 +49,42 @@ fn bots_keep_moving_between_posts_but_dummies_stand_still() {
 }
 
 #[test]
+fn dummies_stay_put_after_respawn_revival_and_alarm() {
+    // Küste: Verteidiger mit Posten. Stadt: Gefecht, die Bots halten noch nichts.
+    for map in ["coast", "stadt"] {
+        for case in ["respawn", "revive", "alarm"] {
+            if (map, case) == ("stadt", "respawn") {
+                continue; // ohne Posten geht es an der Basis weiter
+            }
+            let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: DUMMY, rotation: on(map, false), ..base() });
+            let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            p.run(&mut w, 1);
+            let i = w.soldiers.iter().position(|s| s.bot.is_some()).unwrap();
+            let post = w.soldiers[i].pos;
+            match case {
+                "alarm" => w.alert_bot(i, post.add(v3(12.0, 1.0, 0.0))),
+                _ => w.kill(i, 0),
+            }
+            if case == "revive" {
+                w.revive(0, i);
+            } else if case == "respawn" {
+                w.soldiers[i].down_t = 0.0; // kein Sanitäter kommt zuvor
+            }
+            let mut stood = 0;
+            for _ in 0..30 * 40 {
+                p.run(&mut w, 1);
+                if w.soldiers[i].alive {
+                    stood += 1;
+                    let off = w.soldiers[i].pos.sub(post).len_xz();
+                    assert!(off < 1.0, "{map} {case}: {off} m neben dem Posten");
+                }
+            }
+            assert!(stood > 30 * 10, "{map} {case}: kam nicht zurück");
+        }
+    }
+}
+
+#[test]
 fn an_attack_calls_a_bot_back_from_its_way_to_the_helicopter() {
     let mut w = world(Config { players: 9, team_one: 0, bots: true, difficulty: NORMAL, rotation: on("coast", false), ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);

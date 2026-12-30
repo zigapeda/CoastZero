@@ -437,7 +437,15 @@ impl World {
         if self.reinforce_cd[team as usize][stage] > 0.0 || self.round.supply_of(team) == Some(0) {
             return;
         }
-        let spots = if attack {
+        // Dummys stehen gleich wieder auf ihrem Posten, statt über die Karte dorthin zu laufen.
+        let home = (self.cfg.difficulty == DUMMY && !self.unstationed(i) && !self.seaborne(team)).then(|| {
+            let b = self.brain(i);
+            (self.level.guards[b.guard], b.post)
+        });
+        let spots = if let Some((guard, _)) = home {
+            let near = self.soldiers.iter().any(|s| s.team != team && s.alive && (s.pos.x - guard.x).hypot(s.pos.z - guard.z) < 25.0);
+            if near { vec![] } else { vec![guard] }
+        } else if attack {
             let pick = self.rng.next_u64() as usize;
             self.attack_spots(team, pick)
         } else {
@@ -463,9 +471,13 @@ impl World {
         {
             x = spot.x;
         }
-        let y = if self.level.solids.boxes.is_empty() { self.level.height(x, spot.z) } else { self.level.floor_at(x, spot.z, spot.y) };
+        let (x, z) = home.map_or((x, spot.z), |(_, post)| post);
+        let y = if self.level.solids.boxes.is_empty() { self.level.height(x, z) } else { self.level.floor_at(x, z, spot.y) };
         let s = &mut self.soldiers[i];
-        s.pos = v3(x, y, spot.z);
+        s.pos = v3(x, y, z);
+        if home.is_some() {
+            s.yaw = spot.yaw;
+        }
         s.history = [s.pos; HISTORY];
         s.alive = true;
         s.chute = false;
@@ -475,7 +487,7 @@ impl World {
         s.down_t = 0.0;
         s.equip();
         s.bot.as_mut().unwrap().stand_up(s.pos);
-        if self.cfg.difficulty > DUMMY || self.unstationed(i) {
+        if self.cfg.difficulty > DUMMY || self.unstationed(i) || self.at_sea(i) {
             self.go_home(i); // inzwischen kann dort ein anderer stehen
         }
     }
@@ -1139,7 +1151,7 @@ impl World {
         let gunner = matches!(b.foe, Some(Foe::Vehicle(_))) && self.mans_flak(spot);
         let arrived = if leashed || gunner || b.goal.urgent() || t > 7.0 {
             true
-        } else if t > 0.8 {
+        } else if t > 0.8 && self.cfg.difficulty > DUMMY {
             self.bot_walk_straight(i, target.x, target.z, 0.6)
         } else {
             false
