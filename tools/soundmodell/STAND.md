@@ -42,3 +42,8 @@ die früheren Sounds angelehnt (`anlehnen`).
 1. `land.wav` ist noch von ElevenLabs. Es dient als Treffergeräusch und für den Munitionsschrank.
 2. `arbeit/` und `gewaehlt/` löschen, wenn im Spiel alles passt. `tools/make_sounds.py` und `tools/derive_sounds.py` sind dann überflüssig.
 3. Titelmusik (Suno) ist ein eigenes Thema.
+
+**Flugzeug, neuer Stand:** `plane.wav` ist rein berechnet (`flugmotor.py`, Fassung 12). Fassung 4 klingt nach großem Bomber und ist für einen solchen vorgemerkt.
+
+**Aufteilung:** Motoren werden berechnet, alles andere kommt vom Modell. Nachladen wurde dreimal berechnet und klang nie echt (Besteck, Tasten).
+**Offen:** eigenes Nachladen für Sturmgewehr, Scharfschützengewehr, Maschinenpistole und Karabiner aus Modell-Teilen (Magazin raus, einrasten, Ladehebel, Verschluss), je Waffe zusammengesetzt auf 2,0 / 2,6 / 1,8 / 1,9 s.

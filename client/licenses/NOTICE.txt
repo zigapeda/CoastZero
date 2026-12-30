@@ -25,7 +25,8 @@ The copyright and third-party notices for the build's Rust toolchain
 accompany release binaries as a rust-std-COPYRIGHT HTML file.
 
 Audio
-The sound effects were created with MOSS-SoundEffect v2.0 by OpenMOSS
+Except for the plane engine (computed by tools/soundmodell/flugmotor.py),
+the sound effects were created with MOSS-SoundEffect v2.0 by OpenMOSS
 (Apache License 2.0, https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0)
 and edited for the game. The exception is land.wav, created with ElevenLabs.
 It and the title music (title.ogg), created with Suno, are subject to the
