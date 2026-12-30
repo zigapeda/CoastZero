@@ -25,7 +25,7 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client
 - **Updates.** Im Hauptmenü unter **Einstellungen** sucht **Update suchen** auf GitHub nach einer neuen Version, lädt sie herunter und bereitet sie vor. Stellst du **Updates** auf **Beim Start automatisch suchen**, geschieht das bei jedem Start; ab Werk ist das aus. Bei der Suche erfährt GitHub deine IP-Adresse.
 - **Datenschutz.** Im Hauptmenü unter **Einstellungen** zeigt **Datenschutz**, was das Spiel speichert und wohin es etwas sendet. Hat ein Server eine eigene Datenschutzerklärung, erscheint sie vor dem ersten Beitritt und nach jeder Änderung, noch bevor dein Name gesendet wird. Im Spiel steht sie im Esc-Menü.
 
-Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü unter **Einstellungen**. Mausempfindlichkeit, Sichtfeld, Effektlautstärke und umgekehrte Maus kannst du dort und während der Runde im Esc-Menü ändern.
+Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü unter **Einstellungen**. Mausempfindlichkeit, Sichtfeld, Effektlautstärke und umgekehrte Maus (getrennt fürs Flugzeug) kannst du dort und während der Runde im Esc-Menü ändern.
 
 <table>
 <tr>
@@ -299,6 +299,8 @@ Je Klasse gibt es drei Loadouts, zwischen denen du auf der Karte (M) mit 1, 2 un
 <sub>Bilder ohne Anzeigen im Bild sind mit den Maps und Modellen des Spiels gestellt (<code>client/tests/readme_shots.gd</code>), die übrigen stammen aus laufenden Runden.</sub>
 
 ## Steuerung
+
+Das sind die Standardtasten. Unter **Einstellungen → Tasten belegen …** (im Hauptmenü und im Esc-Menü) legst du jede Aktion auf eine andere Taste oder Maustaste, auf Wunsch auf zwei. Doppelt belegte Tasten sind rot; zu Fuß und im Fahrzeug darf dieselbe Taste Verschiedenes tun. **Standard wiederherstellen** setzt alles zurück. Esc, Enter, F11, F12 und die Ziffern auf der Einstiegskarte sind fest.
 
 | Taste | Zu Fuß |
 | --- | --- |

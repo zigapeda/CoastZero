@@ -28,6 +28,30 @@ func _key(code: Key, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+## Zu Fuß und im Flugzeug zählt je ein eigener Schalter. Ins Flugzeug setzt sich die Probe nur zum Schein, innerhalb eines Bilds.
+func _check_plane_mouse(pull_back: InputEventMouseMotion) -> void:
+	var id: int = game.latest.vehicles.keys()[0]
+	var type: int = game.latest.vehicles[id].type
+	var me: Dictionary = game.me
+	var right := true
+	for plane: bool in [false, true]:
+		for general: bool in [false, true]:
+			for own: bool in [false, true]:
+				Game.Settings.invert = general
+				Game.Settings.invert_plane = own
+				if plane:
+					game.latest.vehicles[id].type = 3
+					game.me = me.merged({"in_vehicle": true, "vehicle": id, "seat": 0}, true)
+				right = right and game.flying() == plane
+				game.pitch = 0.0
+				game._unhandled_input(pull_back)
+				right = right and game.pitch != 0.0 and (game.pitch > 0.0) == (own if plane else general)
+				game.me = me
+				game.latest.vehicles[id].type = type
+	Game.Settings.invert_plane = true
+	_check(right, "umgekehrte Maus: im Flugzeug gilt nur dessen Schalter, sonst nur der allgemeine")
+
+
 ## Beim Schießen im Laufen beginnt die eigene Leuchtspur in jedem Bild an der Mündung.
 func _check_tracer() -> void:
 	# Längs übers Deck und wieder zurück, sonst fällt man vom Träger.
@@ -145,6 +169,7 @@ func _run() -> void:
 	pull_back.screen_relative = Vector2(0, 40)
 	game._unhandled_input(pull_back)
 	_check(game.camera.fov == 95.0 and game.pitch > tilt, "Sichtfeld und umgekehrte Maus gelten sofort")
+	_check_plane_mouse(pull_back)
 	Game.Settings.fov = Game.Settings.FOV
 	Game.Settings.invert = false
 	game.pitch = tilt

@@ -106,6 +106,7 @@ var port := 47800
 var address := ""
 const Seal := preload("res://scripts/seal.gd")
 const Settings = preload("res://scripts/settings.gd")
+const Bindings := preload("res://scripts/bindings.gd")
 const ServerPrivacy := preload("res://scripts/server_privacy.gd")
 ## Siegel des Serverpassworts, null ohne Passwort
 var join_seal: Seal
@@ -1342,6 +1343,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		_choose_by(event)
 		return
 	var captured := _captured()
+	if _map_open and not hud.menu_open and event is InputEventMouseButton and event.pressed and event.button_index != MOUSE_BUTTON_LEFT:
+		# Links wählt auf der Karte aus; liegen Karte oder Teamwahl auf einer anderen Maustaste, gilt sie auch hier.
+		if Bindings.matches("map", event):
+			toggle_overview()
+		elif Bindings.matches("team", event):
+			open_teams()
+		return
 	if overview and event is InputEventMouse:
 		var click := event as InputEventMouseButton
 		if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and not hud.menu_open:
@@ -1360,8 +1368,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var motion := event as InputEventMouseMotion
 		var factor: float = Settings.sensitivity * (0.028 + 0.0139 * gun_effect().fov if scoped else (PLANE_MOUSE if flying() else 1.0 / _magnified if tank_optic() else 1.0))
 		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
-		# Im Flugzeug wie ein Steuerknüppel: Maus zurückziehen hebt die Nase.
-		var stick := -1.0 if flying() or Settings.invert else 1.0
+		var stick := -1.0 if (Settings.invert_plane if flying() else Settings.invert) else 1.0
 		var turn: float = -motion.screen_relative.y * factor * stick
 		if turn < 0.0 and kick.y > 0.0:
 			var held := minf(kick.y, -turn)
@@ -1388,67 +1395,87 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
-		if button.button_index == MOUSE_BUTTON_LEFT:
-			_fire_held = button.pressed
-			if button.pressed:
-				_counters.shot += 1
-		elif button.button_index == MOUSE_BUTTON_RIGHT:
-			_aim_held = button.pressed
-		elif button.pressed and me.in_vehicle and not rides_ego() and button.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			if tank_optic():
-				optic = clampi(optic + (1 if button.button_index == MOUSE_BUTTON_WHEEL_UP else -1), 0, OPTIC_POWERS.size() - 1)
-			elif not inside:
-				var kind: int = my_vehicle().get("type", 0)
-				var near := ZOOM_NEAR if mobile(kind) or captain() else ZOOM_NEAR_GUN
-				zoom = clampf(zoom / ZOOM_STEP if button.button_index == MOUSE_BUTTON_WHEEL_UP else zoom * ZOOM_STEP, near, ZOOM_FAR)
-		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_UP:
+		_act(event, true)
+	elif event is InputEventKey and not event.echo and not _fixed_key(event):
+		_act(event, captured)
+
+
+## Tasten, die sich nicht umbelegen lassen. true: erledigt.
+func _fixed_key(event: InputEventKey) -> bool:
+	if not event.pressed:
+		return false
+	var key := event.physical_keycode
+	if key == KEY_SPACE and highlights.showing():
+		highlights.skip()
+	elif key == KEY_F12:
+		hud.open_report()
+	elif key == KEY_ESCAPE:
+		hud.toggle_menu()
+	elif key in [KEY_ENTER, KEY_KP_ENTER]:
+		_counters.restart += 1
+	elif key >= KEY_1 and key <= KEY_7 and deploying():
+		choose_spawn(key - KEY_1 + 1)
+	else:
+		return false
+	return true
+
+
+## Führt alles aus, was auf dieser Taste oder Maustaste liegt (siehe bindings.gd). `captured`: Die Maus gehört dem Spiel.
+func _act(event: InputEvent, captured: bool) -> void:
+	var pressed := event.is_pressed()
+	var armed := captured and not overview
+	if Bindings.matches("fire", event) and (armed or not pressed):
+		_fire_held = pressed
+		if pressed:
+			_counters.shot += 1
+	if Bindings.matches("aim", event) and (armed or not pressed):
+		_aim_held = pressed
+	if not pressed:
+		return
+	if Bindings.matches("jump", event):
+		# Im Liegen steht man damit erst einmal auf.
+		_jump_requested = captured and alive() and not me.in_vehicle and not _prone
+		_prone = false
+	if Bindings.matches("prone", event):
+		_prone = not _prone and captured and alive() and not me.in_vehicle
+	if Bindings.matches("map", event):
+		toggle_overview()
+	if Bindings.matches("team", event):
+		open_teams()
+	if Bindings.matches("view", event) and alive() and me.in_vehicle and not rides_ego():
+		inside = not inside
+	if Bindings.matches("lamp", event):
+		lamp = not lamp and level.night
+	for counter: String in ["flare", "use", "ability", "reload"]:
+		if Bindings.matches(counter, event):
+			_counters[counter] += 1
+	for i in 4:
+		if Bindings.matches("slot%d" % (i + 1), event):
+			select_slot(i)
+	for i in 8:
+		if Bindings.matches("seat%d" % (i + 1), event):
+			_choose_seat(i)
+	if not captured:
+		return
+	if me.in_vehicle and not rides_ego():
+		if Bindings.matches("zoom_in", event):
+			_zoom_by(1)
+		if Bindings.matches("zoom_out", event):
+			_zoom_by(-1)
+	else:
+		if Bindings.matches("previous", event):
 			select_slot(posmod(slot - 1, 4))
-		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		if Bindings.matches("next", event):
 			select_slot(posmod(slot + 1, 4))
-	elif event is InputEventKey and event.pressed and not event.echo:
-		var key := (event as InputEventKey).physical_keycode
-		match key:
-			KEY_SPACE when highlights.showing():
-				highlights.skip()
-			KEY_SPACE:
-				# Im Liegen steht man mit der Leertaste erst einmal auf.
-				_jump_requested = captured and alive() and not me.in_vehicle and not _prone
-				_prone = false
-			KEY_C:
-				_prone = not _prone and captured and alive() and not me.in_vehicle
-			KEY_F12:
-				hud.open_report()
-			KEY_ESCAPE:
-				hud.toggle_menu()
-			KEY_M:
-				toggle_overview()
-			KEY_T:
-				open_teams()
-			KEY_V:
-				if alive() and me.in_vehicle and not rides_ego():
-					inside = not inside
-			KEY_L:
-				lamp = not lamp and level.night
-			KEY_N:
-				_counters.flare += 1
-			KEY_E:
-				_counters.use += 1
-			KEY_F, KEY_Q:
-				_counters.ability += 1
-			KEY_R:
-				_counters.reload += 1
-			KEY_ENTER, KEY_KP_ENTER:
-				_counters.restart += 1
-			KEY_1, KEY_2, KEY_3, KEY_4:
-				if deploying():
-					choose_spawn(key - KEY_1 + 1)
-				else:
-					select_slot(key - KEY_1)
-			KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8:
-				_choose_seat(key - KEY_F1)
-			KEY_5, KEY_6, KEY_7:
-				if deploying():
-					choose_spawn(key - KEY_1 + 1)
+
+
+## Kamera hinter dem Fahrzeug näher (1) oder weiter weg (-1), in der Optik des Panzers die Vergrößerung.
+func _zoom_by(way: int) -> void:
+	if tank_optic():
+		optic = clampi(optic + way, 0, OPTIC_POWERS.size() - 1)
+	elif not inside:
+		var kind: int = my_vehicle().get("type", 0)
+		zoom = clampf(zoom / ZOOM_STEP if way > 0 else zoom * ZOOM_STEP, ZOOM_NEAR if mobile(kind) or captain() else ZOOM_NEAR_GUN, ZOOM_FAR)
 
 
 ## Steht gerade die Teamwahl auf dem Schirm?
@@ -1504,7 +1531,9 @@ func _choose_by(event: InputEvent) -> void:
 					choose_team(key.physical_keycode - KEY_1)
 			KEY_ESCAPE when hud.menu_open or latest.is_empty():
 				hud.toggle_menu()
-			KEY_ESCAPE, KEY_T, KEY_M:
+			KEY_ESCAPE:
+				picking_team = false
+			_ when Bindings.matches("team", key) or Bindings.matches("map", key):
 				picking_team = false
 
 
@@ -1608,24 +1637,24 @@ func _keys() -> int:
 		_aim_held = false
 		return 0
 	var b := 0
-	if Input.is_physical_key_pressed(KEY_W):
+	if Bindings.held("forward"):
 		b |= LevelData.BTN_FWD
-	if Input.is_physical_key_pressed(KEY_S):
+	if Bindings.held("back"):
 		b |= LevelData.BTN_BACK
-	if Input.is_physical_key_pressed(KEY_A):
+	if Bindings.held("left"):
 		b |= LevelData.BTN_LEFT
-	if Input.is_physical_key_pressed(KEY_D):
+	if Bindings.held("right"):
 		b |= LevelData.BTN_RIGHT
-	if Input.is_physical_key_pressed(KEY_SHIFT):
+	if Bindings.held("sprint"):
 		b |= LevelData.BTN_SPRINT
 	if _fire_held:
 		b |= LevelData.BTN_FIRE
 	if not me.is_empty() and me.in_vehicle:
 		# Im Panzer feuert dasselbe Bit das Turm-MG, im Flugzeug klinkt es eine Bombe aus, im Kreuzer öffnet es die Zielkarte.
 		var by_mouse: bool = int(my_vehicle().get("type", -1)) in [1, 3, CRUISER]
-		if _aim_held if by_mouse or rides_ego() else Input.is_physical_key_pressed(KEY_SPACE):
+		if _aim_held if by_mouse or rides_ego() else Bindings.held("up"):
 			b |= LevelData.BTN_UP
-		if Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C):
+		if Bindings.held("down"):
 			b |= LevelData.BTN_DOWN
 	elif _aim_held and slot < 2:
 		b |= LevelData.BTN_UP
@@ -1660,9 +1689,9 @@ func _physics_process(_delta: float) -> void:
 	if on_foot and _captured() and autopilot == null:
 		if _jump_requested:
 			stance |= JUMP
-		if Input.is_physical_key_pressed(KEY_CTRL):
+		if Bindings.held("crouch"):
 			stance |= CROUCH
-		if stance != 0 or Input.is_physical_key_pressed(KEY_SHIFT) or swimming():
+		if stance != 0 or Bindings.held("sprint") or swimming():
 			_prone = false
 		if _prone:
 			stance |= PRONE
@@ -2085,7 +2114,7 @@ func _update_vehicles(delta: float) -> void:
 					(body.get_node("TailRotor") as Node3D).rotate_x(delta * 30.0)
 			3:
 				if now.driver != 0 or _aloft(now):
-					var idle: bool = me.in_vehicle and me.vehicle == id and not Input.is_physical_key_pressed(KEY_W)
+					var idle: bool = me.in_vehicle and me.vehicle == id and not Bindings.held("forward")
 					var spin := move_toward(node.get_meta("spin", 35.0), 12.0 if idle else 35.0, delta * 30.0)
 					node.set_meta("spin", spin)
 					(body.get_node("Prop") as Node3D).rotate_z(delta * spin)
@@ -2448,7 +2477,7 @@ func _update_deploy(delta: float) -> void:
 	var goal := spawn_choice - first_goal()
 	if me.alive or (goal >= 0 and (not goal_done(goal) or goal_contested(goal))):
 		spawn_choice = 0
-	var holding: bool = autopilot == null and down() and latest.tickets > 0 and not hud.menu_open and Input.is_physical_key_pressed(KEY_SPACE)
+	var holding: bool = autopilot == null and down() and latest.tickets > 0 and not hud.menu_open and Bindings.held("jump")
 	if not holding:
 		confirm_hold = 0.0
 	elif confirm_hold < CONFIRM_SECS:
