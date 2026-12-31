@@ -325,6 +325,8 @@ func paint(c: Control) -> void:
 		_seat_plan(c, Vector2(mid.x, size.y - 88.0), me)
 	_crosshair(c, mid, me)
 	_reload_ring(c, mid, me)
+	if game.pings.open:
+		game.pings.draw(c, self, mid)
 
 	_damage_numbers(c)
 	if game.hit_t > 0.0 or game.kill_t > 0.0:
@@ -367,10 +369,11 @@ func paint(c: Control) -> void:
 		else:
 			_prompt(c, Vector2(mid.x, size.y * 0.76), Bindings.label("use"), ("%s bemannen" if not Game.mobile(s.vehicles[reach].type) else "%s besteigen") % label)
 	if not me.alive and s.phase == 0:
-		var line := "Warte auf einen Sanitäter – noch %.0f s" % ceilf(me.down)
+		var medic := game.medic_distance()
+		var line := "Sanitäter gerufen (%.0f m entfernt) – noch %.0f s" % [medic, ceilf(me.down)]
 		if s.tickets == 0:
 			line = "Kein Nachschub – nur ein Sanitäter kann dich zurückholen"
-		elif not _medic_alive():
+		elif medic == INF:
 			line = "Kein Sanitäter im Einsatz – noch %.0f s" % ceilf(me.down)
 		if s.tickets > 0:
 			_text(c, Vector2(mid.x, size.y * 0.42 + 74), "%s halten – aufgeben und Einstiegspunkt wählen" % Bindings.label("jump"), 20, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
@@ -757,7 +760,13 @@ func _target_map(c: Control, size: Vector2) -> void:
 	var note := "Kein Turm kommt dorthin – Schiff drehen"
 	var tone := Color(1.0, 0.6, 0.5)
 	var able := naval.guns.filter(func(gun: Dictionary) -> bool: return gun.get("reach", false))
-	if naval.closed:
+	var call := game.pings.target(game)
+	var gap := 0.0 if call.is_empty() else Vector2(call.pos.x - game.my_vehicle().pos.x, call.pos.z - game.my_vehicle().pos.z).length()
+	if gap > naval.FAR:
+		note = "Marke außer Reichweite – %.0f m näher heran" % (gap - naval.FAR)
+	elif gap > 0.0 and gap < naval.NEAR:
+		note = "Marke zu nah am Schiff"
+	elif naval.closed:
 		note = "Gegnerisches HQ – Beschuss gesperrt"
 	elif not able.is_empty():
 		if able.all(func(gun: Dictionary) -> bool: return gun.blocked):
@@ -773,6 +782,10 @@ func _target_map(c: Control, size: Vector2) -> void:
 	_text(c, mid + Vector2(-half, -half - 8.0), "EINSCHLAG", 14, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
 	_text(c, mid + Vector2(half, -half - 8.0), "%.0f m" % far, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	_text(c, mid + Vector2(0, half + 19.0), note, 14, tone, HORIZONTAL_ALIGNMENT_CENTER)
+	if not call.is_empty():
+		_text(c, mid + Vector2(0, half + 39.0), "Auf der Marke von %s · %s löst" % [game.display_name(call.owner), Bindings.label("aim")], 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	elif not naval.lob and not Game.Pings.wanted(game).is_empty():
+		_text(c, mid + Vector2(0, half + 39.0), "%s – Marke anvisieren" % Bindings.label("ping"), 14, Color(1.0, 0.88, 0.45), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## Auftrag unter der Minimap.
@@ -1097,14 +1110,6 @@ func _battle_area(c: Control, size: Vector2, me: Dictionary) -> void:
 	_text(c, Vector2(size.x / 2.0, size.y * 0.3 + 40), ("Raus hier – noch %.0f s" if in_hq else "Kehr um – noch %.0f s") % ceilf(left), 26, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
-func _medic_alive() -> bool:
-	for id: int in game.latest.entities:
-		var e: Dictionary = game.latest.entities[id]
-		if id != game.my_id and not e.foe and not e.bot and e.alive and e.cls == 2:
-			return true
-	return false
-
-
 ## Schaden steigt am getroffenen Ort auf und verblasst.
 func _damage_numbers(c: Control) -> void:
 	for n: Dictionary in game.damage_numbers:
@@ -1159,6 +1164,12 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 	for e: Dictionary in s.entities.values():
 		if e.foe and e.alive and e.spotted:
 			c.draw_circle(_screen(c, e.pos), 5.0, Color(1.0, 0.25, 0.2))
+	for ping: Dictionary in s.pings:
+		var kind: Dictionary = Game.Pings.KINDS[ping.kind]
+		var p := _screen(c, ping.pos)
+		c.draw_circle(p, 13.0, Color(0, 0, 0, 0.75))
+		c.draw_arc(p, 13.0, 0, TAU, 28, kind.color, 2.0, true)
+		Icons.draw(c, kind.icon, p, 8.0, kind.color)
 	var at := _screen(c, game.my_vehicle().pos if game.me.in_vehicle and not game.my_vehicle().is_empty() else game.predicted_position())
 	var ahead := Vector2(-sin(game.yaw), -cos(game.yaw))
 	var across := ahead.orthogonal()
@@ -1394,11 +1405,13 @@ func _markers(c: Control, size: Vector2) -> void:
 			if e.down:
 				_text(c, p + Vector2(0, 16), "wiederbeleben", 13, Color(0.5, 1.0, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 			continue
+		if e.down and game.me.cls == 2 and game.me.alive:
+			continue  # Ihn zeigt schon der Hilferuf.
 		var letter: String = ["S", "SNP", "✚", "M"][clampi(e.cls, 0, 3)]
 		var color := Color(0.6, 0.85, 1.0) if e.hp > 45 else Color(1.0, 0.55, 0.45)
 		_text(c, p, "%s %s" % [letter, game.display_name(id)], 14, color, HORIZONTAL_ALIGNMENT_CENTER)
 		if not e.alive:
-			_text(c, p + Vector2(0, 16), ("wiederbeleben" if game.me.cls == 2 else "am Boden") if e.down else "ausgefallen", 15 if e.down else 12, Color(0.5, 1.0, 0.6) if e.down and game.me.cls == 2 else Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+			_text(c, p + Vector2(0, 16), "am Boden" if e.down else "ausgefallen", 12, Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
 	_edge_marks.clear()
 	var order := range(game.level.objectives.size())
 	var first := _order_goal()
@@ -1409,19 +1422,11 @@ func _markers(c: Control, size: Vector2) -> void:
 		# Eigene Ziele zählen nur, wo man sie verteidigen muss.
 		if game.goal_open(i) and (not game.goal_done(i) or game.goal_attacked(i) or game.level.mode == LevelData.Mode.DEFEND):
 			_goal_marker(c, size, i)
+	_calls(c, size)
 
 
-func _goal_marker(c: Control, size: Vector2, i: int) -> void:
-	var o: Dictionary = game.level.objectives[i]
-	var world := Vector3(o.x, game.level.goal_height(o) + 7.0, o.z)
-	var p := _screen(c, world)
-	if p == Vector2.INF:
-		# Im Gefecht wären es am Rand zu viele auf einmal.
-		if game.level.mode == LevelData.Mode.BATTLE and not game.goal_attacked(i):
-			return
-		# Hinter der Kamera: am unteren Rand auf der richtigen Seite anzeigen.
-		var local := game.camera.global_transform.affine_inverse() * world
-		p = Vector2(size.x * (0.8 if local.x > 0.0 else 0.2), size.y - 90)
+## Rückt eine Marke auf den Schirm und weg von den festen Anzeigen am Rand.
+func _keep_clear(p: Vector2, size: Vector2, behind := false) -> Vector2:
 	p = p.clamp(Vector2(50, 140), size - Vector2(50, 90))
 	var corner := EDGE + 2.0 * game.minimap.RADIUS + 60.0
 	if p.x < corner and p.y < corner:  # nicht hinter Minimap und Auftrag
@@ -1431,11 +1436,59 @@ func _goal_marker(c: Control, size: Vector2, i: int) -> void:
 		p.y = minf(p.y, _team_top - 60.0)
 	elif p.x > size.x - 300.0:
 		p.y = minf(p.y, size.y - (290.0 if game.my_vehicle().is_empty() else 390.0))
-	if p.x < 51.0 or p.x > size.x - 51.0:  # am Rand übereinander statt aufeinander
+	if behind or p.x < 51.0 or p.x > size.x - 51.0:  # am Rand übereinander statt aufeinander
 		for other in _edge_marks:
-			if absf(p.x - other.x) < 2.0 and absf(p.y - other.y) < 64.0:
+			if absf(p.x - other.x) < 40.0 and absf(p.y - other.y) < 64.0:
 				p.y = other.y - 64.0
 		_edge_marks.append(p)
+	return p
+
+
+## Marke mit Symbol und Entfernung, am Bildrand, wenn der Ort nicht im Bild liegt.
+func _call_marker(c: Control, size: Vector2, world: Vector3, icon: String, tone: Color, title: String, fade := 1.0) -> void:
+	var p := _screen(c, world)
+	var behind := false
+	if p == Vector2.INF:
+		var local := game.camera.global_transform.affine_inverse() * world
+		p = Vector2(size.x * (0.8 if local.x > 0.0 else 0.2), size.y - 90)
+		behind = true
+	p = _keep_clear(p, size, behind)
+	if (game.scoped or game.ads_blend > 0.5) and p.distance_to(size * 0.5) < 40.0:
+		fade *= 0.35
+	c.draw_circle(p, 16.0, Color(tone.darkened(0.7), 0.85 * fade))
+	c.draw_arc(p, 16.0, 0, TAU, 32, Color(tone, fade), 2.0, true)
+	Icons.draw(c, icon, p, 14.0 if Icons.width(icon, 14.0) < 24.0 else 10.0, Color(tone.lightened(0.3), fade))
+	_text(c, p + Vector2(0, 33), title, 14, Color(tone.lightened(0.4), fade), HORIZONTAL_ALIGNMENT_CENTER, true)
+	_text(c, p + Vector2(0, 49), "%.0f m" % world.distance_to(game.camera.position), 13, Color(1, 1, 1, fade), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Zielmarken und, für Sanitäter, die Rufe der Gefallenen.
+func _calls(c: Control, size: Vector2) -> void:
+	for p: Dictionary in game.latest.pings:
+		var kind: Dictionary = Game.Pings.KINDS[p.kind]
+		_call_marker(c, size, p.pos + Vector3(0, 1.5, 0), kind.icon, kind.color, "Deine Marke" if p.owner == game.my_id else game.display_name(p.owner), clampf(p.left / 4.0, 0.3, 1.0))
+	if game.me.cls != 2 or not game.me.alive:
+		return
+	for id: int in game.latest.entities:
+		var e: Dictionary = game.latest.entities[id]
+		if id != game.my_id and not e.bot and game.revivable(e):
+			_call_marker(c, size, e.pos + Vector3(0, 1.0, 0), "cross", Color(0.5, 1.0, 0.6), game.display_name(id))
+
+
+func _goal_marker(c: Control, size: Vector2, i: int) -> void:
+	var o: Dictionary = game.level.objectives[i]
+	var world := Vector3(o.x, game.level.goal_height(o) + 7.0, o.z)
+	var p := _screen(c, world)
+	var behind := false
+	if p == Vector2.INF:
+		# Im Gefecht wären es am Rand zu viele auf einmal.
+		if game.level.mode == LevelData.Mode.BATTLE and not game.goal_attacked(i):
+			return
+		# Hinter der Kamera: am unteren Rand auf der richtigen Seite anzeigen.
+		var local := game.camera.global_transform.affine_inverse() * world
+		p = Vector2(size.x * (0.8 if local.x > 0.0 else 0.2), size.y - 90)
+		behind = true
+	p = _keep_clear(p, size, behind)
 	if (game.scoped or game.ads_blend > 0.5) and p.distance_to(size * 0.5) < 70.0:
 		return
 	var meters := Vector2(o.x - game.camera.position.x, o.z - game.camera.position.z).length()

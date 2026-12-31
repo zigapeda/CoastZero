@@ -20,9 +20,19 @@ func _move_forward_until_down() -> void:
 	_key(KEY_W, true)
 	_button(MOUSE_BUTTON_LEFT, true)
 	var waited := 0.0
+	var stalls := 0
+	var last: Vector3 = game.me.pos
 	while game.alive() and waited < 40.0:
-		await _wait(0.1)
-		waited += 0.1
+		await _wait(0.5)
+		waited += 0.5
+		if game.alive() and game.me.pos.distance_to(last) < 0.4:  # Hängt an einer Panzersperre: abwechselnd zu beiden Seiten vorbei, jedes Mal weiter.
+			stalls += 1
+			var side := KEY_A if stalls % 2 == 1 else KEY_D
+			_key(side, true)
+			await _wait(0.4 * stalls)
+			_key(side, false)
+			waited += 0.4 * stalls
+		last = game.me.pos
 	_button(MOUSE_BUTTON_LEFT, false)
 	_key(KEY_W, false)
 
@@ -64,6 +74,15 @@ func _run() -> void:
 	await _wait(0.5)
 	_check(not game.alive() and game.down() and not game.deploying() and game.me.down > 15.0, "liegt nach dem Ausfall am Boden")
 	await _shot("am_boden")
+	var before: Vector3 = game.camera.global_position
+	var body: float = game.latest.entities[game.my_id].yaw
+	var turn := InputEventMouseMotion.new()
+	turn.relative = Vector2(500, 0)
+	turn.screen_relative = turn.relative
+	Input.parse_input_event(turn)
+	await _wait(0.6)
+	_check(before.distance_to(game.camera.global_position) > 1.0 and is_equal_approx(body, game.latest.entities[game.my_id].yaw), "Umschauen führt die Kamera um die Figur, ohne sie zu drehen")
+	await _shot("am_boden_umgeschaut")
 	_key(KEY_SPACE, true)
 	await _wait(0.15)
 	_key(KEY_SPACE, false)

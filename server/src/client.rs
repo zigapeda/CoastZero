@@ -65,6 +65,8 @@ pub struct Snapshot {
     pub alive: bool,
     pub vehicle: u8,
     pub class: u8,
+    /// Marken: Nummer, Art, Rufer, Ort
+    pub pings: Vec<(u8, u8, u8, V3)>,
     pub entities: Vec<Entity>,
     pub vehicles: Vec<VehicleState>,
     /// Belegte Geräteplätze als Bitmaske.
@@ -120,6 +122,10 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     }
     r.u16()?; // Anbauteile
     r.u8()?; // laufende Tätigkeit
+    for _ in 0..r.u8()? {
+        let (id, kind, owner, _) = (r.u8()?, r.u8()?, r.u8()?, r.u8()?);
+        s.pings.push((id, kind, owner, r.pos()?));
+    }
     for _ in 0..r.u8()? {
         let (id, flags, hp) = (r.u8()?, r.u8()?, r.u8()?);
         let seat = if flags & 0x40 != 0 { Some((r.u8()?, r.u8()?)) } else { None };

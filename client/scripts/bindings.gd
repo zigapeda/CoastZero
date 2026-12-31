@@ -35,6 +35,7 @@ const GROUPS := {
 		["slot2", "Pistole", BOTH, ["key:50"], false],
 		["lamp", "Taschenlampe", BOTH, ["key:76"], false],
 		["flare", "Leuchtrakete", BOTH, ["key:78"], false],
+		["ping", "Zielmarke setzen (halten)", BOTH, ["key:84"], true],
 		["map", "Karte und Klassenwahl", BOTH | MAP, ["key:77"], false],
 		["score", "Rangliste", BOTH, ["key:4194306"], true],
 	],

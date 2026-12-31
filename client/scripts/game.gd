@@ -155,6 +155,13 @@ var net := Net.new()
 var replay: Replay = null
 var level: LevelData
 var view: LevelView
+const Pings := preload("res://scripts/pings.gd")
+var pings := Pings.new()
+## Art und Ort der zuletzt gesetzten Marke
+var ping_kind := 0
+var ping_at := Vector3.ZERO
+## Gefallene Mitspieler, die dem Sanitäter schon gemeldet sind
+var _called := {}
 const Barrels := preload("res://scripts/barrels.gd")
 const Warmup := preload("res://scripts/warmup.gd")
 var minimap := preload("res://scripts/minimap.gd").new()
@@ -264,6 +271,10 @@ var _prev_feet := 0.0
 var _step_offset := 0.0
 var _vy := 0.0
 var _eye := EYE
+## Abstand und anfängliche Neigung der Kamera um die eigene gefallene Figur, `_orbit` läuft beim Herausfahren von 0 bis 1.
+const FALLEN_CAM := 5.0
+const FALLEN_PITCH := -0.35
+var _orbit := 0.0
 const JUMP := 1
 const CROUCH := 2
 const PRONE := 4
@@ -282,7 +293,7 @@ var _swim_arms: Array[Node3D] = []
 var _stroke := 0.0
 var _fire_held := false
 var _aim_held := false
-var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0, "confirm": 0, "flare": 0}
+var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0, "confirm": 0, "flare": 0, "ping": 0}
 ## Eigene Taschenlampe, nur in der Nacht
 var lamp := false
 var _lights: Node3D
@@ -935,6 +946,8 @@ func _on_snapshot(s: Dictionary) -> void:
 		yaw = s.entities[my_id].yaw
 		pitch = 0.0
 	_was_alive = me.alive
+	pings.note(self)
+	_hear_calls()
 	quick_start = quick_start and not me.alive
 	_reconcile()
 	for e: Dictionary in s.events:
@@ -1343,6 +1356,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_choose_by(event)
 		return
 	var captured := _captured()
+	if pings.open and _ping_input(event):
+		return
 	if _map_open and not hud.menu_open and event is InputEventMouseButton and event.pressed and event.button_index != MOUSE_BUTTON_LEFT:
 		# Links wählt auf der Karte aus; liegen Karte oder Teamwahl auf einer anderen Maustaste, gilt sie auch hier.
 		if Bindings.matches("map", event):
@@ -1364,7 +1379,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif hud.redeploy_rect(hud._canvas.size).has_point(click.position):
 				redeploy()
 		return
-	if event is InputEventMouseMotion and captured:
+	if event is InputEventMouseMotion and captured and pings.locked == 0:
 		var motion := event as InputEventMouseMotion
 		var factor: float = Settings.sensitivity * (0.028 + 0.0139 * gun_effect().fov if scoped else (PLANE_MOUSE if flying() else 1.0 / _magnified if tank_optic() else 1.0))
 		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
@@ -1429,7 +1444,10 @@ func _act(event: InputEvent, captured: bool) -> void:
 		if pressed:
 			_counters.shot += 1
 	if Bindings.matches("aim", event) and (armed or not pressed):
-		_aim_held = pressed
+		if pressed and pings.locked != 0:
+			pings.locked = 0
+		else:
+			_aim_held = pressed
 	if not pressed:
 		return
 	if Bindings.matches("jump", event):
@@ -1442,6 +1460,8 @@ func _act(event: InputEvent, captured: bool) -> void:
 		toggle_overview()
 	if Bindings.matches("team", event):
 		open_teams()
+	if Bindings.matches("ping", event) and armed and not _map_open and playing() and alive():
+		pings.begin(self)
 	if Bindings.matches("view", event) and alive() and me.in_vehicle and not rides_ego():
 		inside = not inside
 	if Bindings.matches("lamp", event):
@@ -1476,6 +1496,63 @@ func _zoom_by(way: int) -> void:
 	elif not inside:
 		var kind: int = my_vehicle().get("type", 0)
 		zoom = clampf(zoom / ZOOM_STEP if way > 0 else zoom * ZOOM_STEP, ZOOM_NEAR if mobile(kind) or captain() else ZOOM_NEAR_GUN, ZOOM_FAR)
+
+
+## Solange das Menü der Marken offen ist, gehört ihm die Maus. Losgelassene Tasten gehen weiter an das Spiel.
+func _ping_input(event: InputEvent) -> bool:
+	var motion := event as InputEventMouseMotion
+	var button := event as InputEventMouseButton
+	if motion != null:
+		pings.move(motion.screen_relative)
+	elif Bindings.matches("ping", event):
+		if not event.is_pressed():
+			pings.finish(self)
+	elif not event.is_pressed():
+		return false
+	elif Bindings.matches("fire", event) or button != null and button.button_index == MOUSE_BUTTON_LEFT:
+		pings.finish(self)
+	elif Bindings.matches("aim", event) or button != null and button.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+		pings.open = false
+	else:
+		return button != null
+	return true
+
+
+## Hält Blick und Zielkarte des Kapitäns auf der gewählten Marke, auch während das Schiff fährt.
+func _aim_at_ping() -> int:
+	var ping := pings.target(self)
+	if ping.is_empty():
+		return 0
+	var center := vehicle_position(me.vehicle)
+	if center == Vector3.INF:
+		center = my_vehicle().pos
+	yaw = atan2(center.x - ping.pos.x, center.z - ping.pos.z)
+	pitch = Naval.pitch_of(Vector2(ping.pos.x - center.x, ping.pos.z - center.z).length())
+	naval.lob = true
+	return LevelData.BTN_UP
+
+
+## Ruf an den Sanitäter: Wer im eigenen Team neu am Boden liegt. Bots rufen nicht.
+func _hear_calls() -> void:
+	var now := {}
+	for id: int in latest.entities:
+		var e: Dictionary = latest.entities[id]
+		if id != my_id and not e.bot and revivable(e):
+			now[id] = true
+			if me.cls == 2 and me.alive and not _called.has(id) and replay == null:
+				_notice("cross", "%s braucht einen Sanitäter" % display_name(id))
+				sound.ping(true)
+	_called = now
+
+
+## Entfernung zum nächsten Sanitäter des Teams, INF ohne einen.
+func medic_distance() -> float:
+	var best := INF
+	for id: int in latest.entities:
+		var e: Dictionary = latest.entities[id]
+		if id != my_id and not e.foe and not e.bot and e.alive and e.cls == 2:
+			best = minf(best, e.pos.distance_to(me.pos))
+	return best
 
 
 ## Steht gerade die Teamwahl auf dem Schirm?
@@ -1665,6 +1742,7 @@ func _keys() -> int:
 func _physics_process(_delta: float) -> void:
 	# Bei unterbrochener Verbindung liefe die Vorhersage dem Server nur davon.
 	if not connected or interrupted():
+		pings.open = false
 		return
 	if latest.is_empty():
 		if replay == null:
@@ -1679,6 +1757,9 @@ func _physics_process(_delta: float) -> void:
 		buttons = autopilot.control(self)
 	else:
 		buttons = _keys()
+	if not _captured() or not alive() or not playing():
+		pings.open = false
+	buttons |= _aim_at_ping()
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
 	_aiming = (on_foot and not swimming() or rides_ego()) and (buttons & LevelData.BTN_UP) != 0
 	scoped = _aiming and slot == 0 and gun_effect().fov > 0.0
@@ -1703,7 +1784,7 @@ func _physics_process(_delta: float) -> void:
 	_jump_requested = false
 	_seq += 1
 	var f32 := PackedFloat32Array([yaw + sway.x + kick.x, clampf(pitch + sway.y + kick.y, -1.5, 1.5)])
-	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot, "spawn": _wanted_spawn(), "team": wanted_team, "kit": wanted_kit(), "lamp": int(lamp and level.night)}
+	var cmd := {"seq": _seq, "stance": stance, "buttons": buttons, "yaw": f32[0], "pitch": f32[1], "view_tick": render_tick, "cls": wanted_class, "slot": slot, "spawn": _wanted_spawn(), "team": wanted_team, "kit": wanted_kit(), "lamp": int(lamp and level.night), "ping_kind": ping_kind, "ping_at": ping_at}
 	cmd.merge(_counters)
 	_history.append(cmd)
 	while _history.size() > 4:
@@ -1716,7 +1797,7 @@ func _physics_process(_delta: float) -> void:
 ## Vor dem ersten Snapshot: hält die Verbindung wach und überbringt die Teamwahl.
 func _send_choice() -> void:
 	_seq += 1
-	var cmd := {"seq": _seq, "stance": 0, "buttons": 0, "yaw": 0.0, "pitch": 0.0, "view_tick": 0.0, "cls": wanted_class, "slot": 0, "spawn": _wanted_spawn(), "team": wanted_team, "kit": wanted_kit(), "lamp": 0}
+	var cmd := {"seq": _seq, "stance": 0, "buttons": 0, "yaw": 0.0, "pitch": 0.0, "view_tick": 0.0, "cls": wanted_class, "slot": 0, "spawn": _wanted_spawn(), "team": wanted_team, "kit": wanted_kit(), "lamp": 0, "ping_kind": 0, "ping_at": Vector3.ZERO}
 	cmd.merge(_counters)
 	_history.append(cmd)
 	while _history.size() > 4:
@@ -2572,6 +2653,7 @@ func _update_camera(delta: float) -> void:
 			camera.rotation = Vector3(pitch, yaw, 0)
 			aim_range = AIM_RANGE
 	elif me.alive:
+		_orbit = 0.0
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth
 		var feet := lerpf(_prev_feet, _feet, Engine.get_physics_interpolation_fraction())
 		_eye = move_toward(_eye, 0.45 if me.prone else 1.05 if me.crouching or _ducks_through(p, feet) else EYE, delta * 5.0)
@@ -2586,10 +2668,13 @@ func _update_camera(delta: float) -> void:
 			_chutes[my_id].rotation.y = yaw
 		fov = _hold_gun()
 	else:
-		# Gefallen: Blick von schräg oben auf die eigene Position
-		var pos: Vector3 = mine.get("pos", me.pos)
-		camera.position = camera.position.lerp(pos + Vector3(0, 9, 7), minf(1.0, delta * 3.0))
-		camera.rotation = Vector3(-0.9, 0, 0)
+		# Gefallen: Umschauen um die eigene liegende Figur. Die Kamera fährt aus ihr heraus nach hinten.
+		if _orbit == 0.0:
+			pitch = minf(pitch, FALLEN_PITCH)
+		_orbit = move_toward(_orbit, 1.0, delta * 1.6)
+		var over: Vector3 = mine.get("pos", me.pos) + Vector3(0, 1.1, 0)
+		camera.position = _clear_spot(over, over - dir_from(yaw, pitch) * lerpf(0.6, FALLEN_CAM, smoothstep(0.0, 1.0, _orbit)))
+		camera.rotation = Vector3(pitch, yaw, 0)
 	if inside_view():
 		_inside_camera(v.type)
 	_magnified = lerpf(OPTIC_POWERS[optic], _magnified, exp(-delta * 14.0)) if tank_optic() else 1.0

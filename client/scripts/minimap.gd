@@ -222,6 +222,12 @@ func _sheet(c: Control, hud: Hud, mid: Vector2, me: Vector3, heading: float, rea
 		p = inside
 		c.draw_circle(mid + p, 5.0, Color(0, 0, 0, 0.7))
 		c.draw_circle(mid + p, 3.8, THEIRS if e.foe else OURS if e.alive else Color(1.0, 0.8, 0.3))
+	for ping: Dictionary in s.pings:
+		var kind: Dictionary = Game.Pings.KINDS[ping.kind]
+		var p := mid + _to_edge(spot.call(ping.pos), 9.0)
+		c.draw_circle(p, 8.0, Color(0, 0, 0, 0.75))
+		c.draw_arc(p, 8.0, 0, TAU, 20, kind.color, 1.5, true)
+		hud.Icons.draw(c, kind.icon, p, 8.0 if kind.icon == "target" else 5.0, kind.color)
 
 
 func _rim(c: Control, hud: Hud, mid: Vector2, heading: float) -> void:
