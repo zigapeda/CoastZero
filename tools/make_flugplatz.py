@@ -14,7 +14,7 @@ import sys
 import numpy as np
 
 from emplace import nest, settle
-from schutz import hall
+from schutz import hall, lamps
 
 CELL_M = 12.0
 SIZE = 32 * CELL_M
@@ -598,7 +598,6 @@ shelter, roofs, yards = [], [], []
 for spec in HALLS:
     for into, part in zip((shelter, roofs, yards), hall(*spec)):
         into.append(part) if into is yards else into.extend(part)
-shelter = [(*b[:5], WALL) for b in shelter]      # wie die Mauern der Basis; hohem CONCRETE malt der Client Sehschlitze auf
 boxes += shelter
 
 
@@ -629,9 +628,7 @@ lines = [t for t in lines if not any(part_of(t, *W(*old), 22, 12) for old, _ in 
 lines += ["# Geschützte Startbereiche und ihre Sperrzonen"]
 lines += [f"{line} {num(x)} {num(z)} {to_gate((x, z), spec)}" for line, yard, spec in zip(("spawn 0", f"rev spawn {len(OBJ) - 1}"), yards, HALLS) for x, z in yard]
 lines += ["box " + " ".join(num(v) for v in b) for b in boxes[first:]] + ["roof " + " ".join(num(v) for v in r) for r in roofs]
-lines += [f"prop lamps {HALLS[0][0]} {HALLS[0][1]} {round(roofs[0][-1] * 10)}"]      # drei Leuchten in Ost-West-Richtung, darum nur hier
-# Masten dicht an der Wand: Ihr Licht reicht nachts durch sie hindurch bis in die Halle.
-lines += [f"prop lamp {num(x)} {num(z)} 0" for x, z in [(-167, 123), (185, -167)]]
+lines += [lamps(*spec[:4]) for spec in HALLS]
 ground = bushes.parse(lines)
 for _, (x, z) in SHIFTED:
     lines += rooms.room(ground, ground["boxes"], x, z, 22, 12, 5, BARRACK)
