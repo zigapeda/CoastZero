@@ -198,11 +198,11 @@ wall((182, 545), (229, 592), 2.6, WALL)
 wall((229, 592), (229, 611), 2.6, WALL)
 wall((229, 638), (229, 697), 2.6, WALL)
 tower(167, 560, 0)
-tower(182, 668, 0)
+tower(182, 686, 0)
 box(160, 588, 9, 7, 3, TENT)
 box(113, 585, 2.6, 5.5, 2.2, TRUCK)
 box(196, 588, 2.6, 5.5, 2.2, TRUCK)
-box(207, 655, 5.5, 2.6, 2.2, TRUCK)
+box(196, 690, 5.5, 2.6, 2.2, TRUCK)
 for p in [(214, 606), (157, 690), (106, 690)]:
     box(*p, 2, 2, 1.3, WOOD)
 box(260, 640, 4, 3, 2.6, TENT)
@@ -273,7 +273,7 @@ props.append(("mast_roof", *W(575, 135), 1))
 wall((446, 106), (446, 168), 2.6, WALL)
 wall((449, 200), (500, 248), 2.6, WALL)
 wall((500, 248), (537, 248), 2.6, WALL)
-wall((568, 248), (636, 248), 2.6, WALL)
+wall((560, 253), (636, 253), 2.6, WALL)
 tower(470, 121, 1)
 tower(509, 221, 1)
 for p, w, d in [((507, 112), 6.5, 3), ((505, 156), 6.5, 3), ((470, 155), 5, 2.6), ((534, 208), 3, 6), ((484, 213), 2.6, 5)]:
@@ -293,7 +293,7 @@ for a, b in [((332, 156), (332, 178)), ((378, 163), (395, 163)), ((117, 378), (1
 OBJ = [(335, 550, 13, "Dorf"), (356, 398, 14, "Steinbrücke"), (215, 384, 13, "Burgruine"), (478, 404, 14, "Waldlager"), (350, 250, 13, "Depot")]
 LABELS = "A B C D E"  # C fehlt in der Vorlage und ist hier die Burgruine
 SPAWNS = [
-    [(100, 606), (108, 616), (122, 622), (134, 612), (146, 620), (158, 612), (170, 620), (182, 610)],
+    [(x, z) for z in (661, 676) for x in (172, 180, 188, 196)],     # Hof südlich der Straße, hinter dem Erdwall
     [(318, 556), (326, 566), (340, 570), (350, 578), (312, 566), (304, 560), (345, 540), (322, 535)],
     [(300, 392), (300, 398), (300, 404), (307, 392), (307, 398), (307, 404), (314, 395), (314, 401)],
     [(288, 390), (288, 398), (288, 406), (280, 394), (280, 402), (274, 408), (294, 402), (294, 394)],
@@ -307,11 +307,11 @@ GUARDS = [
     [(478, 395), (470, 408), (488, 412), (460, 392), (456, 404), (484, 384), (492, 396), (480, 422), (462, 422), (440, 392), (494, 440), (440, 410)],
     [(350, 241), (342, 252), (358, 254), (366, 245), (350, 222), (350, 268), (366, 270), (346, 208), (380, 254), (402, 240), (402, 270), (345, 276)],
 ]
-VEHICLES = [(1, 140, 632, 0), (1, 200, 628, -90), (2, 280, 664, 0)]
+VEHICLES = [(1, 140, 632, -90), (1, 200, 628, -90), (2, 280, 664, 0)]     # die Panzer an beiden Enden des Erdwalls
 # Gegenrichtung: Start in der roten Basis, Nachschub der Verteidiger je Ziel von der anderen Seite
-REV_SPAWNS = [(540, 182), (540, 192), (548, 178), (548, 196), (556, 182), (556, 192), (564, 178), (564, 196)]
+REV_SPAWNS = [(x, z) for z in (201, 208, 216, 224) for x in (577, 582)]     # zwischen Erdwall und Betonbau
 REV_BOTSPAWNS = [[(250, 625), (200, 612)], [(262, 445), (310, 500)], [(130, 325), (190, 475)], [(425, 480), (600, 470)], [(300, 150), (255, 200)]]
-REV_VEHICLES = [("vehicle", 1, 480, 187, 90), ("vehicle", 1, 500, 187, 90), ("vehicle", 2, 498, 134, 90),
+REV_VEHICLES = [("vehicle", 1, 590, 242, 90), ("vehicle", 1, 552, 218, 180), ("vehicle", 2, 498, 134, 90),
                 ("botvehicle", 1, 330, 190, -90), ("botvehicle", 2, 375, 196, -90)]
 
 # Bauplätze ebnen, sonst schweben oder versinken Häuser am Hang
@@ -321,6 +321,13 @@ for x, z, w, d, h, mat in boxes:
         k = 1 - smooth(1.5, 7.0, gap)
         y = max(1.5, float(np.median(H[gap < 2.0])))
         H = H * (1 - k) + y * k
+# Erdwälle schützen die Höfe, in denen beide Seiten starten. An beiden Enden führt ein Gang zwischen Wall und Haus oder
+# Mauer hinaus, dazu geht es hinter den Häusern herum. Nah an den alten Plätzen: Wer alle Ziele verloren hat, muss
+# in 30 Sekunden wieder an einem stehen.
+BANKS = [[(-111, 171), (-112, 163), (-107, 157), (-95, 156), (-85, 157), (-79, 162), (-79, 173)],
+         [(156, -136), (151, -136), (147, -131), (146, -122), (146, -113), (149, -105)]]
+for bank in BANKS:
+    H += (3.9 + 1.5 * noise) * np.clip((5.2 - dist(X, Z, bank)) / 3.9, 0, 1)
 H = np.round(H, 1)
 
 # ------------------------------------------------------------------ Bäume
