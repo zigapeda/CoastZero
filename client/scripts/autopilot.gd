@@ -187,8 +187,8 @@ func _ready() -> void:
 				["drive", {"buttons": UP, "secs": 3.0, "yaw": 1.57, "min_alt": 8.0, "name": "Hubschrauber steigt"}], ["leave"], ["glide"],
 				["assault", 4], ["shot", "74_depot"]]
 		"baeume":
-			# Insel rückwärts: mit dem Panzer einen Baum umfahren
-			_steps = [["join", 1], ["level", "insel", true], ["base"], ["shot", "90_plateau"], ["board", 1],
+			# Insel rückwärts: mit dem Panzer südlich des Plateaus einen Baum umfahren
+			_steps = [["join", 1], ["level", "insel", true], ["base"], ["shot", "90_plateau"], ["walk", 146.0, -163.0], ["board", 1],
 				["drive", {"buttons": LevelData.BTN_RIGHT, "secs": 1.57, "name": "Panzer dreht"}], ["drive", {"buttons": FWD, "secs": 4.7, "min_move": 25.0, "name": "Panzer fährt"}],
 				["felled"], ["shot", "91_baum"], ["drive", {"buttons": 0, "secs": 1.5, "name": "Panzer hält"}], ["shot", "92_stamm"], ["leave"]]
 		"seiten_1", "seiten_2":
