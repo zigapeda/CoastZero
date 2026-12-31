@@ -25,8 +25,8 @@ const CRUISER_MAX: f32 = 7.0;
 const CRUISER_REVERSE: f32 = 2.5;
 const CRUISER_ACCEL: f32 = 0.8;
 const CRUISER_TURN: f32 = 0.14;
-/// So tief muss das Wasser unter dem ganzen Rumpf sein.
-const CRUISER_DRAFT: f32 = 5.5;
+/// So tief muss das Wasser unter dem ganzen Rumpf sein; rund um die Insel ist das Meer 4,5 m tief.
+const CRUISER_DRAFT: f32 = 4.4;
 /// Nachladen beider Türme nach einer Salve.
 pub const CRUISER_RELOAD: f32 = 9.0;
 const CRUISER_SHELL: f32 = 200.0;
@@ -263,6 +263,25 @@ fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
     }
 }
 
+/// So lange wartet ein Bot am Steuer, ob noch jemand zusteigt. Ist alles besetzt, geht es sofort los.
+pub fn boarding_secs(kind: u8) -> f32 {
+    match kind {
+        KIND_BOAT => 6.0,
+        KIND_HELI => 3.0,
+        KIND_TANK => 1.0,
+        _ => 0.0,
+    }
+}
+
+/// So weit neben der Bordwand eines Kreuzers liegt der Startplatz eines Boots höchstens, das zu ihm gehört.
+const DAVIT_REACH: f32 = 4.0;
+/// So hoch über dem Wasser hängt es: die Bordwand auf Höhe des Decks. Gegenstück: DAVIT_HEIGHT im Client.
+pub const DAVIT_HEIGHT: f32 = 1.4;
+/// Beim Ablegen schwingt es von der Bordwand weg (m/s), damit es dem drehenden Schiff nicht im Weg liegt.
+const DAVIT_SWING: f32 = 4.5;
+/// So lange liegt ein leeres Boot neben seinem Kreuzer, bis es wieder hochgezogen wird.
+const HOIST_SECS: f32 = 10.0;
+
 /// So tief liegt ein Bootswrack, wenn andere darüber hinwegfahren.
 const BOAT_SUNK: f32 = 1.2;
 
@@ -339,6 +358,10 @@ pub struct Vehicle {
     /// Überfahrt mit Bots, siehe `ferry`.
     pub ferry: super::ferry::Ferry,
     pub flak: [DeckFlak; 2],
+    /// Boot eines Kreuzers, das nicht mehr an ihm hängt, sondern schwimmt (oder gerade ins Wasser fällt).
+    pub loose: bool,
+    /// Restzeit, die der Bot am Steuer noch auf Mitfahrer wartet (`boarding_secs`).
+    pub board_t: f32,
     pub news: snapshot::News,
 }
 
@@ -388,6 +411,8 @@ impl Vehicle {
             lob: false,
             ferry: Default::default(),
             flak: Default::default(),
+            loose: false,
+            board_t: 0.0,
             news: Default::default(),
         }
     }
@@ -759,9 +784,19 @@ impl World {
             (v.flak[n].yaw, v.flak[n].pitch) = (self.soldiers[i].yaw, self.soldiers[i].pitch);
         }
         let kind = v.kind;
+        if seat == 0 {
+            v.board_t = if self.soldiers[i].bot.is_some() { boarding_secs(kind) } else { 0.0 };
+        }
         self.soldiers[i].vehicle = Some((k, seat));
         // Wer sitzt, ist so niedrig wie ein Hockender.
         self.soldiers[i].crouching = !standing_seat(kind, seat);
+    }
+
+    /// Wartet der Bot am Steuer noch auf Mitfahrer? Zählt die Wartezeit je Takt herunter; ein volles Fahrzeug wartet nicht.
+    pub fn awaits_crew(&mut self, k: usize) -> bool {
+        let v = &mut self.vehicles[k];
+        v.board_t = if v.seats.iter().all(|s| s.is_some()) { 0.0 } else { (v.board_t - DT).max(0.0) };
+        v.board_t > 0.0
     }
 
     pub fn vacate_seat(&mut self, i: usize) {
@@ -865,6 +900,9 @@ impl World {
     /// auf der das Fahrzeug steht.
     fn landing(&self, k: usize, x: f32, z: f32) -> f32 {
         let l = &self.level;
+        if self.hangs(k) && l.decks.iter().any(|d| d.hull && d.contains(x, z, 0.0)) {
+            return l.height(x, z);
+        }
         let y = if l.solids.boxes.is_empty() {
             l.height(x, z)
         } else if self.airborne(k) {
@@ -885,7 +923,7 @@ impl World {
         x > l.xmin + 1.0 && x < l.xmax - 1.0 && z > l.zmin + 1.0 && z < l.zmax - 1.0 && l.height(x, z) < l.water(x, z) + DEEP && !l.overlaps_block(x, z, BODY_HALF)
     }
 
-    fn airborne(&self, k: usize) -> bool {
+    pub(super) fn airborne(&self, k: usize) -> bool {
         let p = self.vehicles[k].pos;
         p.y - self.level.surface(p.x, p.z, BODY_HALF).max(0.0) > CHUTE_MIN
     }
@@ -936,6 +974,10 @@ impl World {
         if v.kind == KIND_CRUISER {
             let at = v.flat_world(CRUISER_HELM);
             return Some((at.x, at.z));
+        }
+        // Vom hängenden Boot geht es zurück an Deck.
+        if let Some(at) = self.davit(k).filter(|_| self.hangs(k)).and_then(|(c, _)| self.deck_beside(k, c)) {
+            return Some(at);
         }
         let r = spec(v.kind).radius + 0.8;
         let airborne = self.airborne(k);
@@ -1035,6 +1077,11 @@ impl World {
         if let Some(d) = self.vehicles[k].deck {
             self.level.decks[d].active = false;
         }
+        // Ein hängendes Boot versinkt im Wasser darunter, nicht in der Luft.
+        if self.hangs(k) {
+            let v = &mut self.vehicles[k];
+            v.pos.y = self.level.boat_height(v.pos.x, v.pos.z);
+        }
         let v = &mut self.vehicles[k];
         // Was fliegt, trudelt mit einem Teil seiner Fahrt weiter.
         v.vel = match v.kind {
@@ -1125,6 +1172,7 @@ impl World {
 
     pub fn step_vehicles(&mut self) {
         if !self.round.playing() {
+            self.carry_boats();
             return;
         }
         for k in 0..self.vehicles.len() {
@@ -1151,6 +1199,8 @@ impl World {
                             && (other.pos.y - berth_y).abs() < 5.0,
                     }
                 });
+                // Ein Beiboot gibt es nur an seinem Kreuzer, und nur wenn daneben Platz ist.
+                let blocked = blocked || self.davit(k).is_some_and(|(c, at)| !self.vehicles[c].alive || !self.davit_free(k, at));
                 if blocked {
                     self.vehicles[k].respawn_t = home.restock_secs.max(1.0);
                 } else {
@@ -1207,6 +1257,86 @@ impl World {
             }
         }
         self.carry_deck_guns();
+        self.carry_boats();
+    }
+
+    /// Kreuzer, zu dem dieses Boot gehört, und sein Platz an dessen Bordwand, wo das Schiff gerade ist.
+    pub fn davit(&self, k: usize) -> Option<(usize, Boat)> {
+        let home = self.vehicles[k].home;
+        if home.kind != KIND_BOAT {
+            return None;
+        }
+        self.vehicles.iter().enumerate().filter(|(_, v)| v.kind == KIND_CRUISER).find_map(|(c, ship)| {
+            let a = deck_angle(ship.home.yaw);
+            let berth = Deck { x: ship.home.x, z: ship.home.z, cos: a.cos(), sin: a.sin(), active: true, ..self.level.decks[ship.deck?] };
+            berth.contains(home.x, home.z, DAVIT_REACH).then(|| (c, davit_at(&home, ship, ship.pos.x, ship.pos.z, ship.yaw)))
+        })
+    }
+
+    /// Hängt dieses Boot an seinem Kreuzer?
+    pub fn hangs(&self, k: usize) -> bool {
+        let v = &self.vehicles[k];
+        v.kind == KIND_BOAT && v.alive && !v.loose && self.davit(k).is_some()
+    }
+
+    /// Ob Boot `k` an dieser Stelle neben seinem Kreuzer hängen kann: über Wasser, frei von Schiffen, Booten und allem anderen.
+    fn davit_free(&self, k: usize, at: Boat) -> bool {
+        let l = &self.level;
+        let (x, z) = (at.pos.x, at.pos.z);
+        x > l.xmin + 3.0 && x < l.xmax - 3.0 && z > l.zmin + 3.0 && z < l.zmax - 3.0
+            && l.ground(x, z) < 0.0 && l.boat_draft(&at) < crate::level::BOAT_SHORE && !l.overlaps_block(x, z, 2.0) && !l.boat_hits_deck(&at)
+            && !self.boats(Some(k)).iter().any(|b| b.overlaps(&at))
+            && !self.vehicles.iter().enumerate().any(|(n, o)| n != k && o.solid() && o.kind != KIND_BOAT && o.pos.sub(at.pos).len_xz() < 35.0 && clash(KIND_BOAT, at.pos, at.yaw, o) > 0.0)
+    }
+
+    /// Freier Platz an Deck des Kreuzers `c` neben dem Boot, das an ihm hängt.
+    fn deck_beside(&self, k: usize, c: usize) -> Option<(f32, f32)> {
+        let (boat, ship) = (&self.vehicles[k], &self.vehicles[c]);
+        let deck = self.level.decks[ship.deck?];
+        let (dx, dz) = (boat.pos.x - ship.pos.x, boat.pos.z - ship.pos.z);
+        let (s, co) = ship.yaw.sin_cos();
+        let (across, along) = (co * dx - s * dz, s * dx + co * dz);
+        [0.0f32, 1.5, -1.5, 3.0, -3.0].into_iter().map(|shift| {
+            let z = along + shift;
+            let at = ship.flat_world(v3(across.signum() * (deck.half_width_at_bow(-z) - 0.8), 0.0, z));
+            (at.x, at.z)
+        }).find(|(x, z)| deck.contains(*x, *z, 0.0) && !self.level.overlaps_at(*x, *z, deck.y, BODY_HALF))
+    }
+
+    /// Beiboote hängen an ihrem Kreuzer und fahren mit. Gibt der Fahrer Gas, fallen sie ins Wasser.
+    /// Sinkt das Schiff, gehen leere mit unter; besetzte kommen frei.
+    fn carry_boats(&mut self) {
+        for k in 0..self.vehicles.len() {
+            let Some((c, at)) = self.davit(k) else { continue };
+            if !self.vehicles[c].alive {
+                if self.hangs(k) {
+                    if self.vehicles[k].occupied() {
+                        self.drop_boat(k);
+                    } else {
+                        self.destroy_vehicle(k);
+                    }
+                }
+                continue;
+            }
+            if self.hangs(k) {
+                let v = &mut self.vehicles[k];
+                (v.pos, v.yaw, v.speed, v.idle_t) = (at.pos, at.yaw, 0.0, 0.0);
+                self.carry_crew(k);
+            }
+        }
+    }
+
+    /// Löst das Boot vom Kreuzer, mit dessen Fahrt und etwas Schwung von der Bordwand weg; den Fall ins Wasser rechnet `step_boat`.
+    fn drop_boat(&mut self, k: usize) {
+        let Some((c, at)) = self.davit(k) else { return };
+        let ship = &self.vehicles[c];
+        let (s, co) = ship.yaw.sin_cos();
+        let side = (co * (at.pos.x - ship.pos.x) - s * (at.pos.z - ship.pos.z)).signum() * DAVIT_SWING;
+        let vel = v3(co * side - s * ship.speed, -0.01, -s * side - co * ship.speed);
+        let v = &mut self.vehicles[k];
+        v.loose = true;
+        v.speed = 0.0;
+        v.vel = vel;
     }
 
     /// Der Kreuzer, auf dessen Liegeplatz ein festes Geschütz steht: Es gehört zum Schiff.
@@ -1288,16 +1418,20 @@ impl World {
     }
 
     fn return_abandoned(&mut self, k: usize) {
+        let davit = self.davit(k);
+        let hangs = self.hangs(k);
         let v = &mut self.vehicles[k];
-        let away = (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) > 6.0;
+        let beside = davit.is_some_and(|(_, at)| at.pos.sub(v.pos).len_xz() < 6.0);
+        let away = if davit.is_some() { !hangs } else { (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) > 6.0 };
         if v.occupied() || !away {
             v.idle_t = 0.0;
             return;
         }
         v.idle_t += DT;
-        let limit = if v.kind == KIND_PLANE { PLANE_PARKED } else if v.ferry.landed { super::ferry::BOAT_BACK } else { 90.0 };
+        let limit = if v.kind == KIND_PLANE { PLANE_PARKED } else if v.ferry.landed { super::ferry::BOAT_BACK } else if beside { HOIST_SECS } else { 90.0 };
         if v.idle_t > limit {
-            if v.home.restock_secs > 0.0 {
+            // Beiboote kommen erst wieder, wenn ihr Kreuzer da ist und Platz hat.
+            if v.home.restock_secs > 0.0 || davit.is_some() {
                 v.wait_for_berth();
             } else {
                 self.reset_vehicle(k);
@@ -1324,7 +1458,7 @@ impl World {
         let (x, z) = (px - yaw.sin() * speed * DT, pz - yaw.cos() * speed * DT);
         let (x, z, yaw, stopped) = [(x, z, yaw), (px, pz, yaw)]
             .into_iter()
-            .find(|&(x, z, yaw)| self.cruiser_clear(d, x, z, yaw))
+            .find(|&(x, z, yaw)| self.cruiser_clear(k, d, x, z, yaw))
             .map_or((px, pz, old_yaw, true), |(x, z, yaw)| (x, z, yaw, x == px && z == pz));
         {
             let v = &mut self.vehicles[k];
@@ -1367,7 +1501,7 @@ impl World {
     }
 
     /// Ob der Rumpf an dieser Stelle tief genug im Wasser liegt, in der Karte bleibt und kein anderes Deck berührt.
-    fn cruiser_clear(&self, d: usize, x: f32, z: f32, yaw: f32) -> bool {
+    fn cruiser_clear(&self, k: usize, d: usize, x: f32, z: f32, yaw: f32) -> bool {
         let l = &self.level;
         let (s, c) = yaw.sin_cos();
         let mut points = vec![(0.0, -CRUISER_HALF_LEN)];
@@ -1381,7 +1515,14 @@ impl World {
         // Landungsboote haben kein Deck: Der Rumpf darf nicht über sie fahren.
         let a = deck_angle(yaw);
         let hull = Deck { x, z, cos: a.cos(), sin: a.sin(), ..l.decks[d] };
-        let boats = self.vehicles.iter().any(|v| v.kind == KIND_BOAT && v.afloat() && hull.contains(v.pos.x, v.pos.z, spec(v.kind).radius));
+        // Die eigenen hängenden Boote fahren mit: Sie dürfen nirgends anstoßen.
+        let own: Vec<usize> = (0..self.vehicles.len()).filter(|n| self.hangs(*n) && self.davit(*n).is_some_and(|(c, _)| c == k)).collect();
+        let snagged = own.iter().any(|n| {
+            let at = davit_at(&self.vehicles[*n].home, &self.vehicles[k], x, z, yaw);
+            at.points().any(|(px, pz)| l.ground(px, pz) > 0.0 || l.decks.iter().enumerate().any(|(n, other)| n != d && other.contains(px, pz, 0.0)))
+                || self.vehicles.iter().enumerate().any(|(m, o)| m != *n && o.kind == KIND_BOAT && o.afloat() && o.boat().overlaps(&at))
+        });
+        let boats = snagged || self.vehicles.iter().enumerate().any(|(n, v)| !own.contains(&n) && v.kind == KIND_BOAT && v.afloat() && hull.contains(v.pos.x, v.pos.z, spec(v.kind).radius));
         !boats && points.into_iter().all(|(across, along)| {
             let (px, pz) = (x + c * across + s * along, z - s * across + c * along);
             px > l.xmin + 2.0 && px < l.xmax - 2.0 && pz > l.zmin + 2.0 && pz < l.zmax - 2.0
@@ -1663,6 +1804,31 @@ impl World {
     }
 
     fn step_boat(&mut self, k: usize) {
+        if self.hangs(k) {
+            let v = &self.vehicles[k];
+            let (at, gas) = (v.boat(), v.seats[0].is_some() && v.buttons & (BTN_FWD | BTN_BACK) != 0);
+            if gas && at.pos.z >= self.level.boatmin && self.davit_free(k, at) {
+                self.drop_boat(k);
+            }
+            return;
+        }
+        // Eben vom Kreuzer gelöst: erst ins Wasser fallen, dann fahren.
+        if self.vehicles[k].vel.y < 0.0 {
+            let v = &self.vehicles[k];
+            let (x, z) = (v.pos.x + v.vel.x * DT, v.pos.z + v.vel.z * DT);
+            let l = &self.level;
+            let room = x > l.xmin + 3.0 && x < l.xmax - 3.0 && z >= l.boatmin && z < l.zmax - 3.0
+                && self.boat_clear(x, z, v.yaw, l.boat_draft(&v.boat()), &self.boats(Some(k))) && self.room_for(k)(v3(x, v.pos.y, z), v.yaw);
+            let (x, z) = if room { (x, z) } else { (v.pos.x, v.pos.z) };
+            let water = l.boat_height(x, z);
+            let v = &mut self.vehicles[k];
+            v.vel.y -= GRAVITY * DT;
+            v.pos = v3(x, (v.pos.y + v.vel.y * DT).max(water), z);
+            if v.pos.y <= water {
+                v.vel = V3::default();
+            }
+            return;
+        }
         let v = &self.vehicles[k];
         let (x, z, yaw, speed) = boat_ahead(v.pos.x, v.pos.z, v.yaw, v.speed, v.buttons, DT);
         let dz = z - v.pos.z;
@@ -2171,6 +2337,14 @@ pub fn muzzle_height(kind: u8) -> f32 {
         KIND_FLAK => 0.9,
         _ => BOAT_GUN.y,
     }
+}
+
+/// Platz eines Beiboots, dessen Kreuzer bei (x, z) liegt und nach `yaw` zeigt.
+fn davit_at(home: &VehicleSpot, ship: &Vehicle, x: f32, z: f32, yaw: f32) -> Boat {
+    let turn = yaw - ship.home.yaw;
+    let (s, c) = turn.sin_cos();
+    let (rx, rz) = (home.x - ship.home.x, home.z - ship.home.z);
+    Boat { pos: v3(x + c * rx + s * rz, DAVIT_HEIGHT, z - s * rx + c * rz), yaw: wrap_angle(home.yaw + turn) }
 }
 
 /// Lage, Richtung und Fahrt eines Boots nach `dt` Sekunden mit diesen Tasten, ohne Hindernisse.

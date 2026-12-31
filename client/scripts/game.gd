@@ -2107,6 +2107,10 @@ func _update_vehicles(delta: float) -> void:
 		if not _vehicles.has(id):
 			var node := Models.vehicle(b.type, paint)
 			node.set_meta("livery", paint)
+			if b.type == CRUISER:
+				for boat: int in level.davits:
+					if level.davits[boat].ship == id:
+						Cruiser.davit(node, level.davits[boat].at, "Falls%d" % boat)
 			add_child(node)
 			_vehicles[id] = node
 		elif b.type == 3 and _vehicles[id].get_meta("livery", "") != paint:
@@ -2129,7 +2133,7 @@ func _update_vehicles(delta: float) -> void:
 			node.quaternion = Quaternion(Vector3.UP, view.water.slope(node.position.x, node.position.z)) * node.quaternion
 			# Ein sinkendes Wrack spürt die Wellen immer weniger.
 			node.position.y += view.swell(node.position) * clampf(1.0 + node.position.y, 0.0, 1.0)
-			if now.alive:
+			if now.alive and lerpf(a.pos.y, b.pos.y, t) < 0.4:  # nicht, solange es vom Kreuzer fällt
 				boats.append(node)
 		_sync_wreck(id, node, now.get("wreck", false), b.type)
 		_smoke_vehicle(id, now, delta)
@@ -2205,8 +2209,29 @@ func _update_vehicles(delta: float) -> void:
 				var stands := move_toward(node.get_meta("stands", want), want, delta * 2.5)
 				node.set_meta("stands", stands)
 				body.transform = Fighter.stance(stands)
+	_hang_boats(newer, boats)
 	if view.water != null:
 		view.water.keep_dry(boats)
+
+
+## Beiboote am Kreuzer folgen dem gezeichneten Schiff statt den Wellen; ihre Taue sieht man nur, solange sie hängen.
+func _hang_boats(newer: Dictionary, boats: Array[Node3D]) -> void:
+	for id: int in level.davits:
+		var davit: Dictionary = level.davits[id]
+		if not _vehicles.has(davit.ship):
+			continue
+		var ship: Node3D = _vehicles[davit.ship]
+		var now: Dictionary = newer.vehicles.get(id, {})
+		var base: Dictionary = newer.vehicles.get(davit.ship, {})
+		# Beide Lagen können aus verschiedenen Snapshots stammen, sicher zeigt es nur die Höhe.
+		var hangs: bool = not now.is_empty() and not base.is_empty() and now.alive and base.alive and now.pos.y > LevelData.DAVIT_HEIGHT - 0.05 \
+			and (base.pos + (davit.at as Vector3).rotated(Vector3.UP, base.yaw)).distance_to(now.pos) < 3.0
+		(ship.get_node("Falls%d" % id) as Node3D).visible = hangs
+		if hangs and _vehicles.has(id):
+			var node: Node3D = _vehicles[id]
+			node.position = ship.position + (davit.at as Vector3).rotated(Vector3.UP, ship.rotation.y)
+			node.rotation = Vector3(0, ship.rotation.y + davit.yaw, 0)
+			boats.erase(node)
 
 
 ## 1 = steht auf dem Boden oder einem Deck, 0 = fliegt.
