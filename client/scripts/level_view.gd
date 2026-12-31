@@ -1580,10 +1580,12 @@ func _carrier(d: Dictionary) -> void:
 	var spot := func(x: float, z: float) -> Vector2:
 		var at: Vector2 = level._in_ship(d, Vector2(x, z))
 		return Vector2(-at.y, at.x)
-	var tower := Vector2(10, 0)
+	var tower := []
 	for b in level.blocks:
-		if _on_carrier(b) == d and b.max.x - b.min.x + b.max.z - b.min.z > 10.0:
-			tower = spot.call((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0)
+		if _on_carrier(b) == d:
+			var half: Vector2 = (spot.call(b.max.x, b.max.z) - spot.call(b.min.x, b.min.z)).abs() / 2.0
+			tower.append({"at": spot.call((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0), "half": half, "top": b.max.y - d.y})
+	tower.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.half.y > q.half.y)
 	var guns := []
 	var pads := []
 	for v in level.vehicle_homes:

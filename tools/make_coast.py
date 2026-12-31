@@ -13,6 +13,7 @@ import clutter
 import lockers
 import rooms
 from emplace import nest
+from schutz import carrier_tower
 
 XMIN, XMAX, ZMIN, ZMAX = -240, 240, -552, 300
 A, B, C = (0, 9), (-40, -187), (0, -383)
@@ -352,13 +353,12 @@ def bale_stack(x, z):
 lines.append("# Träger und Begleitschiff: Deckflächen und Rümpfe sind Teil der Kartenkollision.")
 CX, CZ = CARRIER
 lines += [f"deck {CX} {CZ} 96 28 0 2.8 carrier", "deck 43 228 58 16 90 2.8 warship"]
-# Der Turm steht an der Bordkante zur Küste, daneben Container: Dahinter steigt man geschützt ein. Die Landebahn
-# (z ab CZ - 6) bleibt frei, ebenso der Tritt an jeder Bordleiter (CX - 28,8, CX, CX + 28,8).
-box(CX + 10, CZ - 10, 15, 5, 5.2, BARRACK)
-box(CX + 10, CZ - 10, 3, 2, 10.5, WALL)
-for x, z, sx, sz, mat in [(-17.5, -12.2, 9.6, 2.9, CONTAINER), (-7.4, -12.2, 9.6, 2.9, CONT_BLUE), (22.6, -12.2, 9.6, 2.9, CONT_GREEN),
-                          (0, -8, 6, 2.6, CONT_GREEN), (29, -8, 6, 2.6, CONTAINER), (35.4, -12.2, 9.6, 2.9, CONT_BLUE)]:
-    box(CX + x, CZ + z, sx, sz, 2.7, mat)
+# Der Turm steht an der Bordkante zur Küste: Dahinter steigt man geschützt ein. Die Landebahn (z ab CZ - 6) bleibt frei,
+# je ein Militärcontainer an beiden Enden des Turms nimmt die schräge Sicht dahinter.
+for part in carrier_tower(CX + 4, CZ - 9.9):
+    box(*part)
+for x in (CX - 11.5, CX + 20):
+    box(x, CZ - 3, 2.6, 8, 2.7, CONT_GREEN)
 # Das Kriegsschiff ist ein Kreuzer: Seine Aufbauten zeichnet und prüft das Spiel selbst, er fährt mit seinem Deck.
 # "fwd" gilt nur beim Angriff vom Meer, "rev" nur beim Angriff vom Festland.
 # Die Boote liegen knapp neben der Bordwand und vom Deck aus in Reichweite, am Träger vor Bug und Heck am seeseitigen
@@ -614,8 +614,8 @@ def person(*line, x, z, tail=()):
 
 
 # Die Plätze gehen der Reihe nach an die Spieler: je zwei auf den Träger, einer aufs Kriegsschiff.
-# Auf dem Träger liegen sie hinter Turm und Containern, Blick zum näheren Boot.
-carrier = [(CX + dx, CZ + dz, 90 if dx < 5 else -90) for dx, dz in [(10, -2), (2, -4), (15.5, -4), (6, -5), (-0.5, -4), (11.5, -5)]]
+# Auf dem Träger liegen sie hinter der Mitte des Turms, Blick zum näheren Boot.
+carrier = [(CX + dx, CZ - 3.5, 90 if dx < 5 else -90) for dx in (6, 2, 10, 0, 8, 4)]
 for i, (x, z, yaw) in enumerate([(41.5, 233, 90), (44.5, 233, 90), (43, 236, 90)]):      # hinter dem Brückenhaus
     for own in carrier[i * 2:i * 2 + 2]:
         put("spawn 0", *own)

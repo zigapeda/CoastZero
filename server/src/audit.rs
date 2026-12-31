@@ -170,7 +170,8 @@ pub fn shelter(map: usize, back: bool, team: u8) -> Shelter {
     let mut w = World::new(Config { players: MAX_SOLDIERS, bots: false, rotation: vec![stop], ..Config::default() });
     let ids: Vec<u8> = (0..MAX_SOLDIERS).filter_map(|_| w.add_human_to("x", Class::Rifle, team)).collect();
     w.soldiers.iter_mut().for_each(|s| s.alive = false);
-    let base = w.level.base(team).to_vec();
+    // Der Kreuzer ist eine eigene Wahl beim Einstieg, die Basis ist der Träger.
+    let base: Vec<Spot> = w.level.base(team).iter().copied().filter(|p| !p.second_base).collect();
     for id in &ids {
         let i = w.index_of(*id).unwrap();
         w.spawn_at(i, base.clone());

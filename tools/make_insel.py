@@ -17,6 +17,8 @@ import sys
 
 import numpy as np
 
+from schutz import carrier_tower
+
 CONCEPT = "--konzept" in sys.argv
 CELL_M = 20.0
 SIZE = 32 * CELL_M
@@ -465,23 +467,23 @@ SHIPS = [(470, 600, 58, 16, 0), (552, 648, 58, 16, 0)]   # Kreuzer sind alle 58 
 # das niemand einnehmen kann. Die Blauen beginnen nur auf den Schiffen und landen mit Booten und Jägern.
 CARRIER = (112.0, 280.0, 96, 28)
 CX, CZ = CARRIER[:2]
-boxes.append((CX + 10, CZ + 10, 15, 5, 5.2, BARRACK))      # Insel an der Seeseite
-boxes.append((CX + 10, CZ + 10, 3, 2, 10.5, WALL))          # Mast
-# Startplätze hinter der Insel, abseits der beiden Startbahnen.
-CARRIER_SPOTS = [(CX + dx, CZ + dz) for dx, dz in [(20, 6), (28, 6), (36, 6), (44, 6), (28, 12), (36, 12)]]
-# Zwei Jäger, Nase nach Westen: einer startet über die ganze Länge an der Landseite,
-# der andere vor der Insel (je rund 40 m Anlauf, nötig sind knapp 20 m).
-CARRIER_PLANES = [(CX + 40, CZ - 7), (CX - 10, CZ + 4)]
+boxes += carrier_tower(CX + 10, CZ - 9.9)      # Turm an der Landseite
+boxes.append((CX - 5.5, CZ - 3, 2.6, 8, 2.7, 21))      # Militärcontainer (CONT_GREEN), nimmt die schräge Sicht vom Vulkan hinter den Turm
+# Startplätze hinter der Mitte des Turms, abseits der beiden Startbahnen.
+CARRIER_SPOTS = [(CX + dx, CZ - 4.2) for dx in (16, 12, 20, 10, 18, 14)]
+# Zwei Jäger, Nase nach Westen: einer startet über die ganze Länge an der Seeseite,
+# der andere vom Bug vor dem Turm (35 m Anlauf, nötig sind knapp 20 m).
+CARRIER_PLANES = [(CX + 40, CZ + 7.8), (CX - 13, CZ - 3)]
 # Flak am Bug und am Heck auf der Turmseite: neben den Startbahnen beider Jäger, Rohre in Ruhe längs nach außen.
-CARRIER_FLAK = [(CX + 45, CZ + 11.8, -90), (CX - 43, CZ + 11.8, 90)]
+CARRIER_FLAK = [(CX + 45, CZ - 11.8, -90), (CX - 43, CZ - 11.8, 90)]
 # An Deck der Kreuzer: vor dem vorderen und hinter dem hinteren Turm, frei von Brücke und Schornstein.
 CRUISER_SPOTS = [(W(px, py)[0] + du, W(px, py)[1] + dv) for px, py, *_ in SHIPS for du, dv in [(-13.5, -4.5), (13.5, 4.5)]]
-# Vier Landungsboote längsseits an der Landseite des Trägers, Bug zur Insel: So kommt man
-# auch an Land, wenn die Jäger unterwegs sind.
-CARRIER_BOATS = [(CX + dx, CZ - CARRIER[3] / 2 - 2.4) for dx in (-40, -20, 18, 38)]
+# Vier Landungsboote am Träger, damit man auch an Land kommt, wenn die Jäger unterwegs sind: zwei vor Bug und Heck am
+# seeseitigen Ende, wohin man hinter dem Turm gedeckt kommt, und zwei längsseits an der Landseite neben dem Turm.
+CARRIER_BOATS = [(CX - 50.4, CZ + 11, 0), (CX + 50.4, CZ + 11, 0)] + [(CX + dx, CZ - CARRIER[3] / 2 - 2.4, 90) for dx in (-38, 38)]
 # Je ein Landungsboot längsseits an der Landseite jedes Kreuzers, mittschiffs am Liegeplatz. Mit 3 m Abstand
 # bleibt es knapp außerhalb des Liegeplatzes (Bootsradius 2,4 m), sonst erschiene ein versenkter Kreuzer nicht wieder.
-CRUISER_BOATS = [(W(px, py)[0], W(px, py)[1] - width / 2 - 3.0) for px, py, _, width, _ in SHIPS]
+CRUISER_BOATS = [(W(px, py)[0], W(px, py)[1] - width / 2 - 3.0, 90) for px, py, _, width, _ in SHIPS]
 
 # ------------------------------------------------------------------ Ziele, Sammelpunkte, Posten
 OBJ = [("A", 108, 628, 13, "Vulkangipfel"), ("B", 275, 474, 15, "Flugfeld Süd"), ("C", 500, 300, 14, "Motoyama"),
@@ -859,7 +861,7 @@ out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
 # Panzer und Hubschrauber der Blauen fehlen in der Gegenrichtung.
 own = VEHICLES[:3]
 out += [f"vehicle 8 {num(W(px, py)[0])} {num(W(px, py)[1])} {-(angle + 90)}" for px, py, _, _, angle in SHIPS]
-out += [f"fwd vehicle 0 {num(x)} {num(z)} 90" for x, z in CARRIER_BOATS + CRUISER_BOATS]
+out += [f"fwd vehicle 0 {num(x)} {num(z)} {a}" for x, z, a in CARRIER_BOATS + CRUISER_BOATS]
 out += [f"fwd vehicle 3 {num(x)} {num(z)} 90" for x, z in CARRIER_PLANES]
 out += [f"fwd vehicle 6 {num(x)} {num(z)} {a}" for x, z, a in CARRIER_FLAK]
 out += [("fwd " if v in own else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]

@@ -372,17 +372,13 @@ fn sixty_four_players_of_one_team_fit_at_every_base() {
     }
 }
 
-/// Schiffe als Basis sind ausgenommen: Dort genügt der Abstand zum Land. An der Küste ist der Träger geschützt, die
-/// Aufbauten des Kreuzers kennt die Messung nicht.
-const SHIP_BASES: [(&str, u8); 3] = [("insel", 0), ("insel_konzept", 0), ("coast", 0)];
-
 /// Wer an der Basis einsteigt, steht in Deckung: kaum einsehbar, nicht im Blick von Zielen oder Gegnerbasis, und mit
-/// zwei Wegen hinaus. Messen mit `cargo run --release --example spots -- shelter MAP`.
+/// zwei Wegen hinaus. Auf den Schiffsmaps gilt das für den Träger, der Kreuzer ist eine eigene Wahl. Messen mit `cargo run --release --example spots -- shelter MAP`.
 #[test]
 fn bases_are_sheltered() {
     std::thread::scope(|threads| {
         for (map, m) in MAPS.iter().enumerate() {
-            for team in [TEAM_PLAYERS, TEAM_BOTS].into_iter().filter(|t| !SHIP_BASES.contains(&(m.id, *t))) {
+            for team in [TEAM_PLAYERS, TEAM_BOTS] {
                 threads.spawn(move || {
                     let faults = crate::audit::shelter(map, false, team).faults();
                     assert!(faults.is_empty(), "{} Team {}: {}", m.id, team + 1, faults.join("; "));
@@ -477,6 +473,22 @@ fn bases_on_land_are_closed_to_the_enemy() {
             for (f, g) in (0..l.guards.len()).flat_map(|f| l.guards.iter().map(move |g| (f, g))).filter(|(f, g)| l.guards[*f].stage != g.stage) {
                 let Some(n) = nav.node(v3(g.x, g.y, g.z)) else { continue };
                 assert!(nav.usual_way(f, n).into_iter().all(|n| !hq.contains(nav.place(n).x, nav.place(n).z)), "{map}: Weg durch die Sperrzone");
+            }
+        }
+    }
+}
+
+/// Auch angreifende Bots beginnen in der geschützten Basis und nicht irgendwo vor dem ersten Ziel.
+#[test]
+fn attacking_bots_start_inside_their_base() {
+    for (map, back) in both_ways() {
+        let w = world(Config { players: 64, difficulty: crate::sim::DUMMY, rotation: on(map, back), ..base() });
+        for team in [TEAM_PLAYERS, TEAM_BOTS].into_iter().filter(|t| w.round.attacks(*t) && !w.seaborne(*t)) {
+            let spots = w.level.base(team);
+            for s in w.soldiers.iter().filter(|s| s.team == team && s.bot.is_some()) {
+                let far = spots.iter().map(|p| (p.x - s.pos.x).hypot(p.z - s.pos.z)).fold(f32::MAX, f32::min);
+                assert!(far < 10.0, "{map} back={back}: Bot beginnt {far:.0} m neben der Basis bei ({:.0}, {:.0})", s.pos.x, s.pos.z);
+                assert!(w.level.hqs.iter().filter(|h| h.team == team).all(|h| h.contains(s.pos.x, s.pos.z)), "{map}: außerhalb der Sperrzone");
             }
         }
     }

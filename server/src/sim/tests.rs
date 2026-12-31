@@ -1670,6 +1670,8 @@ fn lying_down_is_flat_slow_and_steady() {
     use super::combat::{Damage, Shot, HEAD_FACTOR};
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    // Weg vom Turm, in dessen Schatten man einsteigt
+    p.place(&mut w, -50.0, 208.0);
     let start = p.me(&w).pos;
     let walk = start.z - w.level.move_infantry(start.x, start.z, start.y, 0.0, BTN_FWD, DT).1;
     p.cmd.buttons = BTN_FWD | BTN_SPRINT;
@@ -3993,8 +3995,8 @@ fn planes_land_with_the_brake_and_take_off_again() {
             assert!(w.vehicles[k].occupied());
             let floor = home_height(&w, k);
             (w.vehicles[k].pos.y, w.vehicles[k].speed) = (floor + 2.0, 24.0);
-            if home.x == 102.0 {
-                w.vehicles[k].pos = v3(127.0, floor + 2.0, 280.0); // der vordere auf dem Träger: Deckmitte, am Turm vorbei
+            if home.x == 99.0 {
+                w.vehicles[k].pos = v3(127.0, floor + 2.0, 287.8); // der vordere auf dem Träger: auf der Bahn, am Turm vorbei
             }
             let from = w.vehicles[k].pos;
             (p.cmd.pitch, p.cmd.buttons) = (-0.15, gas);
@@ -4054,16 +4056,17 @@ fn a_reversing_plane_stops_at_the_carrier_tower() {
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
     assert!(w.vehicles[9].occupied());
-    // Bug vom Turm (Wand bei z = 287,5) weg, also rückwärts darauf zu.
+    // Bug vom Turm (Wand bei z = 272,9) weg, also rückwärts darauf zu.
     let floor = home_height(&w, 9);
-    (w.vehicles[9].pos, w.vehicles[9].yaw, w.vehicles[9].speed) = (v3(125.0, floor, 279.0), 0.0, 0.0);
+    (w.vehicles[9].pos, w.vehicles[9].yaw, w.vehicles[9].speed) = (v3(125.0, floor, 281.0), std::f32::consts::PI, 0.0);
     p.cmd.buttons = BTN_BACK;
     p.run(&mut w, 240);
     let v = &w.vehicles[9];
-    assert!(v.alive && v.pos.z > 281.0 && v.pos.z < 285.0, "{:?}", v.pos);
+    assert!(v.alive && v.pos.z > 275.0 && v.pos.z < 279.5, "{:?}", v.pos);
+    let stop = v.pos.z;
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 20);
-    assert!(w.vehicles[9].pos.z < v3(0.0, 0.0, 284.0).z - 1.0, "kommt wieder weg: {:?}", w.vehicles[9].pos);
+    assert!(w.vehicles[9].pos.z > stop + 1.0, "kommt wieder weg: {:?}", w.vehicles[9].pos);
 }
 
 #[test]
@@ -4083,7 +4086,7 @@ fn planes_stay_down_after_a_fast_landing_and_never_roll_on_water() {
     let deck = { let w = world(Config { rotation: on("insel", false), ..quiet() }); home_height(&w, 9) };
     let west = std::f32::consts::FRAC_PI_2;
     // Schnell aufgesetzt, W und S losgelassen: bleibt unten.
-    let (mut w, mut p) = start(v3(127.0, deck, 280.0), west, 33.0);
+    let (mut w, mut p) = start(v3(127.0, deck, 287.8), west, 33.0);
     p.run(&mut w, 30);
     assert!(w.vehicles[9].alive && (w.vehicles[9].pos.y - deck).abs() < 0.01, "{:?}", w.vehicles[9].pos);
     // Rückwärts über die Bugkante: kein Satz nach vorn, es fällt ins Wasser.

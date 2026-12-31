@@ -179,8 +179,8 @@ impl World {
         Some((stage, guard, self.nth_post(guard, taken)))
     }
 
-    /// Wo angreifende Bots ins Spiel kommen: im Gefecht an ihrer Basis oder einem ruhigen eigenen Ziel, sonst
-    /// vor einem Ziel des laufenden Abschnitts; auf Küste und Insel an Deck der Schiffe. Möglichst nicht vor den Füßen eines Gegners.
+    /// Wo angreifende Bots ins Spiel kommen: im Gefecht an ihrer Basis oder einem ruhigen eigenen Ziel, beim
+    /// Angriff erst an ihrer Basis, ab dem zweiten Abschnitt vor einem seiner Ziele; auf Küste und Insel an Deck der Schiffe. Möglichst nicht vor den Füßen eines Gegners.
     fn attack_spots(&self, team: u8, pick: usize) -> Vec<Spot> {
         if self.seaborne(team) {
             // Die Landungstruppe kommt immer vom Schiff, nie direkt an Land.
@@ -197,6 +197,9 @@ impl World {
             let goals = (0..self.round.stages).filter(quiet)
                 .map(|g| self.level.guards.iter().copied().filter(|p| p.stage == g).collect());
             std::iter::once(self.level.base(team).to_vec()).chain(goals).collect()
+        } else if self.round.section == 0 {
+            // Bis zum ersten Durchbruch aus der geschützten Basis wie die Menschen.
+            vec![self.level.base(team).to_vec()]
         } else {
             (0..self.round.stages).filter(|g| self.round.is_open(*g))
                 .map(|g| self.level.reinforcements(team).iter().copied().filter(|p| p.stage == g).collect()).collect()
@@ -471,7 +474,8 @@ impl World {
         {
             x = spot.x;
         }
-        let (x, z) = home.map_or((x, spot.z), |(_, post)| post);
+        // Viele Angreifer kommen kurz nacheinander: jeder an eine eigene Stelle.
+        let (x, z) = home.map_or_else(|| if attack { self.room_at(spot) } else { (x, spot.z) }, |(_, post)| post);
         let y = if self.level.solids.boxes.is_empty() { self.level.height(x, z) } else { self.level.floor_at(x, z, spot.y) };
         let s = &mut self.soldiers[i];
         s.pos = v3(x, y, z);
