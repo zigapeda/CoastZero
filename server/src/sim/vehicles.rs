@@ -30,9 +30,13 @@ const CRUISER_DRAFT: f32 = 5.5;
 /// Nachladen beider Türme nach einer Salve.
 pub const CRUISER_RELOAD: f32 = 9.0;
 const CRUISER_SHELL: f32 = 200.0;
+/// Ein Volltreffer zerstört jedes Fahrzeug außer einem anderen Kreuzer; der hält gut zwölf aus.
+const CRUISER_DIRECT: f32 = 1000.0;
+/// So viel stärker trifft die Druckwelle Fahrzeuge in der Nähe, wieder außer Kreuzern.
+pub const NAVAL_BLAST: f32 = 4.0;
 const CRUISER_SPLASH: f32 = 8.0;
-/// Streukreis um das Ziel, als Anteil der Entfernung: 8 m auf 200 m. Gegenstück: `SPREAD` in client/scripts/naval.gd
-pub const CRUISER_SPREAD: f32 = 0.04;
+/// Streukreis um das Ziel, als Anteil der Entfernung: 5 m auf 200 m. Gegenstück: `SPREAD` in client/scripts/naval.gd
+pub const CRUISER_SPREAD: f32 = 0.025;
 const SPREAD_TRIES: usize = 8;
 const CRUISER_RANGE: f32 = 500.0;
 /// Mündungsgeschwindigkeit und Fall der Schiffsgranaten: auf 300 m gut 2,5 s Flug und etwa 13 m Bogenhöhe.
@@ -127,17 +131,25 @@ const PLANE_REVERSE: f32 = 3.0;
 /// So tief darf das Wasser sein, durch das es noch rollt.
 const PLANE_WADE: f32 = 0.6;
 const PLANE_MAX: f32 = 34.0;
-/// Drehraten des Flugzeugs in rad/s: Es folgt der Maus träge.
+/// Drehraten des Flugzeugs in rad/s: Es folgt der Maus träge. In steiler Schräglage dreht es enger.
 const PLANE_TURN: f32 = 0.95;
-const PLANE_TILT: f32 = 0.7;
+const PLANE_TURN_STEEP: f32 = 1.4;
+const PLANE_TILT: f32 = 0.85;
+/// Steilster Steig- und Sinkflug und größte Schräglage; der Client begrenzt die Maus genauso.
+pub const PLANE_PITCH: f32 = 1.2;
+pub const PLANE_BANK: f32 = 1.2;
+/// So wenig gehaltene Schräglage gilt als waagerecht, damit man mit der Maus wieder geradeaus findet.
+const BANK_REST: f32 = 0.06;
 /// Bis zur Spitze des Leitwerks
 const PLANE_HEIGHT: f32 = 3.2;
-const PLANE_ROLL: f32 = 1.6;
+const PLANE_ROLL: f32 = 2.0;
 /// So viele Sekunden wartet ein gelandetes, verlassenes Flugzeug, bevor es an seinen Platz zurückkehrt.
 const PLANE_PARKED: f32 = 30.0;
 /// Ab dieser Höhe über Grund springt man mit dem Fallschirm ab.
 const CHUTE_MIN: f32 = 2.5;
 pub const CEILING: f32 = 60.0;
+/// Flugzeuge steigen höher, für Bomben und lange Sturzflüge. Die Wolken (client/scripts/clouds.gd) liegen darüber.
+pub const PLANE_CEILING: f32 = 150.0;
 const ENTER_REACH: f32 = 2.2;
 /// Bots gehen an Deck nur bis zur Mitte der äußersten Zelle ihres Wegenetzes.
 const BOAT_CREW_REACH: f32 = 4.0;
@@ -214,13 +226,17 @@ fn gun_parts(kind: u8) -> &'static [(V3, V3)] {
     }
 }
 
-/// Teile von Boot, Hubschrauber und Flugzeug, die Kugeln von den Insassen abhalten, passend zu
-/// `Models.vehicle` im Client. Vorn ist -z; Scheiben und Tragflächen halten nichts ab.
 /// Flugzeuge und Hubschrauber dürfen das Kampfgebiet so lange (s) verlassen; danach stürzen sie ab.
-/// Gegenstück: OUTSIDE_SECS in client/scripts/hud.gd. Die feste Grenze liegt weiter draußen, als ein
-/// Flugzeug in dieser Zeit fliegt (PLANE_MAX), und innerhalb der Positionen im Snapshot (±655 m).
+/// Gegenstück: OUTSIDE_SECS in client/scripts/hud.gd. OUTSIDE_MARGIN ist die feste Grenze.
+/// Für Flugzeuge beginnt der Countdown erst am Rand ihres Flugraums (`in_flight_area`).
 pub const OUTSIDE_SECS: f32 = 8.0;
 pub const OUTSIDE_MARGIN: f32 = 300.0;
+/// So weit über den Kartenrand hinaus fliegen Flugzeuge ohne Countdown, um zu wenden und neu anzufliegen.
+pub const FLIGHT_MARGIN: f32 = 150.0;
+/// Weiter von der Kartenmitte darf der freie Flugraum nicht reichen, und erst recht kein Flugzeug:
+/// Positionen im Snapshot enden bei ±655 m.
+const FLIGHT_LIMIT: f32 = 640.0;
+const PLANE_LIMIT: f32 = 650.0;
 
 /// Abstand zwischen zwei Bomben (s) und Mindesthöhe über Grund (m) für den Abwurf.
 pub const BOMB_INTERVAL: f32 = 4.0;
@@ -232,6 +248,8 @@ const BOMB_MIN_HEIGHT: f32 = 6.0;
 pub const RUN_OVER_SPEED: f32 = 5.0;
 const RUN_OVER_DAMAGE: f32 = 500.0;
 
+/// Teile von Boot, Hubschrauber und Flugzeug, die Kugeln von den Insassen abhalten, passend zu
+/// `Models.vehicle` im Client. Vorn ist -z; Scheiben und Tragflächen halten nichts ab.
 fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
     // Boden, Bordwände, Bugklappe, Steuerstand, Motor
     const BOAT: [(V3, V3); 6] = [
@@ -318,6 +336,8 @@ pub struct Vehicle {
     pub cooldown: f32,
     pub mg_cooldown: f32,
     pub idle_t: f32,
+    /// Seite der letzten Besatzung: Verlassen gehört das Fahrzeug weiter ihr, bis es ersetzt wird oder andere einsteigen.
+    pub crew_side: Option<u8>,
     /// Sekunden außerhalb des Kampfgebiets; nach OUTSIDE_SECS ist die Maschine verloren.
     pub outside_t: f32,
     /// Verbleibende Bomben im Flugzeug; ein neues Flugzeug kommt mit BOMBS.
@@ -325,6 +345,8 @@ pub struct Vehicle {
     pub buttons: u8,
     pub aim_yaw: f32,
     pub aim_pitch: f32,
+    /// Flugzeug, dessen Pilot die Schräglage hält (STANCE_BANK): Die Maus zur Seite kippt es, und so bleibt es.
+    pub bank: Option<f32>,
     /// Vorgemerkter Klick in Sekunden Restgültigkeit.
     pub fire_request: f32,
     /// Kreuzer: Platz seines Decks in `Level::decks`, hinterer Turm, Sollfahrt und Punkt unter dem Fadenkreuz.
@@ -374,11 +396,13 @@ impl Vehicle {
             cooldown: 0.0,
             mg_cooldown: 0.0,
             idle_t: 0.0,
+            crew_side: None,
             outside_t: 0.0,
             bombs: if home.kind == KIND_PLANE { BOMBS } else { 0 },
             buttons: 0,
             aim_yaw: home.yaw,
             aim_pitch: 0.0,
+            bank: None,
             fire_request: 0.0,
             deck,
             turret2_yaw: home.yaw + std::f32::consts::PI,
@@ -401,6 +425,12 @@ impl Vehicle {
     /// Ob das Fahrzeug über dem Kampfgebiet ist; draußen läuft der Countdown (`outside_t`).
     pub fn in_battle_area(&self, l: &Level) -> bool {
         self.pos.x >= l.xmin && self.pos.x <= l.xmax && self.pos.z >= l.zmin && self.pos.z <= l.zmax
+    }
+
+    /// Ob es hier ohne Countdown fliegen darf: Flugzeuge haben um das Kampfgebiet herum Platz zum Wenden.
+    pub fn in_flight_area(&self, l: &Level) -> bool {
+        let free = |p: f32, min: f32, max: f32| p >= (min - FLIGHT_MARGIN).max(-FLIGHT_LIMIT).min(min) && p <= (max + FLIGHT_MARGIN).min(FLIGHT_LIMIT).max(max);
+        self.in_battle_area(l) || self.kind == KIND_PLANE && free(self.pos.x, l.xmin, l.xmax) && free(self.pos.z, l.zmin, l.zmax)
     }
 
     /// Im Weg für andere Schiffe: heil oder als Wrack noch nicht untergegangen.
@@ -711,7 +741,13 @@ impl World {
 
     /// Zu welcher Seite ein Fahrzeug gehört: der Besatzung, sonst der Seite seines Startplatzes.
     pub fn vehicle_side(&self, k: usize) -> u8 {
-        self.vehicle_team(k).unwrap_or_else(|| self.home_side(k))
+        self.vehicle_team(k).or(self.vehicles[k].crew_side).unwrap_or_else(|| self.home_side(k))
+    }
+
+    /// Nimmt es von dieser Seite keinen Schaden? Nur wer es fährt oder zuletzt gefahren hat, ist davor geschützt.
+    /// Noch nie bestiegen ist es neutral: Beide Seiten dürfen es zerstören, bevor der Gegner es bekommt.
+    pub fn spared_by(&self, k: usize, team: u8) -> bool {
+        self.vehicle_team(k).or(self.vehicles[k].crew_side) == Some(team)
     }
 
     /// Fester Besitzer, oder wer das Ziel gerade hält, an dem es hängt.
@@ -754,6 +790,7 @@ impl World {
         v.release(seat);
         if seat == gunner_seat(v.kind) {
             v.aim_yaw = v.yaw;
+            v.bank = None;
         }
         if let Some(n) = deck_flak(v.kind, seat) {
             (v.flak[n].yaw, v.flak[n].pitch) = (self.soldiers[i].yaw, self.soldiers[i].pitch);
@@ -793,6 +830,12 @@ impl World {
             let buttons = v.buttons & !BTN_FIRE | buttons & BTN_FIRE;
             drive(v, buttons, yaw, pitch.clamp(-0.5, 1.0), shot);
         }
+    }
+
+    /// Vor `crew_input`: Hält der Pilot die Schräglage selbst, zählt nur, wie weit sich die Maus seit dem letzten Kommando bewegt hat.
+    pub fn hold_bank(&mut self, v: usize, hold: bool, yaw: f32) {
+        let v = &mut self.vehicles[v];
+        v.bank = (hold && v.kind == KIND_PLANE).then(|| v.bank.map_or(v.roll, |b| b + wrap_angle(yaw - v.aim_yaw)).clamp(-PLANE_BANK, PLANE_BANK));
     }
 
     pub fn drive_input(&mut self, v: usize, buttons: u8, yaw: f32, pitch: f32, shot: bool) {
@@ -853,6 +896,7 @@ impl World {
             return false;
         };
         self.vehicles[k].seats[seat] = Some(id);
+        self.vehicles[k].crew_side = Some(self.soldiers[i].team);
         self.vehicles[k].idle_t = 0.0;
         self.settle(i, k, seat);
         self.soldiers[i].vy = 0.0;
@@ -1258,7 +1302,7 @@ impl World {
     /// Zählt die Zeit außerhalb des Kampfgebiets; nach OUTSIDE_SECS stürzt die Maschine samt Besatzung ab.
     fn left_battle_area(&mut self, k: usize) -> bool {
         let v = &mut self.vehicles[k];
-        v.outside_t = if v.in_battle_area(&self.level) { 0.0 } else { v.outside_t + DT };
+        v.outside_t = if v.in_flight_area(&self.level) { 0.0 } else { v.outside_t + DT };
         if v.outside_t < OUTSIDE_SECS {
             return false;
         }
@@ -1643,7 +1687,8 @@ impl World {
             }
             let direct = if let (Target::Vehicle(t), true) = (target, dist <= water) { Some(t) } else { None };
             if let Some(t) = direct {
-                self.hit_vehicle(t, shot.vehicle_damage, Damage::Shell, owner, center);
+                let base = if self.vehicles[t].kind == KIND_CRUISER { shot.vehicle_damage } else { CRUISER_DIRECT };
+                self.hit_vehicle(t, base, Damage::Shell, owner, center);
             }
             self.detonate(center, CRUISER_SPLASH, CRUISER_SHELL, team, owner, direct, true);
             return false;
@@ -1929,8 +1974,15 @@ impl World {
             if bot_pilot && (v.pos.x < l.xmin + margin || v.pos.x > l.xmax - margin || v.pos.z < l.zmin + margin || v.pos.z > l.zmax - margin) {
                 want = yaw_pitch_to(v.pos, v3((l.xmin + l.xmax) / 2.0, v.pos.y, (l.zmin + l.zmax) / 2.0)).0;
             }
-            yaw = turn_towards(yaw, want, PLANE_TURN * DT);
-            pitch = approach(v.pitch, v.aim_pitch.clamp(-0.55, 0.55), PLANE_TILT * DT);
+            if v.bank.is_some() {
+                yaw = wrap_angle(yaw + PLANE_TURN_STEEP * v.roll.sin() / PLANE_BANK.sin() * DT);
+            } else {
+                let steep = ((v.roll.abs() - 0.7) / (PLANE_BANK - 0.7)).clamp(0.0, 1.0);
+                yaw = turn_towards(yaw, want, (PLANE_TURN + (PLANE_TURN_STEEP - PLANE_TURN) * steep) * DT);
+            }
+            // Unter der größten Höhe geht die Nase von selbst herunter, statt an der Decke zu hängen.
+            let top = ((PLANE_CEILING - v.pos.y) * 0.1).clamp(0.0, PLANE_PITCH);
+            pitch = approach(v.pitch, v.aim_pitch.clamp(-PLANE_PITCH, top), PLANE_TILT * DT);
         } else if adrift {
             yaw = wrap_angle(yaw - v.roll * 0.3 * DT);
             pitch = approach(v.pitch, -0.7, 0.35 * DT);
@@ -1946,10 +1998,11 @@ impl World {
         let mut y = v.pos.y + climb * DT;
         let floor = l.height(x, z).max(0.0);
         // Feste Grenze erst weit draußen; davor läuft der Countdown (left_battle_area).
-        let edge = OUTSIDE_MARGIN;
-        let hard_edge = x < l.xmin - edge || x > l.xmax + edge || z < l.zmin - edge || z > l.zmax + edge;
-        x = x.clamp(l.xmin - edge, l.xmax + edge);
-        z = z.clamp(l.zmin - edge, l.zmax + edge);
+        let edge = |min: f32, max: f32| ((min - OUTSIDE_MARGIN).max(-PLANE_LIMIT), (max + OUTSIDE_MARGIN).min(PLANE_LIMIT));
+        let ((x0, x1), (z0, z1)) = (edge(l.xmin, l.xmax), edge(l.zmin, l.zmax));
+        let hard_edge = x < x0 || x > x1 || z < z0 || z > z1;
+        x = x.clamp(x0, x1);
+        z = z.clamp(z0, z1);
         let mut crash = hard_edge && !airborne && speed > 10.0;
         // Unter Stürzen und Dächern, etwa durch einen aufgesprengten Hangar, passt der Rumpf hindurch.
         crash |= l.blocks.iter().any(|b| y < b.max.y && y + PLANE_HEIGHT > b.min.y && x > b.min.x - 1.0 && x < b.max.x + 1.0 && z > b.min.z - 1.0 && z < b.max.z + 1.0) && speed > 5.0;
@@ -1968,7 +2021,7 @@ impl World {
             y = floor; // rollt auch bergab auf den Rädern
             crash |= piloted && l.height(x, z) < -PLANE_WADE; // ins Meer gerollt
         }
-        y = y.clamp(floor, CEILING);
+        y = y.clamp(floor, PLANE_CEILING);
         // Beim langsamen Rollen hält es vor Mauern an, statt an ihnen zu zerschellen. Wer schon anstößt, kommt noch weg.
         let mut speed = speed;
         if !airborne && speed.abs() <= 5.0 && (speed != 0.0 || yaw != v.yaw) && self.plane_scrapes(v3(x, y, z), yaw) > self.plane_scrapes(v.pos, v.yaw) {
@@ -1982,8 +2035,16 @@ impl World {
                 yaw = v.yaw;
             }
         }
-        let roll = approach(v.roll, if airborne { wrap_angle(v.aim_yaw - yaw).clamp(-0.7, 0.7) } else { 0.0 }, PLANE_ROLL * DT);
+        let bank = match v.bank {
+            _ if !airborne => 0.0,
+            Some(b) => if b.abs() < BANK_REST { 0.0 } else { b },
+            None => wrap_angle(v.aim_yaw - yaw).clamp(-PLANE_BANK, PLANE_BANK),
+        };
+        let roll = approach(v.roll, bank, PLANE_ROLL * DT);
         let v = &mut self.vehicles[k];
+        if !airborne {
+            v.bank = v.bank.map(|_| 0.0); // hebt immer waagerecht ab
+        }
         v.speed = speed;
         v.yaw = yaw;
         v.pitch = if takeoff { 0.2 } else { pitch };
