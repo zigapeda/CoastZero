@@ -918,6 +918,15 @@ solid -13 20 -106 -11.5 29 -104.5 16
 solid -13 20 -114 -11.5 29 -112.5 16
 solid 11.5 20 -106 13 29 -104.5 16
 solid 11.5 20 -114 13 29 -112.5 16
+solid -17 20 -109 -16.5 29 -108 16
+solid -16.5 24 -109 -12.5 29 -108 16
+solid -12.5 20 -109 12.5 29 -108 16
+solid 12.5 24 -109 16.5 29 -108 16
+solid 16.5 20 -109 17 29 -108 16
+solid -17 20 -113.5 -13 29 -113 16
+solid 13 20 -113.5 17 29 -113 16
+deco -11.5 28.75 -111.25 -8.5 28.875 -110.75 18
+deco 8.5 28.75 -111.25 11.5 28.875 -110.75 18
 solid -13 30 -91 -11 31.25 -88 17
 solid 11 30 -94 13 31.25 -91 17
 solid -27 30 -92 -23 33 -88 17
@@ -1156,10 +1165,14 @@ box 72.6 -32.9 0.5 0.5 5 18
 box -78 79 0.5 0.5 5 18
 box 78.6 -133.9 0.5 0.5 5 18
 # Ziele
-spawn 0 -36 65 90
-spawn 0 -40 61 90
-spawn 0 -32 61 90
+spawn 0 -36 62 90
+spawn 0 -40 58 90
+spawn 0 -32 62 90
 spawn 0 -36 58 90
+spawn 0 -40 62 90
+spawn 0 -32 58 90
+spawn 0 -28 60.5 90
+spawn 0 -28 57.5 90
 sections 1 2 3 4
 obj 0 61 25 10 Ostkehre
 guard 0 57 31 90
@@ -1270,7 +1283,7 @@ prop bush 76.29 46.97 3
 prop bush -65.56 26.12 3
 prop bush 77.66 -71.37 3
 prop bush 19.41 75.27 1
-# locker ammo|med ziel x z türrichtung [etage]: Schrank am Ziel, aus tools/lockers/
+# locker ammo|med ziel|hq0|hq1 x z türrichtung [etage]: Schrank am Ziel, aus tools/lockers/
 locker ammo 0 64.75 32 270 18.99
 locker med 0 63.5 31.25 0 18.98
 locker ammo 1 -7.2 -31.25 180 40
