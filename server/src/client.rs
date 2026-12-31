@@ -336,6 +336,28 @@ impl Client {
         Err(io::Error::new(io::ErrorKind::TimedOut, "keine Antwort vom Server"))
     }
 
+    /// Setzt die Sitzung nach einem Abbruch von einem neuen Port aus fort. Err nennt den Ablehnungsgrund.
+    pub fn resume(&mut self) -> Result<(), u8> {
+        let server = self.socket.peer_addr().map_err(|_| 0)?;
+        self.socket = UdpSocket::bind("127.0.0.1:0").and_then(|s| s.connect(server).map(|_| s)).map_err(|_| 0)?;
+        let _ = self.socket.set_read_timeout(Some(Duration::from_millis(200)));
+        let started = Instant::now();
+        let mut buf = [0u8; 2048];
+        while started.elapsed() < Duration::from_secs(5) {
+            self.send_raw(&resume(self.nonce, self.session));
+            let Ok(n) = self.socket.recv(&mut buf) else { continue };
+            match Reader::new(&buf[..n]).header() {
+                Some((WELCOME, _)) => {
+                    let _ = self.socket.set_nonblocking(true);
+                    return Ok(());
+                }
+                Some((REJECT, _)) => return Err(buf[8]),
+                _ => {}
+            }
+        }
+        Err(0)
+    }
+
     pub fn send(&mut self) {
         self.cmd.seq += 1;
         self.cmd.view_tick = self.last.tick as f32;

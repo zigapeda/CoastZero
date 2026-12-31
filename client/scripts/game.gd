@@ -86,6 +86,8 @@ const REJECTIONS := {
 	Net.REJECT_PASSWORD: "Der Server verlangt das richtige Passwort.",
 	Net.REJECT_KICKED: "Ein Admin hat dich vom Server geworfen.",
 	Net.REJECT_BANNED: "Ein Admin hat dich auf diesem Server gesperrt.",
+	Net.REJECT_EXPIRED: "Verbindung wieder da, aber dein Platz war nicht mehr reserviert. Du kannst neu beitreten.",
+	Net.REJECT_ROUND_OVER: "Verbindung wieder da, aber deine Runde ist inzwischen vorbei. Du kannst neu beitreten.",
 }
 
 const DEV_CLOUD := 2
@@ -104,6 +106,7 @@ var port := 47800
 var address := ""
 const Seal := preload("res://scripts/seal.gd")
 const Settings = preload("res://scripts/settings.gd")
+const Bindings := preload("res://scripts/bindings.gd")
 const ServerPrivacy := preload("res://scripts/server_privacy.gd")
 ## Siegel des Serverpassworts, null ohne Passwort
 var join_seal: Seal
@@ -182,7 +185,15 @@ var session := 0
 var my_id := 0
 var _nonce := 0
 var _hello_t := 0.0
+## Sekunden seit dem letzten Lebenszeichen des Servers
 var _silence := 0.0
+## Ab so viel Stille gilt die Verbindung als unterbrochen, und der Client bittet um seine alte Sitzung.
+const OUTAGE_SECS := 3.0
+## So lange reserviert der Server den Platz (RESERVED in server/src/server.rs), nachdem er 5 s nichts gehört hat.
+const RESUME_SECS := 60.0
+const GIVE_UP_SECS := 5.0 + RESUME_SECS
+var _resume_t := 0.0
+var _resume_tries := 0
 var _warmup: Warmup
 ## Angekommene Stücke der Datenschutzerklärung und ihre Gesamtgröße, -1 bis zur ersten Antwort
 var _privacy := {}
@@ -689,6 +700,8 @@ func _receive(delta: float) -> void:
 	for msg: Dictionary in net.receive():
 		match msg.kind:
 			Net.WELCOME:
+				if msg.nonce == _nonce and connected and msg.session == session:
+					_silence = 0.0
 				if msg.nonce == _nonce and not connected:
 					if LevelData.code_changed():
 						net.send_bye(msg.session)
@@ -759,8 +772,38 @@ func _receive(delta: float) -> void:
 	if connected and not _admin_queue.is_empty() and _admin_t <= 0.0 and not admin_seal.key().is_empty():
 		_admin_t = 0.3
 		net.send_admin.callv([session, _nonce, _challenge, admin_seal.key()] + _admin_queue[0])
-	if connected and _silence > 5.0:
-		_leave("Verbindung zum Server verloren.")
+	if interrupted():
+		# Den eigenen Server gibt es nach einem Absturz nicht mehr, da lohnt das Warten nicht.
+		if _silence > (5.0 if is_host else GIVE_UP_SECS):
+			_leave("Verbindung zum Server verloren.")
+			return
+		_ask_resume(delta)
+	else:
+		_resume_t = 0.0
+		_resume_tries = 0
+
+
+## Kommt gerade nichts mehr vom Server? Der Client versucht dann, seine Sitzung fortzusetzen.
+func interrupted() -> bool:
+	return connected and replay == null and _silence > OUTAGE_SECS
+
+
+## Sekunden, die der Platz noch reserviert ist.
+func resume_left() -> int:
+	return ceili(maxf(0.0, GIVE_UP_SECS - _silence))
+
+
+func _ask_resume(delta: float) -> void:
+	_resume_t -= delta
+	if _resume_t > 0.0:
+		return
+	_resume_t = 0.5
+	# Nach einem Netzwechsel hängt der alte Socket an einer Adresse, die es nicht mehr gibt.
+	if _resume_tries % 2 == 0:
+		net.close()
+		net.open(host, port)
+	_resume_tries += 1
+	net.send_resume(_nonce, session)
 
 
 func _take_roster(msg: Dictionary) -> void:
@@ -1315,6 +1358,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	var captured := _captured()
 	if pings.open and _ping_input(event):
 		return
+	if _map_open and not hud.menu_open and event is InputEventMouseButton and event.pressed and event.button_index != MOUSE_BUTTON_LEFT:
+		# Links wählt auf der Karte aus; liegen Karte oder Teamwahl auf einer anderen Maustaste, gilt sie auch hier.
+		if Bindings.matches("map", event):
+			toggle_overview()
+		elif Bindings.matches("team", event):
+			open_teams()
+		return
 	if overview and event is InputEventMouse:
 		var click := event as InputEventMouseButton
 		if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and not hud.menu_open:
@@ -1333,8 +1383,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var motion := event as InputEventMouseMotion
 		var factor: float = Settings.sensitivity * (0.028 + 0.0139 * gun_effect().fov if scoped else (PLANE_MOUSE if flying() else 1.0 / _magnified if tank_optic() else 1.0))
 		yaw = wrapf(yaw - motion.screen_relative.x * factor, -PI, PI)
-		# Im Flugzeug wie ein Steuerknüppel: Maus zurückziehen hebt die Nase.
-		var stick := -1.0 if flying() or Settings.invert else 1.0
+		var stick := -1.0 if (Settings.invert_plane if flying() else Settings.invert) else 1.0
 		var turn: float = -motion.screen_relative.y * factor * stick
 		if turn < 0.0 and kick.y > 0.0:
 			var held := minf(kick.y, -turn)
@@ -1361,89 +1410,111 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
-		if button.button_index == MOUSE_BUTTON_LEFT:
-			_fire_held = button.pressed
-			if button.pressed:
-				_counters.shot += 1
-		elif button.button_index == MOUSE_BUTTON_RIGHT and button.pressed and pings.locked != 0:
+		_act(event, true)
+	elif event is InputEventKey and not event.echo and not _fixed_key(event):
+		_act(event, captured)
+
+
+## Tasten, die sich nicht umbelegen lassen. true: erledigt.
+func _fixed_key(event: InputEventKey) -> bool:
+	if not event.pressed:
+		return false
+	var key := event.physical_keycode
+	if key == KEY_SPACE and highlights.showing():
+		highlights.skip()
+	elif key == KEY_F12:
+		hud.open_report()
+	elif key == KEY_ESCAPE:
+		hud.toggle_menu()
+	elif key in [KEY_ENTER, KEY_KP_ENTER]:
+		_counters.restart += 1
+	elif key >= KEY_1 and key <= KEY_7 and deploying():
+		choose_spawn(key - KEY_1 + 1)
+	else:
+		return false
+	return true
+
+
+## Führt alles aus, was auf dieser Taste oder Maustaste liegt (siehe bindings.gd). `captured`: Die Maus gehört dem Spiel.
+func _act(event: InputEvent, captured: bool) -> void:
+	var pressed := event.is_pressed()
+	var armed := captured and not overview
+	if Bindings.matches("fire", event) and (armed or not pressed):
+		_fire_held = pressed
+		if pressed:
+			_counters.shot += 1
+	if Bindings.matches("aim", event) and (armed or not pressed):
+		if pressed and pings.locked != 0:
 			pings.locked = 0
-		elif button.button_index == MOUSE_BUTTON_RIGHT:
-			_aim_held = button.pressed
-		elif button.pressed and me.in_vehicle and not rides_ego() and button.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			if tank_optic():
-				optic = clampi(optic + (1 if button.button_index == MOUSE_BUTTON_WHEEL_UP else -1), 0, OPTIC_POWERS.size() - 1)
-			elif not inside:
-				var kind: int = my_vehicle().get("type", 0)
-				var near := ZOOM_NEAR if mobile(kind) or captain() else ZOOM_NEAR_GUN
-				zoom = clampf(zoom / ZOOM_STEP if button.button_index == MOUSE_BUTTON_WHEEL_UP else zoom * ZOOM_STEP, near, ZOOM_FAR)
-		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_UP:
+		else:
+			_aim_held = pressed
+	if not pressed:
+		return
+	if Bindings.matches("jump", event):
+		# Im Liegen steht man damit erst einmal auf.
+		_jump_requested = captured and alive() and not me.in_vehicle and not _prone
+		_prone = false
+	if Bindings.matches("prone", event):
+		_prone = not _prone and captured and alive() and not me.in_vehicle
+	if Bindings.matches("map", event):
+		toggle_overview()
+	if Bindings.matches("team", event):
+		open_teams()
+	if Bindings.matches("ping", event) and armed and not _map_open and playing() and alive():
+		pings.begin(self)
+	if Bindings.matches("view", event) and alive() and me.in_vehicle and not rides_ego():
+		inside = not inside
+	if Bindings.matches("lamp", event):
+		lamp = not lamp and level.night
+	for counter: String in ["flare", "use", "ability", "reload"]:
+		if Bindings.matches(counter, event):
+			_counters[counter] += 1
+	for i in 4:
+		if Bindings.matches("slot%d" % (i + 1), event):
+			select_slot(i)
+	for i in 8:
+		if Bindings.matches("seat%d" % (i + 1), event):
+			_choose_seat(i)
+	if not captured:
+		return
+	if me.in_vehicle and not rides_ego():
+		if Bindings.matches("zoom_in", event):
+			_zoom_by(1)
+		if Bindings.matches("zoom_out", event):
+			_zoom_by(-1)
+	else:
+		if Bindings.matches("previous", event):
 			select_slot(posmod(slot - 1, 4))
-		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		if Bindings.matches("next", event):
 			select_slot(posmod(slot + 1, 4))
-	elif event is InputEventKey and event.pressed and not event.echo:
-		var key := (event as InputEventKey).physical_keycode
-		match key:
-			KEY_SPACE when highlights.showing():
-				highlights.skip()
-			KEY_SPACE:
-				# Im Liegen steht man mit der Leertaste erst einmal auf.
-				_jump_requested = captured and alive() and not me.in_vehicle and not _prone
-				_prone = false
-			KEY_C:
-				_prone = not _prone and captured and alive() and not me.in_vehicle
-			KEY_F12:
-				hud.open_report()
-			KEY_ESCAPE:
-				hud.toggle_menu()
-			KEY_M:
-				toggle_overview()
-			KEY_T:
-				if _map_open:
-					open_teams()
-				elif captured and playing() and alive():
-					pings.begin(self)
-			KEY_V:
-				if alive() and me.in_vehicle and not rides_ego():
-					inside = not inside
-			KEY_L:
-				lamp = not lamp and level.night
-			KEY_N:
-				_counters.flare += 1
-			KEY_E:
-				_counters.use += 1
-			KEY_F, KEY_Q:
-				_counters.ability += 1
-			KEY_R:
-				_counters.reload += 1
-			KEY_ENTER, KEY_KP_ENTER:
-				_counters.restart += 1
-			KEY_1, KEY_2, KEY_3, KEY_4:
-				if deploying():
-					choose_spawn(key - KEY_1 + 1)
-				else:
-					select_slot(key - KEY_1)
-			KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8:
-				_choose_seat(key - KEY_F1)
-			KEY_5, KEY_6, KEY_7:
-				if deploying():
-					choose_spawn(key - KEY_1 + 1)
+
+
+## Kamera hinter dem Fahrzeug näher (1) oder weiter weg (-1), in der Optik des Panzers die Vergrößerung.
+func _zoom_by(way: int) -> void:
+	if tank_optic():
+		optic = clampi(optic + way, 0, OPTIC_POWERS.size() - 1)
+	elif not inside:
+		var kind: int = my_vehicle().get("type", 0)
+		zoom = clampf(zoom / ZOOM_STEP if way > 0 else zoom * ZOOM_STEP, ZOOM_NEAR if mobile(kind) or captain() else ZOOM_NEAR_GUN, ZOOM_FAR)
 
 
 ## Solange das Menü der Marken offen ist, gehört ihm die Maus. Losgelassene Tasten gehen weiter an das Spiel.
 func _ping_input(event: InputEvent) -> bool:
 	var motion := event as InputEventMouseMotion
 	var button := event as InputEventMouseButton
-	var key := event as InputEventKey
 	if motion != null:
 		pings.move(motion.screen_relative)
-	elif button != null and button.pressed and button.button_index == MOUSE_BUTTON_LEFT:
+	elif Bindings.matches("ping", event):
+		if not event.is_pressed():
+			pings.finish(self)
+	elif not event.is_pressed():
+		return false
+	elif Bindings.matches("fire", event) or button != null and button.button_index == MOUSE_BUTTON_LEFT:
 		pings.finish(self)
-	elif button != null and button.pressed and button.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+	elif Bindings.matches("aim", event) or button != null and button.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
 		pings.open = false
-	elif key != null and not key.pressed and key.physical_keycode == KEY_T:
-		pings.finish(self)
 	else:
-		return button != null and button.pressed or key != null and key.physical_keycode == KEY_T
+		return button != null
 	return true
 
 
@@ -1537,7 +1608,9 @@ func _choose_by(event: InputEvent) -> void:
 					choose_team(key.physical_keycode - KEY_1)
 			KEY_ESCAPE when hud.menu_open or latest.is_empty():
 				hud.toggle_menu()
-			KEY_ESCAPE, KEY_T, KEY_M:
+			KEY_ESCAPE:
+				picking_team = false
+			_ when Bindings.matches("team", key) or Bindings.matches("map", key):
 				picking_team = false
 
 
@@ -1641,24 +1714,24 @@ func _keys() -> int:
 		_aim_held = false
 		return 0
 	var b := 0
-	if Input.is_physical_key_pressed(KEY_W):
+	if Bindings.held("forward"):
 		b |= LevelData.BTN_FWD
-	if Input.is_physical_key_pressed(KEY_S):
+	if Bindings.held("back"):
 		b |= LevelData.BTN_BACK
-	if Input.is_physical_key_pressed(KEY_A):
+	if Bindings.held("left"):
 		b |= LevelData.BTN_LEFT
-	if Input.is_physical_key_pressed(KEY_D):
+	if Bindings.held("right"):
 		b |= LevelData.BTN_RIGHT
-	if Input.is_physical_key_pressed(KEY_SHIFT):
+	if Bindings.held("sprint"):
 		b |= LevelData.BTN_SPRINT
 	if _fire_held:
 		b |= LevelData.BTN_FIRE
 	if not me.is_empty() and me.in_vehicle:
 		# Im Panzer feuert dasselbe Bit das Turm-MG, im Flugzeug klinkt es eine Bombe aus, im Kreuzer öffnet es die Zielkarte.
 		var by_mouse: bool = int(my_vehicle().get("type", -1)) in [1, 3, CRUISER]
-		if _aim_held if by_mouse or rides_ego() else Input.is_physical_key_pressed(KEY_SPACE):
+		if _aim_held if by_mouse or rides_ego() else Bindings.held("up"):
 			b |= LevelData.BTN_UP
-		if Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C):
+		if Bindings.held("down"):
 			b |= LevelData.BTN_DOWN
 	elif _aim_held and slot < 2:
 		b |= LevelData.BTN_UP
@@ -1667,7 +1740,9 @@ func _keys() -> int:
 
 ## Ein Kommando je 30-Hz-Schritt; dieselben Werte speisen die Vorhersage.
 func _physics_process(_delta: float) -> void:
-	if not connected:
+	# Bei unterbrochener Verbindung liefe die Vorhersage dem Server nur davon.
+	if not connected or interrupted():
+		pings.open = false
 		return
 	if latest.is_empty():
 		if replay == null:
@@ -1695,9 +1770,9 @@ func _physics_process(_delta: float) -> void:
 	if on_foot and _captured() and autopilot == null:
 		if _jump_requested:
 			stance |= JUMP
-		if Input.is_physical_key_pressed(KEY_CTRL):
+		if Bindings.held("crouch"):
 			stance |= CROUCH
-		if stance != 0 or Input.is_physical_key_pressed(KEY_SHIFT) or swimming():
+		if stance != 0 or Bindings.held("sprint") or swimming():
 			_prone = false
 		if _prone:
 			stance |= PRONE
@@ -2120,7 +2195,7 @@ func _update_vehicles(delta: float) -> void:
 					(body.get_node("TailRotor") as Node3D).rotate_x(delta * 30.0)
 			3:
 				if now.driver != 0 or _aloft(now):
-					var idle: bool = me.in_vehicle and me.vehicle == id and not Input.is_physical_key_pressed(KEY_W)
+					var idle: bool = me.in_vehicle and me.vehicle == id and not Bindings.held("forward")
 					var spin := move_toward(node.get_meta("spin", 35.0), 12.0 if idle else 35.0, delta * 30.0)
 					node.set_meta("spin", spin)
 					(body.get_node("Prop") as Node3D).rotate_z(delta * spin)
@@ -2483,7 +2558,7 @@ func _update_deploy(delta: float) -> void:
 	var goal := spawn_choice - first_goal()
 	if me.alive or (goal >= 0 and (not goal_done(goal) or goal_contested(goal))):
 		spawn_choice = 0
-	var holding: bool = autopilot == null and down() and latest.tickets > 0 and not hud.menu_open and Input.is_physical_key_pressed(KEY_SPACE)
+	var holding: bool = autopilot == null and down() and latest.tickets > 0 and not hud.menu_open and Bindings.held("jump")
 	if not holding:
 		confirm_hold = 0.0
 	elif confirm_hold < CONFIRM_SECS:

@@ -306,3 +306,72 @@ fn balance_of_full_rounds() {
         }
     });
 }
+
+#[test]
+fn a_parked_player_keeps_number_score_and_place() {
+    let mut w = world(quiet());
+    let mut a = Pilot::join(&mut w, "A", Class::Medic);
+    let _b = Pilot::join(&mut w, "B", Class::Rifle);
+    let i = a.i(&w);
+    (w.soldiers[i].kills, w.soldiers[i].deaths, w.soldiers[i].hp) = (4, 2, 37.0);
+    let (x, z) = (w.level.objectives[0].x, w.level.objectives[0].z);
+    a.place(&mut w, x, z);
+    a.run(&mut w, 5);
+    let at = a.me(&w).pos;
+    w.park(a.id);
+    assert!(w.index_of(a.id).is_none());
+    // Die Nummer bleibt vergeben, auch wenn jemand Neues kommt.
+    let c = w.add_human("C", Class::Rifle).unwrap();
+    assert_ne!(c, a.id);
+    for _ in 0..90 {
+        w.step();
+    }
+    assert!(w.unpark(a.id));
+    assert!(!w.unpark(a.id), "nur einmal");
+    let me = a.me(&w);
+    assert_eq!((me.class, me.kills, me.deaths, me.hp, me.alive), (Class::Medic, 4, 2, 37.0, true));
+    assert_eq!(me.pos, at);
+    a.run(&mut w, 5);
+    assert_eq!(a.me(&w).human.as_ref().unwrap().ack_seq, a.cmd.seq, "Eingaben kommen wieder an");
+}
+
+#[test]
+fn a_parked_player_who_was_down_or_aboard_returns_accordingly() {
+    let mut w = world(quiet());
+    let mut a = Pilot::join(&mut w, "A", Class::Rifle);
+    let mut b = Pilot::join(&mut w, "B", Class::Rifle);
+    let _c = Pilot::join(&mut w, "C", Class::Rifle);
+    let i = a.i(&w);
+    w.kill(i, a.id);
+    a.run(&mut w, 30);
+    let down = a.me(&w).down_t;
+    assert!(down > 0.0);
+    w.park(a.id);
+    assert!(w.unpark(a.id));
+    assert!(!a.me(&w).alive && a.me(&w).down_t == down, "liegt weiter am Boden");
+
+    let j = b.i(&w);
+    let v = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_TANK || v.kind == vehicles::KIND_BOAT).unwrap();
+    w.soldiers[j].vehicle = Some((v, 0));
+    w.vehicles[v].seats[0] = Some(b.id);
+    w.park(b.id);
+    assert!(w.vehicles[v].seats[0].is_none(), "der Sitz wird frei");
+    assert!(w.unpark(b.id));
+    let me = b.me(&w);
+    assert!(!me.alive && me.respawn_t == 0.0 && me.human.as_ref().unwrap().fresh, "wählt kostenlos neu");
+    b.run(&mut w, 1);
+}
+
+#[test]
+fn parked_places_count_and_end_with_the_round() {
+    let mut w = world(Config { players: 2, bots: false, ..base() });
+    let a = Pilot::join(&mut w, "A", Class::Rifle);
+    let _b = Pilot::join(&mut w, "B", Class::Rifle);
+    let round = w.round.id;
+    w.park(a.id);
+    assert!(w.add_human("C", Class::Rifle).is_none(), "der Platz ist reserviert");
+    assert_eq!(w.round.id, round);
+    w.restart_round();
+    assert!(!w.unpark(a.id));
+    assert!(w.add_human("C", Class::Rifle).is_some());
+}

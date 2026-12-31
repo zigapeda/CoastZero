@@ -13,9 +13,10 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | 16 CHALLENGE | S→C | nonce, Challenge (16 Byte): Der Server verlangt ein Passwort |
 | 10 WELCOME | S→C | nonce, Sitzung u32, Level-Hash u32, Tickrate u8, Richtung u8 (Bit 0 Gegenrichtung, Bit 1 Nacht, Bit 2–3 Wetter), Verwaltung möglich u8, Challenge der Sitzung (16 Byte) |
 | 19 LOBBY | S→C | 10×/s statt SNAPSHOT, bis ein Team gewählt ist: Level-Hash u32, Richtung u8 wie im WELCOME, dann je Team Menschen u8 und Bots u8 |
-| 11 REJECT | S→C | nonce, Grund u8 (1 Version, 2 voll, 3 Passwort, 4 hinausgeworfen, 5 gesperrt) |
+| 11 REJECT | S→C | nonce, Grund u8 (1 Version, 2 voll, 3 Passwort, 4 hinausgeworfen, 5 gesperrt, 6 Reservierung verfallen, 7 Runde vorbei) |
 | 2 INPUT | C→S | Sitzung, Anzahl u8, bis zu 4 Kommandos (älteste zuerst) |
 | 3 BYE | C→S | Sitzung |
+| 7 RESUME | C→S | nonce u32 aus dem HELLO, Sitzung u32: bittet nach einem Abbruch um die alte Sitzung; Antwort ist WELCOME oder REJECT |
 | 5 ADMIN | C→S | Sitzung, Nummer u32, Aktion u8, Daten je Aktion, Nachweis (32 Byte) |
 | 15 ADMIN_STATE | S→C | bestätigte Nummer u32, Ergebnis u8, angemeldet u8, Schwierigkeit u8, Sperren u8, Plätze u8, Bots an u8, Plätze von Team 1 u8, Regeln (2 × u8 wie Aktion 10) |
 | 6 REPORT | C→S | Sitzung, Nummer des Berichts u32, Gesamtgröße u32, Stück u32, bis zu 1200 Byte |
@@ -40,6 +41,12 @@ Einstieg gilt eine neue Klasse einmal sofort. Ein anderes Team wirkt genauso (`s
 
 **Beitritt:** Nach WELCOME schickt der Client INPUT mit Team 0 und bekommt LOBBY. Mit dem ersten Team ungleich 0 wird aus der
 Sitzung ein Spieler, und statt LOBBY kommt SNAPSHOT. Der erste Einstieg kostet keinen Nachschub.
+
+**Verbindungsabbruch:** Hört der Server 5 s nichts von einer Sitzung, nimmt er die Figur aus dem Spiel und reserviert ihr Nummer und
+Platz 60 s lang, höchstens bis zum Rundenende (`suspend`, `World::park`). Der Client schickt nach 3 s Stille zweimal je Sekunde RESUME, jede Sekunde
+von einem neuen Port. Der Server setzt die Sitzung dann unter der neuen Adresse fort: Klasse, Punkte und Zustand bleiben, wer zu Fuß an Land war, steht wieder dort.
+Wer im Fahrzeug, im Wasser, in der Luft oder an Deck war, wählt kostenlos einen Einstiegspunkt. Läuft die Sitzung auf dem Server noch, zieht nur ihre Adresse um.
+BYE gibt den Platz frei, ein neuer Beitritt mit gleicher IP-Adresse und gleichem Namen auch.
 
 **Keine Zuverlässigkeitsschicht nötig:** Kommandos werden viermal wiederholt. Einmal-Aktionen sind
 Zählerstände, auf deren *Änderung* der Server reagiert; das erste Kommando legt die Basis fest.

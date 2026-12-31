@@ -128,3 +128,15 @@ fn the_fallen_look_around_without_turning_their_body() {
     p.run(&mut w, 5);
     assert_eq!(p.me(&w).yaw, 1.0);
 }
+
+#[test]
+fn a_reserved_place_keeps_its_ping_until_it_is_given_away() {
+    let mut w = world(quiet());
+    let mut all = squad(&mut w);
+    let (caller, pilot) = (all[0].id, all[1].id);
+    mark(&mut all[0], &mut w, PING_AIR, v3(12.0, 3.0, 40.0));
+    w.park(caller);
+    assert_eq!(sees(&mut w, pilot), [(PING_AIR, caller)]);
+    w.forget_parked(caller);
+    assert!(sees(&mut w, pilot).is_empty(), "die Nummer kann nun jemand anderem gehören");
+}

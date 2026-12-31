@@ -3,6 +3,7 @@ extends RefCounted
 ## Wer eine Marke sieht, entscheidet der Server (server/src/sim/pings.rs).
 ## Ohne class_name, damit auch per Update nachgeladene Pakete das Skript finden.
 
+const Bindings := preload("res://scripts/bindings.gd")
 const AIR := 1
 const TANK := 2
 const CRUISER := 3
@@ -184,4 +185,4 @@ func draw(c: Control, hud: Hud, mid: Vector2) -> void:
 		hud._text(c, at + Vector2(0, 30), e.note, 13, Color(tone, 0.8 * tone.a), HORIZONTAL_ALIGNMENT_CENTER)
 	c.draw_circle(mid, INNER - 5.0, Color(0.05, 0.07, 0.09, 0.8))
 	c.draw_circle(mid + pointer.limit_length(INNER - 12.0), 5.0, Color(1.0, 0.9, 0.4))
-	hud._text(c, mid + Vector2(0, OUTER + 34.0), "Maus bewegen und loslassen · Rechtsklick bricht ab", 15, Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
+	hud._text(c, mid + Vector2(0, OUTER + 34.0), "Maus bewegen und loslassen · %s bricht ab" % Bindings.label("aim"), 15, Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_CENTER)

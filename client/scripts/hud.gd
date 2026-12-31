@@ -8,10 +8,12 @@ class Canvas:
 
 	func _draw() -> void:
 		hud.paint(self)
+		hud._outage(self)
 
 
 const Icons := preload("res://scripts/hud_icons.gd")
 const MenuStyle := preload("res://scripts/menu_style.gd")
+const Bindings := preload("res://scripts/bindings.gd")
 const BOARD_WIDTH := 520.0
 const EDGE := 20.0
 const OURS := Color(0.33, 0.69, 0.96)
@@ -260,6 +262,19 @@ func _screen(c: Control, world: Vector3) -> Vector2:
 	return camera.unproject_position(world) * c.get_global_transform_with_canvas().affine_inverse().get_scale()
 
 
+## Verbindung unterbrochen: liegt über allem anderen, das Bild dahinter steht still.
+func _outage(c: Control) -> void:
+	if not game.interrupted():
+		return
+	var mid := c.size / 2.0
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0, 0, 0, 0.45))
+	_panel(c, Rect2(mid.x - 290, mid.y - 62, 580, 118))
+	_text(c, Vector2(mid.x, mid.y - 20), "Verbindung unterbrochen", 28, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER, true)
+	var line := "Verbinde neu …" if game.is_host else "Verbinde neu … dein Platz ist noch %d s reserviert" % game.resume_left()
+	_text(c, Vector2(mid.x, mid.y + 12), line, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2(mid.x, mid.y + 40), "Esc – Menü", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
 func paint(c: Control) -> void:
 	var size := c.size
 	var mid := size / 2.0
@@ -330,7 +345,7 @@ func paint(c: Control) -> void:
 	_revive_hint(c, size, me)
 	_battle_area(c, size, me)
 	if game.gliding():
-		_prompt(c, Vector2(mid.x, size.y * 0.7), "WASD", "Fallschirm lenken", Color(0.7, 0.9, 1.0))
+		_prompt(c, Vector2(mid.x, size.y * 0.7), Bindings.moves(), "Fallschirm lenken", Color(0.7, 0.9, 1.0))
 	var pickup := game.weapon_in_reach() if game.vehicle_in_reach() < 0 else -1
 	var locker := game.locker_in_reach()
 	if me.work in [1, 2]:
@@ -338,13 +353,13 @@ func paint(c: Control) -> void:
 	elif locker >= 0 and (game.locker_open(locker) or pickup < 0):
 		var medical: bool = game.level.lockers[locker].medical
 		if game.locker_open(locker):
-			_prompt(c, Vector2(mid.x, size.y * 0.76), "E", "Heilen" if medical else "Munition auffüllen")
+			_prompt(c, Vector2(mid.x, size.y * 0.76), Bindings.label("use"), "Heilen" if medical else "Munition auffüllen")
 		else:
 			_prompt(c, Vector2(mid.x, size.y * 0.76), "", "%s gesperrt – %s" % ["Sanitätsschrank" if medical else "Munitionsschrank",
 				"gehört dem Gegner" if game.level.lockers[locker].hq >= 0 else "Ziel umkämpft" if game.goal_done(game.level.lockers[locker].goal) else "Ziel gehört nicht eurem Team"], Color(1.0, 0.75, 0.65))
 	elif pickup >= 0:
 		var kind: int = s.devices[pickup].type - Game.DEV_WEAPON
-		_prompt(c, Vector2(mid.x, size.y * 0.76), "E", "%s aufheben (tauscht deine Hauptwaffe)" % Game.GUN_NAMES[kind])
+		_prompt(c, Vector2(mid.x, size.y * 0.76), Bindings.label("use"), "%s aufheben (tauscht deine Hauptwaffe)" % Game.GUN_NAMES[kind])
 	var reach := game.vehicle_in_reach()
 	if reach >= 0:
 		var label: String = Game.VEHICLE_NAMES[s.vehicles[reach].type]
@@ -352,7 +367,7 @@ func paint(c: Control) -> void:
 		if needs >= 0:
 			_prompt(c, Vector2(mid.x, size.y * 0.76), "", "%s gesperrt – erst %s %s erobern" % [label, game.level.labels[needs], game.level.objectives[needs].name], Color(1.0, 0.75, 0.65))
 		else:
-			_prompt(c, Vector2(mid.x, size.y * 0.76), "E", ("%s bemannen" if not Game.mobile(s.vehicles[reach].type) else "%s besteigen") % label)
+			_prompt(c, Vector2(mid.x, size.y * 0.76), Bindings.label("use"), ("%s bemannen" if not Game.mobile(s.vehicles[reach].type) else "%s besteigen") % label)
 	if not me.alive and s.phase == 0:
 		var medic := game.medic_distance()
 		var line := "Sanitäter gerufen (%.0f m entfernt) – noch %.0f s" % [medic, ceilf(me.down)]
@@ -361,7 +376,7 @@ func paint(c: Control) -> void:
 		elif medic == INF:
 			line = "Kein Sanitäter im Einsatz – noch %.0f s" % ceilf(me.down)
 		if s.tickets > 0:
-			_text(c, Vector2(mid.x, size.y * 0.42 + 74), "Leertaste halten – aufgeben und Einstiegspunkt wählen", 20, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+			_text(c, Vector2(mid.x, size.y * 0.42 + 74), "%s halten – aufgeben und Einstiegspunkt wählen" % Bindings.label("jump"), 20, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 			_bar(c, Rect2(mid.x - 120, size.y * 0.42 + 86, 240, 6), game.confirm_hold / Game.CONFIRM_SECS, Color(1.0, 0.85, 0.3))
 		_text(c, Vector2(mid.x, size.y * 0.42), "Am Boden", 40, Color(1.0, 0.45, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
 		_text(c, Vector2(mid.x, size.y * 0.42 + 36), line, 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
@@ -373,7 +388,7 @@ func paint(c: Control) -> void:
 		_text(c, Vector2(mid.x, size.y * 0.17 + 84), "Als Nächstes: %s" % game.next_round_text(), 22, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 		_text(c, Vector2(mid.x, size.y * 0.17 + 114), "Enter – weiter (automatisch in %d s)" % s.restart_in, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		_scoreboards(c, Vector2(mid.x, size.y * 0.17 + 160))
-	elif Input.is_physical_key_pressed(KEY_TAB):
+	elif Bindings.held("score"):
 		_scoreboards(c, Vector2(mid.x, size.y * 0.25))
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and game.autopilot == null and game.replay == null and not menu_open and s.phase == 0:
 		_text(c, Vector2(mid.x, size.y * 0.6), "Klicken, um zu steuern · Esc öffnet das Menü", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
@@ -768,9 +783,9 @@ func _target_map(c: Control, size: Vector2) -> void:
 	_text(c, mid + Vector2(half, -half - 8.0), "%.0f m" % far, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	_text(c, mid + Vector2(0, half + 19.0), note, 14, tone, HORIZONTAL_ALIGNMENT_CENTER)
 	if not call.is_empty():
-		_text(c, mid + Vector2(0, half + 39.0), "Auf der Marke von %s · Rechtsklick löst" % game.display_name(call.owner), 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, mid + Vector2(0, half + 39.0), "Auf der Marke von %s · %s löst" % [game.display_name(call.owner), Bindings.label("aim")], 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	elif not naval.lob and not Game.Pings.wanted(game).is_empty():
-		_text(c, mid + Vector2(0, half + 39.0), "T – Marke anvisieren", 14, Color(1.0, 0.88, 0.45), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c, mid + Vector2(0, half + 39.0), "%s – Marke anvisieren" % Bindings.label("ping"), 14, Color(1.0, 0.88, 0.45), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## Auftrag unter der Minimap.
@@ -855,7 +870,7 @@ func _team(c: Control, top: float) -> void:
 		var hp := "–" if e.is_empty() else str(e.hp) if alive else "am Boden" if e.down else "tot"
 		_text(c, Vector2(at.x + WIDTH - 10.0, y), hp, 16, color if alive and e.hp > 35 else THEIRS.lightened(0.2), HORIZONTAL_ALIGNMENT_RIGHT, alive)
 	if more > 0:
-		_text(c, Vector2(at.x + 36.0, at.y + 41.0 + shown * ROW), "und %d weitere (Tab)" % more, 14, DIM)
+		_text(c, Vector2(at.x + 36.0, at.y + 41.0 + shown * ROW), "und %d weitere (%s)" % [more, Bindings.label("score")], 14, DIM)
 
 
 ## Unten rechts, von unten nach oben: Leben, Ausrüstung, Waffe; im Fahrzeug dazu dessen Zustand.
@@ -930,15 +945,15 @@ func _loadout(c: Control, at: Vector2, me: Dictionary) -> float:
 		if i >= 2 and Game.GADGET_MAX[cls][i - 2] > 0:
 			usable = me.charges[i - 2] > 0
 			info = "×%d" % me.charges[i - 2] if usable else "%d s" % me.recharge[i - 2]
-		_slot(c, Vector2(x + i * 62.0, y), str(i + 1), icon, info, i == game.slot, usable)
+		_slot(c, Vector2(x + i * 62.0, y), Bindings.label("slot%d" % (i + 1)), icon, info, i == game.slot, usable)
 	x -= 70.0
 	if me.cls == 2:
 		var ready: bool = me.ability <= 0.0
-		_slot(c, Vector2(x, y), "F", "cross", "" if ready else "%d s" % ceili(me.ability), false, ready)
+		_slot(c, Vector2(x, y), Bindings.label("ability"), "cross", "" if ready else "%d s" % ceili(me.ability), false, ready)
 		x -= 62.0
 	if game.level.night:
-		_slot(c, Vector2(x, y), "N", "flare", "×%d" % me.flares, false, me.flares > 0)
-		_slot(c, Vector2(x - 62.0, y), "L", "lamp", "", game.lamp, true)
+		_slot(c, Vector2(x, y), Bindings.label("flare"), "flare", "×%d" % me.flares, false, me.flares > 0)
+		_slot(c, Vector2(x - 62.0, y), Bindings.label("lamp"), "lamp", "", game.lamp, true)
 	return y - 6.0
 
 
@@ -973,36 +988,43 @@ func _weapon(c: Control, at: Vector2, me: Dictionary) -> float:
 	_text(c, foot + Vector2(0, -9), "am besten " + Game.sweet_text(held if game.slot == 0 else 4, game.gun_effect().reach if game.slot == 0 else 1.0), 13, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	var top := rect.position.y - 6.0
 	if dry:
-		top = _strip(c, Vector2(at.x, top), "Leer – Waffe eines Gefallenen aufheben (E) oder Munition holen" if game.slot == 0 else "Pistole leer", Color(1.0, 0.6, 0.5))
+		top = _strip(c, Vector2(at.x, top), "Leer – Waffe eines Gefallenen aufheben (%s) oder Munition holen" % Bindings.label("use") if game.slot == 0 else "Pistole leer", Color(1.0, 0.6, 0.5))
 	return top
 
 
 func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Dictionary) -> void:
 	var fixed: bool = v.type >= Game.CANNON and v.type != Game.CRUISER and not Game.mobile(v.type)
-	var help := "Maus zielen · Links feuern · V Ansicht · Rad Zoom · E verlassen"
+	var fire := Bindings.brief("fire")
+	var aim := Bindings.brief("aim")
+	var leave := Bindings.label("use")
+	var drive := Bindings.pair("forward", "back")
+	var turn := Bindings.pair("left", "right")
+	var sight := "%s Ansicht · %s Zoom" % [Bindings.label("view"), Bindings.zoom()]
+	var help := "Maus zielen · %s feuern · %s · %s verlassen" % [fire, sight, leave]
 	var seat := "Richtschütze"
 	if not fixed:
-		help = ["W/S Fahrt · A/D Ruder · E aussteigen", "W/S Fahrt · A/D drehen · Links Kanone · Rechts MG · E aussteigen",
-			"WASD fliegen · Leertaste steigen · C sinken · E abspringen", "W Gas (startet selbst) · Maus zurück steigt, vor sinkt · ohne W sinkt es · Rechts Bombe · E abspringen",
-			"Maus richten · Klick halten feuert · E aussteigen"][v.type] if v.type <= 4 else \
-			"W/S Fahrt · A/D Ruder · Links feuern · Rechts Zielkarte · E verlassen"
+		help = ["%s Fahrt · %s Ruder · %s aussteigen" % [drive, turn, leave], "%s Fahrt · %s drehen · %s Kanone · %s MG · %s aussteigen" % [drive, turn, fire, aim, leave],
+			"%s fliegen · %s steigen · %s sinken · %s abspringen" % [Bindings.moves(), Bindings.label("up"), Bindings.label("down"), leave],
+			"%s Gas (startet selbst) · Maus %s · ohne %s sinkt es · %s Bombe · %s abspringen" % [Bindings.label("forward"), "zurück steigt, vor sinkt" if Game.Settings.invert_plane else "vor steigt, zurück sinkt", Bindings.label("forward"), aim, leave],
+			"Maus richten · %s halten feuert · %s aussteigen" % [fire, leave]][v.type] if v.type <= 4 else \
+			"%s Fahrt · %s Ruder · %s feuern · %s Zielkarte · %s verlassen" % [drive, turn, fire, aim, leave]
 		if v.type == 3:
 			# Am Boden und im Tiefflug über Land zählt anderes als hoch in der Luft.
 			var ground: float = game.level.height(v.pos.x, v.pos.z)
 			var above: float = v.pos.y - maxf(0.0, ground)
 			if above < 0.4:
-				help = "W Gas (startet selbst) · A/D lenken · S bremsen, dann rückwärts · E aussteigen"
+				help = "%s Gas (startet selbst) · %s lenken · %s bremsen, dann rückwärts · %s aussteigen" % [Bindings.label("forward"), turn, Bindings.label("back"), leave]
 			elif above < 15.0 and ground > 0.0:
-				help = "Landen: W loslassen, flach aufsetzen, S bremst · W durchstarten · E abspringen"
+				help = "Landen: %s loslassen, flach aufsetzen, %s bremst · %s durchstarten · %s abspringen" % [Bindings.label("forward"), Bindings.label("back"), Bindings.label("forward"), leave]
 		if me.seat != 0:
-			help = "Geschützt im Panzer – E aussteigen" if v.type == 1 else "Klick schießen · Rechts zielen · R nachladen · 1/2 Waffe · E aussteigen" if game.rides_ego() else "Maus zielen · Klick schießen · E aussteigen"
+			help = "Geschützt im Panzer – %s aussteigen" % leave if v.type == 1 else "%s schießen · %s zielen · %s nachladen · %s Waffe · %s aussteigen" % [fire, aim, Bindings.label("reload"), Bindings.pair("slot1", "slot2"), leave] if game.rides_ego() else "Maus zielen · %s schießen · %s aussteigen" % [fire, leave]
 			if Game.deck_flak(v.type, me.seat):
-				help = "Maus zielen · Klick halten feuert · F1 Steuer · E verlassen"
+				help = "Maus zielen · %s halten feuert · %s Steuer · %s verlassen" % [fire, Bindings.label("seat1"), leave]
 			seat = "Bordschütze" if me.seat == Game.gunner_seat(v.type) else "Mitfahrer"
 		elif v.type != 4:
 			seat = "Pilot" if v.type in [2, 3] else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
 		if not game.rides_ego():
-			help += " · V Ansicht · Rad Zoom"
+			help += " · " + sight
 	var y := _strip(c, at, help, Color(0.88, 0.88, 0.88))
 	var facts := PackedStringArray()
 	if Game.deck_flak(v.type, me.seat):
@@ -1039,10 +1061,10 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 		elif k == Game.gunner_seat(v.type):
 			role = "Bordschütze"
 		var color := GOLD if owner == game.my_id else Color(0.6, 0.9, 0.65) if owner == 0 else DIM
-		_text(c, Vector2(rect.position.x + 10.0, line + 4.0 + k * 19.0), "F%d  %s" % [k + 1, role], 14, color)
+		_text(c, Vector2(rect.position.x + 10.0, line + 4.0 + k * 19.0), "%s  %s" % [Bindings.label("seat%d" % (k + 1)), role], 14, color)
 		_text(c, Vector2(rect.end.x - 10.0, line + 4.0 + k * 19.0), "frei" if owner == 0 else game.display_name(owner), 14, color, HORIZONTAL_ALIGNMENT_RIGHT)
 	if game.pilotless():
-		_text(c, Vector2(size.x / 2.0, size.y * 0.3), "Kein Pilot! F1 übernehmen · E abspringen", 28, Color(1.0, 0.45, 0.35), HORIZONTAL_ALIGNMENT_CENTER, true)
+		_text(c, Vector2(size.x / 2.0, size.y * 0.3), "Kein Pilot! %s übernehmen · %s abspringen" % [Bindings.label("seat1"), Bindings.label("use")], 28, Color(1.0, 0.45, 0.35), HORIZONTAL_ALIGNMENT_CENTER, true)
 
 
 ## Balken der laufenden Tätigkeit: Schrank, Teamheilung, Wiederbeleben.
@@ -1064,7 +1086,7 @@ func _revive_hint(c: Control, size: Vector2, me: Dictionary) -> void:
 		var e: Dictionary = game.latest.entities[id]
 		if not game.revivable(e) or e.pos.distance_to(me.pos) > 2.6:
 			continue
-		_prompt(c, Vector2(size.x / 2.0, size.y * 0.7), "Klick" if game.slot == 2 else "3", ("%s wiederbeleben" if game.slot == 2 else "Defibrillator für %s ziehen") % game.display_name(id), Color(0.6, 1.0, 0.65))
+		_prompt(c, Vector2(size.x / 2.0, size.y * 0.7), Bindings.label("fire" if game.slot == 2 else "slot3"), ("%s wiederbeleben" if game.slot == 2 else "Defibrillator für %s ziehen") % game.display_name(id), Color(0.6, 1.0, 0.65))
 		return
 
 
@@ -1153,7 +1175,7 @@ func _overview(c: Control, size: Vector2, s: Dictionary) -> void:
 	var across := ahead.orthogonal()
 	c.draw_colored_polygon(PackedVector2Array([at + ahead * 14.0, at - ahead * 8.0 + across * 8.0, at - ahead * 4.0, at - ahead * 8.0 - across * 8.0]), Color(1.0, 0.9, 0.3))
 	_text(c, at + Vector2(0, -18), "Du", 14, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
-	_text(c, Vector2((size.x - CLASS_PANEL) / 2.0, size.y - 22), "%s · M schließt die Karte" % game.level.title(), 18, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, Vector2((size.x - CLASS_PANEL) / 2.0, size.y - 22), "%s · %s schließt die Karte" % [game.level.title(), Bindings.label("map")], 18, Color(1.0, 0.92, 0.6), HORIZONTAL_ALIGNMENT_CENTER)
 	_class_panel(c, size, game.picked_class)
 	_redeploy_button(c, size, s)
 	_team_button(c, size)
@@ -1273,7 +1295,7 @@ func _team_button(c: Control, size: Vector2) -> void:
 	var hover := rect.has_point(c.get_local_mouse_position())
 	c.draw_rect(rect, Color(0.2, 0.27, 0.34, 0.92) if hover else Color(0.1, 0.13, 0.16, 0.92))
 	c.draw_rect(rect, Color(1, 1, 1, 0.8 if hover else 0.3), false, 2.0)
-	_text(c, rect.get_center() + Vector2(0, 6), "T – Team wechseln", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(c, rect.get_center() + Vector2(0, 6), "%s – Team wechseln" % Bindings.label("team"), 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	rect = loadout_button(size)
 	hover = rect.has_point(c.get_local_mouse_position())
 	c.draw_rect(rect, Color(0.2, 0.27, 0.34, 0.92) if hover else Color(0.1, 0.13, 0.16, 0.92))
