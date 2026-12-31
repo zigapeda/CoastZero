@@ -374,10 +374,9 @@ fn sixty_four_players_of_one_team_fit_at_every_base() {
 
 /// Basen, die noch keinen geschützten Startbereich haben. Bei den Schiffen genügt der Abstand zum Land; an der Küste
 /// ist der Träger geschützt, die Aufbauten des Kreuzers kennt die Messung nicht.
-const OPEN_BASES: [(&str, u8); 13] = [
+const OPEN_BASES: [(&str, u8); 7] = [
     ("insel", 0), ("insel_konzept", 0), ("coast", 0),
-    ("insel", 1), ("insel_konzept", 1),
-    ("oelfeld", 0), ("oelfeld", 1), ("hafen", 0), ("hafen", 1), ("stadt", 0), ("stadt", 1), ("silo", 0), ("silo", 1),
+    ("stadt", 0), ("stadt", 1), ("silo", 0), ("silo", 1),
 ];
 
 /// Wer an der Basis einsteigt, steht in Deckung: kaum einsehbar, nicht im Blick von Zielen oder Gegnerbasis, und mit
