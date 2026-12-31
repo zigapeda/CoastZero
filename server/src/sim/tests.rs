@@ -4335,6 +4335,43 @@ fn a_cruiser_sails_and_carries_whoever_stands_on_deck() {
     assert!(at.sub(want).len_xz() < 0.2 && (at.y - deck.y).abs() < 0.01, "mitgenommen: {at:?} statt {want:?}");
 }
 
+#[test]
+fn a_sailing_cruiser_takes_along_the_fallen_and_a_medic_can_revive_them() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+    let mut sailor = Pilot::join(&mut w, "M", Class::Rifle);
+    let mut medic = Pilot::join(&mut w, "S", Class::Medic);
+    let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+    captain.place(&mut w, helm.x, helm.z);
+    let berth = v3(4.0, 0.0, 24.0);
+    let (at, near) = (w.vehicles[k].flat_world(berth), w.vehicles[k].flat_world(v3(4.0, 0.0, 22.5)));
+    sailor.place(&mut w, at.x, at.z);
+    medic.place(&mut w, near.x, near.z);
+    captain.cmd.use_ += 1;
+    captain.run(&mut w, 1);
+    let i = sailor.i(&w);
+    w.kill(i, 0);
+    let start = w.vehicles[k].pos;
+    captain.cmd.buttons = BTN_FWD | BTN_LEFT;
+    medic.cmd.slot = 2;
+    for tick in 0..30 * 12 {
+        if tick == 30 * 6 {
+            let v = &w.vehicles[k];
+            assert!(v.pos.sub(start).len_xz() > 5.0, "der Kreuzer fährt");
+            let (want, pos) = (v.flat_world(berth), sailor.me(&w).pos);
+            assert!(!sailor.me(&w).alive && pos.sub(want).len_xz() < 0.2, "liegt bei {pos:?} statt {want:?}");
+            medic.cmd.shot += 1;
+        }
+        captain.send(&mut w);
+        medic.send(&mut w);
+        sailor.run(&mut w, 1);
+    }
+    let me = sailor.me(&w);
+    let want = w.vehicles[k].flat_world(berth);
+    assert!(me.alive && me.pos.sub(want).len_xz() < 0.2, "in Fahrt wiederbelebt");
+}
+
 /// Sitz 1 und 2 des Kreuzers: Jede Flak holt Flugzeuge auf ihrer Seite herunter, schießt nicht über die Mittellinie,
 /// und ihr Schütze steht offen. Der Kapitän fährt dabei weiter.
 #[test]
