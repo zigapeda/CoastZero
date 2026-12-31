@@ -1390,7 +1390,7 @@ impl World {
         })
     }
 
-    /// Setzt das Deck auf die neue Lage und nimmt mit, wer darauf steht oder springt, samt liegenden Geräten.
+    /// Setzt das Deck auf die neue Lage und nimmt mit, wer darauf steht, springt oder gefallen ist, samt liegenden Geräten.
     fn move_deck(&mut self, d: usize, from: (f32, f32, f32), to: (f32, f32, f32)) {
         let turn = to.2 - from.2;
         if from == to {
@@ -1404,7 +1404,7 @@ impl World {
         let deck = self.level.decks[d];
         let aboard = |p: V3| deck.carries(p);
         for s in &mut self.soldiers {
-            if s.alive && s.vehicle.is_none() && aboard(s.pos) {
+            if s.vehicle.is_none() && aboard(s.pos) {
                 s.pos = carry(s.pos);
             }
         }
