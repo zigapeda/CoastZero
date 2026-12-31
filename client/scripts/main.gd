@@ -119,17 +119,23 @@ func _show_menu_backdrop() -> void:
 	if DisplayServer.get_name() == "headless" or _scripted() or _options.has("graphics-test"):
 		return
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(1280, 720)
 	viewport.own_world_3d = true
 	viewport.msaa_3d = Viewport.MSAA_2X
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_backdrop_viewport = viewport
+	_resize_menu_backdrop()
 	_menu_background.add_child(viewport)
 	viewport.add_child(MenuBackdrop.instantiate())
 	await RenderingServer.frame_post_draw
 	if is_instance_valid(viewport) and viewport == _backdrop_viewport:
 		_menu_background.texture = viewport.get_texture()
 		viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+
+
+func _resize_menu_backdrop() -> void:
+	if _backdrop_viewport != null:
+		# Fensterpixel statt logischer UI-Größe (1280 × 720 als Layoutbasis).
+		_backdrop_viewport.size = get_window().size.max(Vector2i(2, 2))
 
 
 func _hide_menu_backdrop() -> void:
@@ -154,6 +160,8 @@ func _build_menu() -> void:
 	_menu_background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_menu_background.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_background.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	get_window().size_changed.connect(_resize_menu_backdrop)
 	_menu.add_child(_menu_background)
 	# Hinter Logo und Navigation dunkler, damit sie sich vom Bild abheben.
 	var shade := TextureRect.new()

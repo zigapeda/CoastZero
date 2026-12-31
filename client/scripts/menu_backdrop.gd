@@ -34,7 +34,8 @@ func _ready() -> void:
 
 	var cruiser := Models.vehicle(Game.CRUISER)
 	add_child(cruiser)
-	cruiser.position = Vector3(10, 1.7, 190)
+	cruiser.position = Vector3(-28, 2.4, 232)
+	cruiser.scale.y = 1.28
 	cruiser.rotation.y = -0.1
 	var turret := cruiser.get_node("Body/Turret") as Node3D
 	turret.rotation.y = 1.1
@@ -44,8 +45,9 @@ func _ready() -> void:
 	_build_shot()
 
 	var carrier := _view.get_node("AircraftCarrier") as Node3D
-	carrier.position = Vector3(-52, 2.8, 151)
-	carrier.rotation.y = -1.15
+	carrier.position = Vector3(-123, 4.2, 202)
+	carrier.scale.y = 1.48
+	carrier.rotation.y = -1.35
 
 	var shore_gun := Models.vehicle(Game.CANNON)
 	add_child(shore_gun)
@@ -67,7 +69,7 @@ func _set_evening() -> void:
 	sky.set_shader_parameter("sun_dir", SUN.normalized())
 	_view.env.sky.sky_material = sky
 	_view.env.fog_light_color = Color("c29b80")
-	_view.env.fog_density = 0.0025
+	_view.env.fog_density = 0.0019
 	_view.env.ambient_light_color = Color("8ba3c5")
 	_view.env.ambient_light_energy = 0.54
 	_view.water.set_menu_look(Color("b59278"), Color("344d64"))
@@ -88,7 +90,7 @@ func _launch(at: Vector3, yaw: float, count: int) -> void:
 	for seat in count:
 		var helm := seat < 2
 		var aim := 0.0 if helm else PI / 2.0 * (1.0 if seat % 2 == 0 else -1.0)
-		var figure := Models.soldier(false, seat % 4, false, 0, not helm)
+		var figure := Models.soldier(true, seat % 4, false, 0, not helm, 0, "canvas")
 		boat.add_child(figure)
 		figure.transform = Transform3D(Basis(Vector3.UP, aim), Game.seat_place(0, seat, aim))
 		var rig := figure.get_child(0) as Models.SoldierRig
