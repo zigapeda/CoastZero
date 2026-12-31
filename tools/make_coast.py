@@ -719,7 +719,7 @@ path.write_text(text, encoding="utf-8", newline="\n")
 # Die Halle kommt erst nach Kulisse und Büschen, sonst verschöbe sie deren Zufallsfolge auf der ganzen Karte.
 def yard(x, z):
     """Boden um die Halle: Beton bis hinter die Blenden, dazu ein Weg durch beide Seitentore; sonst None."""
-    if rect(x, z, 0, -535, 22, 10) < 0:
+    if rect(x, z, 0, -537, 22, 12) < 0:       # auch hinter der Rückwand, sonst wüchse von dort Gras herein
         return "a"
     return "d" if rect(x, z, 0, -527, 54, 3) < 0.4 * math.sin(x * 0.9) and rect(x, z, 0, -500, 38, 26) >= 0 else None
 
