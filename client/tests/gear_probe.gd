@@ -23,6 +23,16 @@ func _click(hold := 0.1) -> void:
 	await _wait(0.3)
 
 
+## Geradeaus zu einem Punkt (x, z); Hindernissen weicht es nicht aus.
+func _walk(to: Vector2, near := 0.6) -> void:
+	var until := Time.get_ticks_msec() + 12000
+	_key(KEY_W, true)
+	while game._pred.distance_to(to) > near and Time.get_ticks_msec() < until:
+		game.yaw = atan2(-(to.x - game._pred.x), -(to.y - game._pred.y))
+		await get_tree().physics_frame
+	_key(KEY_W, false)
+
+
 func _shot(file: String) -> void:
 	if _shots.is_empty() or DisplayServer.get_name() == "headless":
 		return
