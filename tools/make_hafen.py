@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Erzeugt client/level/hafen.txt nach docs/konzepte/map-hafen/.   Aufruf: python tools/make_hafen.py [Vorschau.png]"""
 from mapkit import *
+from schutz import panels, screen
 
 m = Map("hafen", "Hafen", 168, 144, 3.0, 61, bump=0.12, sections="1 2 2 3 4", sky="a9c3d0 0.0026")
 KAI = -60
+SLAB_LOOK = 1         # Betonplatten wie in der Stadt; ein `box` aus CONCRETE bekäme Sehschlitze und Brüstung eines Bunkers
 m.level((-150, KAI, 168, 110), 3.0, 10)
+m.level((-168, 112, -134, 144), 3.0, 5)        # Startbereich der Landseite
 # Hafenbecken im Norden, im Westen ein flacher Strand, über den Schwimmer wieder an Land kommen
 beach = smooth(-128, -150, m.X)
 m.H = np.where(m.Z < KAI, 3 - 7 * np.clip((KAI - m.Z) / (3 + 33 * beach), 0, 1), m.H)
@@ -207,7 +210,7 @@ for x, z in [(0, -88), (4, -78), (-1, -68), (24, -68), (44, -78), (64, -83), (84
 m.deck_mg(-64, -95, DECK, -90)
 
 # Zolltor und Mauer
-for a, b in [((-120, -40), (-120, 36)), ((-120, 64), (-120, 104)), ((-120, 104), (-20, 104)), ((8, 104), (150, 104)), ((150, 104), (150, 10)), ((150, -18), (150, -46))]:
+for a, b in [((-120, -40), (-120, 36)), ((-120, 64), (-120, 104)), ((-120, 104), (-20, 104)), ((8, 104), (150, 104)), ((150, 104), (150, 10)), ((150, -12), (150, -20))]:
     m.wall(a, b, 2.8, WALL)
 m.box(-110, 34, 7, 6, 4, HOUSE)
 m.box(-128, 68, 5, 5, 3.4, BARRACK)
@@ -261,18 +264,36 @@ m.box(-150, 84, 9, 7, 3, TENT); m.box(-98, 126, 9, 7, 3, TENT)
 m.tower(-138, 98, 0)
 m.box(159, 60, 9, 24, 5, BARRACK); m.box(160, 16, 9, 12, 5, CONCRETE)
 m.prop("mast", 160, 30, 1); m.prop("mast", -154, 60, 0)
-# Geschützte Startbereiche: Sichtblenden aus je zwei gestapelten Containern (x, z, längs x, Farbe). An jedem Ausgang
-# steht vor der Lücke eine zweite Reihe versetzt, dazwischen führt eine Gasse seitlich hinaus.
-for x, z, along_x, kind in [
-        # Landseite, Hof südlich der Baracke: Gasse nach Nordosten an der Baracke entlang, Gasse nach Nordwesten um sie herum
-        (-140.7, 116, True, CONT_GREEN), (-134.4, 120.5, False, CONTAINER), (-135, 104.5, True, CONT_BLUE), (-134.4, 139.2, False, CONT_GREEN),
-        (-163.2, 95.5, True, CONT_GREEN),
-        # Hafenamt, Streifen hinter der Hafenmauer: Gasse im Norden zum Kai, breite im Süden zum Mauerdurchgang
-        (155.4, -45, True, CONT_BLUE), (163.2, -53, True, CONTAINER), (155.4, -21, True, CONTAINER), (163.2, -9, True, CONT_GREEN)]:
-    m.box(x, z, *((9.6, 2.9) if along_x else (2.9, 9.6)), 5.4, kind)
+# Startbereiche: Höfe aus Betonplatten wie in der Stadt, oben offen (x0, z0, x1, z1, Höhe, Tormitten im Norden, Süden, Osten).
+# Die Tore liegen in den vom Gegner abgewandten Ecken: Wer schräg an der Blende vorbeisieht, blickt nur auf die Wand dahinter.
+# Die Platten sind so hoch, dass auch von Lagerhalle, Türmen und Baracken niemand hineinsieht; die Westwand des Hafenamts schließt die
+# Hafenmauer.
+YARDS = [((-166.5, 119, -141, 143), 4.0, dict(n=-160, o=136)), ((150, -50, 167, -20), 5.0, dict(n=160, s=160))]
+GATES = []
+def slabs(parts):
+    for x, z, w, d, h, _ in parts:
+        x0, x1, z0, z1 = (round(v * 8) / 8 for v in (x - w / 2, x + w / 2, z - d / 2, z + d / 2))
+        m.solid(x0, 2.75, z0, x1, 3 + h, z1, SLAB_LOOK)
+for (x0, z0, x1, z1), high, doors in YARDS:
+    GATES.append([])
+    for side, a, b in [("n", (x0, z0), (x1, z0)), ("s", (x0, z1), (x1, z1)), ("w", (x0, z0), (x0, z1)), ("o", (x1, z0), (x1, z1))]:
+        k = 0 if side in "ns" else 1         # Achse, entlang der die Wand läuft
+        ends = [a]
+        if side in doors:
+            gate = (doors[side], a[1]) if k == 0 else (a[0], doors[side])
+            GATES[-1].append(gate)
+            ends += [tuple(c + d * (i == k) for i, c in enumerate(gate)) for d in (-2, 2)]
+            out = 0.5 if side in "so" else -0.5     # Der Gang beginnt an der Außenseite der Wand.
+            slabs(screen(gate[0] + out * k, gate[1] + out * (1 - k), side, high))
+        ends.append(b)
+        for u, v in zip(ends[::2], ends[1::2]):
+            slabs(panels(u, v, high))
+# Etwas Ausrüstung am Rand
+for x, z, w, d, h in [(-164.5, 141, 2, 2, 1.3), (-162.2, 141.2, 1.6, 1.6, 1.3), (-143, 121, 2, 2, 2.2), (-143, 123.3, 1.6, 1.6, 1.3), (152, -48, 2, 2, 1.3), (152, -22, 2, 2, 2.2), (154.2, -21.8, 1.6, 1.6, 1.3)]:
+    m.box(x, z, w, d, h, WOOD)
 
-m.vehicle(TANKV, -138, 62, -90, "fwd"); m.vehicle(TANKV, -152, 93.5, 45, "fwd"); m.vehicle(HELI, -72, 122, 0, "fwd")
-m.vehicle(TANKV, 155, -13, 90, "rev"); m.vehicle(HELI, 128, 124, 0)
+m.vehicle(TANKV, -133, 113, 0, "fwd"); m.vehicle(TANKV, -125, 113, 0, "fwd"); m.vehicle(HELI, -72, 122, 0, "fwd")
+m.vehicle(TANKV, 156, -3, 90, "rev"); m.vehicle(HELI, 128, 124, 0)
 m.vehicle(TANKV, 60, 90, 90, "fwd", "botvehicle"); m.vehicle(TANKV, -90, -38, -90, "rev", "botvehicle")
 m.flak(74, -44, 3); m.flak(-86, 88, 0)
 m.settle((-146, 126))
@@ -287,11 +308,12 @@ m.goal("E", "Frachterbrücke", -75, -81, 10, [(28.5, -67.5, DECK), (-10, -92, HO
     (-72.5, -79.5, CABIN), (-79.5, -88.5, CABIN), (-68.5, -95.5, DECK), (-92, -80, DECK),
     (-57.5, -85.25, DECK), (-58.5, -68, DECK), (-60.5, -81, HOLD), (-75, -81, HOLD)])
 m.place((-150, 127), (158.5, -33))
-# In den Höfen stehen die Startplätze im Raster statt auf der Spirale, weit genug weg von den Mündungen der Gassen.
-m.spawns[0] = [(x, z) for z in (124, 131) for x in (-160, -155, -150, -145)]
-m.rev_spawns = [(x, z) for z in (-40, -35.5, -31, -26.5) for x in (154.5, 161)]
+# In den Höfen stehen die Startplätze im Raster statt auf der Spirale, abseits der Tore.
+m.spawns[0] = [(x, z) for z in (126, 133) for x in (-160, -155, -150, -145)]
+m.rev_spawns = [(x, z) for z in (-43, -37.5, -32, -26.5) for x in (154, 159)]
 m.taken += [(x, z, 3) for x, z in m.spawns[0] + m.rev_spawns]
-grass = lambda x, z: not (-122 < x < 152 and z < 106) and rect_gap(x, z, (-14, 100, 2, 144)) > 3 and not (z > 44 and z < 58 and x < -110)
+FREE = [(-168, 111, -134, 144), (-168, 90, -161, 112), (-140, 86, -120, 126)]        # Hof, Gang an der Baracke, Ausfahrt der Panzer
+grass = lambda x, z: not (-122 < x < 152 and z < 106) and rect_gap(x, z, (-14, 100, 2, 144)) > 3 and not (z > 44 and z < 58 and x < -110) and all(rect_gap(x, z, r) > 1 for r in FREE)
 m.trees(TREE, 60, (-166, 60, -124, 142), ok=grass)
 m.trees(TREE, 70, (-110, 108, 166, 142), ok=grass)
 m.trees(TREE, 30, (-164, -30, -124, 60), ok=grass)
@@ -305,8 +327,10 @@ m.paint[m.mean < 2.6] = "s"
 m.paint[(m.mean < 2.6) & (m.PX > -128)] = "c"
 m.paint_rect((AFT - 3, N, FORE + 3, S), "t")
 m.paint_disc(-142, 122, 24, "d", 8); m.paint_line(curve([(-140, 110), (-136, 80), (-134, 51)]), 5, "d")
-for path in [[(-156, 124), (-164, 112), (-164, 101), (-156, 98), (-150, 92), (-138, 84)], [(-150, 122), (-148, 113), (-134, 111), (-128, 104), (-134, 86)]]:
-    m.paint_line(curve(path), 2, "d")        # Trampelpfade durch die Gassen
+m.paint_rect((-166.4, 119, -140.5, 142.4), "c")
+for path in [[(-160, 119), (-160, 116.5), (-151, 113), (-141, 114), (-137, 104)], [(-160, 116.5), (-164.5, 113), (-164, 104), (-160, 97), (-148, 92), (-137, 88)],
+             [(-141, 136), (-138.8, 134), (-138.5, 127), (-134.5, 119), (-133, 110), (-136, 96)]]:
+    m.paint_line(curve(path), 2.2, "d")      # Wege von den Toren zur Straße
 for z in (-32, 60, 82):
     m.paint_rect((-86, z - 0.7, 62, z + 0.7), "y")
 for x in (-86, -58, -30, -2, 26, 60):
@@ -319,9 +343,17 @@ m.paint_pad(-72, 122); m.paint_pad(128, 124)
 for nest_at in [(-98, 44, 90), (-16, 14, 90), (110, 44, 90), (18, -46, 180)]:
     m.mg(*nest_at)
 m.write()
-# Sperrzonen samt Baracke und Gassen, sonst schösse man aus deren Mündungen in die Höfe
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "hafen.txt"), "a", encoding="utf-8", newline="\n") as f:
-    f.write("# hq team x0 z0 x1 z1: Sperrzonen; in der Gegenrichtung tauschen die Teams die Basen\n")
-    for way, swap in (("fwd", 0), ("rev", 1)):
-        for team, area in enumerate(("-168 89 -130 144", "138 -56 168 -8")):
-            f.write(f"{way} hq {team ^ swap} {area}\n")
+# Sperrzonen samt Baracken, Blenden und Gängen; beim Einstieg blickt jeder zum nächsten Tor seines Hofs.
+path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "hafen.txt")
+with open(path, encoding="utf-8") as f:
+    lines = f.read().splitlines()
+for n, t in enumerate(lines):
+    for start, gates in (("spawn 0 ", GATES[0]), ("rev spawn 4 ", GATES[1])):
+        if t.startswith(start):
+            at = tuple(map(float, t[len(start):].split()[:2]))
+            lines[n] = f"{start}{num(at[0])} {num(at[1])} {yaw(at, min(gates, key=lambda g: math.dist(g, at)))}"
+lines.append("# hq team x0 z0 x1 z1: Sperrzonen; in der Gegenrichtung tauschen die Teams die Basen")
+for way, swap in (("fwd", 0), ("rev", 1)):
+    lines += [f"{way} hq {team ^ swap} {area}" for team, area in enumerate(("-168 89 -111 144", "138 -60 168 -8"))]
+with open(path, "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join(lines) + "\n")
