@@ -2667,12 +2667,12 @@ mod tests {
     #[test]
     fn boats_lie_alongside_the_ships_without_piers() {
         let l = Level::builtin();
-        assert!(l.decks.len() == 2 && l.decks.iter().all(|d| d.hull), "nur Schiffe, keine Stege");
+        assert!(l.decks.iter().filter(|d| d.z > 100.0).all(|d| d.hull) && l.decks.iter().filter(|d| d.hull).count() == 2, "im Meer nur Schiffe, keine Stege");
         let boats: Vec<Boat> = l.vehicles.iter().filter(|v| v.kind == 0).map(|v| Boat { pos: v3(v.x, 0.0, v.z), yaw: v.yaw }).collect();
         assert_eq!(boats.len(), 3);
         for b in &boats {
             assert!(!l.boat_hits_deck(b), "{b:?} steckt im Schiff");
-            let gap = l.decks.iter().map(|d| -d.hull_depth(b.pos.x, b.pos.z, Boat::half().0)).fold(f32::MAX, f32::min);
+            let gap = l.decks.iter().filter(|d| d.hull).map(|d| -d.hull_depth(b.pos.x, b.pos.z, Boat::half().0)).fold(f32::MAX, f32::min);
             assert!(gap < 1.5, "{b:?} liegt {gap} m vom Schiff entfernt");
         }
     }
@@ -2681,7 +2681,7 @@ mod tests {
     #[test]
     fn ship_hulls_stop_swimmers() {
         let l = Level::builtin();
-        for d in &l.decks {
+        for d in l.decks.iter().filter(|d| d.hull) {
             for k in 0..48 {
                 let yaw = k as f32 * std::f32::consts::TAU / 48.0;
                 // Start auf der Gegenseite, Blick zur Mitte; -z ist vorn.

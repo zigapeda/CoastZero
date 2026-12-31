@@ -443,6 +443,8 @@ pub struct World {
     weather_rng: Rng,
     pub tick: u32,
     pub soldiers: Vec<Soldier>,
+    /// Menschen mit abgerissener Verbindung: nicht im Spiel, aber Nummer und Platz bleiben bis zum Rundenende ihre.
+    parked: Vec<Soldier>,
     pub vehicles: Vec<vehicles::Vehicle>,
     pub round: round::Round,
     pub events: VecDeque<Event>,
@@ -488,6 +490,7 @@ impl World {
             weather_rng,
             tick: 0,
             soldiers: vec![],
+            parked: vec![],
             vehicles,
             round,
             events: VecDeque::new(),
@@ -566,7 +569,7 @@ impl World {
     /// Stellt Plätze, Bots und Verhältnis ein; die Teams wachsen und schrumpfen danach nach und nach.
     /// False, wenn die Werte nicht passen oder schon mehr Menschen spielen.
     pub fn set_crew(&mut self, players: usize, bots: bool, team_one: usize) -> bool {
-        if !(MIN_PLAYERS..=MAX_SOLDIERS).contains(&players) || team_one > players || self.humans() > players {
+        if !(MIN_PLAYERS..=MAX_SOLDIERS).contains(&players) || team_one > players || self.humans() + self.parked.len() > players {
             return false;
         }
         (self.cfg.players, self.cfg.bots, self.cfg.team_one) = (players, bots, team_one);
@@ -651,14 +654,15 @@ impl World {
 
     /// Nimmt einen Menschen in ein Team auf und lässt ihn sofort einsteigen. None, wenn alle Plätze von Menschen belegt sind.
     pub fn add_human_to(&mut self, name: &str, class: Class, team: u8) -> Option<u8> {
-        if self.humans() >= self.cfg.players {
+        if self.humans() + self.parked.len() >= self.cfg.players {
             return None;
         }
-        let first = self.humans() == 0;
+        // Solange jemand zurückkommen kann, läuft seine Runde weiter.
+        let first = self.humans() == 0 && self.parked.is_empty();
         if first {
             self.restart_round();
         }
-        let id = (1..=MAX_SOLDIERS as u8).find(|i| self.index_of(*i).is_none())?;
+        let id = (1..=MAX_SOLDIERS as u8).find(|i| self.index_of(*i).is_none() && self.parked.iter().all(|s| s.id != *i))?;
         let mut s = Self::blank_soldier(id, team, class, name.chars().filter(|c| !c.is_control()).take(16).collect());
         s.human = Some(Human { wanted_class: class as u8, ..Human::default() });
         self.soldiers.push(s);
@@ -682,6 +686,53 @@ impl World {
             self.vacate_seat(i);
             self.soldiers.remove(i);
             // Die ID wird neu vergeben; liegengebliebene Geräte gingen sonst an Fremde.
+            self.devices.retain(|d| d.owner != id);
+        }
+    }
+
+    /// Verbindung abgerissen: nimmt einen Menschen aus dem Spiel und hebt ihn auf, wie er ist.
+    pub fn park(&mut self, id: u8) {
+        let Some(i) = self.index_of(id).filter(|i| self.soldiers[*i].human.is_some()) else { return };
+        let s = &self.soldiers[i];
+        // Wer fuhr, flog, schwamm oder an Deck stand, fände seinen Platz später nicht wieder: Er wählt auf der Karte neu.
+        let adrift = s.vehicle.is_some() || s.chute || s.vy != 0.0 || s.swimming(&self.level) || self.vehicles.iter().any(|v| v.deck.is_some_and(|d| self.level.decks[d].active && self.level.decks[d].carries(s.pos)));
+        self.vacate_seat(i);
+        let mut s = self.soldiers.remove(i);
+        if s.alive && adrift {
+            (s.alive, s.hp, s.respawn_t, s.down_t) = (false, 0.0, 0.0, 0.0);
+            if let Some(h) = &mut s.human {
+                h.fresh = true; // kein Ausfall, also kostenlos
+            }
+        }
+        self.parked.push(s);
+    }
+
+    /// Holt einen aufgehobenen Menschen mit Klasse, Punkten und Zustand zurück. False, wenn es ihn nicht mehr gibt.
+    pub fn unpark(&mut self, id: u8) -> bool {
+        let Some(k) = self.parked.iter().position(|s| s.id == id) else { return false };
+        let mut s = self.parked.remove(k);
+        s.buttons = 0;
+        s.work = None;
+        s.queued_shot = 0.0;
+        s.spotted = false;
+        s.history = [s.pos; HISTORY];
+        if let Some(h) = &mut s.human {
+            h.queue.clear();
+            h.sent = snapshot::Sent::default();
+            (h.credit, h.backlog, h.stuck) = (0.0, 0, 0);
+        }
+        let team = s.team;
+        self.soldiers.push(s);
+        self.make_room(team);
+        self.count_heads();
+        true
+    }
+
+    /// Gibt den Platz eines aufgehobenen Menschen frei.
+    pub fn forget_parked(&mut self, id: u8) {
+        let before = self.parked.len();
+        self.parked.retain(|s| s.id != id);
+        if self.parked.len() < before {
             self.devices.retain(|d| d.owner != id);
         }
     }

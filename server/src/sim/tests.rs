@@ -255,7 +255,7 @@ fn capturing_all_objectives_wins_and_restart_resets() {
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let mut q = Pilot::join(&mut w, "B", Class::Medic);
     for k in 0..3 {
-        assert_eq!((w.round.count(TEAM_PLAYERS), w.round.section), (k, k.min(1)));
+        assert_eq!((w.round.count(TEAM_PLAYERS), w.round.section), (k, k));
         stand_on_objective(&mut w, &mut p, k);
         for _ in 0..40 {
             p.send(&mut w);
@@ -332,7 +332,7 @@ fn bot_tanks_drive_around_each_other() {
 
 #[test]
 fn a_counterattack_takes_back_an_objective_of_the_running_section() {
-    let mut w = world(Config { players: 9, team_one: 0, bots: true, difficulty: NORMAL, ..base() });
+    let mut w = world(Config { rotation: on("hafen", false), players: 9, team_one: 0, bots: true, difficulty: NORMAL, ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     take(&mut w, 0);
     take(&mut w, 1);
@@ -351,14 +351,14 @@ fn a_counterattack_takes_back_an_objective_of_the_running_section() {
             break;
         }
     }
-    assert!(announced && w.round.owns(TEAM_BOTS, 1), "Bots müssen den leeren Bunker zurückerobern");
+    assert!(announced && w.round.owns(TEAM_BOTS, 1), "Bots müssen das leere Ziel zurückerobern");
     assert!(w.round.is_open(1) && !w.rally_groups(TEAM_PLAYERS).iter().any(|g| g.0 == w.goal_spawn_of(TEAM_PLAYERS, 1)));
-    assert!(w.round.owns(TEAM_PLAYERS, 0) && w.round.progress[0] == 1.0, "der Strandkopf ist endgültig gefallen");
+    assert!(w.round.owns(TEAM_PLAYERS, 0) && w.round.progress[0] == 1.0, "das erste Ziel ist endgültig gefallen");
 }
 
 #[test]
 fn an_even_defense_pauses_a_counterattack() {
-    let mut w = world(quiet());
+    let mut w = world(Config { rotation: on("hafen", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     take(&mut w, 0);
     take(&mut w, 1);
@@ -2554,12 +2554,12 @@ fn in_battle_any_objective_can_be_taken_and_all_are_needed() {
 
 #[test]
 fn a_later_section_stays_locked_but_inside_one_the_order_is_free() {
-    let mut w = world(Config { capture_secs: 1.0, ..quiet() });
+    let mut w = world(Config { rotation: on("hafen", false), capture_secs: 1.0, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     stand_on_objective(&mut w, &mut p, 2);
     p.run(&mut w, 60);
-    assert_eq!((w.round.section, w.round.progress[2]), (0, 0.0), "erst der Strandkopf");
-    for k in [0, 2, 1] {
+    assert_eq!((w.round.section, w.round.progress[2]), (0, 0.0), "erst das Zolltor");
+    for k in [0, 2, 1, 3, 4] {
         stand_on_objective(&mut w, &mut p, k);
         p.run(&mut w, 40);
         assert!(w.round.owns(TEAM_PLAYERS, k), "Ziel {k}");
@@ -5034,7 +5034,7 @@ fn the_grass_strip_fighters_change_hands_with_objective_e() {
 
 #[test]
 fn an_abandoned_half_lost_objective_returns_to_neutral() {
-    let mut w = world(quiet());
+    let mut w = world(Config { rotation: on("hafen", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     take(&mut w, 0);
     take(&mut w, 1);
@@ -6508,4 +6508,124 @@ fn devices_on_a_roof_seam_fall_once_both_panels_are_gone() {
     blow(&mut w, b.1.max.x - 0.05);
     assert!(w.level.walls[b.0].felled, "zweites Stück weg");
     assert!(w.devices.len() == d + 1 && w.devices[d].pos.y < seam.y - 1.0, "fällt durch das Loch");
+}
+
+/// In jeder runden Sandsackstellung der Küste steht ein MG: einsteigen, über die Säcke treffen, hinten wieder hinaus.
+#[test]
+fn coast_every_round_sandbag_position_has_a_working_mg() {
+    let mut w = world(Config { difficulty: DUMMY, ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    (0..3).for_each(|k| take(&mut w, k));
+    let nests = mg_nests(&w);
+    assert_eq!(nests.len(), 6, "zwei in der Festung, eins am Bauernhof, drei im Funklager");
+    for k in nests {
+        let (at, yaw) = (w.vehicles[k].pos, w.vehicles[k].home.yaw);
+        let ahead = |d: f32| (at.x - yaw.sin() * d, at.z - yaw.cos() * d);
+        let bags = w.level.blocks.iter().filter(|b| ((b.min.x + b.max.x) / 2.0 - at.x).hypot((b.min.z + b.max.z) / 2.0 - at.z) < 2.2 && b.max.x - b.min.x < 0.6 && b.vault).count();
+        assert!(bags >= 23, "{at:?}: nur {bags} Sandsäcke im Ring");
+        let i = p.i(&w);
+        let (x, z) = ahead(-1.4);
+        p.place(&mut w, x, z);
+        assert!(w.board_vehicle(i, k), "{at:?}: kein Einstieg");
+        let (x, z) = ahead(4.8);
+        let target = add_bot_at(&mut w, x, z);
+        let chest = w.soldiers[target].chest();
+        (p.cmd.yaw, p.cmd.pitch) = yaw_pitch_to(at.add(v3(0.0, vehicles::muzzle_height(vehicles::KIND_MG), 0.0)), chest);
+        p.cmd.buttons = BTN_FIRE;
+        p.run(&mut w, 60);
+        assert!(!w.soldiers[target].alive, "{at:?}: über die Säcke hinweg nicht getroffen");
+        p.cmd.buttons = 0;
+        p.run(&mut w, 1);
+        assert!(w.exit_vehicle(i));
+        let out = p.me(&w).pos;
+        assert!((out.x - at.x) * yaw.sin() + (out.z - at.z) * yaw.cos() > 0.0 && !w.level.overlaps_at(out.x, out.z, out.y, BODY_HALF), "{at:?}: Ausstieg {out:?}");
+    }
+}
+
+/// Nur die östliche Brücke trägt Panzer; die beiden eingestürzten überquert man zu Fuß.
+#[test]
+fn coast_tanks_cross_only_the_eastern_bridge_and_people_every_one() {
+    // Mitte, Richtung hinüber, seitlicher Versatz des Stegs, heil
+    for ((bx, bz), (dx, dz), lane, intact) in [((-88.0f32, -434.0f32), (-1.0f32, 0.0f32), 1.0f32, false), ((0.0, -345.0), (0.0, -1.0), 1.0, false), ((135.0, -345.0), (0.0, -1.0), 0.0, true)] {
+        for way in [1.0f32, -1.0] {
+            let (dx, dz) = (dx * way, dz * way);
+            let yaw = (-dx).atan2(-dz);
+            let shift = |off: f32, back: f32| (bx - dx * back + dz.abs() * off, bz - dz * back + dx.abs() * off);
+            for off in if intact { vec![0.0] } else { vec![-2.5f32, -1.0, 0.0, 1.0, 2.5] } {
+                let mut w = world(quiet());
+                let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+                let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+                let (x, z) = shift(off, 14.0);
+                (w.vehicles[k].pos, w.vehicles[k].yaw) = (v3(x, w.level.height(x, z), z), yaw);
+                p.cmd.buttons = BTN_FWD;
+                p.run(&mut w, 30 * 12);
+                let at = w.vehicles[k].pos;
+                let along = (at.x - bx) * dx + (at.z - bz) * dz;
+                assert!(if intact { along > 10.0 } else { along < 0.0 }, "Panzer an der Brücke {bx} {bz} Versatz {off}: {along}");
+            }
+            let mut w = world(quiet());
+            let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            let (x, z) = shift(lane, 12.0);
+            p.place(&mut w, x, z);
+            (p.cmd.yaw, p.cmd.buttons) = (yaw, BTN_FWD);
+            for _ in 0..30 * 5 {
+                p.run(&mut w, 1);
+                assert!(p.me(&w).pos.y > 1.2, "zu Fuß in den Fluss gefallen: {:?}", p.me(&w).pos);
+            }
+            let at = p.me(&w).pos;
+            assert!((at.x - bx) * dx + (at.z - bz) * dz > 10.0, "zu Fuß an der Brücke {bx} {bz}: {at:?}");
+        }
+    }
+}
+
+/// Die Panzersperren riegeln den linken Weg ab: Panzer müssen über den rechten zum Bauernhof.
+#[test]
+fn coast_tanks_reach_the_farm_only_on_the_right_road() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+    for n in 0..=19 {
+        let x = -117.0 + n as f32 * 2.0;
+        (w.vehicles[k].pos, w.vehicles[k].yaw, w.vehicles[k].speed) = (v3(x, w.level.height(x, -92.0), -92.0), 0.0, 0.0);
+        p.cmd.buttons = BTN_FWD;
+        p.run(&mut w, 30 * 7);
+        assert!(w.vehicles[k].pos.z > -112.0, "Panzer kommt bei x {x} durch die Sperre: {:?}", w.vehicles[k].pos);
+    }
+    let (mut x, mut z, mut east) = (-94.0f32, -92.0f32, f32::MIN);
+    for _ in 0..600 {
+        let Some(next) = w.nav.drive_to(1, x, z) else { break };
+        (x, z) = next;
+        east = east.max(x);
+        if w.nav.drive_done(1, x, z) {
+            break;
+        }
+    }
+    assert!(w.nav.drive_done(1, x, z) && east > 60.0, "Weg endet bei {x} {z}, östlichster Punkt {east}");
+}
+
+/// Vor den Geschützen der Küste ist das Schussfeld frei: 60 Grad zu jeder Seite sieht man die Brust eines Gegners in 50 m.
+#[test]
+fn coast_guns_have_a_clear_field_of_fire() {
+    let w = world(quiet());
+    let l = &w.level;
+    for v in w.vehicles.iter().filter(|v| v.pos.z < 60.0 && matches!(v.kind, vehicles::KIND_MG | vehicles::KIND_CANNON | vehicles::KIND_AA)) {
+        let eye = v.pos.add(v3(0.0, vehicles::muzzle_height(v.kind), 0.0));
+        let rays: Vec<bool> = (-30..=30).map(|n| {
+            let yaw = v.home.yaw + (n as f32 * 2.0).to_radians();
+            let at = |d: f32| (v.pos.x - yaw.sin() * d, v.pos.z - yaw.cos() * d);
+            let (x, z) = at(50.0);
+            // Die eigenen Sandsäcke liegen unter dem Lauf.
+            let (sx, sz) = at(3.0);
+            l.line_of_sight(v3(sx, eye.y, sz), v3(x, l.height(x, z) + 1.2, z))
+        }).collect();
+        let free = rays.iter().filter(|r| **r).count() * 100 / rays.len();
+        println!("{} {:?}: {free} % frei", v.kind, v.pos);
+        for o in w.vehicles.iter().filter(|o| v.pos.z < -20.0 && o.pos != v.pos && o.alive) {
+            let (dx, dz) = (o.pos.x - v.pos.x, o.pos.z - v.pos.z);
+            let ahead = -v.home.yaw.sin() * dx - v.home.yaw.cos() * dz;
+            assert!(dx.hypot(dz) > 45.0 || ahead < dx.hypot(dz) * 0.45, "Geschütz {} bei {:?}: davor steht Fahrzeug {} bei {:?}", v.kind, v.pos, o.kind, o.pos);
+        }
+        let least = if v.kind == vehicles::KIND_MG { 88 } else { 75 };
+        assert!(free >= least, "Geschütz {} bei {:?}: nur {free} % frei", v.kind, v.pos);
+    }
 }

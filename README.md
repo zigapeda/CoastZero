@@ -25,7 +25,7 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client
 - **Updates.** Im Hauptmenü unter **Einstellungen** sucht **Update suchen** auf GitHub nach einer neuen Version, lädt sie herunter und bereitet sie vor. Stellst du **Updates** auf **Beim Start automatisch suchen**, geschieht das bei jedem Start; ab Werk ist das aus. Bei der Suche erfährt GitHub deine IP-Adresse.
 - **Datenschutz.** Im Hauptmenü unter **Einstellungen** zeigt **Datenschutz**, was das Spiel speichert und wohin es etwas sendet. Hat ein Server eine eigene Datenschutzerklärung, erscheint sie vor dem ersten Beitritt und nach jeder Änderung, noch bevor dein Name gesendet wird. Im Spiel steht sie im Esc-Menü.
 
-Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü unter **Einstellungen**. Mausempfindlichkeit, Sichtfeld, Effektlautstärke und umgekehrte Maus kannst du dort und während der Runde im Esc-Menü ändern.
+Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü unter **Einstellungen**. Mausempfindlichkeit, Sichtfeld, Effektlautstärke und umgekehrte Maus (getrennt fürs Flugzeug) kannst du dort und während der Runde im Esc-Menü ändern.
 
 <table>
 <tr>
@@ -66,7 +66,7 @@ Das **Zeitlimit** ist für alle Modi gleich und gilt für die ganze Runde.
 
 ### Küste
 
-Vom Flugzeugträger geht es mit Landungsbooten an den Strand, dann den Hang hinauf zu den beiden Bunkern.
+Vom Flugzeugträger geht es mit Landungsbooten an den Strand, dann den Hang hinauf und 200 m weiter zum zerstörten Bauernhof. Das Funklager liegt noch einmal 200 m dahinter, hinter einem Fluss mit drei Brücken: Zwei sind eingestürzt und nur zu Fuß passierbar, Panzer müssen über die östliche. Auch der linke Weg zum Bauernhof ist für Panzer versperrt.
 
 <table>
 <tr>
@@ -75,7 +75,7 @@ Vom Flugzeugträger geht es mit Landungsbooten an den Strand, dann den Hang hina
 </tr>
 </table>
 
-**Abschnitte:** Strandkopf → Westbunker, Ostbunker<br>
+**Abschnitte:** Strandkopf → Bauernhof → Funklager<br>
 **Angriff ab:** Flugzeugträger (dazu das Kriegsschiff als zweiter Einstieg) · **Verteidigung ab:** Festland<br>
 **Gerät:** Landungsboote, Kreuzer, Panzer, Hubschrauber, Jäger, Festgeschütze, Flak, MG
 
@@ -300,6 +300,8 @@ Je Klasse gibt es drei Loadouts, zwischen denen du auf der Karte (M) mit 1, 2 un
 
 ## Steuerung
 
+Das sind die Standardtasten. Unter **Einstellungen → Tasten belegen …** (im Hauptmenü und im Esc-Menü) legst du jede Aktion auf eine andere Taste oder Maustaste, auf Wunsch auf zwei. Doppelt belegte Tasten sind rot; zu Fuß und im Fahrzeug darf dieselbe Taste Verschiedenes tun. **Standard wiederherstellen** setzt alles zurück. Esc, Enter, F11, F12 und die Ziffern auf der Einstiegskarte sind fest.
+
 | Taste | Zu Fuß |
 | --- | --- |
 | WASD, Shift, Leertaste | Laufen, sprinten, springen |
@@ -339,6 +341,7 @@ Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.
 - **Verbindung.** Gib eingehenden UDP-Verkehr für Port 47800 in der Server-Firewall frei. Die Gäste treten über die LAN-Liste oder die im Terminal ausgegebene Verbindungsadresse bei. Bei einem abweichenden `--port` geben sie den Port beim Direktbeitritt mit an oder stellen den LAN-Suchport darauf ein.
 - **Plätze und Bots.** `--players 32` setzt die Plätze für Menschen und Bots zusammen (2 bis 64), `--bots off` schaltet die Bots ab, und `--ratio 1:3` teilt sie auf Team 1 und Team 2 auf (Standard 1:1). `--ratio 0:1` heißt alle Menschen gemeinsam gegen Bots. Ist niemand da, braucht der Server kaum Rechenzeit.
 - **Einstellungen.** `--difficulty` geht von `0` bis `5`: `0` Dummys (Bots bleiben auf ihren Posten, kein Schaden), `1` Übung (volle Bot-KI, kein Schaden), `2` Einfach, `3` Normal (Standard), `4` Schwer und `5` Extrem. `--help` listet alle Karten-IDs und Optionen.
+- **Verbindungsabbruch.** Reißt eine Verbindung ab, bleibt der Platz eine Minute lang reserviert, höchstens bis zum Rundenende. Das Spiel verbindet sich von selbst neu; Klasse und Punkte bleiben erhalten.
 - **Passwörter.** `--password` verlangt ein Passwort zum Beitreten, `--admin-password` schaltet die Serververwaltung im Client frei. Damit sie nicht in der Prozessliste stehen, kannst du sie stattdessen als `COASTZERO_PASSWORD` und `COASTZERO_ADMIN_PASSWORD` in die Umgebung setzen. Übertragen werden sie nie, nur ein einmaliger Nachweis (HMAC-SHA256). Wer im Netz mitliest, kann kurze Passwörter damit trotzdem durchprobieren, nimm also lange und keine, die du anderswo benutzt.
 - **Updates.** Lade das neue Server-Archiv separat herunter und starte daraus dieselbe Version, die die Gäste verwenden.
 

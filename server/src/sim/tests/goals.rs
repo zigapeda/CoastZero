@@ -132,7 +132,7 @@ fn defenders_enter_the_attacked_circle_but_not_all_at_once() {
 
 #[test]
 fn three_bots_gather_before_they_storm_a_lost_objective() {
-    let mut w = world(Config { players: 9, team_one: 0, bots: true, difficulty: NORMAL, ..base() });
+    let mut w = world(Config { rotation: on("hafen", false), players: 9, team_one: 0, bots: true, difficulty: NORMAL, ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = lose_objective(&mut w).unwrap();
     // Ohne Fahrzeuge: Eine Besatzung nähme das Ziel ein, bevor der Trupp da ist.
@@ -300,7 +300,7 @@ fn another_floor_counts_as_distance_when_squads_form() {
 #[test]
 fn several_squads_attack_and_a_lone_survivor_does_not_stop_the_next() {
     for back in [false] {
-        let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: PRACTICE, rotation: on("coast", back), ..base() });
+        let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: PRACTICE, rotation: on("hafen", back), ..base() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let k = lose_objective(&mut w).unwrap();
         let (mut seen, mut most) = (std::collections::BTreeSet::new(), 0);
