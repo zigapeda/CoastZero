@@ -2,9 +2,9 @@
 # Flugzeugträger: an der Bordwandseite des Kommandoturms, Türen zum Flugdeck
 locker ammo hq0 133 273.17 180
 locker med hq0 136 273.17 180
-# Land-HQ: im Haus neben dem Hof, in dem man einsteigt, an der Nordwand
-locker ammo hq1 127 -295.19 180
-locker med hq1 132 -295.19 180
+# Land-HQ: in der Halle, in der man einsteigt, an der torlosen Westwand
+locker ammo hq1 134.3 -246.5 270
+locker med hq1 134.3 -243.5 270
 # Flugfeld Süd: im Hangar nördlich der Bahn an der Westwand
 locker ammo 1 -96.93 130.5 270
 locker med 1 -96.93 133.5 270
