@@ -111,7 +111,7 @@ fn a_player_can_join_a_waiting_boat_and_lands_with_the_bots() {
 fn bots_ride_along_when_a_player_takes_the_helm() {
     // Zu welchem Boot sie gehen, zeigt ein erster Durchgang; im zweiten sitzt dort schon ein Spieler.
     let (mut trial, mut q, _) = assault("coast", false, 6, PRACTICE);
-    let k = (0..30).find_map(|_| {
+    let k = (0..30 * 20).find_map(|_| {
         q.run(&mut trial, 1);
         trial.vehicles.iter().position(|v| v.kind == vehicles::KIND_BOAT && v.occupied())
     }).unwrap();

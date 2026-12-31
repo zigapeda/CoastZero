@@ -2701,7 +2701,7 @@ mod tests {
             }
         }
         // Vom Deck gefallen und sofort zurückgelenkt: ins Wasser, nicht in den Rumpf und nicht zurück aufs Deck.
-        let (mut pos, mut vy) = (v3(-18.3, 2.8, 230.0), 0.0);
+        let (mut pos, mut vy) = (v3(-18.3, 2.8, 200.0), 0.0);
         for i in 0..300 {
             let yaw = if pos.y > 2.0 && i < 20 { -1.0 } else { 1.0 } * std::f32::consts::FRAC_PI_2;
             (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);

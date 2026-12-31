@@ -372,11 +372,11 @@ fn sixty_four_players_of_one_team_fit_at_every_base() {
     }
 }
 
-/// Basen, die noch keinen geschützten Startbereich haben. Beim Träger der Insel genügt der Abstand zum Land.
-const OPEN_BASES: [(&str, u8); 24] = [
-    ("insel", 0), ("insel_konzept", 0),
+/// Basen, die noch keinen geschützten Startbereich haben. Bei den Schiffen genügt der Abstand zum Land; an der Küste
+/// ist der Träger geschützt, die Aufbauten des Kreuzers kennt die Messung nicht.
+const OPEN_BASES: [(&str, u8); 19] = [
+    ("insel", 0), ("insel_konzept", 0), ("coast", 0),
     ("insel", 1), ("insel_konzept", 1),
-    ("staudamm", 0), ("staudamm", 1), ("polar", 0), ("polar", 1), ("coast", 0), ("coast", 1),
     ("dschungel", 0), ("dschungel", 1), ("flusstal", 0), ("flusstal", 1), ("flugplatz", 0), ("flugplatz", 1),
     ("oelfeld", 0), ("oelfeld", 1), ("hafen", 0), ("hafen", 1), ("stadt", 0), ("stadt", 1), ("silo", 0), ("silo", 1),
 ];

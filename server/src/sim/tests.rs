@@ -432,8 +432,8 @@ fn players_at_the_landing_point_are_left_alone_until_they_shoot() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let at = p.me(&w).pos;
-    let bot = add_bot_at(&mut w, at.x, at.z - 18.0);
-    w.soldiers[bot].yaw = std::f32::consts::PI;
+    let bot = add_bot_at(&mut w, at.x - 18.0, at.z);
+    w.soldiers[bot].yaw = -std::f32::consts::FRAC_PI_2;
     p.run(&mut w, 60);
     assert_eq!(w.soldiers[bot].bot.as_ref().unwrap().foe, None);
     p.cmd.shot += 1;
@@ -5117,9 +5117,9 @@ fn a_floating_boat_wreck_blocks_other_boats_until_it_has_sunk() {
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_BOAT);
     let other = w.vehicles.iter().enumerate().position(|(n, v)| n != k && v.kind == vehicles::KIND_BOAT && v.alive).unwrap();
-    w.vehicles[other].pos = v3(-90.0, 0.0, 180.0);
+    w.vehicles[other].pos = v3(90.0, 0.0, 180.0);
     w.destroy_vehicle(other);
-    (w.vehicles[k].pos, w.vehicles[k].yaw) = (v3(-90.0, 0.0, 188.5), 0.0);
+    (w.vehicles[k].pos, w.vehicles[k].yaw) = (v3(90.0, 0.0, 188.5), 0.0);
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 45);
     assert!(w.vehicles[k].pos.z > 187.0, "fährt durchs Wrack: {:?}", w.vehicles[k].pos);
