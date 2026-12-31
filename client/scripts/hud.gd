@@ -325,6 +325,8 @@ func paint(c: Control) -> void:
 		_seat_plan(c, Vector2(mid.x, size.y - 88.0), me)
 	_crosshair(c, mid, me)
 	_reload_ring(c, mid, me)
+	if game.throw_t > 0.0:  # Wurfweite der Granate
+		_bar(c, Rect2(mid.x - 40, mid.y + 36, 80, 5), game.throw_t / Game.THROW_SECS, Color(1.0, 0.85, 0.3))
 	if game.pings.open:
 		game.pings.draw(c, self, mid)
 
@@ -462,9 +464,12 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 			return
 		at = p
 		if game.flying():  # Ring: wohin die Maus das Flugzeug lenkt
-			var goal := _screen(c, origin + Game.dir_from(game.yaw, game.pitch) * 60.0)
+			var goal := _screen(c, origin + Game.dir_from(game.yaw if Game.Settings.plane_levels else game.vehicle_turn(game.me.vehicle), game.pitch) * 60.0)
 			if goal != Vector2.INF:
 				c.draw_arc(goal, 22.0, 0, TAU, 32, Color(1.0, 0.92, 0.6, 0.7), 2.0)
+		if game.inside_view() and game.my_vehicle().type in [2, 3]:
+			_reflector(c, at, me)
+			return
 		if game.tank_optic():
 			c.draw_circle(at, 1.5, Color.WHITE)
 			for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
@@ -476,6 +481,31 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 		c.draw_line(at + d * 6, at + d * 18, Color(0, 0, 0, 0.45 * opacity), 4.0)
 		c.draw_line(at + d * 7, at + d * 17, Color(1, 1, 1, 0.95 * opacity), 2.0)
 	c.draw_rect(Rect2(at - Vector2.ONE, Vector2(2, 2)), Color(1, 1, 1, 0.9 * opacity))
+
+
+const REFLEX := Color(0.45, 1.0, 0.55, 0.95)
+
+
+## Leuchtbild auf der Scheibe des Reflexvisiers: Kreis und Punkt dort, wo die Bordwaffen treffen, daneben Tempo, Höhe und Bomben.
+func _reflector(c: Control, at: Vector2, me: Dictionary) -> void:
+	c.draw_arc(at, 26.0, 0, TAU, 40, REFLEX, 2.0)
+	c.draw_circle(at, 2.5, REFLEX)
+	for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN]:
+		c.draw_line(at + d * 26.0, at + d * 42.0, REFLEX, 2.0)
+	var office := (game._vehicles[me.vehicle] as Node3D).get_node_or_null("Office") as Node3D
+	if office == null:
+		return
+	var swing := office.get_node_or_null("Sight") as Node3D  # im Hubschrauber folgt die Scheibe dem Blick
+	var pane := office.global_transform if swing == null else swing.global_transform  # samt Verkleinerung, die Lage im Bild ändert sich dadurch nicht
+	var half := Game.Fighter.SIGHT_HALF
+	var left := _screen(c, pane * (Game.Fighter.SIGHT_AT + Vector3(-half.x * 0.9, half.y * 0.8, 0)))
+	var right := _screen(c, pane * (Game.Fighter.SIGHT_AT + Vector3(half.x * 0.9, half.y * 0.8, 0)))
+	if left == Vector2.INF or right == Vector2.INF:
+		return
+	_text(c, left, "%.0f km/h" % (game.air_speed * 3.6), 16, REFLEX)
+	_text(c, right, "%.0f m" % game.air_height(game.vehicle_position(me.vehicle)), 16, REFLEX, HORIZONTAL_ALIGNMENT_RIGHT)
+	if game.flying():
+		_text(c, left + Vector2(0, 20), "Bomben %d" % me.get("bombs", 0), 14, REFLEX)
 
 
 ## Kurzer Balken, solange Scharfschützengewehr oder Kanone noch nicht schussbereit sind.
@@ -1094,7 +1124,7 @@ func _revive_hint(c: Control, size: Vector2, me: Dictionary) -> void:
 const OUTSIDE_SECS := 8.0
 
 
-## Warnung mit Countdown, solange das eigene Flugzeug oder der Hubschrauber außerhalb des Kampfgebiets ist,
+## Warnung mit Countdown, solange der eigene Hubschrauber außerhalb des Kampfgebiets oder das Flugzeug außerhalb seines Flugraums ist,
 ## oder solange man im gegnerischen Hauptquartier steht (zu Fuß oder im Fahrzeug).
 func _battle_area(c: Control, size: Vector2, me: Dictionary) -> void:
 	var outside: float = me.get("outside", 0.0)

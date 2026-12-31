@@ -77,6 +77,8 @@ pub const BODY_HEIGHT: f32 = 1.85;
 pub const STANCE_JUMP: u8 = 1;
 pub const STANCE_CROUCH: u8 = 2;
 pub const STANCE_PRONE: u8 = 4;
+/// Am Steuer eines Flugzeugs: Schräglage halten, statt nach der Kurve von selbst waagerecht zu gehen.
+pub const STANCE_BANK: u8 = 8;
 /// Im Fahrzeug steht in den oberen vier Bits der gewünschte Platz (1 bis 8, 0 keiner).
 const STANCE_SEAT_SHIFT: u8 = 4;
 /// So lange bleibt ein zu früher Klick vorgemerkt.
@@ -278,6 +280,8 @@ pub struct Soldier {
     /// Der letzte Schuss kam aus einem Schalldämpfer: kein Mündungsfeuer.
     pub fired_quiet: bool,
     pub queued_shot: f32,
+    /// So lange holt ein Mensch schon zum Granatenwurf aus.
+    pub throw_t: Option<f32>,
     /// (Fahrzeugindex, Sitz)
     pub vehicle: Option<(usize, usize)>,
     pub kills: u16,
@@ -636,6 +640,7 @@ impl World {
             fired_t: 10.0,
             fired_quiet: false,
             queued_shot: 0.0,
+            throw_t: None,
             vehicle: None,
             kills: 0,
             deaths: 0,
@@ -928,6 +933,7 @@ impl World {
             s.down_t = 0.0;
         }
         if !s.alive || !self.round.playing() {
+            self.soldiers[i].throw_t = None;
             return;
         }
         // Dieselbe Klasse mit anderem Loadout: nur auf ausdrücklichen Wunsch, nicht schon beim Umbauen im Menü.
@@ -966,9 +972,17 @@ impl World {
         }
         let gadget = s.slot >= 2;
         let swimming = s.swimming(&self.level);
+        if s.vehicle.is_some() || swimming {
+            s.throw_t = None;
+        }
         match s.vehicle {
             Some((v, seat)) if seat == 0 || seat == vehicles::gunner_seat(self.vehicles[v].kind) || vehicles::deck_flak(self.vehicles[v].kind, seat).is_some() => {
-                self.crew_input(v, seat, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot)
+                let hold = cmd.stance & STANCE_BANK != 0;
+                self.hold_bank(v, hold, self.soldiers[i].yaw);
+                self.crew_input(v, seat, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot);
+                if hold && self.vehicles[v].kind == vehicles::KIND_PLANE {
+                    self.soldiers[i].yaw = self.vehicles[v].yaw; // Die Maus gibt hier keine Blickrichtung an.
+                }
             }
             Some((v, _)) if self.vehicles[v].kind == vehicles::KIND_TANK => {}
             _ if swimming => {}

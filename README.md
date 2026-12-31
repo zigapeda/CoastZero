@@ -25,7 +25,7 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client
 - **Updates.** Im Hauptmenü unter **Einstellungen** sucht **Update suchen** auf GitHub nach einer neuen Version, lädt sie herunter und bereitet sie vor. Stellst du **Updates** auf **Beim Start automatisch suchen**, geschieht das bei jedem Start; ab Werk ist das aus. Bei der Suche erfährt GitHub deine IP-Adresse.
 - **Datenschutz.** Im Hauptmenü unter **Einstellungen** zeigt **Datenschutz**, was das Spiel speichert und wohin es etwas sendet. Hat ein Server eine eigene Datenschutzerklärung, erscheint sie vor dem ersten Beitritt und nach jeder Änderung, noch bevor dein Name gesendet wird. Im Spiel steht sie im Esc-Menü.
 
-Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü unter **Einstellungen**. Mausempfindlichkeit, Sichtfeld, Effektlautstärke und umgekehrte Maus (getrennt fürs Flugzeug) kannst du dort und während der Runde im Esc-Menü ändern.
+Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü unter **Einstellungen**. Mausempfindlichkeit, Sichtfeld, Effektlautstärke und umgekehrte Maus (getrennt fürs Flugzeug) und ob sich das Flugzeug nach der Kurve selbst aufrichtet, kannst du dort und während der Runde im Esc-Menü ändern.
 
 <table>
 <tr>
@@ -234,14 +234,14 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/panzer.jpg" alt="Zwei Panzer mit Infanterie auf einer Straße"><br><b>Panzer</b><br>Kanone und MG, Platz für drei. Fährt Bäume einfach um.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab. Ohne Gas wird er langsamer und sinkt: So landet ihr flach auf Land oder Träger, S bremst, A/D lenkt am Boden.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab. Ohne Gas wird er langsamer und sinkt: So landet ihr flach auf Land oder Träger, S bremst, A/D lenkt am Boden. Steile Kurven, Steig- und Sturzflüge sind drin; soll er in der Kurve bleiben, schaltet in den Einstellungen **Flugzeug richtet sich selbst auf** aus. Rund um die Karte ist Platz zum Wenden und Anfliegen, und bis 150 m Höhe auch für Bomben von weit oben. Mit V zielt ihr aus dem Cockpit durch das Reflexvisier.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/hubschrauber.jpg" alt="Hubschrauber mit Besatzung über der Steinbrücke"><br><b>Hubschrauber</b><br>Der Pilot fliegt und feuert das Bord-MG, zwei Mitfahrer schießen mit ihrer eigenen Waffe.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/hubschrauber.jpg" alt="Hubschrauber mit Besatzung über der Steinbrücke"><br><b>Hubschrauber</b><br>Der Pilot fliegt und feuert das Bord-MG; das Fadenkreuz zeigt, wo es einschlägt, mit V auch durch das Visier in der Glaskanzel. Zwei Mitfahrer schießen mit ihrer eigenen Waffe.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/landungsboot.jpg" alt="Voll besetztes Landungsboot vor dem Strand"><br><b>Landungsboot</b><br>Bringt acht Leute an Land. Der zweite Platz bedient das Buggeschütz.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Die Zielkarte (rechte Maustaste) lenkt Granaten auch hinter Hügel und Häuser; je weiter weg, desto mehr streuen sie. Die gegnerische Basis ist gesperrt. Nur Menschen können ihn steuern.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Ein Volltreffer zerstört jeden Panzer. Die Zielkarte (rechte Maustaste) lenkt Granaten auch hinter Hügel und Häuser; je weiter weg, desto mehr streuen sie. Die gegnerische Basis ist gesperrt. Nur Menschen können ihn steuern.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/fallschirm.jpg" alt="Drei Soldaten am Fallschirm über dem Flugplatz"><br><b>Fallschirm</b><br>Wer in der Luft aussteigt, landet am Schirm und lenkt mit WASD.</td>
 </tr>
 </table>
@@ -308,6 +308,7 @@ Das sind die Standardtasten. Unter **Einstellungen → Tasten belegen …** (im 
 | Strg, C | Ducken, hinlegen |
 | Linksklick, Rechtsklick | Schießen, zielen |
 | 1 bis 4 oder Mausrad | Hauptwaffe, Pistole, Ausrüstung |
+| Linksklick halten mit Granate | Weiter werfen: Losgelassen fliegt sie, nach einer Sekunde Halten am weitesten |
 | R, F | Nachladen, heilen (Sanitäter) |
 | E | Ein- und aussteigen, Waffe aufheben, Schrank benutzen |
 | M | Karte und Klassenwahl; die Minimap oben links ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |
@@ -326,6 +327,8 @@ Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
 **Am Boden** ruft jeder Mitspieler von selbst nach einem Sanitäter. Den Ruf sehen nur Sanitäter, bis er wiederbelebt ist oder neu einsteigt. Wer liegt, kann sich mit der Maus um seine Figur herum umschauen.
 
 Am Rundenende laufen bis zu drei kurze Szenen: der weiteste Treffer, ein zerstörtes Fahrzeug und die entscheidende Eroberung. Die Leertaste überspringt eine Szene, Enter startet gleich die nächste Runde.
+
+**Fahrzeuge** sind neutral, bis jemand einsteigt: So lange können beide Seiten sie zerstören, auch die an der eigenen Basis. Danach sind sie vor den Leuten der letzten Besatzung sicher.
 
 ## Dedicated Server
 

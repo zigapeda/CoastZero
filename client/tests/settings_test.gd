@@ -38,6 +38,9 @@ func _run() -> void:
 	one._view.value = 90.0
 	one._loudness.value = 0.5
 	_check(not script.invert and script.invert_plane and one._invert_plane.button_pressed, "ab Werk ist die Maus nur im Flugzeug umgekehrt")
+	_check(script.plane_levels and one._plane_levels.button_pressed, "ab Werk richtet sich das Flugzeug selbst auf")
+	one._plane_levels.button_pressed = false
+	_check(not script.plane_levels and not two._plane_levels.button_pressed, "Schräglage halten gilt sofort in beiden Menüs")
 	one._invert.button_pressed = true
 	_check(script.invert_plane, "der allgemeine Schalter lässt das Flugzeug in Ruhe")
 	one._invert_plane.button_pressed = false
@@ -51,9 +54,10 @@ func _run() -> void:
 	script.fov = 78.0
 	script.invert = false
 	script.invert_plane = true
+	script.plane_levels = true
 	script.effects = 1.0
 	script.restore()
-	_check(script.fov == 90.0 and script.invert and not script.invert_plane and script.effects == 0.0, "nach dem Neustart wieder geladen")
+	_check(script.fov == 90.0 and script.invert and not script.invert_plane and not script.plane_levels and script.effects == 0.0, "nach dem Neustart wieder geladen")
 	config = ConfigFile.new()
 	config.load(script.path)
 	_check(config.get_value("player", "name") == "Anna", "andere Einstellungen bleiben stehen")

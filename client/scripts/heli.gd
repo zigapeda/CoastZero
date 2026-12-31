@@ -6,6 +6,7 @@ extends RefCounted
 const M := preload("res://scripts/models.gd")
 const Shape := preload("res://scripts/tank.gd")
 const Surfaces := preload("res://scripts/surfaces.gd")
+const Fighter := preload("res://scripts/fighter.gd")
 
 ## Etwas kleiner als Panzer und Jäger (1,3), die Besatzung passt trotzdem hinein.
 const SCALE := 1.15
@@ -49,6 +50,103 @@ static func build() -> Node3D:
 	_glass(body)
 	body.scale = Vector3.ONE * SCALE
 	return root
+
+
+## Vollausschlag der Zeiger: Tempo in m/s, Höhe in m
+const DIAL_SPEED := 25.0
+const DIAL_HEIGHT := 60.0
+
+
+## Innenansicht an oder aus. Drinnen steht statt des Modells eine offene Glaskanzel um die Augen: Der Pilot zielt meist schräg
+## nach unten, deshalb liegt von der Dachkante bis zum Boden nichts in der Mitte.
+static func show_cockpit(ride: Node3D, on: bool, speed := 0.0, height := 0.0) -> void:
+	var body := ride.get_node("Body") as Node3D
+	body.visible = not on
+	var office := ride.get_node_or_null("Office") as Node3D
+	if office == null:
+		if not on:
+			return
+		office = _office(ride)
+	office.visible = on
+	# Ein Viertel der Drehzahl: Bei vier Blättern springt es beim Überlauf des Winkels nicht.
+	(office.get_node("Blur/Haze") as Node3D).rotation.z = (body.get_node("Rotor") as Node3D).rotation.y / 4.0
+	for hand: Array in [["PanelL/Speed", speed / DIAL_SPEED], ["PanelR/Height", height / DIAL_HEIGHT]]:
+		(office.get_node(hand[0]) as Node3D).rotation.z = lerpf(2.4, -2.4, clampf(hand[1], 0.0, 1.0))
+
+
+## Wer selbst fliegt, sieht seinen Rotor nur als Schleier: Sonst drehen sich die Blätter bei nahen Zielen vor dem Fadenkreuz.
+static func soften_rotor(ride: Node3D, on: bool) -> void:
+	var body := ride.get_node("Body") as Node3D
+	var rotor := body.get_node("Rotor") as Node3D
+	rotor.visible = not on
+	if body.has_node("Disc"):
+		(body.get_node("Disc") as Node3D).visible = on
+	elif on:
+		Fighter.haze(body, "Disc", ROTOR, 4.0, 4)
+		(body.get_node("Disc") as Node3D).rotation.x = -PI / 2.0
+	if on:
+		(body.get_node("Disc/Haze") as Node3D).rotation.z = rotor.rotation.y / 4.0
+
+
+## Kanzel um die Augen, das Visier davor in Blickrichtung. `eye` ist die Kamera.
+static func aim_cockpit(ride: Node3D, eye: Transform3D) -> void:
+	var office := ride.get_node_or_null("Office") as Node3D
+	if office == null:
+		return
+	var local := ride.transform.affine_inverse() * eye
+	office.position = local.origin
+	(office.get_node("Sight") as Node3D).basis = local.basis
+
+
+## Kanzel mit den Augen im Ursprung: Längsspanten links und rechts der Mitte, Seitenpulte, Bordwände, Dach und Visier am Schwenkarm.
+static func _office(ride: Node3D) -> Node3D:
+	var office := M.pivot(ride, Vector3.ZERO, "Office")
+	# Längsspant von der Dachkante um die Nase bis unter den Sitz: Höhe und z
+	var rib: Array[Vector2] = [Vector2(0.68, -0.75), Vector2(0.5, -1.3), Vector2(0.12, -1.68), Vector2(-0.35, -1.86), Vector2(-0.8, -1.78), Vector2(-1.12, -1.45), Vector2(-1.25, -0.9), Vector2(-1.25, 0.6)]
+	var at := func(n: int, side: float, outer: bool) -> Vector3:
+		return Vector3((1.04 if outer else 0.5) * side, rib[n].x, rib[n].y * (0.7 if outer and n < 7 else 1.0))
+	for side: float in [-1.0, 1.0]:
+		for outer: bool in [false, true]:
+			for n in rib.size() - 1:
+				M.rod(office, at.call(n, side, outer), at.call(n + 1, side, outer), 0.03 if outer else 0.02, "dark")
+				Fighter.ball(office, 0.03 if outer else 0.02, at.call(n + 1, side, outer), "dark")
+		for n: int in [0, 4, 6]:
+			M.rod(office, at.call(n, side, false), at.call(n, side, true), 0.02, "dark")
+		M.box(office, Vector3(0.05, 0.7, 1.5), Vector3(1.06 * side, -0.95, 0.15), "interior")  # Bordwand
+		M.box(office, Vector3(0.54, 0.04, 1.5), Vector3(0.79 * side, -1.27, 0.0), "interior")  # Boden neben der Bodenscheibe
+		M.box(office, Vector3(0.56, 0.06, 1.5), Vector3(0.78 * side, 0.72, 0.2), "interior")  # Dach, in der Mitte verglast
+		M.rod(office, Vector3(0.5 * side, 0.68, -0.75), Vector3(0.5 * side, 0.68, 0.95), 0.03, "dark")
+		M.rod(office, Vector3(1.04 * side, -1.25, -0.45), Vector3(1.04 * side, 0.7, -0.4), 0.035, "dark")  # Türpfosten
+	# Seitenpulte, den Augen zugewandt; Tempo (links) und Höhe (rechts) leben.
+	for side: float in [-1.0, 1.0]:
+		var panel := M.pivot(office, Vector3(0.84 * side, -0.62, -1.02), "PanelL" if side < 0.0 else "PanelR")
+		panel.basis = Basis.looking_at(panel.position)
+		M.box(panel, Vector3(0.46, 0.4, 0.05), Vector3(0, 0, -0.035), "iron")
+		M.box(panel, Vector3(0.5, 0.03, 0.12), Vector3(0, 0.21, 0.0), "dark")
+		Fighter.gauge(panel, Vector3(0, 0.06, 0), 0.11, "Speed" if side < 0.0 else "Height")
+		for n in 3:
+			Fighter.gauge(panel, Vector3((n - 1) * 0.14, -0.125, 0), 0.045, "", (n - 1.3) * side)
+		M.bake(panel, ["Speed", "Height"])
+		M.rod(office, Vector3(0.95 * side, -1.25, -0.7), panel.position * 1.09, 0.03, "dark")
+	# Visier am Schwenkarm: Es folgt dem Blick.
+	var sight := M.pivot(office, Vector3.ZERO, "Sight")
+	var half := Fighter.SIGHT_HALF
+	var mid := Fighter.SIGHT_AT
+	var low := mid - Vector3(0, half.y, 0)
+	M.rod(sight, low - Vector3(half.x * 0.86, 0, 0), low + Vector3(half.x * 0.86, 0, 0), 0.009, "dark")
+	for side: float in [-1.0, 1.0]:
+		var head := mid + Vector3(half.x * side, half.y, 0)
+		M.rod(sight, low + Vector3(half.x * 0.86 * side, 0, 0), head, 0.011, "dark")
+		M.rod(sight, head, Vector3(0.34 * side, 0.85, -0.5), 0.013, "dark")
+	M.bake(sight)
+	Fighter.sight_pane(sight)
+	# Rotor als Schleier über der Dachkante, von unten gesehen
+	Fighter.haze(office, "Blur", Vector3(0, 1.6, 1.1), 4.7, 4)
+	(office.get_node("Blur") as Node3D).rotation.x = -PI / 2.0
+	M.bake(office, ["PanelL", "PanelR", "Sight", "Blur"])
+	for m: MeshInstance3D in office.find_children("*", "MeshInstance3D", true, false):
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return office
 
 
 ## Punkt der Scheibe auf der Stützstelle `k`; Winkel 0 = Scheitel, ±90° = breiteste Stelle.

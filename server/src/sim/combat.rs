@@ -59,6 +59,11 @@ pub fn pierce(damage: Damage, kind: u8) -> f32 {
     }
 }
 
+/// Fahrzeugschaden in einem Byte: bis 200 genau, darüber in Zehnern bis 750. Gegenstück: `vehicle_damage` in client/scripts/net.gd
+pub fn hit_byte(damage: f32) -> u8 {
+    if damage <= 200.0 { damage.max(0.0) as u8 } else { (200.0 + (damage - 200.0) / 10.0).round().min(255.0) as u8 }
+}
+
 /// Dieser Anteil einer Explosion erreicht Insassen von Boot, Hubschrauber und Flugzeug.
 const CREW_COVER: f32 = 0.5;
 /// So weit reißt eine Explosion Hauswände auf, als Anteil ihres Radius.
@@ -159,8 +164,8 @@ impl World {
             if !v.solid() || open & 1 << i != 0 || own == Some(i) {
                 continue;
             }
-            // Leere Fahrzeuge gehören der Seite ihres Startplatzes und lassen sich ebenso zerstören; eigene nehmen keinen Schaden.
-            let hostile = shot.vehicle_damage > 0.0 && self.vehicle_side(i) != shot.team;
+            // Auch leere Fahrzeuge lassen sich zerstören; nur die der eigenen Leute nehmen keinen Schaden.
+            let hostile = shot.vehicle_damage > 0.0 && !self.spared_by(i, shot.team);
             // Rumpf und Aufbauten eines Kreuzers decken immer, auch der eigene.
             // Ein Wrack deckt ebenfalls, nimmt aber keinen Schaden mehr.
             let hostile = hostile && v.alive;
@@ -259,12 +264,12 @@ impl World {
         if !v.alive {
             return;
         }
-        // Eigene Fahrzeuge nehmen auch bei direkten Treffern keinen Schaden, besetzt oder leer.
-        if self.index_of(attacker).is_some_and(|i| self.soldiers[i].team == self.vehicle_side(k)) {
+        // Fahrzeuge der eigenen Leute nehmen auch bei direkten Treffern keinen Schaden, besetzt oder verlassen.
+        if self.index_of(attacker).is_some_and(|i| self.spared_by(k, self.soldiers[i].team)) {
             return;
         }
         let dmg = base * pierce(kind, v.kind);
-        let shown = dmg.min(v.hp).ceil().clamp(0.0, 255.0) as u8;
+        let shown = hit_byte(dmg.min(v.hp).ceil());
         if self.index_of(attacker).is_some_and(|i| self.soldiers[i].human.is_some()) {
             self.event(EV_VEHICLE_HIT, k as u8, attacker, at, at);
             self.events.back_mut().unwrap().value = shown;
@@ -390,13 +395,14 @@ impl World {
             self.damage_soldier(i, dmg, attacker, center, chest);
         }
         for k in 0..self.vehicles.len() {
-            if direct == Some(k) || !self.vehicles[k].alive || self.vehicle_side(k) == team {
+            if direct == Some(k) || !self.vehicles[k].alive || self.spared_by(k, team) {
                 continue;
             }
             let hull = self.vehicles[k].nearest_point(center);
             let d = hull.sub(center).len();
             if d <= radius && self.level.line_of_sight(probe, self.vehicles[k].aim_point()) {
-                self.hit_vehicle(k, damage * (1.0 - 0.6 * d / radius), Damage::Blast, attacker, hull);
+                let force = if naval && self.vehicles[k].kind != vehicles::KIND_CRUISER { vehicles::NAVAL_BLAST } else { 1.0 };
+                self.hit_vehicle(k, damage * force * (1.0 - 0.6 * d / radius), Damage::Blast, attacker, hull);
             }
         }
         // Erst nach dem Schaden: Diese Explosion fängt die Wand noch ab, die nächste nicht mehr.

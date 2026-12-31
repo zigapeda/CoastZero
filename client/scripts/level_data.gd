@@ -1550,6 +1550,56 @@ func line_of_sight(a: Vector3, b: Vector3) -> bool:
 	return true
 
 
+## So weit fliegt ein Schuss, bis er Boden oder Wand trifft, höchstens `far`; ungefähr wie Level::raycast im Server.
+func shot_reach(from: Vector3, dir: Vector3, far: float) -> float:
+	var to := from + dir * far
+	# Erst das Gelände: Es verkürzt den Strahl für alles Weitere.
+	var t := 0.0
+	while t < far:
+		var next := minf(t + 2.0, far)
+		var p := from + dir * next
+		if p.y < height(p.x, p.z):
+			for i in 5:
+				var mid := (t + next) / 2.0
+				p = from + dir * mid
+				if p.y < height(p.x, p.z):
+					next = mid
+				else:
+					t = mid
+			far = next
+			to = from + dir * far
+			break
+		t = next
+	var skip := {}  # Felder von Dächern, die der Strahl gar nicht berührt
+	for c in ceilings:
+		if walls[c.roof].felled or AABB(c.lo, c.hi - c.lo).grow(0.01).intersects_segment(from, to) == null:
+			skip[c.block] = c.block + c.count.x * c.count.y
+	var k := 0
+	while k < blocks.size():
+		if skip.has(k):
+			k = skip[k]
+			continue
+		var b: Dictionary = blocks[k]
+		k += 1
+		var hit: Variant = AABB(b.min, b.max - b.min).intersects_segment(from, to)
+		if hit != null:
+			far = from.distance_to(hit)
+			to = hit
+	if has_floors():
+		var seen := {}
+		var cells := int(far) + 1
+		for i in cells + 1:
+			var p := from + dir * minf(i, far)
+			for n in _solids_near(p.x, p.z):
+				if not seen.has(n):
+					seen[n] = true
+					var hit: Variant = AABB(solid_min[n], solid_max[n] - solid_min[n]).intersects_segment(from, to)
+					if hit != null:
+						far = from.distance_to(hit)
+						to = hit
+	return far
+
+
 ## Steht jemand davor und sieht hin? Gegenstück: Locker::serves in server/src/level.rs
 static func locker_serves(l: Dictionary, at: Vector3, yaw: float) -> bool:
 	var d: Vector3 = at - l.pos

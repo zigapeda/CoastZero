@@ -68,6 +68,8 @@ func _run() -> void:
 	await _shot("k%d_3" % cls)
 	if Game.GADGET_MAX[cls][0] > 0:
 		await _use(0)
+	if cls == 0:
+		await _hold_throw()
 	await _tap(KEY_4)
 	_check(game.me.slot == 3, "4 zieht " + Game.GADGET_NAMES[cls][1])
 	await _shot("k%d_4" % cls)
@@ -81,6 +83,19 @@ func _run() -> void:
 	await _switch_class(cls)
 	_check(game.stats.corrections == 0, "keine Korrekturen der Vorhersage")
 	_finish()
+
+
+## Granate: Halten holt aus, erst Loslassen wirft.
+func _hold_throw() -> void:
+	await _wait(1.0)
+	var had: int = game.me.charges[0]
+	_button(MOUSE_BUTTON_LEFT, true)
+	await _wait(0.7)
+	_check(had > 0 and game.throw_t > 0.4 and game.me.charges[0] == had, "Halten holt aus, die Granate bleibt in der Hand (%.1f s)" % game.throw_t)
+	await _shot("k0_3_wurf")
+	_button(MOUSE_BUTTON_LEFT, false)
+	await _wait(0.3)
+	_check(game.throw_t < 0.0 and game.me.charges[0] == had - 1, "Loslassen wirft")
 
 
 ## Mausklick auf einen Punkt der Anzeige, in Fensterkoordinaten wie vom Betriebssystem.

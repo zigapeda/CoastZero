@@ -30,6 +30,196 @@ static func pilot(hull: Transform3D, aim: float) -> Transform3D:
 	return Transform3D(hull.basis.orthonormalized() * Basis(Vector3.UP, aim), hull * PILOT_SEAT)
 
 
+## Augen in der Innenansicht über den Füßen des Piloten: so hoch, dass die Motorhaube unter der Schusslinie bleibt.
+const VIEW_EYE := Vector3(0, 1.72, 0)
+## Scheibe des Reflexvisiers vor den Augen, durch die man zielt: Mitte und halbe Größe.
+const SIGHT_AT := Vector3(0, 0.02, -0.85)
+const SIGHT_HALF := Vector2(0.27, 0.25)
+const OFFICE_SCALE := 0.6
+## Vollausschlag der Zeiger: Tempo in m/s, Höhe in m
+const DIAL_SPEED := 40.0
+const DIAL_HEIGHT := 160.0
+
+
+## Kamera der Innenansicht, fest mit dem Rumpf verbunden und genau in Flugrichtung. `body` ist die Lage von "Body".
+static func view(ride: Transform3D, body: Transform3D) -> Transform3D:
+	return ride * pilot(body, 0.0) * Transform3D(Basis.IDENTITY, VIEW_EYE)
+
+
+## Innenansicht an oder aus. Das Modell von außen ist für den Blick von innen zu eng: Drinnen steht ein eigenes Cockpit
+## vor den Augen, und statt der Propellerblätter dreht sich nur ein durchsichtiger Schleier.
+static func show_cockpit(plane: Node3D, on: bool, speed := 0.0, height := 0.0) -> void:
+	var body := plane.get_node("Body") as Node3D
+	var prop := body.get_node("Prop") as Node3D
+	prop.visible = not on
+	for hood in body.find_children("Hood*", "MeshInstance3D", true, false):
+		(hood as Node3D).visible = not on
+	var office := plane.get_node_or_null("Office") as Node3D
+	if office == null:
+		if not on:
+			return
+		office = _office(plane)
+	office.visible = on
+	# Ein Drittel der Drehzahl: ruhig genug zum Zielen, und bei drei Blättern springt es beim Überlauf des Winkels nicht.
+	(office.get_node("Blur") as Node3D).rotation.z = prop.rotation.z / 3.0
+	# Verkleinert auf die Augen zu: Das Bild bleibt gleich, aber der Rumpf ragt nicht durch das Brett.
+	office.transform = view(Transform3D.IDENTITY, body.transform) * Transform3D(Basis.from_scale(Vector3.ONE * OFFICE_SCALE), Vector3.ZERO)
+	for hand: Array in [["Speed", speed / DIAL_SPEED], ["Height", height / DIAL_HEIGHT]]:
+		(office.get_node(hand[0]) as Node3D).rotation.z = lerpf(2.4, -2.4, clampf(hand[1], 0.0, 1.0))
+
+
+## Cockpit in Kamerakoordinaten: Instrumentenbrett, Reflexvisier mit Glasscheibe, Rahmen der Frontscheibe, Bordwände.
+static func _office(plane: Node3D) -> Node3D:
+	var office := M.pivot(plane, Vector3.ZERO, "Office")
+	# Instrumentenbrett mit gewölbter Blende darüber
+	var rim := func(t: float) -> Vector3: return Vector3(1.15 * t, -0.42 - 0.22 * pow(absf(t), 2.5), -0.9)
+	var front := SurfaceTool.new()
+	front.begin(Mesh.PRIMITIVE_TRIANGLES)
+	front.set_normal(Vector3.BACK)
+	for n in 24:
+		var a: Vector3 = rim.call(n / 12.0 - 1.0)
+		var b: Vector3 = rim.call((n + 1) / 12.0 - 1.0)
+		M.rod(office, a, b, 0.03, "dark")
+		ball(office, 0.03, b, "dark")
+		var back := Vector3(0, 0, -0.04)
+		var deep := Vector3(0, -0.8, 0)
+		for v: Vector3 in [a, b, b + deep, a, b + deep, a + deep]:
+			front.add_vertex(v + back)
+	var board := MeshInstance3D.new()
+	board.mesh = front.commit()
+	board.material_override = M.material("iron")
+	office.add_child(board)
+	# Runde Anzeigen; Tempo (links) und Höhe (rechts) leben, die kleinen sind Zierde.
+	for dial: Array in [[-0.3, -0.6, 0.1, "Speed"], [0.3, -0.6, 0.1, "Height"], [0.0, -0.61, 0.09, ""], [-0.56, -0.62, 0.065, ""], [0.56, -0.62, 0.065, ""]]:
+		gauge(office, Vector3(dial[0], dial[1], -0.925), dial[2], dial[3], dial[0] * 2.0)
+	# Reflexvisier: Gehäuse auf dem Brett, zwei Streben, dazwischen die Scheibe
+	M.box(office, Vector3(0.2, 0.13, 0.12), Vector3(0, -0.38, -0.85), "dark")
+	M.cylinder(office, 0.05, 0.03, Vector3(0, -0.3, -0.85), "glass", 14)
+	var low := SIGHT_AT.y - SIGHT_HALF.y
+	for side: float in [-1.0, 1.0]:
+		var foot := Vector3(SIGHT_HALF.x * 0.86 * side, low, SIGHT_AT.z)
+		var head := Vector3(SIGHT_HALF.x * side, SIGHT_AT.y + SIGHT_HALF.y, SIGHT_AT.z)
+		M.rod(office, foot, head, 0.011, "dark")
+		M.rod(office, foot, Vector3(0.09 * side, -0.4, SIGHT_AT.z), 0.014, "dark")
+	M.rod(office, Vector3(-SIGHT_HALF.x * 0.86, low, SIGHT_AT.z), Vector3(SIGHT_HALF.x * 0.86, low, SIGHT_AT.z), 0.009, "dark")
+	sight_pane(office)
+	# Frontscheibe: Bogen über dem Brett, davor zwei schräge Streben; dazwischen ist alles frei.
+	var bow := func(t: float) -> Vector3: return Vector3(-cos(t) * 1.12, -0.55 + sin(t) * 1.2, -0.8)
+	for n in 24:
+		M.rod(office, bow.call(PI * n / 24.0), bow.call(PI * (n + 1) / 24.0), 0.028, "dark")
+		ball(office, 0.028, bow.call(PI * (n + 1) / 24.0), "dark")
+	for side: float in [-1.0, 1.0]:
+		M.rod(office, Vector3(0.74 * side, -0.48, -0.9), bow.call(PI / 2.0 + side * 0.46), 0.016, "dark")
+		M.box(office, Vector3(0.06, 0.5, 1.2), Vector3(1.05 * side, -0.85, -0.4), "interior")  # Bordwand
+	_cowl(office)
+	haze(office, "Blur", BLUR_AT, BLUR_RADIUS, 3)
+	M.bake(office, ["Speed", "Height", "Cowl", "Blur"])
+	for m: MeshInstance3D in office.find_children("*", "MeshInstance3D", true, false):
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return office
+
+
+## Scheibe des Reflexvisiers; das Leuchtbild darauf zeichnet hud.gd.
+static func sight_pane(parent: Node3D) -> void:
+	var pane := MeshInstance3D.new()
+	pane.name = "Pane"
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var corner := func(x: float, y: float) -> Vector3: return SIGHT_AT + Vector3(SIGHT_HALF.x * x * (1.0 if y > 0.0 else 0.86), SIGHT_HALF.y * y, 0)
+	for v: Vector3 in [corner.call(-1, -1), corner.call(-1, 1), corner.call(1, 1), corner.call(-1, -1), corner.call(1, 1), corner.call(1, -1)]:
+		st.add_vertex(v)
+	pane.mesh = st.commit()
+	var tint := StandardMaterial3D.new()
+	tint.albedo_color = Color(0.55, 0.85, 0.75, 0.1)
+	tint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	pane.material_override = tint
+	parent.add_child(pane)
+
+
+## Runde Anzeige, zum Betrachter (+z) gewandt. Der Zeiger heißt `hand_name`; ohne Namen steht er fest auf `rest`.
+static func gauge(parent: Node3D, at: Vector3, r: float, hand_name := "", rest := 0.0) -> void:
+	disc(parent, r + 0.012, 0.012, at, "steel").rotation.x = PI / 2.0
+	disc(parent, r, 0.016, at, "dark").rotation.x = PI / 2.0
+	for n in 9:
+		var a := lerpf(2.4, -2.4, n / 8.0)
+		var mark := M.box(parent, Vector3(0.006, r * 0.22, 0.004), at + Vector3(-sin(a), cos(a), 0) * r * 0.82 + Vector3(0, 0, 0.01), "white")
+		mark.rotation.z = a
+	var hand := M.pivot(parent, at + Vector3(0, 0, 0.014), hand_name if hand_name != "" else "Dial")
+	M.box(hand, Vector3(0.01, r * 0.75, 0.004), Vector3(0, r * 0.32, 0), "brass")
+	hand.rotation.z = 0.0 if hand_name != "" else rest
+
+
+## Motorhaube für den Blick von innen: beginnt so breit wie das Instrumentenbrett zwischen den Streben und läuft nach vorn
+## über die Schnauze des Modells. Oben bleibt sie so flach, dass die Schusslinie frei ist.
+static func _cowl(office: Node3D) -> void:
+	const RINGS := 14
+	const FIELDS := 28
+	var at := func(ring: int, field: int) -> Vector3:
+		var t := float(ring) / RINGS
+		var u := 2.0 * field / FIELDS - 1.0
+		u = signf(u) * (1.0 - pow(1.0 - absf(u), 1.6))  # an den Seiten dichter
+		var p := lerpf(6.0, 2.2, t)
+		var drop := lerpf(0.5, 1.6, t) * (1.0 - pow(maxf(0.0, 1.0 - pow(absf(u), p)), 1.0 / p))
+		return Vector3(lerpf(1.0, 1.95, t) * u, lerpf(-0.455, -1.1, t) - drop, lerpf(-0.97, -6.95, t))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ring in RINGS:
+		for field in FIELDS:
+			var a: Vector3 = at.call(ring, field)
+			var b: Vector3 = at.call(ring, field + 1)
+			var c: Vector3 = at.call(ring + 1, field + 1)
+			var d: Vector3 = at.call(ring + 1, field)
+			for v: Vector3 in [a, d, c, a, c, b]:
+				st.add_vertex(v)
+	st.index()
+	st.generate_normals()
+	var skin := MeshInstance3D.new()
+	skin.mesh = st.commit()
+	# Wer selbst fliegt, sieht sein Flugzeug immer in der eigenen Farbe (plane_livery in game.gd).
+	var paint := M.material("ally").duplicate() as StandardMaterial3D
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	skin.material_override = paint
+	M.pivot(office, Vector3.ZERO, "Cowl").add_child(skin)
+
+
+## Drehender Propeller oder Rotor von innen: eine fast klare Scheibe mit einer weichen Schliere je Blatt und einem Hauch Gelb
+## von den Blattspitzen. Beim Jäger größer als das Modell, damit ihr Rand nicht am Fadenkreuz liegt.
+const BLUR_AT := Vector3(0, -2.4, -7.2)
+const BLUR_RADIUS := 5.0
+const BLUR_ALPHA := Vector2(0.03, 0.13)  # zwischen und in den Schlieren
+
+
+static func haze(office: Node3D, node_name: String, at: Vector3, radius: float, blades: int) -> void:
+	const FIELDS := 72
+	# Radius und Stärke; der Rand läuft weich aus
+	var rings: Array[Vector2] = [Vector2(0.12, 0.0), Vector2(0.3, 1.0), Vector2(0.86, 1.0), Vector2(0.93, 0.9), Vector2(1.0, 0.0)]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var add := func(ring: int, field: int) -> void:
+		var a := TAU * field / FIELDS
+		var smear := pow(0.5 + 0.5 * cos(blades * a), 3.0)
+		var tint := Color(0.75, 0.6, 0.2) if ring == 3 else Color(0.08, 0.08, 0.1)
+		tint.a = lerpf(BLUR_ALPHA.x, BLUR_ALPHA.y, smear) * rings[ring].y
+		st.set_color(tint)
+		st.add_vertex(Vector3(cos(a), sin(a), 0) * rings[ring].x * radius)
+	for ring in rings.size() - 1:
+		for field in FIELDS:
+			for v: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+				add.call(ring + v.x, field + v.y)
+	var veil := MeshInstance3D.new()
+	veil.name = "Haze"
+	veil.mesh = st.commit()
+	var look := StandardMaterial3D.new()
+	look.vertex_color_use_as_albedo = true
+	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	look.cull_mode = BaseMaterial3D.CULL_DISABLED
+	veil.material_override = look
+	M.pivot(office, at, node_name).add_child(veil)
+
+
 ## Verjüngtes Rundteil entlang z: vorn Radius `front`, hinten `back`.
 static func taper(parent: Node3D, front: float, back: float, z0: float, z1: float, y: float, color: String, sides := 16) -> MeshInstance3D:
 	var mesh := CylinderMesh.new()
@@ -388,6 +578,7 @@ static func build(livery := "ally") -> Node3D:
 	var hood_z := 0.35
 	var hood_len := 2.7
 	var hood := ball(body, 0.36, Vector3(0, 1.58, hood_z), "pane")
+	hood.name = "Hood"
 	hood.scale = Vector3(1, 0.95, hood_len)
 	for dz: float in [-0.45, -0.05, 0.4]:
 		var r := 0.36 * sqrt(1.0 - pow(dz / (0.36 * hood_len), 2.0))
