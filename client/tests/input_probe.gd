@@ -296,7 +296,7 @@ func _board_landing_boat() -> bool:
 	var berth: Vector3 = game.latest.vehicles[boat].pos
 	_key(KEY_W, true)
 	var waited := 0.0
-	while game.vehicle_in_reach() != boat and waited < 8.0:
+	while game.vehicle_in_reach() != boat and waited < 16.0:  # bis zu 50 m übers Deck
 		var to_berth: Vector3 = berth - game.me.pos
 		game.yaw = atan2(-to_berth.x, -to_berth.z)
 		await _wait(0.1)

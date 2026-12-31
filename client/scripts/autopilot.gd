@@ -130,8 +130,8 @@ func _ready() -> void:
 			# Von der Deckkante des Trägers ins Wasser und schwimmend an den Strand
 			_steps = [["join", 1], ["walk", -19.0, 200.0], ["swim", 4.0, 200.0, 100], ["shot", "71_meer"], ["swim", 4.0, 144.0, 150]]
 		"schwimmen_leiter":
-			# Vom Träger ins Wasser, zur Leiter mittschiffs und wieder an Deck
-			_steps = [["join", 1], ["walk", -19.0, 200.0], ["swim", 4.0, 200.0, 100], ["swim", -14.0, 234.0, 60], ["shot", "73_leiter"], ["ladder", -19.0, 234.0]]
+			# Vom Heck des Trägers ins Wasser, auf der Seeseite zur Leiter mittschiffs und wieder an Deck
+			_steps = [["join", 1], ["walk", -19.0, 200.0], ["swim", 4.0, 200.0, 100], ["swim", -4.0, 226.0, 60], ["swim", -66.0, 220.0, 60], ["shot", "73_leiter"], ["ladder", -66.0, 209.0]]
 		"silo":
 			# Vom Leitstand über die Schachttreppen zwei Ebenen hinunter; "go" zählt Etagen zu 3,25 m über dem Schachtgrund.
 			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_ostkehre"], ["assault", 1], ["shot", "42_bunkertor"],
