@@ -4,14 +4,14 @@ Reine Geometrie ohne numpy: Die Funktionen liefern Quader (x, z, breite, tiefe, 
 (x, z, breite, tiefe, dicke, material, lichte Höhe). Alles ist so dick, dass Sprengstoff es stehen lässt
 (`split_box` in server/src/level.rs) und die Wegsuche es sieht."""
 
-CONCRETE, STEEL = 0, 11
+WALL, STEEL = 7, 11  # nicht CONCRETE: Dem malt der Client ab 2,4 m Höhe Sehschlitze und eine Brüstung wie bei Bunkern auf
 THICK = 1.0         # dünner nähme sie als Bunkerwand Schaden (BUNKER_THICK), noch dünner übersähe sie die Wegsuche
 DOOR = 4.0          # Breite eines Tors
 GAP = 3.5           # Gang zwischen Hallenwand und Blende
 OVERLAP = 3.0       # so weit ragt die Blende auf jeder Seite über das Tor hinaus
 
 
-def panels(a, b, h=3.0, mat=CONCRETE):
+def panels(a, b, h=3.0, mat=WALL):
     """Achsparallele Mauer aus Betonplatten wie in der Stadt: Fugen etwa alle 2,5 m, jede zweite Platte etwas höher."""
     (x0, z0), (x1, z1) = a, b
     assert x0 == x1 or z0 == z1, "nur achsparallel"
@@ -44,9 +44,9 @@ def hall(x, z, w, d, doors, h=4.5, roof=STEEL, blind=3.0):
             if end - u > 0.05:
                 c, size = (u + end) / 2, end - u
                 if side in "ns":
-                    boxes.append((x + c, z + (THICK - d if side == "n" else d - THICK) / 2, size, THICK, h, CONCRETE))
+                    boxes.append((x + c, z + (THICK - d if side == "n" else d - THICK) / 2, size, THICK, h, WALL))
                 else:
-                    boxes.append((x + (THICK - w if side == "w" else w - THICK) / 2, z + c, THICK, size, h, CONCRETE))
+                    boxes.append((x + (THICK - w if side == "w" else w - THICK) / 2, z + c, THICK, size, h, WALL))
             u = mid + DOOR / 2
         for mid in doors.get(side, []):
             at = (x + mid, z + (-d if side == "n" else d) / 2) if side in "ns" else (x + (-w if side == "w" else w) / 2, z + mid)
@@ -58,8 +58,13 @@ def hall(x, z, w, d, doors, h=4.5, roof=STEEL, blind=3.0):
     return boxes, [(x, z, w + 1.2, d + 1.2, 0.6, roof, h)], [(round(a, 2), round(b, 2)) for a, b in spots]
 
 
+def lamps(x, z, w, d, h=4.5):
+    """Die `prop`-Zeile zur `hall`: drei Leuchten in Längsrichtung unter dem Dach."""
+    return f"prop {'lamps' if w >= d else 'lampsz'} {x} {z} {round(h * 10)}"
+
+
 def carrier_tower(x, z):
     """Kommandoturm eines Flugzeugträgers, Bug nach Westen: Sockel, Brücke und Schornstein. Er steht an der Bordkante zum Land,
     dahinter steigt man geschützt ein. Das Aussehen kommt aus client/scripts/carrier.gd."""
-    barrack, wall = 8, 7
+    barrack, wall = 8, WALL
     return [(x, z, 34, 5.6, 6.0, barrack), (x - 7, z, 15, 5.0, 10.5, barrack), (x + 8, z, 7, 3.6, 13.0, wall)]
