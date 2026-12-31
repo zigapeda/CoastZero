@@ -261,14 +261,23 @@ m.box(-150, 84, 9, 7, 3, TENT); m.box(-98, 126, 9, 7, 3, TENT)
 m.tower(-138, 98, 0)
 m.box(159, 60, 9, 24, 5, BARRACK); m.box(160, 16, 9, 12, 5, CONCRETE)
 m.prop("mast", 160, 30, 1); m.prop("mast", -154, 60, 0)
+# Geschützte Startbereiche: Sichtblenden aus je zwei gestapelten Containern (x, z, längs x, Farbe). An jedem Ausgang
+# steht vor der Lücke eine zweite Reihe versetzt, dazwischen führt eine Gasse seitlich hinaus.
+for x, z, along_x, kind in [
+        # Landseite, Hof südlich der Baracke: Gasse nach Nordosten an der Baracke entlang, Gasse nach Nordwesten um sie herum
+        (-140.7, 116, True, CONT_GREEN), (-134.4, 120.5, False, CONTAINER), (-135, 104.5, True, CONT_BLUE), (-134.4, 139.2, False, CONT_GREEN),
+        (-163.2, 95.5, True, CONT_GREEN),
+        # Hafenamt, Streifen hinter der Hafenmauer: Gasse im Norden zum Kai, breite im Süden zum Mauerdurchgang
+        (155.4, -45, True, CONT_BLUE), (163.2, -53, True, CONTAINER), (155.4, -21, True, CONTAINER), (163.2, -9, True, CONT_GREEN)]:
+    m.box(x, z, *((9.6, 2.9) if along_x else (2.9, 9.6)), 5.4, kind)
 
-m.vehicle(TANKV, -138, 62, -90, "fwd"); m.vehicle(TANKV, -146, 50, -90, "fwd"); m.vehicle(HELI, -72, 122, 0, "fwd")
-m.vehicle(TANKV, 140, -30, 90, "rev"); m.vehicle(HELI, 128, 124, 0)
+m.vehicle(TANKV, -138, 62, -90, "fwd"); m.vehicle(TANKV, -152, 93.5, 45, "fwd"); m.vehicle(HELI, -72, 122, 0, "fwd")
+m.vehicle(TANKV, 155, -13, 90, "rev"); m.vehicle(HELI, 128, 124, 0)
 m.vehicle(TANKV, 60, 90, 90, "fwd", "botvehicle"); m.vehicle(TANKV, -90, -38, -90, "rev", "botvehicle")
 m.flak(74, -44, 3); m.flak(-86, 88, 0)
 m.settle((-146, 126))
 
-m.goal("A", "Zolltor", -98, 51, 12, [(-60, 90), (-80, -36)], [(-150, 100), (-140, 30)])
+m.goal("A", "Zolltor", -98, 51, 12, [(-60, 90), (-80, -36)], [(-144, 91), (-140, 30)])
 m.goal("B", "Containerlager", -16, 10, 13, [(60, 88), (62, -30)], [(-110, 80), (-100, -20)])
 m.goal("C", "Lagerhalle", 102, 50, 12, [(140, 6), (158, 84)], [(20, 90), (62, -30)])
 m.goal("D", "Krankai", 6, -46, 13, [(64, -50), (100, -46)], [(-90, -40), (-60, 60)])
@@ -277,7 +286,11 @@ m.goal("E", "Frachterbrücke", -75, -81, 10, [(28.5, -67.5, DECK), (-10, -92, HO
     (-73.5, -87.5, BRIDGE), (-73.5, -75.5, BRIDGE), (-79.5, -78, BRIDGE), (-79.5, -86.5, BRIDGE),
     (-72.5, -79.5, CABIN), (-79.5, -88.5, CABIN), (-68.5, -95.5, DECK), (-92, -80, DECK),
     (-57.5, -85.25, DECK), (-58.5, -68, DECK), (-60.5, -81, HOLD), (-75, -81, HOLD)])
-m.place((-146, 126), (159, -34))
+m.place((-150, 127), (158.5, -33))
+# In den Höfen stehen die Startplätze im Raster statt auf der Spirale, weit genug weg von den Mündungen der Gassen.
+m.spawns[0] = [(x, z) for z in (124, 131) for x in (-160, -155, -150, -145)]
+m.rev_spawns = [(x, z) for z in (-40, -35.5, -31, -26.5) for x in (154.5, 161)]
+m.taken += [(x, z, 3) for x, z in m.spawns[0] + m.rev_spawns]
 grass = lambda x, z: not (-122 < x < 152 and z < 106) and rect_gap(x, z, (-14, 100, 2, 144)) > 3 and not (z > 44 and z < 58 and x < -110)
 m.trees(TREE, 60, (-166, 60, -124, 142), ok=grass)
 m.trees(TREE, 70, (-110, 108, 166, 142), ok=grass)
@@ -292,6 +305,8 @@ m.paint[m.mean < 2.6] = "s"
 m.paint[(m.mean < 2.6) & (m.PX > -128)] = "c"
 m.paint_rect((AFT - 3, N, FORE + 3, S), "t")
 m.paint_disc(-142, 122, 24, "d", 8); m.paint_line(curve([(-140, 110), (-136, 80), (-134, 51)]), 5, "d")
+for path in [[(-156, 124), (-164, 112), (-164, 101), (-156, 98), (-150, 92), (-138, 84)], [(-150, 122), (-148, 113), (-134, 111), (-128, 104), (-134, 86)]]:
+    m.paint_line(curve(path), 2, "d")        # Trampelpfade durch die Gassen
 for z in (-32, 60, 82):
     m.paint_rect((-86, z - 0.7, 62, z + 0.7), "y")
 for x in (-86, -58, -30, -2, 26, 60):
@@ -304,3 +319,9 @@ m.paint_pad(-72, 122); m.paint_pad(128, 124)
 for nest_at in [(-98, 44, 90), (-16, 14, 90), (110, 44, 90), (18, -46, 180)]:
     m.mg(*nest_at)
 m.write()
+# Sperrzonen samt Baracke und Gassen, sonst schösse man aus deren Mündungen in die Höfe
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "hafen.txt"), "a", encoding="utf-8", newline="\n") as f:
+    f.write("# hq team x0 z0 x1 z1: Sperrzonen; in der Gegenrichtung tauschen die Teams die Basen\n")
+    for way, swap in (("fwd", 0), ("rev", 1)):
+        for team, area in enumerate(("-168 89 -130 144", "138 -56 168 -8")):
+            f.write(f"{way} hq {team ^ swap} {area}\n")
