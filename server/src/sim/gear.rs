@@ -84,6 +84,12 @@ const CLAYMORE_ARM: f32 = 1.5;
 const ROCKET_DAMAGE: f32 = 150.0;
 const BOMB_DAMAGE: f32 = 220.0;
 pub const BOMB_RADIUS: f32 = 15.0;
+/// Wurfgeschwindigkeit beim Antippen, beim Wurf der Bots und nach voller Haltezeit.
+pub const THROW_MIN: f32 = 9.0;
+pub const THROW_BOT: f32 = 17.0;
+pub const THROW_MAX: f32 = 24.0;
+/// So lange (s) wächst die Wurfweite beim Halten. Gegenstück: THROW_SECS in client/scripts/game.gd
+pub const THROW_SECS: f32 = 1.0;
 const FRAG_RADIUS: f32 = 5.0;
 const ROCKET_RADIUS: f32 = 4.5;
 const REVIVE_REACH: f32 = 2.6;
@@ -121,6 +127,7 @@ impl Soldier {
     /// Volle Ausstattung der aktuellen Klasse.
     pub fn equip(&mut self) {
         self.slot = 0;
+        self.throw_t = None;
         self.dropped = false;
         self.primary = self.class;
         self.kit = self.human.as_ref().map_or(kit::Kit::default(), |h| kit::Kit(h.wanted_kit).fitting(self.class));
@@ -184,6 +191,7 @@ impl Soldier {
         }
         self.cooldown = if slot == 0 { self.stowed_cd.max(DRAW) } else { DRAW };
         self.slot = slot;
+        self.throw_t = None;
         self.reload_t = 0.0;
         self.queued_shot = 0.0;
     }
@@ -213,25 +221,60 @@ impl World {
             self.soldiers[i].queued_shot = CLICK_BUFFER;
         }
         let s = &self.soldiers[i];
-        if s.vehicle.is_some() || s.cooldown > 0.0 {
+        if s.vehicle.is_some() {
             return;
         }
         let g = gadget(s.class, s.slot);
-        let k = s.slot as usize - 2;
+        if s.bot.is_none() && matches!(g, Gadget::Frag | Gadget::Smoke) {
+            return self.charge_throw(i, edge);
+        }
+        if s.cooldown > 0.0 {
+            return;
+        }
         if g == Gadget::Welder {
             if s.buttons & BTN_FIRE != 0 {
                 self.weld(i);
             }
             return;
         }
-        if s.queued_shot <= 0.0 || (supply(g).0 > 0 && s.charges[k] == 0) {
+        if s.queued_shot > 0.0 {
+            self.spend_gadget(i, THROW_BOT);
+        }
+    }
+
+    /// Granate eines Menschen: Drücken holt aus, Loslassen wirft. Je länger gehalten, desto weiter, bis THROW_SECS.
+    fn charge_throw(&mut self, i: usize, edge: bool) {
+        let s = &mut self.soldiers[i];
+        if edge {
+            s.throw_t = Some(0.0);
+        }
+        let Some(t) = s.throw_t else { return };
+        let ready = s.cooldown <= 0.0;
+        if s.buttons & BTN_FIRE != 0 {
+            // Wer noch zieht oder gerade geworfen hat, holt erst danach aus.
+            s.throw_t = Some(if ready { t + DT } else { t });
+        } else if ready {
+            s.throw_t = None;
+            // Ein Antippen in dieser Pause bleibt wie beim Schießen nur kurz vorgemerkt.
+            if t > 0.0 || s.queued_shot > 0.0 {
+                self.spend_gadget(i, THROW_MIN + (THROW_MAX - THROW_MIN) * (t / THROW_SECS).min(1.0));
+            }
+        }
+    }
+
+    /// Setzt ein Stück der Ausrüstung in der Hand ein; `force` ist die Wurfgeschwindigkeit von Granaten.
+    fn spend_gadget(&mut self, i: usize, force: f32) {
+        let s = &self.soldiers[i];
+        let g = gadget(s.class, s.slot);
+        let k = s.slot as usize - 2;
+        if supply(g).0 > 0 && s.charges[k] == 0 {
             return;
         }
         let (id, pos) = (s.id, s.pos);
         let dir = dir_from(s.yaw, s.pitch);
         let eye = pos.add(v3(0.0, EYE - s.stance_drop(), 0.0));
         // Nicht durch die Wand werfen, vor der man steht.
-        let (hand, lob) = self.throw_from(eye, dir);
+        let (hand, lob) = self.throw_from(eye, dir, force);
         let ground = self.place_ahead(pos, s.yaw);
         match g {
             Gadget::Frag => self.spawn_device(DEV_FRAG, id, hand, lob),
@@ -260,9 +303,9 @@ impl World {
     }
 
     /// Startpunkt und Geschwindigkeit eines Wurfs.
-    pub fn throw_from(&self, eye: V3, dir: V3) -> (V3, V3) {
+    pub fn throw_from(&self, eye: V3, dir: V3, force: f32) -> (V3, V3) {
         let hand = eye.add(dir.scale((self.level.raycast(eye, dir, 0.6) - 0.15).max(0.0)));
-        (hand, dir.scale(17.0).add(v3(0.0, 3.0, 0.0)))
+        (hand, dir.scale(force).add(v3(0.0, 3.0, 0.0)))
     }
 
     pub(super) fn place_ahead(&self, pos: V3, yaw: f32) -> V3 {

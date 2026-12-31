@@ -234,7 +234,7 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/panzer.jpg" alt="Zwei Panzer mit Infanterie auf einer Straße"><br><b>Panzer</b><br>Kanone und MG, Platz für drei. Fährt Bäume einfach um.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab. Ohne Gas wird er langsamer und sinkt: So landet ihr flach auf Land oder Träger, S bremst, A/D lenkt am Boden.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab. Ohne Gas wird er langsamer und sinkt: So landet ihr flach auf Land oder Träger, S bremst, A/D lenkt am Boden. Rund um die Karte ist Platz zum Wenden und Anfliegen.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/hubschrauber.jpg" alt="Hubschrauber mit Besatzung über der Steinbrücke"><br><b>Hubschrauber</b><br>Der Pilot fliegt und feuert das Bord-MG, zwei Mitfahrer schießen mit ihrer eigenen Waffe.</td>
@@ -308,6 +308,7 @@ Das sind die Standardtasten. Unter **Einstellungen → Tasten belegen …** (im 
 | Strg, C | Ducken, hinlegen |
 | Linksklick, Rechtsklick | Schießen, zielen |
 | 1 bis 4 oder Mausrad | Hauptwaffe, Pistole, Ausrüstung |
+| Linksklick halten mit Granate | Weiter werfen: Losgelassen fliegt sie, nach einer Sekunde Halten am weitesten |
 | R, F | Nachladen, heilen (Sanitäter) |
 | E | Ein- und aussteigen, Waffe aufheben, Schrank benutzen |
 | M | Karte und Klassenwahl; die Minimap oben links ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |

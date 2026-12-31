@@ -214,13 +214,17 @@ fn gun_parts(kind: u8) -> &'static [(V3, V3)] {
     }
 }
 
-/// Teile von Boot, Hubschrauber und Flugzeug, die Kugeln von den Insassen abhalten, passend zu
-/// `Models.vehicle` im Client. Vorn ist -z; Scheiben und Tragflächen halten nichts ab.
 /// Flugzeuge und Hubschrauber dürfen das Kampfgebiet so lange (s) verlassen; danach stürzen sie ab.
-/// Gegenstück: OUTSIDE_SECS in client/scripts/hud.gd. Die feste Grenze liegt weiter draußen, als ein
-/// Flugzeug in dieser Zeit fliegt (PLANE_MAX), und innerhalb der Positionen im Snapshot (±655 m).
+/// Gegenstück: OUTSIDE_SECS in client/scripts/hud.gd. OUTSIDE_MARGIN ist die feste Grenze.
+/// Für Flugzeuge beginnt der Countdown erst am Rand ihres Flugraums (`in_flight_area`).
 pub const OUTSIDE_SECS: f32 = 8.0;
 pub const OUTSIDE_MARGIN: f32 = 300.0;
+/// So weit über den Kartenrand hinaus fliegen Flugzeuge ohne Countdown, um zu wenden und neu anzufliegen.
+pub const FLIGHT_MARGIN: f32 = 150.0;
+/// Weiter von der Kartenmitte darf der freie Flugraum nicht reichen, und erst recht kein Flugzeug:
+/// Positionen im Snapshot enden bei ±655 m.
+const FLIGHT_LIMIT: f32 = 640.0;
+const PLANE_LIMIT: f32 = 650.0;
 
 /// Abstand zwischen zwei Bomben (s) und Mindesthöhe über Grund (m) für den Abwurf.
 pub const BOMB_INTERVAL: f32 = 4.0;
@@ -232,6 +236,8 @@ const BOMB_MIN_HEIGHT: f32 = 6.0;
 pub const RUN_OVER_SPEED: f32 = 5.0;
 const RUN_OVER_DAMAGE: f32 = 500.0;
 
+/// Teile von Boot, Hubschrauber und Flugzeug, die Kugeln von den Insassen abhalten, passend zu
+/// `Models.vehicle` im Client. Vorn ist -z; Scheiben und Tragflächen halten nichts ab.
 fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
     // Boden, Bordwände, Bugklappe, Steuerstand, Motor
     const BOAT: [(V3, V3); 6] = [
@@ -318,6 +324,8 @@ pub struct Vehicle {
     pub cooldown: f32,
     pub mg_cooldown: f32,
     pub idle_t: f32,
+    /// Seite der letzten Besatzung: Verlassen gehört das Fahrzeug weiter ihr, bis es ersetzt wird oder andere einsteigen.
+    pub crew_side: Option<u8>,
     /// Sekunden außerhalb des Kampfgebiets; nach OUTSIDE_SECS ist die Maschine verloren.
     pub outside_t: f32,
     /// Verbleibende Bomben im Flugzeug; ein neues Flugzeug kommt mit BOMBS.
@@ -374,6 +382,7 @@ impl Vehicle {
             cooldown: 0.0,
             mg_cooldown: 0.0,
             idle_t: 0.0,
+            crew_side: None,
             outside_t: 0.0,
             bombs: if home.kind == KIND_PLANE { BOMBS } else { 0 },
             buttons: 0,
@@ -401,6 +410,12 @@ impl Vehicle {
     /// Ob das Fahrzeug über dem Kampfgebiet ist; draußen läuft der Countdown (`outside_t`).
     pub fn in_battle_area(&self, l: &Level) -> bool {
         self.pos.x >= l.xmin && self.pos.x <= l.xmax && self.pos.z >= l.zmin && self.pos.z <= l.zmax
+    }
+
+    /// Ob es hier ohne Countdown fliegen darf: Flugzeuge haben um das Kampfgebiet herum Platz zum Wenden.
+    pub fn in_flight_area(&self, l: &Level) -> bool {
+        let free = |p: f32, min: f32, max: f32| p >= (min - FLIGHT_MARGIN).max(-FLIGHT_LIMIT).min(min) && p <= (max + FLIGHT_MARGIN).min(FLIGHT_LIMIT).max(max);
+        self.in_battle_area(l) || self.kind == KIND_PLANE && free(self.pos.x, l.xmin, l.xmax) && free(self.pos.z, l.zmin, l.zmax)
     }
 
     /// Im Weg für andere Schiffe: heil oder als Wrack noch nicht untergegangen.
@@ -711,7 +726,7 @@ impl World {
 
     /// Zu welcher Seite ein Fahrzeug gehört: der Besatzung, sonst der Seite seines Startplatzes.
     pub fn vehicle_side(&self, k: usize) -> u8 {
-        self.vehicle_team(k).unwrap_or_else(|| self.home_side(k))
+        self.vehicle_team(k).or(self.vehicles[k].crew_side).unwrap_or_else(|| self.home_side(k))
     }
 
     /// Fester Besitzer, oder wer das Ziel gerade hält, an dem es hängt.
@@ -853,6 +868,7 @@ impl World {
             return false;
         };
         self.vehicles[k].seats[seat] = Some(id);
+        self.vehicles[k].crew_side = Some(self.soldiers[i].team);
         self.vehicles[k].idle_t = 0.0;
         self.settle(i, k, seat);
         self.soldiers[i].vy = 0.0;
@@ -1258,7 +1274,7 @@ impl World {
     /// Zählt die Zeit außerhalb des Kampfgebiets; nach OUTSIDE_SECS stürzt die Maschine samt Besatzung ab.
     fn left_battle_area(&mut self, k: usize) -> bool {
         let v = &mut self.vehicles[k];
-        v.outside_t = if v.in_battle_area(&self.level) { 0.0 } else { v.outside_t + DT };
+        v.outside_t = if v.in_flight_area(&self.level) { 0.0 } else { v.outside_t + DT };
         if v.outside_t < OUTSIDE_SECS {
             return false;
         }
@@ -1946,10 +1962,11 @@ impl World {
         let mut y = v.pos.y + climb * DT;
         let floor = l.height(x, z).max(0.0);
         // Feste Grenze erst weit draußen; davor läuft der Countdown (left_battle_area).
-        let edge = OUTSIDE_MARGIN;
-        let hard_edge = x < l.xmin - edge || x > l.xmax + edge || z < l.zmin - edge || z > l.zmax + edge;
-        x = x.clamp(l.xmin - edge, l.xmax + edge);
-        z = z.clamp(l.zmin - edge, l.zmax + edge);
+        let edge = |min: f32, max: f32| ((min - OUTSIDE_MARGIN).max(-PLANE_LIMIT), (max + OUTSIDE_MARGIN).min(PLANE_LIMIT));
+        let ((x0, x1), (z0, z1)) = (edge(l.xmin, l.xmax), edge(l.zmin, l.zmax));
+        let hard_edge = x < x0 || x > x1 || z < z0 || z > z1;
+        x = x.clamp(x0, x1);
+        z = z.clamp(z0, z1);
         let mut crash = hard_edge && !airborne && speed > 10.0;
         // Unter Stürzen und Dächern, etwa durch einen aufgesprengten Hangar, passt der Rumpf hindurch.
         crash |= l.blocks.iter().any(|b| y < b.max.y && y + PLANE_HEIGHT > b.min.y && x > b.min.x - 1.0 && x < b.max.x + 1.0 && z > b.min.z - 1.0 && z < b.max.z + 1.0) && speed > 5.0;

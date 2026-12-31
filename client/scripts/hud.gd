@@ -325,6 +325,8 @@ func paint(c: Control) -> void:
 		_seat_plan(c, Vector2(mid.x, size.y - 88.0), me)
 	_crosshair(c, mid, me)
 	_reload_ring(c, mid, me)
+	if game.throw_t > 0.0:  # Wurfweite der Granate
+		_bar(c, Rect2(mid.x - 40, mid.y + 36, 80, 5), game.throw_t / Game.THROW_SECS, Color(1.0, 0.85, 0.3))
 	if game.pings.open:
 		game.pings.draw(c, self, mid)
 
@@ -1094,7 +1096,7 @@ func _revive_hint(c: Control, size: Vector2, me: Dictionary) -> void:
 const OUTSIDE_SECS := 8.0
 
 
-## Warnung mit Countdown, solange das eigene Flugzeug oder der Hubschrauber außerhalb des Kampfgebiets ist,
+## Warnung mit Countdown, solange der eigene Hubschrauber außerhalb des Kampfgebiets oder das Flugzeug außerhalb seines Flugraums ist,
 ## oder solange man im gegnerischen Hauptquartier steht (zu Fuß oder im Fahrzeug).
 func _battle_area(c: Control, size: Vector2, me: Dictionary) -> void:
 	var outside: float = me.get("outside", 0.0)

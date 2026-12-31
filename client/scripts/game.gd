@@ -292,6 +292,11 @@ var _chutes := {}
 var _swim_arms: Array[Node3D] = []
 var _stroke := 0.0
 var _fire_held := false
+## So lange (s) wächst die Wurfweite einer Granate beim Halten. Gegenstück: THROW_SECS in server/src/sim/gear.rs
+const THROW_SECS := 1.0
+## Sekunden, die schon ausgeholt wird; -1 = gar nicht. Nur für die Anzeige, der Server rechnet selbst.
+var throw_t := -1.0
+var _throw_shot := 0
 var _aim_held := false
 var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0, "confirm": 0, "flare": 0, "ping": 0}
 ## Eigene Taschenlampe, nur in der Nacht
@@ -1226,9 +1231,9 @@ func _inside_camera(kind: int) -> void:
 		2:  # etwas links der Mitte, sonst verdeckt der Mittelsteg der Scheibe das Fadenkreuz
 			camera.position = _ride_eye(ride, 2) + ride.basis * Vector3(-0.2, 0.14, 0)
 		3:  # Der Blick ist fest mit dem Cockpit verbunden.
-			var seat := ride.transform * Fighter.pilot((ride.get_node("Body") as Node3D).transform, 0.0)
-			camera.position = seat * Vector3(0, EYE - 0.55, 0)
-			camera.basis = seat.basis.orthonormalized()
+			camera.transform = Fighter.view(ride.transform, (ride.get_node("Body") as Node3D).transform)
+			# Die Augen sitzen über den Bordwaffen: Das Fadenkreuz gilt für die Entfernung des anvisierten Ziels.
+			aim_range = _find_aim_range()
 		CRUISER when me.seat > 0:
 			camera.position = ride.transform * seat_place(CRUISER, me.seat, yaw - ride.rotation.y) + Vector3(0, EYE, 0)
 		CRUISER:  # Ausguck über der Brücke, genau auf dem Zielstrahl
@@ -1763,6 +1768,7 @@ func _physics_process(_delta: float) -> void:
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
 	_aiming = (on_foot and not swimming() or rides_ego()) and (buttons & LevelData.BTN_UP) != 0
 	scoped = _aiming and slot == 0 and gun_effect().fov > 0.0
+	_charge_throw(on_foot and not swimming(), (buttons & LevelData.BTN_FIRE) != 0)
 	_switch_lob((buttons & LevelData.BTN_UP) != 0)
 	var stance := 0
 	if on_foot:
@@ -1792,6 +1798,20 @@ func _physics_process(_delta: float) -> void:
 	net.send_input(session, _history)
 	_run_command(cmd)
 	net.recorder.step(cmd, camera, predicted_position(), inside, overview)
+
+
+## Zählt wie der Server (`charge_throw`), wie weit für den Granatenwurf ausgeholt ist.
+func _charge_throw(free: bool, held: bool) -> void:
+	var pressed: bool = _counters.shot != _throw_shot
+	_throw_shot = _counters.shot
+	var grenade: bool = free and slot >= 2 and [int(me.cls), slot] in [[0, 2], [2, 3]] and me.charges[slot - 2] > 0
+	if not grenade or not held:
+		throw_t = -1.0
+		return
+	if pressed:
+		throw_t = 0.0
+	if throw_t >= 0.0 and me.cooldown <= 0.05:
+		throw_t = minf(throw_t + DT, THROW_SECS)
 
 
 ## Vor dem ersten Snapshot: hält die Verbindung wach und überbringt die Teamwahl.
@@ -2199,6 +2219,7 @@ func _update_vehicles(delta: float) -> void:
 					var spin := move_toward(node.get_meta("spin", 35.0), 12.0 if idle else 35.0, delta * 30.0)
 					node.set_meta("spin", spin)
 					(body.get_node("Prop") as Node3D).rotate_z(delta * spin)
+				Fighter.show_cockpit(node, inside_view() and me.vehicle == id)
 				# Am Boden auf dem Spornrad mit hoher Nase, ab gut einem Meter Höhe waagerecht.
 				# Weich, denn an der Deckkante des Trägers liegt der Boden plötzlich viel tiefer.
 				var want := plane_stance(node.position)
@@ -2499,7 +2520,7 @@ func _find_aim_range() -> float:
 			targets.append([e.pos + Vector3(0, 0.9, 0), 1.3])
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
-		if v.alive and enemy_vehicle(v):
+		if v.alive and (enemy_vehicle(v) or v.driver == 0 and id != me.vehicle):  # auch leere lassen sich zerstören
 			targets.append([v.pos + Vector3(0, 1.2, 0), VEHICLE_RADIUS[v.type] + 1.0])
 	for target: Array in targets:
 		var way: Vector3 = target[0] - ray[0]
@@ -2615,6 +2636,7 @@ func _update_camera(delta: float) -> void:
 		_plane_look = Vector2.INF
 	if flying() and _vehicles.has(me.vehicle):
 		_plane_camera(delta)
+		aim_range = AIM_RANGE
 	elif rides_ego() and _vehicles.has(me.vehicle):
 		sway = Vector2.ZERO
 		camera.position = _ride_eye(_vehicles[me.vehicle], v.type)

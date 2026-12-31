@@ -30,6 +30,20 @@ static func pilot(hull: Transform3D, aim: float) -> Transform3D:
 	return Transform3D(hull.basis.orthonormalized() * Basis(Vector3.UP, aim), hull * PILOT_SEAT)
 
 
+## Augen in der Innenansicht über den Füßen des Piloten: so hoch, dass die Motorhaube unter der Schusslinie bleibt.
+const VIEW_EYE := Vector3(0, 1.72, 0)
+
+
+## Kamera der Innenansicht, fest mit dem Rumpf verbunden und genau in Flugrichtung. `body` ist die Lage von "Body".
+static func view(ride: Transform3D, body: Transform3D) -> Transform3D:
+	return ride * pilot(body, 0.0) * Transform3D(Basis.IDENTITY, VIEW_EYE)
+
+
+## Innenansicht an oder aus: Der Propeller flimmert sonst mitten durch das Fadenkreuz.
+static func show_cockpit(plane: Node3D, on: bool) -> void:
+	(plane.get_node("Body/Prop") as Node3D).visible = not on
+
+
 ## Verjüngtes Rundteil entlang z: vorn Radius `front`, hinten `back`.
 static func taper(parent: Node3D, front: float, back: float, z0: float, z1: float, y: float, color: String, sides := 16) -> MeshInstance3D:
 	var mesh := CylinderMesh.new()
