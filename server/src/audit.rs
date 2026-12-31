@@ -2,7 +2,7 @@
 
 use crate::level::{Level, Locker, Spot, BODY_HALF, LOCKER_SIZE};
 use crate::math::{v3, V3};
-use crate::nav::Nav;
+use crate::nav::{Nav, PLAIN};
 use crate::rotation::{Stop, Weather};
 use crate::sim::{vehicles, Class, Config, World, MAX_SOLDIERS};
 
@@ -225,4 +225,23 @@ fn choke(l: &Level, spots: &[V3], mid: V3) -> Option<V3> {
     };
     let Some(path) = way(None) else { return Some(mid) };
     path.into_iter().step_by(2).find(|p| way(Some(*p)).is_none())
+}
+
+/// Fußweg in Metern von der Basis jeder Seite bis an den Rand jedes Zielkreises, im Mittel über die Startplätze.
+/// Erst alle Ziele für Team 1, dann für Team 2; NAN ohne Weg.
+pub fn ways(l: &Level, nav: &Nav) -> [Vec<f32>; 2] {
+    let plain = vec![PLAIN; nav.nodes()];
+    [0, 1].map(|team| {
+        let routes: Vec<_> = l.base(team).iter().filter_map(|s| nav.node(at(s))).map(|n| nav.route(n, &plain, &[])).collect();
+        l.objectives.iter().map(|o| {
+            let near = l.guards.iter().filter(|g| (g.x - o.x).hypot(g.z - o.z) < o.radius + 12.0);
+            let mut ring: Vec<usize> = near.flat_map(|g| nav.around(v3(o.x, at(g).y, o.z), o.radius)).collect();
+            ring.sort_unstable();
+            ring.dedup();
+            let left = |r| ring.iter().filter_map(|n| nav.route_left(r, nav.place(*n))).min_by(f32::total_cmp);
+            let mut all: Vec<f32> = routes.iter().filter_map(left).collect();
+            all.sort_by(f32::total_cmp);
+            all.get(all.len() / 2).copied().unwrap_or(f32::NAN)
+        }).collect()
+    })
 }

@@ -434,6 +434,30 @@ fn newcomers_appear_out_of_sight_of_nearby_enemies() {
     assert!(spared > 0, "der Test prüft etwas");
 }
 
+/// Im Gefecht liegt das umkämpfte Ziel für beide Seiten etwa gleich weit, und auch danach hat keine einen großen Vorsprung.
+#[test]
+fn both_sides_reach_battle_goals_in_similar_time() {
+    // Map, umkämpftes Ziel, erlaubter Unterschied dort und je Rang der Entfernung (nächstes Ziel gegen nächstes Ziel usw.), in Metern
+    for (map, middle, there, each) in [
+        ("flusstal", "Steinbrücke", 15.0, 25.0),
+        ("flugplatz", "Rollfeld", 15.0, 25.0),
+        ("dschungel", "Tempel", 15.0, 25.0),
+        ("stadt", "Platz", 15.0, 25.0),
+        ("oelfeld", "Karawanserei", 35.0, 25.0),
+        ("polar", "Flugzeugwrack", 25.0, 30.0),
+    ] {
+        let l = Level::load(crate::level::MAPS.iter().position(|m| m.id == map).unwrap(), false);
+        let [mut a, mut b] = crate::audit::ways(&l, &crate::nav::Nav::build(&l));
+        let k = l.objectives.iter().position(|o| o.name == middle).unwrap();
+        assert!((a[k] - b[k]).abs() <= there, "{map}, {middle}: {:.0} m und {:.0} m", a[k], b[k]);
+        a.sort_by(f32::total_cmp);
+        b.sort_by(f32::total_cmp);
+        for (n, (x, y)) in a.iter().zip(&b).enumerate() {
+            assert!((x - y).abs() <= each, "{map}, {}. Ziel: {x:.0} m und {y:.0} m", n + 1);
+        }
+    }
+}
+
 #[test]
 fn bases_on_land_are_closed_to_the_enemy() {
     for (map, back) in both_ways() {

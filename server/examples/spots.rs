@@ -1,11 +1,11 @@
 //! Prüft Schränke und Einstiegspunkte einer Map und schlägt Plätze für Schränke vor.
-//! Aufruf: cargo run --release --example spots -- lockers|find|spawns DATEI.txt [ZIEL]
+//! Aufruf: cargo run --release --example spots -- lockers|find|spawns|ways DATEI.txt [ZIEL]
 //!         cargo run --release --example spots -- shelter MAP     (eingebaute Map, nach jeder Änderung neu bauen)
 //!
 //! `lockers` nennt je Schrank die Mängel, `find` freie Plätze mit einer Wand im Rücken, `spawns` misst Kapazität
-//! und Einsehbarkeit der Einstiegspunkte, `shelter` den Schutz beider Basen, wenn 64 Leute auf einmal einsteigen. Die Datei wird beim Aufruf gelesen, nicht die eingebaute Map.
+//! und Einsehbarkeit der Einstiegspunkte, `ways` die Laufwege beider Seiten zu jedem Ziel, `shelter` den Schutz beider Basen, wenn 64 Leute auf einmal einsteigen. Die Datei wird beim Aufruf gelesen, nicht die eingebaute Map.
 
-use coastzero_server::audit::{shelter, at, backing, exposure, locker_faults, Back};
+use coastzero_server::audit::{shelter, at, backing, exposure, locker_faults, ways, Back};
 use coastzero_server::level::{MAPS, Level, Locker, Mode, Spot, LOCKER_REACH};
 use coastzero_server::math::{v3, V3};
 use coastzero_server::nav::Nav;
@@ -13,7 +13,7 @@ use coastzero_server::nav::Nav;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (Some(what), Some(file)) = (args.first(), args.get(1)) else {
-        eprintln!("Aufruf: spots lockers|find|spawns DATEI.txt [ZIEL]");
+        eprintln!("Aufruf: spots lockers|find|spawns|ways DATEI.txt [ZIEL]");
         std::process::exit(2);
     };
     if what == "shelter" {
@@ -30,6 +30,16 @@ fn main() {
     match what.as_str() {
         "lockers" => std::process::exit(lockers(&l, &nav, &parse(&text, false)) as i32),
         "find" => find(&l, &nav, args.get(2).and_then(|k| k.parse().ok())),
+        "ways" => {
+            let [a, b] = ways(&l, &nav);
+            for (k, o) in l.objectives.iter().enumerate() {
+                println!("{:<18} Team 1 {:>4.0} m  Team 2 {:>4.0} m  Unterschied {:>4.0} m", o.name, a[k], b[k], a[k] - b[k]);
+            }
+            for (n, mut v) in [a, b].into_iter().enumerate() {
+                v.sort_by(f32::total_cmp);
+                println!("Team {} der Reihe nach: {v:.0?}", n + 1);
+            }
+        }
         _ => {
             spawns(&l, &nav, "vorwärts");
             let back = parse(&bare, true);
