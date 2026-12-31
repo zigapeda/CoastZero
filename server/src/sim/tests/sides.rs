@@ -372,12 +372,9 @@ fn sixty_four_players_of_one_team_fit_at_every_base() {
     }
 }
 
-/// Basen, die noch keinen geschützten Startbereich haben. Bei den Schiffen genügt der Abstand zum Land; an der Küste
-/// ist der Träger geschützt, die Aufbauten des Kreuzers kennt die Messung nicht.
-const OPEN_BASES: [(&str, u8); 7] = [
-    ("insel", 0), ("insel_konzept", 0), ("coast", 0),
-    ("stadt", 0), ("stadt", 1), ("silo", 0), ("silo", 1),
-];
+/// Schiffe als Basis sind ausgenommen: Dort genügt der Abstand zum Land. An der Küste ist der Träger geschützt, die
+/// Aufbauten des Kreuzers kennt die Messung nicht.
+const SHIP_BASES: [(&str, u8); 3] = [("insel", 0), ("insel_konzept", 0), ("coast", 0)];
 
 /// Wer an der Basis einsteigt, steht in Deckung: kaum einsehbar, nicht im Blick von Zielen oder Gegnerbasis, und mit
 /// zwei Wegen hinaus. Messen mit `cargo run --release --example spots -- shelter MAP`.
@@ -385,7 +382,7 @@ const OPEN_BASES: [(&str, u8); 7] = [
 fn bases_are_sheltered() {
     std::thread::scope(|threads| {
         for (map, m) in MAPS.iter().enumerate() {
-            for team in [TEAM_PLAYERS, TEAM_BOTS].into_iter().filter(|t| !OPEN_BASES.contains(&(m.id, *t))) {
+            for team in [TEAM_PLAYERS, TEAM_BOTS].into_iter().filter(|t| !SHIP_BASES.contains(&(m.id, *t))) {
                 threads.spawn(move || {
                     let faults = crate::audit::shelter(map, false, team).faults();
                     assert!(faults.is_empty(), "{} Team {}: {}", m.id, team + 1, faults.join("; "));
