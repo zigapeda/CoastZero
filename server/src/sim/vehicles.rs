@@ -138,6 +138,8 @@ const PLANE_PARKED: f32 = 30.0;
 /// Ab dieser Höhe über Grund springt man mit dem Fallschirm ab.
 const CHUTE_MIN: f32 = 2.5;
 pub const CEILING: f32 = 60.0;
+/// Flugzeuge steigen höher, für Bomben und lange Sturzflüge. Die Wolken (client/scripts/clouds.gd) liegen darüber.
+pub const PLANE_CEILING: f32 = 150.0;
 const ENTER_REACH: f32 = 2.2;
 /// Bots gehen an Deck nur bis zur Mitte der äußersten Zelle ihres Wegenetzes.
 const BOAT_CREW_REACH: f32 = 4.0;
@@ -727,6 +729,12 @@ impl World {
     /// Zu welcher Seite ein Fahrzeug gehört: der Besatzung, sonst der Seite seines Startplatzes.
     pub fn vehicle_side(&self, k: usize) -> u8 {
         self.vehicle_team(k).or(self.vehicles[k].crew_side).unwrap_or_else(|| self.home_side(k))
+    }
+
+    /// Nimmt es von dieser Seite keinen Schaden? Nur wer es fährt oder zuletzt gefahren hat, ist davor geschützt.
+    /// Noch nie bestiegen ist es neutral: Beide Seiten dürfen es zerstören, bevor der Gegner es bekommt.
+    pub fn spared_by(&self, k: usize, team: u8) -> bool {
+        self.vehicle_team(k).or(self.vehicles[k].crew_side) == Some(team)
     }
 
     /// Fester Besitzer, oder wer das Ziel gerade hält, an dem es hängt.
@@ -1985,7 +1993,7 @@ impl World {
             y = floor; // rollt auch bergab auf den Rädern
             crash |= piloted && l.height(x, z) < -PLANE_WADE; // ins Meer gerollt
         }
-        y = y.clamp(floor, CEILING);
+        y = y.clamp(floor, PLANE_CEILING);
         // Beim langsamen Rollen hält es vor Mauern an, statt an ihnen zu zerschellen. Wer schon anstößt, kommt noch weg.
         let mut speed = speed;
         if !airborne && speed.abs() <= 5.0 && (speed != 0.0 || yaw != v.yaw) && self.plane_scrapes(v3(x, y, z), yaw) > self.plane_scrapes(v.pos, v.yaw) {

@@ -44,7 +44,7 @@ func _run() -> void:
 		var body: Node3D = plane.get_node("Body")
 		body.transform = Game.Fighter.stance(0.0)
 		camera.global_transform = Game.Fighter.view(plane.transform, body.transform)
-		Game.Fighter.show_cockpit(plane, true)
+		Game.Fighter.show_cockpit(plane, true, 30.0, 90.0)
 		var marks := Node3D.new()
 		root.add_child(marks)
 		var origin := Vector3(0, Game.MUZZLE_HEIGHT[3], 0)
@@ -69,7 +69,7 @@ func _run() -> void:
 func _blocked(plane: Node3D, eye: Vector3, dir: Vector3) -> int:
 	var tris := PackedVector3Array()
 	for m: MeshInstance3D in plane.find_children("*", "MeshInstance3D", true, false):
-		if m.is_visible_in_tree():
+		if m.is_visible_in_tree() and m.name != "Pane":  # durch die Scheibe des Visiers sieht man hindurch
 			for v in m.mesh.get_faces():
 				tris.append(m.global_transform * v)
 	var side := dir.cross(Vector3.UP).normalized()

@@ -234,7 +234,7 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/panzer.jpg" alt="Zwei Panzer mit Infanterie auf einer Straße"><br><b>Panzer</b><br>Kanone und MG, Platz für drei. Fährt Bäume einfach um.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab. Ohne Gas wird er langsamer und sinkt: So landet ihr flach auf Land oder Träger, S bremst, A/D lenkt am Boden. Rund um die Karte ist Platz zum Wenden und Anfliegen.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab. Ohne Gas wird er langsamer und sinkt: So landet ihr flach auf Land oder Träger, S bremst, A/D lenkt am Boden. Rund um die Karte ist Platz zum Wenden und Anfliegen, und bis 150 m Höhe auch für Bomben von weit oben. Mit V zielt ihr aus dem Cockpit durch das Reflexvisier.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/hubschrauber.jpg" alt="Hubschrauber mit Besatzung über der Steinbrücke"><br><b>Hubschrauber</b><br>Der Pilot fliegt und feuert das Bord-MG, zwei Mitfahrer schießen mit ihrer eigenen Waffe.</td>
@@ -327,6 +327,8 @@ Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
 **Am Boden** ruft jeder Mitspieler von selbst nach einem Sanitäter. Den Ruf sehen nur Sanitäter, bis er wiederbelebt ist oder neu einsteigt. Wer liegt, kann sich mit der Maus um seine Figur herum umschauen.
 
 Am Rundenende laufen bis zu drei kurze Szenen: der weiteste Treffer, ein zerstörtes Fahrzeug und die entscheidende Eroberung. Die Leertaste überspringt eine Szene, Enter startet gleich die nächste Runde.
+
+**Fahrzeuge** sind neutral, bis jemand einsteigt: So lange können beide Seiten sie zerstören, auch die an der eigenen Basis. Danach sind sie vor den Leuten der letzten Besatzung sicher.
 
 ## Dedicated Server
 

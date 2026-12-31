@@ -296,6 +296,8 @@ var _fire_held := false
 const THROW_SECS := 1.0
 ## Sekunden, die schon ausgeholt wird; -1 = gar nicht. Nur für die Anzeige, der Server rechnet selbst.
 var throw_t := -1.0
+## Tempo des eigenen Flugzeugs in m/s, für die Anzeigen im Cockpit
+var air_speed := 0.0
 var _throw_shot := 0
 var _aim_held := false
 var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0, "confirm": 0, "flare": 0, "ping": 0}
@@ -2219,15 +2221,22 @@ func _update_vehicles(delta: float) -> void:
 					var spin := move_toward(node.get_meta("spin", 35.0), 12.0 if idle else 35.0, delta * 30.0)
 					node.set_meta("spin", spin)
 					(body.get_node("Prop") as Node3D).rotate_z(delta * spin)
-				Fighter.show_cockpit(node, inside_view() and me.vehicle == id)
 				# Am Boden auf dem Spornrad mit hoher Nase, ab gut einem Meter Höhe waagerecht.
 				# Weich, denn an der Deckkante des Trägers liegt der Boden plötzlich viel tiefer.
 				var want := plane_stance(node.position)
 				var stands := move_toward(node.get_meta("stands", want), want, delta * 2.5)
 				node.set_meta("stands", stands)
 				body.transform = Fighter.stance(stands)
+				if me.in_vehicle and me.vehicle == id:
+					air_speed = lerpf(air_speed, a.pos.distance_to(b.pos) / (maxf(1.0, b.tick - a.tick) * DT), minf(1.0, delta * 6.0))
+				Fighter.show_cockpit(node, inside_view() and me.vehicle == id, air_speed, air_height(node.position))
 	if view.water != null:
 		view.water.keep_dry(boats)
+
+
+## Höhe über Boden, Dach oder Wasser
+func air_height(at: Vector3) -> float:
+	return maxf(0.0, at.y - maxf(0.0, level.surface(at.x, at.z)))
 
 
 ## 1 = steht auf dem Boden oder einem Deck, 0 = fliegt.

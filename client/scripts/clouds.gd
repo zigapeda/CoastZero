@@ -1,5 +1,5 @@
 extends Node3D
-## Blockwolken über der Flughöhe; ziehen langsam nach Osten. Zwei gleiche Felder hintereinander
+## Blockwolken über der Flughöhe (PLANE_CEILING in server/src/sim/vehicles.rs); ziehen langsam nach Osten. Zwei gleiche Felder hintereinander
 ## ergeben eine endlose Schleife.
 
 const PERIOD := 1300.0
@@ -22,7 +22,7 @@ func _ready() -> void:
 	rng.seed = 77
 	var parts: Array = []
 	for i in COUNT:
-		var at := Vector3(rng.randf() * PERIOD, rng.randf_range(78.0, 125.0), (rng.randf() - 0.5) * DEPTH)
+		var at := Vector3(rng.randf() * PERIOD, rng.randf_range(168.0, 215.0), (rng.randf() - 0.5) * DEPTH)
 		var width := rng.randf_range(24.0, 58.0)
 		var depth := width * rng.randf_range(0.45, 0.8)
 		# Graue Unterseite, darüber zwei bis vier weiße Ballen

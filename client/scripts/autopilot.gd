@@ -110,7 +110,9 @@ func _ready() -> void:
 			_steps = [["join", 1], ["board", 3],
 				["drive", {"buttons": FWD, "secs": 4.0, "yaw": -PI / 2.0, "pitch": 1.3, "min_alt": 8.0, "name": "Steigflug"}], ["camera"], ["shot", "50_steigen"],
 				["drive", {"buttons": FWD, "secs": 1.5, "yaw": 1.5, "pitch": 0.0, "name": "Kurve"}], ["camera"], ["shot", "51_kurve"],
-				["drive", {"buttons": FWD, "secs": 0.8, "yaw": 1.5, "pitch": -1.3, "name": "Sinkflug"}], ["camera"], ["shot", "52_sinken"]]
+				["drive", {"buttons": FWD, "secs": 0.8, "yaw": 1.5, "pitch": -1.3, "name": "Sinkflug"}], ["camera"], ["shot", "52_sinken"],
+				["inside", true], ["drive", {"buttons": FWD, "secs": 2.0, "yaw": 1.5, "pitch": 0.5, "name": "Cockpit steigt"}], ["shot", "53_cockpit"],
+				["drive", {"buttons": FWD | FIRE, "secs": 1.0, "yaw": 1.5, "pitch": -0.35, "name": "Cockpit im Anflug"}], ["shot", "54_cockpit_anflug"], ["inside", false]]
 		"besatzung_fahrer", "besatzung_schuetze", "besatzung_gast":
 			# Drei Leute in einem Boot: Der erste fährt, der zweite hat das Buggeschütz, der dritte seine eigene Waffe.
 			var seat := ["besatzung_fahrer", "besatzung_schuetze", "besatzung_gast"].find(scenario)
@@ -650,6 +652,9 @@ func _run_step(step: Array) -> bool:
 		"fired":
 			var fired: bool = _game.latest.entities[_game.my_id].firing
 			_check(fired == step[1], "eigene Waffe %s" % ("feuert" if fired else "schweigt"))
+			return true
+		"inside":
+			_game.inside = step[1]
 			return true
 		"camera":
 			var plane: Node3D = _game._vehicles[me.vehicle]

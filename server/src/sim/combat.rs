@@ -159,8 +159,8 @@ impl World {
             if !v.solid() || open & 1 << i != 0 || own == Some(i) {
                 continue;
             }
-            // Leere Fahrzeuge gehören der Seite ihres Startplatzes und lassen sich ebenso zerstören; eigene nehmen keinen Schaden.
-            let hostile = shot.vehicle_damage > 0.0 && self.vehicle_side(i) != shot.team;
+            // Auch leere Fahrzeuge lassen sich zerstören; nur die der eigenen Leute nehmen keinen Schaden.
+            let hostile = shot.vehicle_damage > 0.0 && !self.spared_by(i, shot.team);
             // Rumpf und Aufbauten eines Kreuzers decken immer, auch der eigene.
             // Ein Wrack deckt ebenfalls, nimmt aber keinen Schaden mehr.
             let hostile = hostile && v.alive;
@@ -259,8 +259,8 @@ impl World {
         if !v.alive {
             return;
         }
-        // Eigene Fahrzeuge nehmen auch bei direkten Treffern keinen Schaden, besetzt oder leer.
-        if self.index_of(attacker).is_some_and(|i| self.soldiers[i].team == self.vehicle_side(k)) {
+        // Fahrzeuge der eigenen Leute nehmen auch bei direkten Treffern keinen Schaden, besetzt oder verlassen.
+        if self.index_of(attacker).is_some_and(|i| self.spared_by(k, self.soldiers[i].team)) {
             return;
         }
         let dmg = base * pierce(kind, v.kind);
@@ -390,7 +390,7 @@ impl World {
             self.damage_soldier(i, dmg, attacker, center, chest);
         }
         for k in 0..self.vehicles.len() {
-            if direct == Some(k) || !self.vehicles[k].alive || self.vehicle_side(k) == team {
+            if direct == Some(k) || !self.vehicles[k].alive || self.spared_by(k, team) {
                 continue;
             }
             let hull = self.vehicles[k].nearest_point(center);
