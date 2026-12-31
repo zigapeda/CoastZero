@@ -16,7 +16,28 @@ ROADS = [curve([(-30, 175), (-12, 130), (0, 98), (0, 60), (0, 10), (-2, -50), (-
          curve([(-6, 66), (-60, 58), (-100, 34), (-115, -4)]), curve([(4, 66), (60, 62), (104, 34), (115, -8)]),
          curve([(-115, -20), (-70, -70), (-12, -80)]), curve([(115, -40), (70, -80), (50, -120), (80, -150)])]
 ROAD = dist(m.X, m.Z, ROADS[0])
+# Ausfahrten der Lager; dort endet die alte Straße
+EXITS = [curve([(-52, 168), (-34, 170), (-20, 170), (-12, 160), (-12, 146), (-11, 128)]), curve([(-64, 163), (-90, 163), (-92, 148), (-78, 138)]),
+         curve([(82, -166), (94, -156), (110, -156), (118, -150), (114, -136), (92, -130), (56, -127)]), curve([(80, -162), (60, -160), (52, -148), (51, -134), (53, -122)])]
 m.H = np.where((ROAD < 14) & (np.abs(m.Z - 98) < 34), m.H * smooth(5, 14, ROAD) + (1 - smooth(5, 14, ROAD)) * np.interp(np.abs(m.Z - 98), [6, 30], [2.6, 6.2]), m.H)
+
+# Startlager: Senken hinter Sicheldünen. An beiden Enden führt ein Durchgang hinaus, davor verdeckt ihn eine zweite Düne.
+# Die Dünen sind begehbar, ihre Kämme liegen deshalb in den Sperrzonen (HQS).
+HQS = [(-118, 137, 10, 180), (32, -180, 140, -134)]
+# Kammlinie, Höhe, Abstand vom Kamm bis zum Fuß
+DUNES = [([(-66, 151), (-56, 149), (-44, 148), (-32, 150), (-23, 158)], 5.2, 8),
+         ([(-1, 184), (-2, 172), (0, 160)], 4.6, 8),
+         ([(-105, 178), (-107, 165), (-105, 151)], 3.4, 8),
+         ([(62, -151), (74, -147), (90, -144), (102, -145), (109, -148)], 5.6, 8),
+         ([(43, -184), (41, -168), (43, -154)], 6.8, 9.5),
+         ([(130, -184), (130, -168), (127, -155)], 5.2, 8)]
+m.level((-64, 154, -14, 180), 5.5, 10); m.level((54, -180, 120, -152), 5.8, 9)
+dune = np.zeros(m.X.shape)
+for line, top, foot in DUNES:
+    crest = top + 0.4 * np.sin(m.X * 0.23 + 1) + 0.3 * np.sin(m.Z * 0.31 + m.X * 0.12)
+    dune = np.maximum(dune, crest * np.clip((foot - dist(m.X, m.Z, curve(line))) / (foot - 1.0), 0, 1))
+dune[[0, -1]] = 0      # sonst zöge der Client die Dünen über den Kartenrand hinaus bis zum Horizont
+m.H = m.H + dune
 
 # A: Wadi mit Furt
 for x, z, along in [(-9, 78, True), (9, 78, True), (-16, 98, False), (15, 101, False), (-34, 84, True), (34, 92, True), (0, 88, True)]:
@@ -79,37 +100,44 @@ m.box(12, -128, 6, 1.4, 1.2, PIPE)
 # Stützpunkte
 for p in [(-82, 154), (-76, 172)]:
     m.box(*p, 18, 10, 5, BARRACK)
-m.box(6, 164, 9, 7, 3, TENT); m.box(14, 152, 9, 7, 3, TENT); m.tower(-58, 142, 0)
+m.box(16, 166, 9, 7, 3, TENT); m.box(20, 153, 9, 7, 3, TENT); m.tower(-58, 142, 0)
 m.wall((-84, 136), (-50, 132), 1.2, SANDBAG); m.wall((2, 138), (28, 142), 1.2, SANDBAG)
-m.box(104, -166, 20, 12, 6, CONCRETE); m.box(64, -170, 12, 8, 5, CONCRETE); m.prop("mast", 86, -172, 1); m.tower(56, -148, 1)
+m.box(104, -166, 20, 12, 6, CONCRETE); m.box(64, -170, 12, 8, 5, CONCRETE); m.prop("mast", 86, -172, 1); m.tower(80, -152, 1)
 
-m.vehicle(TANKV, -34, 148, 0, "fwd"); m.vehicle(TANKV, -48, 150, 0, "fwd"); m.vehicle(TANKV, -6, 148, 0, "fwd"); m.vehicle(HELI, 46, 160, 0, "fwd")
-m.vehicle(TANKV, 72, -150, 180, "rev"); m.vehicle(TANKV, 94, -148, 180, "rev"); m.vehicle(HELI, 130, -150, 180, "rev")
-m.vehicle(TANKV, 24, -92, 180, "fwd", "botvehicle"); m.vehicle(HELI, 130, -150, 180, "fwd", "botvehicle")
+m.vehicle(TANKV, -14, 173, 0, "fwd"); m.vehicle(TANKV, -95, 171, 0, "fwd"); m.vehicle(TANKV, -6, 148, 0, "fwd"); m.vehicle(HELI, 46, 160, 0, "fwd")
+m.vehicle(TANKV, 54, -168, 180, "rev"); m.vehicle(TANKV, 118, -167, 180, "rev"); m.vehicle(HELI, 146, -150, 180, "rev")
+m.vehicle(TANKV, 24, -92, 180, "fwd", "botvehicle"); m.vehicle(HELI, 146, -150, 180, "fwd", "botvehicle")
 m.vehicle(TANKV, -20, 120, 0, "rev", "botvehicle"); m.vehicle(HELI, 46, 160, 0, "rev", "botvehicle")
 m.flak(100, -14, 3); m.flak(-18, -114, 4); m.flak(-96, -36, 1)
-m.settle((-44, 172))
+m.settle((-46, 168))
 m.goal("A", "Wadi", 0, 98, 13, [(-50, 50), (50, 48)], [(-26, 134), (24, 136)])
 m.goal("B", "Pumpenfeld", -115, -9, 13, [(-60, -60), (-120, -70)], [(-90, 70), (-40, 62)])
 m.goal("C", "Karawanserei", 0, 10, 14, [(4, -52), (54, 4)], [(-60, 20), (-14, 66)])
 m.goal("D", "Raffinerie", 115, -20, 14, [(70, -84), (130, -84)], [(60, 40), (100, 50)])
 m.goal("E", "Bohrturm", 0, -128, 12, [(50, -150), (-50, -150)], [(-40, -70), (40, -70)])
-m.place((-44, 172), (82, -160))
-clear = lambda x, z: min(dist(x, z, r) for r in ROADS) > 7 and dist(x, z, WADI) > 13
+m.place((-46, 168), (82, -167))
+clear = lambda x, z: min(dist(x, z, r) for r in ROADS + EXITS) > 7 and dist(x, z, WADI) > 13
 for a in [(-28, -4, 28, 24), (-60, 50, 60, 80), (-170, 40, -90, 74), (90, 60, 170, 80), (-80, -60, -40, 40), (40, -60, 78, 50), (-60, 118, 80, 134)]:
     m.trees(PALM, 9, a, 6, ok=clear)
 m.trees(PALM, 40, (-176, -176, 176, 176), 9, ok=clear)
 
 m.paint_base("u", "v", "v", 0.34)
 m.paint_line(WADI, 13, "r", 4); m.paint_line(WADI, 7, "l", 3)
+camps = np.logical_or.reduce([rect_gap(m.PX, m.PZ, r) < 0 for r in HQS])
 for r in ROADS:
-    m.paint_line(r, 4.2, "d")
+    m.paint_line(r, 4.2, "d", where=~camps)
+for r in EXITS:
+    m.paint_line(r, 3.4, "d", 2.4, where=m.steep < 0.45)
 m.paint_rect((-30, -20, 30, 40), "s", 1); m.paint_rect((84, -52, 152, 14), "c", 3)
 for x, z in [(-128, -24), (-102, -24), (-128, 6), (-102, 8)]:
     m.paint_disc(x, z, 8, "q", 5)
 m.paint_disc(0, -134, 20, "e", 8); m.paint_disc(118, -30, 5, "q", 4); m.paint_disc(0, -136, 7, "q", 4)
-m.paint_pad(46, 160); m.paint_pad(130, -150)
+m.paint_pad(46, 160); m.paint_pad(146, -150)
 # MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
 for nest_at in [(2, 90, 180), (-108, 0, 180), (0, 0, 180), (106, -14, 90), (0, -118, 180)]:
     m.mg(*nest_at)
 m.write()
+# In der Gegenrichtung tauschen die Teams die Basen.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "oelfeld.txt"), "a", encoding="utf-8", newline="\n") as f:
+    f.write("# Sperrzonen der Startlager samt Dünenkämmen\n")
+    f.writelines(f"{way} hq {team ^ swap} " + " ".join(map(num, area)) + "\n" for way, swap in (("fwd", 0), ("rev", 1)) for team, area in enumerate(HQS))
