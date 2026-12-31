@@ -24,6 +24,25 @@ glacier = np.minimum(smooth(0, 9, inside), smooth(0, 8, d))
 m.H = m.H * (1 - glacier) + (5 + ICE_TOP) * glacier
 m.level((-40, -160, 80, -100), 7, 16)
 m.level((-30, 104, 60, 150), 5, 12)
+# Eisrücken um beide Startlager: ein Bogen bis fast an den Kartenrand, an beiden Enden ein Durchgang am Rand entlang
+# und davor ein zweiter Rücken, der ihn verdeckt. Steiler als `climb`, also von keiner Seite zu besteigen.
+# Kammlinie, Höhe, Abstand vom Kamm bis zum Fuß
+RIDGES = [([(-122, 163), (-117, 153), (-105, 146), (-88, 144), (-72, 145), (-61, 151), (-56, 162)], 8.4, 7.5),
+          ([(-145, 183), (-146, 170), (-144, 158)], 7.6, 7.5), ([(-33, 183), (-32, 171), (-34, 161)], 7.8, 7.5),
+          ([(-50, 134), (-44, 131), (-38, 131)], 5.5, 5),
+          ([(-121, -162), (-115, -152), (-103, -145), (-87, -146), (-71, -146), (-60, -152), (-55, -163)], 8.4, 7.5),
+          ([(-144, -183), (-145, -170), (-143, -159)], 7.8, 7.5), ([(-32, -183), (-34, -171), (-32, -161)], 7.6, 7.5),
+          ([(-47, -129), (-41, -127), (-36, -126)], 5.5, 5)]
+CAMPS = [(-141, 151, -37, 180), (-141, -180, -37, -151)]
+for camp, y in zip(CAMPS, (4.8, 5.4)):
+    m.level(camp, y, 12)
+ridge = np.zeros(m.X.shape)
+for line, top, foot in RIDGES:
+    away = dist(m.X, m.Z, curve(line))
+    crest = top + 0.7 * np.sin(m.X * 0.31 + 1) + 0.5 * np.sin(m.Z * 0.43 + m.X * 0.12)
+    ridge = np.maximum(ridge, crest * np.clip((foot - away) / (foot - 1.2), 0, 1))
+ridge[[0, -1]] = 0      # sonst zöge der Client die Rücken über den Kartenrand hinaus bis zum Horizont
+m.H = m.H + ridge
 ROADS = [curve([(-10, 176), (0, 140), (2, 110), (6, 70), (14, 30), (8, -20), (4, -60), (18, -104)]), curve([(10, 126), (44, 122), (66, 112), (76, 84), (64, 56), (80, 26), (84, 4), (76, -22), (90, -48), (78, -78), (56, -104)]),
          curve([(2, 90), (-34, 62), (-56, 36)]), curve([(-60, -30), (-36, -70), (6, -100)])]
 
@@ -65,28 +84,33 @@ m.crates((6, -124), (36, -126), (12, -130), (30, -130), (58, -118), (-16, -112))
 m.box(62, -108, 6, 2.8, 2.4, TRUCK)
 
 # Stützpunkte
-for p in [(-108, 168), (-112, 148)]:
-    m.box(*p, 18, 10, 5, BARRACK)
-m.box(-34, 168, 9, 7, 3, TENT); m.tower(-60, 142, 0)
-m.box(-66, -164, 18, 10, 5, CONCRETE); m.box(-96, -150, 12, 10, 5, BARRACK); m.tower(-50, -138, 1)
+m.box(-100, 172, 18, 10, 5, BARRACK); m.box(-70, 124, 18, 10, 5, BARRACK)
+m.box(-66, 172, 9, 7, 3, TENT); m.tower(-60, 134, 0)
+m.box(-78, -172, 18, 10, 5, CONCRETE); m.box(-104, -171, 12, 10, 5, BARRACK); m.tower(-50, -138, 1)
 
-m.vehicle(TANKV, -28, 156, 0, "fwd"); m.vehicle(HELI, -96, 124, 0, "fwd")
+m.vehicle(TANKV, -20, 152, 0, "fwd"); m.vehicle(HELI, -96, 124, 0, "fwd")
 m.vehicle(TANKV, -56, -140, 180, "rev"); m.vehicle(HELI, -100, -118, 180, "rev")
 m.vehicle(TANKV, 0, -90, 180, "fwd", "botvehicle")
 m.flak(-2, -106, 3); m.flak(56, 140, 0)
-m.settle((-76, 160))
+m.settle((-80, 165))
 m.goal("A", "Depot", 12, 122, 13, [(0, 74), (72, 100)], [(-24, 158), (50, 158)])
 m.goal("B", "Flugzeugwrack", -84, 8 - 18, 13, [(-50, -50), (-110, -56)], [(-30, 70), (-90, 80)])
 m.goal("C", "Gletscherspalte", 84, 3, 11, [(88, -46), (76, -74)], [(70, 74), (62, 100)], posts=30)
 m.goal("D", "Forschungsstation", 20, -120, 13, [(-50, -120), (60, -150)], [(4, -50), (76, -84)])
-m.place((-76, 160), (-74, -138))
-clear = lambda x, z: min(dist(x, z, r) for r in ROADS) > 7 and float(m.slope(np.array(x), np.array(z))) < 0.5 and math.hypot((x + 84) / 1.15, z - 10) > 56 and not (x > 40 and -84 < z < 106)
+m.place((-80, 165), (-90, -160))
+clear = lambda x, z: min(dist(x, z, r) for r in ROADS) > 7 and float(m.slope(np.array(x), np.array(z))) < 0.5 and math.hypot((x + 84) / 1.15, z - 10) > 56 and not (x > 40 and -84 < z < 106) and not any(a < x < c and b < z < d for a, b, c, d in CAMPS) and all(dist(x, z, line) > foot + 2 for line, _, foot in RIDGES)
 for n, a in [(70, (-154, 60, -30, 176)), (60, (-154, -176, -36, -46)), (40, (-36, -90, 36, 96)), (40, (60, 108, 154, 176)), (30, (66, -176, 154, -84)), (12, (-30, 150, 60, 178))]:
     m.trees(SNOWFIR, n, a, 6.5, ok=clear)
 
 m.paint_base("n", "j", "r", 0.8)
 ice = (m.PX > 34) & (m.PZ > -88) & (m.PZ < 110) & (m.steep > 0.45)
 m.paint[ice] = "f"; m.paint[ice & (m.jag > 0.7)] = "i"
+for line, _, foot in RIDGES:
+    away = dist(m.PX, m.PZ, curve(line))
+    icy = (away < foot + 2) & (m.steep > 0.4)
+    m.paint[icy & (np.abs(m.PZ) > m.hz - PAINT)] = "n"      # die Randfarbe reicht bis zum Horizont
+    icy &= np.abs(m.PZ) < m.hz - PAINT
+    m.paint[icy] = "f"; m.paint[icy & (m.jag > 0.7)] = "i"
 lp = np.hypot((m.PX - LAKE[0]) / 1.15, m.PZ - LAKE[1]) + 5 * np.sin(np.arctan2(m.PZ - LAKE[1], m.PX - LAKE[0]) * 5)
 m.paint[lp < 46] = "i"
 m.paint[(lp < 45) & (np.abs(np.sin(m.PX * 0.11 + 2 * np.sin(m.PZ * 0.07))) < 0.05)] = "w"
