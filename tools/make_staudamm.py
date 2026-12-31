@@ -107,15 +107,28 @@ m.crates((-104, -50), (-120, -40), (-94, -46))
 m.wall((-124, -14), (-108, -14), 2.6, WALL); m.wall((-98, -14), (-88, -14), 2.6, WALL)
 m.box(-120, 24, 9, 14, 5, BARRACK); m.tower(-92, 20, 1)
 # Blaue Basis im Süden
-m.box(36, 160, 20, 10, 5, BARRACK); m.box(28, 172, 12, 8, 4, BARRACK); m.box(40, 140, 9, 7, 3, TENT); m.tower(4, 144, 0)
-m.wall((-6, 136), (12, 130), 1.2, SANDBAG); m.wall((26, 128), (44, 128), 1.2, SANDBAG)
+m.box(36, 160, 20, 10, 5, BARRACK); m.box(28, 172, 12, 8, 4, BARRACK); m.box(40, 138, 9, 7, 3, TENT); m.tower(33, 134, 0)
+m.wall((9, 132), (15, 130), 1.2, SANDBAG); m.wall((26, 128), (44, 128), 1.2, SANDBAG)
 
-m.vehicle(TANKV, 18, 148, 0, "fwd"); m.vehicle(TANKV, 28, 146, 0, "fwd")
-m.vehicle(TANKV, -100, -4, 180, "rev")
+m.vehicle(TANKV, 18, 136, 0, "fwd"); m.vehicle(TANKV, 26, 136, 0, "fwd")
+m.vehicle(TANKV, -104, 50, 0, "rev")
 m.vehicle(TANKV, -30, 22, 180, "fwd", "botvehicle")
 m.flak(-100, -20, 4); m.flak(-2, 14, 1)
 m.settle((8, 158))
 carve()
+# Geschützte Startbereiche. Im Tal schirmen drei Felsrippen den Hof vor den Baracken ab: gegen Damm und Dorf, zum Fluss
+# und als Blende vor dem Ausgang am Südrand. Hinaus geht es vorn am Fluss entlang, am Südrand und hinter den Baracken herum.
+RIBS = [((12, 146.5), (41, 146.5)), ((-6, 124), (-9, 167)), ((5, 170), (5, 183))]
+for rib in RIBS:
+    crag = 15.4 + 0.8 * np.sin(m.X * 0.5 + m.Z * 0.35) - 2.6 * np.maximum(dist(m.X, m.Z, rib) - 1.5, 0)
+    m.H = np.maximum(m.H, np.where(m.X < 60, crag, 0))
+# Auf dem Westplateau liegt der Start in einer Mulde zwischen den Kuppen, zwei Einschnitte führen ums Vorgebirge hinaus.
+HOLLOW = (-119, 82, -105, 96)
+CUTS = [curve([(-107, 90), (-98, 87), (-96, 76), (-103, 65), (-104, 56)]), curve([(-117, 90), (-125, 84), (-126, 72), (-122, 58)])]
+for x, z, y in [(-88, 70, 32), (-112, 73, 31), (-126, 107, 33)]:   # Kuppen gegen Blicke von der Dammkrone und aus dem Süden
+    m.H = np.where(m.H >= 23.4, np.maximum(m.H, y - 0.6 * np.maximum(np.hypot(m.X - x, m.Z - z) - 2, 0)), m.H)
+for gap in (rect_gap(m.X, m.Z, HOLLOW), dist(m.X, m.Z, CUTS[0]) - 4.5, dist(m.X, m.Z, CUTS[1]) - 2.5):
+    m.H = np.where(gap <= 0, CREST, m.H)
 def soften(top=23.4, slope=0.62):
     """Kuppen oben auf den Plateaus überall befahrbar machen. Steigungen knapp um `climb` ergäben einzelne gesperrte
     Dreiecke mitten im Hang, an denen Panzer hängen. Felswände hinab ins Tal, zur Straße und zum See bleiben."""
@@ -133,12 +146,18 @@ m.goal("B", "Kraftwerk", -20, 4, 13, [(34, -8), (-56, -14)], [(-46, 46), (18, 34
 m.goal("C", "Kehre", 96, 130, 11, [(108, 70), (107, 50)], [(48, 60), (64, 74)], posts=30)
 m.goal("D", "Dammkrone", 2, -45, 9, [(-64, -45), (-78, -45)], [(100, -20), (106, 6)], posts=36)
 m.goal("E", "Leitwarte", -104, -44, 11, [(-104, 6), (-94, 6)], [(-30, -44), (-62, -45)])
-m.place((8, 158), (-108, 48))
+m.place((19, 161), (-112, 89))
+m.spawns[0], m.rev_spawns = m.spots(19, 161, 8, 0, 6, 2.6), m.spots(-112, 89, 8, 0, 6, 2.6)   # dicht beisammen im Schutz
+m.taken += [(*p, 3) for p in m.spawns[0] + m.rev_spawns]
+EXITS = CUTS + [[(19, 161), (3, 157), (2, 118)], [(6, 160), (-1, 168), (-3, 177), (-18, 177)], [(22, 166), (50, 166), (50, 140)]]
+def beside(x, z):
+    """Neben den Ausgängen und Startplätzen beider Basen."""
+    return min(float(dist(x, z, e)) for e in EXITS) > 5.5 and float(rect_gap(x, z, HOLLOW)) > 2 and float(rect_gap(x, z, (8, 152, 26, 180))) > 0
 way = [p[:2] for p in ROAD]
 def clear(x, z):
-    return float(m.slope(np.array(x), np.array(z))) < 0.45 and dist(x, z, RIVER) > 14 and dist(x, z, way) > 15 and z > -24 and not (x < -84 and z < 70)
+    return float(m.slope(np.array(x), np.array(z))) < 0.45 and dist(x, z, RIVER) > 14 and dist(x, z, way) > 15 and z > -24 and not (x < -84 and z < 70) and beside(x, z)
 m.trees(FIR, 90, (-66, 26, 50, 178), 7, ok=clear)
-m.trees(FIR, 160, (-130, -20, -76, 178), 6.5, ok=lambda x, z: float(m.slope(np.array(x), np.array(z))) < 0.7 and not (x < -80 and z < 70) and not (x > -87 and z < -54))
+m.trees(FIR, 160, (-130, -20, -76, 178), 6.5, ok=lambda x, z: float(m.slope(np.array(x), np.array(z))) < 0.7 and not (x < -80 and z < 70) and not (x > -87 and z < -54) and beside(x, z))
 m.trees(FIR, 130, (56, -20, 130, 178), 6.5, ok=lambda x, z: float(m.slope(np.array(x), np.array(z))) < 0.7 and dist(x, z, way) > 16)
 m.trees(FIR, 60, (98, -178, 130, -50), 7, ok=lambda x, z: dist(x, z, way) > 16); m.trees(FIR, 50, (-130, -178, -92, -76), 7)
 
@@ -147,7 +166,7 @@ m.paint[m.slope(m.PX, m.PZ) > m.climb] = "r"                          # Fels hei
 m.paint[(m.PZ < -54) & (m.mean < LAKE)] = "r"                         # Seegrund: kein Gras, keine Büsche
 m.paint[(dist(m.PX, m.PZ, RIVER) < 13) & (m.mean < 2.6)] = "l"
 m.paint_line(way, 7, "k", 0.6, where=m.PZ > -44)
-for w in [curve([(16, 172), (22, 130), (22, 90), (20, 58), (22, 30), (40, 9), (6, 4), (-20, 6)]), curve([(20, 58), (-14, 52), (-36, 68), (-39, 95)]), curve([(-36, 68), (-30, 30), (-20, 6)])]:
+for w in [curve([(17, 170), (14, 160), (3, 152), (4, 134), (18, 118), (22, 90), (20, 58), (22, 30), (40, 9), (6, 4), (-20, 6)]), curve([(20, 58), (-14, 52), (-36, 68), (-39, 95)]), curve([(-36, 68), (-30, 30), (-20, 6)])]:
     m.paint_line(w, 4, "k", 0.6, where=m.mean > 2.6)
 m.paint_disc(-38, 92, 12, "l", 5)
 m.paint_rect((-60, -36, 8, 0), "c", 2, where=m.mean < 8); m.paint_rect((-62, -4, -40, 22), "l")
@@ -157,6 +176,9 @@ m.paint_rect((-87, BEACH[0], -78, BEACH[1]), "l", 2)
 m.paint_rect((-90, -57, 99, -26), "c", where=(m.PZ < -36) & (m.PX < 97) | (m.steep > 0.8) & (m.PX > -66) & (m.PX < 54))
 m.paint_rect((-90, -47.5, 99, -42.5), "k")
 m.paint_rect((-126, -70, -88, 62), "l", 6, where=m.steep < 0.6)
+for cut in CUTS:
+    m.paint_line(cut, 5, "l", 1.5, where=m.steep < 0.6)
+m.paint_rect(HOLLOW, "l", 3, where=m.steep < 0.6)
 # MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
 for nest_at in [(-30, 94, 180), (-14, 8, 180), (106, 134, 90), (-4, -50, -90), (-96, -42, -90)]:
     m.mg(*nest_at)
