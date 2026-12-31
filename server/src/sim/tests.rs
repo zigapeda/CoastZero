@@ -6818,6 +6818,7 @@ fn every_weapon_hurts_every_empty_enemy_vehicle() {
     use vehicles::*;
     for map in ["coast", "flugplatz", "insel"] {
         let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        w.level.hqs.clear(); // In gesperrten Basen verpuffen Schiffsgranaten, manche Panzer stehen darin.
         let p = Pilot::join(&mut w, "A", Class::Engineer);
         let i = p.i(&w);
         for k in 0..w.vehicles.len() {
@@ -6950,6 +6951,7 @@ fn planes_bomb_from_high_above() {
 fn naval_shells_wreck_any_vehicle_but_a_cruiser() {
     for map in ["coast", "flugplatz", "insel"] {
         let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        w.level.hqs.clear(); // In gesperrten Basen verpuffen Schiffsgranaten, manche Panzer stehen darin.
         let p = Pilot::join(&mut w, "A", Class::Rifle);
         for k in 0..w.vehicles.len() {
             if !w.vehicles[k].alive {

@@ -132,8 +132,9 @@ fn two_clients_share_a_round(netsim: NetSim) {
     assert_eq!((c[0].last.class, c[1].last.class), (2, 1));
 
     let z0 = c[0].last.pos.z;
+    c[0].cmd.yaw = std::f32::consts::PI; // übers Deck, weg vom Turm
     c[0].cmd.buttons = BTN_FWD;
-    assert!(drive(&mut c, 6.0, |c| c[0].last.pos.z < z0 - 5.0 && c[1].entity(a).is_some_and(|e| e.pos.z < z0 - 5.0)), "Bewegung beim Mitspieler sichtbar");
+    assert!(drive(&mut c, 6.0, |c| c[0].last.pos.z > z0 + 5.0 && c[1].entity(a).is_some_and(|e| e.pos.z > z0 + 5.0)), "Bewegung beim Mitspieler sichtbar");
     assert!(c[0].last.ack > 0);
     c[0].cmd.buttons = 0;
 
