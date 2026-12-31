@@ -1,6 +1,5 @@
 //! Landung der Bots auf Küste und Insel: Start an Deck, Sammeln im Boot, Überfahrt und Ausstieg am Strand.
 
-use super::super::ferry::CAST_OFF;
 use super::*;
 
 const LANDINGS: [(&str, bool); 6] = [("coast", false), ("coast", true), ("insel", false), ("insel", true), ("insel_konzept", false), ("insel_konzept", true)];
@@ -58,7 +57,8 @@ fn attacking_bots_start_on_the_ships_and_land_in_boats() {
                                 first.get_or_insert(t);
                                 most = most.max(aboard);
                                 assert!(aboard <= 7, "{name}: kein Platz für Spieler");
-                                assert!(t - full_since[k].take().unwrap() >= (CAST_OFF * 30.0) as usize - 15, "{name}: legt sofort ab");
+                                let waited = t - full_since[k].take().unwrap();
+                                assert!((170..=210).contains(&waited), "{name}: legt nach {waited} Takten ab");
                             }
                             before[k] = sails;
                         }
@@ -89,7 +89,7 @@ fn a_player_can_join_a_waiting_boat_and_lands_with_the_bots() {
     let (mut w, mut p, _) = assault("coast", false, 12, PRACTICE);
     let k = (0..30 * 40).find_map(|_| {
         p.run(&mut w, 1);
-        (0..w.vehicles.len()).find(|k| w.vehicles[*k].ferry.ready_t > 1.0)
+        (0..w.vehicles.len()).find(|k| w.vehicles[*k].board_t > 0.0 && w.vehicles[*k].board_t < 4.0)
     }).expect("kein Boot macht sich bereit");
     let at = w.vehicles[k].pos;
     beside(&mut w, &mut p, k);
@@ -183,6 +183,138 @@ fn dummies_stay_on_deck_and_other_maps_have_no_landing() {
             let team = if back { TEAM_BOTS } else { TEAM_PLAYERS };
             assert_eq!(w.seaborne(team), ["coast", "insel", "insel_konzept"].contains(&m.id), "{} {back}", m.id);
             assert!(!w.seaborne(enemy_of(team)) || w.round.mode == Mode::Battle);
+        }
+    }
+}
+
+/// Jedes Beiboot mit seinem Kreuzer.
+fn ship_boats(w: &World) -> Vec<(usize, usize)> {
+    (0..w.vehicles.len()).filter_map(|k| w.davit(k).map(|(c, _)| (k, c))).collect()
+}
+
+/// Lage des Boots im Schiff.
+fn in_ship(w: &World, k: usize, c: usize) -> (f32, f32) {
+    let (b, ship) = (&w.vehicles[k], &w.vehicles[c]);
+    let (s, co) = ship.yaw.sin_cos();
+    let (dx, dz) = (b.pos.x - ship.pos.x, b.pos.z - ship.pos.z);
+    (co * dx - s * dz, s * dx + co * dz)
+}
+
+/// Setzt den Spieler ans Steuer des Kreuzers.
+fn take_helm(w: &mut World, p: &mut Pilot, c: usize) {
+    let helm = w.vehicles[c].flat_world(vehicles::CRUISER_HELM);
+    p.place(w, helm.x, helm.z);
+    let i = p.i(w);
+    assert!(w.board_vehicle(i, c));
+}
+
+#[test]
+fn a_ship_boat_sails_along_and_drops_into_the_water_when_it_starts() {
+    for (map, count, turning) in [("coast", 1, false), ("coast", 1, true), ("insel", 2, false), ("insel", 2, true), ("insel_konzept", 2, false)] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+        let mut sailor = Pilot::join(&mut w, "M", Class::Rifle);
+        captain.run(&mut w, 2);
+        let pairs = ship_boats(&w);
+        assert_eq!(pairs.len(), count, "{map}: nur die Boote am Kreuzer");
+        for (k, c) in pairs {
+            assert!(w.hangs(k) && w.vehicles[k].pos.y == vehicles::DAVIT_HEIGHT, "{map}");
+            let (berth, start) = (in_ship(&w, k, c), w.vehicles[c].pos);
+            take_helm(&mut w, &mut captain, c);
+            captain.cmd.buttons = BTN_FWD | BTN_LEFT;
+            captain.run(&mut w, 30 * 12);
+            assert!(w.vehicles[c].pos.sub(start).len_xz() > 5.0, "{map}: der Kreuzer kommt nicht los");
+            let now = in_ship(&w, k, c);
+            assert!((now.0 - berth.0).hypot(now.1 - berth.1) < 0.01, "{map}: {now:?} statt {berth:?}");
+            // Vom fahrenden Schiff einsteigen; wieder aussteigen führt an Deck.
+            let i = sailor.i(&w);
+            w.soldiers[i].pos = w.vehicles[k].pos;
+            assert!(w.board_vehicle(i, k) && w.exit_vehicle(i));
+            assert_eq!(sailor.me(&w).pos.y, 2.8, "{map}: zurück an Deck");
+            assert!(w.board_vehicle(i, k), "{map}: vom Deck aus erreichbar");
+            sailor.cmd.buttons = 0;
+            sailor.run(&mut w, 30);
+            assert!(w.hangs(k), "{map}: ohne Gas bleibt es hängen");
+            // Das Boot zeigt zum Heck: Steuerbord am Schiff ist sein Backbord.
+            let away = if turning { if berth.0 > 0.0 { BTN_LEFT } else { BTN_RIGHT } } else { captain.cmd.buttons = BTN_FWD; 0 };
+            captain.run(&mut w, 1);
+            sailor.cmd.buttons = BTN_FWD;
+            sailor.run(&mut w, 5);
+            let y = w.vehicles[k].pos.y;
+            assert!(!w.hangs(k) && y > 0.0 && y < vehicles::DAVIT_HEIGHT, "{map}: fällt gerade, {y}");
+            let at = w.vehicles[k].pos;
+            // Dreht das Schiff auf das Boot zu, lenkt man davon weg.
+            sailor.cmd.buttons = BTN_FWD | away;
+            sailor.run(&mut w, 30);
+            sailor.cmd.buttons = BTN_FWD;
+            sailor.run(&mut w, 30 * 4);
+            assert!(w.vehicles[k].pos.y == 0.0 && w.vehicles[k].pos.sub(at).len_xz() > 15.0, "{map}: fährt nicht weg");
+            // Verlassen: kommt an den Kreuzer zurück, wo der gerade ist.
+            captain.cmd.buttons = 0;
+            sailor.cmd.buttons = 0;
+            w.vacate_seat(i);
+            sailor.run(&mut w, 30 * 95);
+            let now = in_ship(&w, k, c);
+            assert!(w.hangs(k) && (now.0 - berth.0).hypot(now.1 - berth.1) < 0.01, "{map}: nicht zurück am Kreuzer");
+            let c_seat = captain.i(&w);
+            w.vacate_seat(c_seat);
+        }
+    }
+}
+
+#[test]
+fn there_is_no_ship_boat_without_its_cruiser_or_without_room() {
+    for map in ["coast", "insel"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        p.run(&mut w, 2);
+        let (k, c) = ship_boats(&w)[0];
+        // Kein Platz: Ein anderes Boot liegt genau dort.
+        let other = (0..w.vehicles.len()).find(|n| w.vehicles[*n].kind == vehicles::KIND_BOAT && w.davit(*n).is_none()).unwrap();
+        let (at, was) = (w.vehicles[k].pos, w.vehicles[other].pos);
+        w.vehicles[other].pos = v3(at.x, 0.0, at.z);
+        w.destroy_vehicle(k);
+        p.run(&mut w, 30 * 30);
+        assert!(!w.vehicles[k].alive, "{map}: kein Platz, kein Boot");
+        w.vehicles[other].pos = was;
+        p.run(&mut w, 30 * 3);
+        assert!(w.hangs(k), "{map}: Platz ist wieder frei");
+        // Versenkt: Das leere Boot geht mit unter und kommt mit dem Schiff wieder.
+        w.destroy_vehicle(c);
+        p.run(&mut w, 30 * 15);
+        assert!(!w.vehicles[c].alive && !w.vehicles[k].alive, "{map}: kein Boot ohne Kreuzer");
+        p.run(&mut w, 30 * 15);
+        assert!(w.vehicles[c].alive && w.hangs(k), "{map}: beide wieder da");
+        // Ein besetztes Boot kommt frei.
+        let i = p.i(&w);
+        w.soldiers[i].pos = w.vehicles[k].pos;
+        assert!(w.board_vehicle(i, k));
+        w.destroy_vehicle(c);
+        p.run(&mut w, 30 * 2);
+        assert!(w.vehicles[k].alive && w.vehicles[k].pos.y == 0.0 && p.me(&w).vehicle == Some((k, 0)), "{map}: schwimmt weiter");
+    }
+}
+
+#[test]
+fn a_bot_at_the_wheel_waits_for_others_unless_the_vehicle_is_full() {
+    for (kind, secs) in [(vehicles::KIND_TANK, 1.0f32), (vehicles::KIND_HELI, 3.0), (vehicles::KIND_BOAT, 6.0)] {
+        for full in [false, true] {
+            let (mut w, mut p, team) = assault("coast", false, 12, PRACTICE);
+            let k = (0..w.vehicles.len()).find(|k| w.vehicles[*k].kind == kind && w.home_of(team, *k) && w.davit(*k).is_none()).unwrap();
+            let seats = if full { w.vehicles[k].seats.len() } else { 1 };
+            let crew: Vec<usize> = bots(&w, team).into_iter().filter(|i| w.soldiers[*i].vehicle.is_none()).take(seats).collect();
+            for i in crew {
+                w.soldiers[i].pos = w.vehicles[k].pos;
+                assert!(w.board_vehicle(i, k));
+            }
+            let start = w.vehicles[k].pos;
+            let left = (0..30 * 20).find(|_| {
+                p.run(&mut w, 1);
+                w.vehicles[k].pos.sub(start).len() > 0.05
+            }).expect("fährt nie los") as f32 / 30.0;
+            println!("Art {kind}, voll {full}: los nach {left:.1} s");
+            let earliest = if full { 0.0 } else { secs };
+            assert!(left >= earliest - 0.05 && left < earliest + 1.5, "Art {kind}, voll {full}: los nach {left} s");
         }
     }
 }

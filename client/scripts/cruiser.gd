@@ -256,6 +256,24 @@ static func build() -> Node3D:
 	return root
 
 
+## Zwei Davits an der Bordwand für ein Beiboot, dessen Mitte bei `at` hängt; die Taue heißen `falls`.
+static func davit(ship: Node3D, at: Vector3, falls: String) -> void:
+	var arms := M.pivot(ship, Vector3.ZERO, "Davits" + falls)
+	var ropes := M.pivot(ship, Vector3.ZERO, falls)
+	var side := signf(at.x)
+	for e: float in [-2.4, 2.4]:
+		var z := at.z + e
+		var foot := Vector3(side * (deck_w(z) - 0.35), 0, z)
+		var tip := Vector3(at.x, 2.3, z)
+		var bend := [foot, foot + Vector3(0, 1.7, 0), Vector3(lerpf(foot.x, tip.x, 0.2), 2.3, z), Vector3(lerpf(foot.x, tip.x, 0.55), 2.5, z), tip]
+		M.cylinder(arms, 0.2, 0.12, foot + Vector3(0, 0.06, 0), "iron", 14)
+		for i in bend.size() - 1:
+			M.rod(arms, bend[i], bend[i + 1], 0.09, "steel")
+		M.cylinder(arms, 0.11, 0.2, tip - Vector3(0, 0.12, 0), "iron", 10)
+		for x: float in [-0.05, 0.05]:
+			M.rod(ropes, tip + Vector3(x, -0.2, 0), Vector3(at.x + x, at.y + 0.75, z), 0.018, "dark")
+
+
 ## Alle Teile unter `root` in zwei Netze, eines aus Quadern und Zylindern und eines aus den runden Netzen; `keep` dreht sich eigenständig.
 
 static func fuse(root: Node3D, keep: Array) -> void:

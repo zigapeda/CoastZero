@@ -234,7 +234,7 @@ impl Boat {
     }
 
     /// Prüfpunkte über den ganzen Rumpf, dichter als jedes Hindernis breit ist.
-    fn points(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
+    pub fn points(&self) -> impl Iterator<Item = (f32, f32)> + '_ {
         let (s, c) = self.yaw.sin_cos();
         let (width, len) = Self::half();
         (0..15).map(move |i| {

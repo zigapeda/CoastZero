@@ -690,6 +690,8 @@ impl World {
             self.bot_fly_plane(i, k);
             return;
         }
+        // Zielen und schießen darf er beim Warten; in der Luft wartet niemand.
+        let waits = self.awaits_crew(k) && !self.airborne(k);
         let s = &self.soldiers[i];
         let b = s.bot.as_ref().unwrap();
         let v = &self.vehicles[k];
@@ -721,7 +723,7 @@ impl World {
             _ => true,
         };
         let armed = v.cooldown <= 0.0 && target.is_some() && aligned && in_arc && b.reaction <= 0.0 && b.pause <= 0.0;
-        let advancing = kind == KIND_TANK && distance > obj.radius * 0.6
+        let advancing = kind == KIND_TANK && !waits && distance > obj.radius * 0.6
             && target.is_none_or(|p| p.sub(pos).len_xz() > 22.0)
             && !self.nav.drive_done(stage, pos.x, pos.z)
             // Steht am Ziel schon ein Panzer, genügt der Platz daneben.
@@ -735,7 +737,9 @@ impl World {
             .any(|(n, o)| n != k && vehicles::may_block(o.kind) && o.alive && (o.pos.y - pos.y).abs() < 3.0 && o.pos.sub(pos).len_xz() < 11.0);
         // Bug an Bug mit einem anderen Panzer hilft nur zurücksetzen.
         let back_off = kind == KIND_TANK && (1.0..3.0).contains(&b.stuck_t) && self.tank_ahead(k, dir_from(yaw, 0.0), 9.5).is_some();
-        let controls = if kind == KIND_HELI {
+        let controls = if kind == KIND_HELI && waits {
+            0
+        } else if kind == KIND_HELI {
             let direction = dir_from(aim, 0.0);
             let ahead = pos.add(direction.scale(15.0));
             let floor = self.level.surface(pos.x, pos.z, 2.0).max(self.level.surface(ahead.x, ahead.z, 2.0)).max(0.0);
