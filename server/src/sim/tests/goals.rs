@@ -270,7 +270,8 @@ fn practice_bots_strike_back_after_losing_an_objective_but_dummies_do_not() {
             // Der Mensch bleibt im eroberten Kreis.
             stand_on_objective(&mut w, &mut p, k);
             let (mut sent, mut inside, mut lost) = (None, None, None);
-            for t in 0..30 * 120 {
+            // Je nach Zufall dauert es auf der Insel 65 bis 170 s.
+            for t in 0..30 * 180 {
                 p.run(&mut w, 1);
                 let o = &w.level.objectives[k];
                 if !squad(&w, Goal::Capture(k)).is_empty() {
