@@ -464,7 +464,7 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 			return
 		at = p
 		if game.flying():  # Ring: wohin die Maus das Flugzeug lenkt
-			var goal := _screen(c, origin + Game.dir_from(game.yaw, game.pitch) * 60.0)
+			var goal := _screen(c, origin + Game.dir_from(game.yaw if Game.Settings.plane_levels else game.vehicle_turn(game.me.vehicle), game.pitch) * 60.0)
 			if goal != Vector2.INF:
 				c.draw_arc(goal, 22.0, 0, TAU, 32, Color(1.0, 0.92, 0.6, 0.7), 2.0)
 		if game.flying() and game.inside_view():

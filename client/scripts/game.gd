@@ -142,7 +142,7 @@ var force_captured := false
 var _tree_windows := {}
 
 ## Größter Steig- und Sinkwinkel wie im Server; so weit eilt die Maus dem Flugzeug höchstens voraus.
-const PLANE_PITCH := 0.55
+const PLANE_PITCH := 1.2
 const PLANE_LEAD := 1.2
 ## Fester Kameraplatz hinter und über dem Flugzeug und Neigung gegen den Rumpf.
 const PLANE_CAM := Vector3(0, 5.5, 14.0)
@@ -277,6 +277,8 @@ const FALLEN_PITCH := -0.35
 var _orbit := 0.0
 const JUMP := 1
 const CROUCH := 2
+## Am Steuer eines Flugzeugs: Der Server hält die Schräglage, bis die Maus sie ändert.
+const BANK := 8
 const PRONE := 4
 const PRONE_PACE := 0.25
 const PRONE_MIN := -0.15
@@ -1789,6 +1791,8 @@ func _physics_process(_delta: float) -> void:
 		_seat_wish_t -= _delta
 		if _seat_wish_t > 0.0 and me.in_vehicle and me.seat != _seat_wish - 1:
 			stance = _seat_wish << 4
+		if flying() and not Settings.plane_levels:
+			stance |= BANK
 	_jump_requested = false
 	_seq += 1
 	var f32 := PackedFloat32Array([yaw + sway.x + kick.x, clampf(pitch + sway.y + kick.y, -1.5, 1.5)])
@@ -2478,6 +2482,12 @@ func vehicle_position(id: int) -> Vector3:
 	return Vector3.INF if not _vehicles.has(id) else (_vehicles[id] as Node3D).position
 
 
+## Kurs, auf den die Schräglage ein Flugzeug zieht, für den Ring vor der Nase.
+func vehicle_turn(id: int) -> float:
+	var ride: Node3D = _vehicles.get(id)
+	return yaw if ride == null else ride.rotation.y + ride.rotation.z
+
+
 ## Ursprung und Richtung, mit denen der Server aus dem Fahrzeug bzw. Sitz schießt.
 func aim_ray() -> Array:
 	var v := my_vehicle()
@@ -2569,7 +2579,8 @@ func _plane_camera(delta: float) -> void:
 	var heading := plane.rotation.y
 	# Die Maus gibt nur die Richtung vor; weiter als hier darf sie dem Flugzeug nicht vorauseilen.
 	pitch = clampf(pitch, -PLANE_PITCH, PLANE_PITCH)
-	yaw = wrapf(heading + clampf(wrapf(yaw - heading, -PI, PI), -PLANE_LEAD, PLANE_LEAD), -PI, PI)
+	if Settings.plane_levels:  # sonst zählt nur die Bewegung der Maus, nicht ihre Richtung
+		yaw = wrapf(heading + clampf(wrapf(yaw - heading, -PI, PI), -PLANE_LEAD, PLANE_LEAD), -PI, PI)
 	var turn := 1.0 if _plane_look == Vector2.INF else minf(1.0, delta * 12.0)
 	_plane_look = Vector2(lerp_angle(_plane_look.x, plane.rotation.x, turn), lerp_angle(_plane_look.y, heading, turn)) if turn < 1.0 else Vector2(plane.rotation.x, heading)
 	var at := plane.position + Basis.from_euler(Vector3(_plane_look.x, _plane_look.y, 0)) * PLANE_CAM * _zoomed
@@ -2642,6 +2653,8 @@ func _update_camera(delta: float) -> void:
 		_map_camera()
 		return
 	if not flying():
+		if _plane_look != Vector2.INF and not Settings.plane_levels:
+			yaw = _plane_look.y  # Nach dem Absprung geht der Blick in Flugrichtung weiter.
 		_plane_look = Vector2.INF
 	if flying() and _vehicles.has(me.vehicle):
 		_plane_camera(delta)

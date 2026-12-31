@@ -30,9 +30,13 @@ const CRUISER_DRAFT: f32 = 5.5;
 /// Nachladen beider Türme nach einer Salve.
 pub const CRUISER_RELOAD: f32 = 9.0;
 const CRUISER_SHELL: f32 = 200.0;
+/// Ein Volltreffer zerstört jedes Fahrzeug außer einem anderen Kreuzer; der hält gut zwölf aus.
+const CRUISER_DIRECT: f32 = 1000.0;
+/// So viel stärker trifft die Druckwelle Fahrzeuge in der Nähe, wieder außer Kreuzern.
+pub const NAVAL_BLAST: f32 = 4.0;
 const CRUISER_SPLASH: f32 = 8.0;
-/// Streukreis um das Ziel, als Anteil der Entfernung: 8 m auf 200 m. Gegenstück: `SPREAD` in client/scripts/naval.gd
-pub const CRUISER_SPREAD: f32 = 0.04;
+/// Streukreis um das Ziel, als Anteil der Entfernung: 5 m auf 200 m. Gegenstück: `SPREAD` in client/scripts/naval.gd
+pub const CRUISER_SPREAD: f32 = 0.025;
 const SPREAD_TRIES: usize = 8;
 const CRUISER_RANGE: f32 = 500.0;
 /// Mündungsgeschwindigkeit und Fall der Schiffsgranaten: auf 300 m gut 2,5 s Flug und etwa 13 m Bogenhöhe.
@@ -127,12 +131,18 @@ const PLANE_REVERSE: f32 = 3.0;
 /// So tief darf das Wasser sein, durch das es noch rollt.
 const PLANE_WADE: f32 = 0.6;
 const PLANE_MAX: f32 = 34.0;
-/// Drehraten des Flugzeugs in rad/s: Es folgt der Maus träge.
+/// Drehraten des Flugzeugs in rad/s: Es folgt der Maus träge. In steiler Schräglage dreht es enger.
 const PLANE_TURN: f32 = 0.95;
-const PLANE_TILT: f32 = 0.7;
+const PLANE_TURN_STEEP: f32 = 1.4;
+const PLANE_TILT: f32 = 0.85;
+/// Steilster Steig- und Sinkflug und größte Schräglage; der Client begrenzt die Maus genauso.
+pub const PLANE_PITCH: f32 = 1.2;
+pub const PLANE_BANK: f32 = 1.2;
+/// So wenig gehaltene Schräglage gilt als waagerecht, damit man mit der Maus wieder geradeaus findet.
+const BANK_REST: f32 = 0.06;
 /// Bis zur Spitze des Leitwerks
 const PLANE_HEIGHT: f32 = 3.2;
-const PLANE_ROLL: f32 = 1.6;
+const PLANE_ROLL: f32 = 2.0;
 /// So viele Sekunden wartet ein gelandetes, verlassenes Flugzeug, bevor es an seinen Platz zurückkehrt.
 const PLANE_PARKED: f32 = 30.0;
 /// Ab dieser Höhe über Grund springt man mit dem Fallschirm ab.
@@ -335,6 +345,8 @@ pub struct Vehicle {
     pub buttons: u8,
     pub aim_yaw: f32,
     pub aim_pitch: f32,
+    /// Flugzeug, dessen Pilot die Schräglage hält (STANCE_BANK): Die Maus zur Seite kippt es, und so bleibt es.
+    pub bank: Option<f32>,
     /// Vorgemerkter Klick in Sekunden Restgültigkeit.
     pub fire_request: f32,
     /// Kreuzer: Platz seines Decks in `Level::decks`, hinterer Turm, Sollfahrt und Punkt unter dem Fadenkreuz.
@@ -390,6 +402,7 @@ impl Vehicle {
             buttons: 0,
             aim_yaw: home.yaw,
             aim_pitch: 0.0,
+            bank: None,
             fire_request: 0.0,
             deck,
             turret2_yaw: home.yaw + std::f32::consts::PI,
@@ -777,6 +790,7 @@ impl World {
         v.release(seat);
         if seat == gunner_seat(v.kind) {
             v.aim_yaw = v.yaw;
+            v.bank = None;
         }
         if let Some(n) = deck_flak(v.kind, seat) {
             (v.flak[n].yaw, v.flak[n].pitch) = (self.soldiers[i].yaw, self.soldiers[i].pitch);
@@ -816,6 +830,12 @@ impl World {
             let buttons = v.buttons & !BTN_FIRE | buttons & BTN_FIRE;
             drive(v, buttons, yaw, pitch.clamp(-0.5, 1.0), shot);
         }
+    }
+
+    /// Vor `crew_input`: Hält der Pilot die Schräglage selbst, zählt nur, wie weit sich die Maus seit dem letzten Kommando bewegt hat.
+    pub fn hold_bank(&mut self, v: usize, hold: bool, yaw: f32) {
+        let v = &mut self.vehicles[v];
+        v.bank = (hold && v.kind == KIND_PLANE).then(|| v.bank.map_or(v.roll, |b| b + wrap_angle(yaw - v.aim_yaw)).clamp(-PLANE_BANK, PLANE_BANK));
     }
 
     pub fn drive_input(&mut self, v: usize, buttons: u8, yaw: f32, pitch: f32, shot: bool) {
@@ -1667,7 +1687,8 @@ impl World {
             }
             let direct = if let (Target::Vehicle(t), true) = (target, dist <= water) { Some(t) } else { None };
             if let Some(t) = direct {
-                self.hit_vehicle(t, shot.vehicle_damage, Damage::Shell, owner, center);
+                let base = if self.vehicles[t].kind == KIND_CRUISER { shot.vehicle_damage } else { CRUISER_DIRECT };
+                self.hit_vehicle(t, base, Damage::Shell, owner, center);
             }
             self.detonate(center, CRUISER_SPLASH, CRUISER_SHELL, team, owner, direct, true);
             return false;
@@ -1953,8 +1974,15 @@ impl World {
             if bot_pilot && (v.pos.x < l.xmin + margin || v.pos.x > l.xmax - margin || v.pos.z < l.zmin + margin || v.pos.z > l.zmax - margin) {
                 want = yaw_pitch_to(v.pos, v3((l.xmin + l.xmax) / 2.0, v.pos.y, (l.zmin + l.zmax) / 2.0)).0;
             }
-            yaw = turn_towards(yaw, want, PLANE_TURN * DT);
-            pitch = approach(v.pitch, v.aim_pitch.clamp(-0.55, 0.55), PLANE_TILT * DT);
+            if v.bank.is_some() {
+                yaw = wrap_angle(yaw + PLANE_TURN_STEEP * v.roll.sin() / PLANE_BANK.sin() * DT);
+            } else {
+                let steep = ((v.roll.abs() - 0.7) / (PLANE_BANK - 0.7)).clamp(0.0, 1.0);
+                yaw = turn_towards(yaw, want, (PLANE_TURN + (PLANE_TURN_STEEP - PLANE_TURN) * steep) * DT);
+            }
+            // Unter der größten Höhe geht die Nase von selbst herunter, statt an der Decke zu hängen.
+            let top = ((PLANE_CEILING - v.pos.y) * 0.1).clamp(0.0, PLANE_PITCH);
+            pitch = approach(v.pitch, v.aim_pitch.clamp(-PLANE_PITCH, top), PLANE_TILT * DT);
         } else if adrift {
             yaw = wrap_angle(yaw - v.roll * 0.3 * DT);
             pitch = approach(v.pitch, -0.7, 0.35 * DT);
@@ -2007,8 +2035,16 @@ impl World {
                 yaw = v.yaw;
             }
         }
-        let roll = approach(v.roll, if airborne { wrap_angle(v.aim_yaw - yaw).clamp(-0.7, 0.7) } else { 0.0 }, PLANE_ROLL * DT);
+        let bank = match v.bank {
+            _ if !airborne => 0.0,
+            Some(b) => if b.abs() < BANK_REST { 0.0 } else { b },
+            None => wrap_angle(v.aim_yaw - yaw).clamp(-PLANE_BANK, PLANE_BANK),
+        };
+        let roll = approach(v.roll, bank, PLANE_ROLL * DT);
         let v = &mut self.vehicles[k];
+        if !airborne {
+            v.bank = v.bank.map(|_| 0.0); // hebt immer waagerecht ab
+        }
         v.speed = speed;
         v.yaw = yaw;
         v.pitch = if takeoff { 0.2 } else { pitch };

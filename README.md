@@ -25,7 +25,7 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das Client
 - **Updates.** Im Hauptmenü unter **Einstellungen** sucht **Update suchen** auf GitHub nach einer neuen Version, lädt sie herunter und bereitet sie vor. Stellst du **Updates** auf **Beim Start automatisch suchen**, geschieht das bei jedem Start; ab Werk ist das aus. Bei der Suche erfährt GitHub deine IP-Adresse.
 - **Datenschutz.** Im Hauptmenü unter **Einstellungen** zeigt **Datenschutz**, was das Spiel speichert und wohin es etwas sendet. Hat ein Server eine eigene Datenschutzerklärung, erscheint sie vor dem ersten Beitritt und nach jeder Änderung, noch bevor dein Name gesendet wird. Im Spiel steht sie im Esc-Menü.
 
-Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü unter **Einstellungen**. Mausempfindlichkeit, Sichtfeld, Effektlautstärke und umgekehrte Maus (getrennt fürs Flugzeug) kannst du dort und während der Runde im Esc-Menü ändern.
+Im LAN kannst du offline und ohne Konto spielen. Die Tasten stehen unter [Steuerung](#steuerung) und im Hauptmenü unter **Einstellungen**. Mausempfindlichkeit, Sichtfeld, Effektlautstärke und umgekehrte Maus (getrennt fürs Flugzeug) und ob sich das Flugzeug nach der Kurve selbst aufrichtet, kannst du dort und während der Runde im Esc-Menü ändern.
 
 <table>
 <tr>
@@ -234,14 +234,14 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/panzer.jpg" alt="Zwei Panzer mit Infanterie auf einer Straße"><br><b>Panzer</b><br>Kanone und MG, Platz für drei. Fährt Bäume einfach um.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab. Ohne Gas wird er langsamer und sinkt: So landet ihr flach auf Land oder Träger, S bremst, A/D lenkt am Boden. Rund um die Karte ist Platz zum Wenden und Anfliegen, und bis 150 m Höhe auch für Bomben von weit oben. Mit V zielt ihr aus dem Cockpit durch das Reflexvisier.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab. Ohne Gas wird er langsamer und sinkt: So landet ihr flach auf Land oder Träger, S bremst, A/D lenkt am Boden. Steile Kurven, Steig- und Sturzflüge sind drin; soll er in der Kurve bleiben, schaltet in den Einstellungen **Flugzeug richtet sich selbst auf** aus. Rund um die Karte ist Platz zum Wenden und Anfliegen, und bis 150 m Höhe auch für Bomben von weit oben. Mit V zielt ihr aus dem Cockpit durch das Reflexvisier.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/hubschrauber.jpg" alt="Hubschrauber mit Besatzung über der Steinbrücke"><br><b>Hubschrauber</b><br>Der Pilot fliegt und feuert das Bord-MG, zwei Mitfahrer schießen mit ihrer eigenen Waffe.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/landungsboot.jpg" alt="Voll besetztes Landungsboot vor dem Strand"><br><b>Landungsboot</b><br>Bringt acht Leute an Land. Der zweite Platz bedient das Buggeschütz.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Die Zielkarte (rechte Maustaste) lenkt Granaten auch hinter Hügel und Häuser; je weiter weg, desto mehr streuen sie. Das gegnerische Hauptquartier ist gesperrt. Nur Menschen können ihn steuern.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Ein Volltreffer zerstört jeden Panzer. Die Zielkarte (rechte Maustaste) lenkt Granaten auch hinter Hügel und Häuser; je weiter weg, desto mehr streuen sie. Das gegnerische Hauptquartier ist gesperrt. Nur Menschen können ihn steuern.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/fallschirm.jpg" alt="Drei Soldaten am Fallschirm über dem Flugplatz"><br><b>Fallschirm</b><br>Wer in der Luft aussteigt, landet am Schirm und lenkt mit WASD.</td>
 </tr>
 </table>

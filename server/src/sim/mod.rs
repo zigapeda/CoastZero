@@ -77,6 +77,8 @@ pub const BODY_HEIGHT: f32 = 1.85;
 pub const STANCE_JUMP: u8 = 1;
 pub const STANCE_CROUCH: u8 = 2;
 pub const STANCE_PRONE: u8 = 4;
+/// Am Steuer eines Flugzeugs: Schräglage halten, statt nach der Kurve von selbst waagerecht zu gehen.
+pub const STANCE_BANK: u8 = 8;
 /// Im Fahrzeug steht in den oberen vier Bits der gewünschte Platz (1 bis 8, 0 keiner).
 const STANCE_SEAT_SHIFT: u8 = 4;
 /// So lange bleibt ein zu früher Klick vorgemerkt.
@@ -974,7 +976,12 @@ impl World {
         }
         match s.vehicle {
             Some((v, seat)) if seat == 0 || seat == vehicles::gunner_seat(self.vehicles[v].kind) || vehicles::deck_flak(self.vehicles[v].kind, seat).is_some() => {
-                self.crew_input(v, seat, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot)
+                let hold = cmd.stance & STANCE_BANK != 0;
+                self.hold_bank(v, hold, self.soldiers[i].yaw);
+                self.crew_input(v, seat, cmd.buttons, self.soldiers[i].yaw, self.soldiers[i].pitch, shot);
+                if hold && self.vehicles[v].kind == vehicles::KIND_PLANE {
+                    self.soldiers[i].yaw = self.vehicles[v].yaw; // Die Maus gibt hier keine Blickrichtung an.
+                }
             }
             Some((v, _)) if self.vehicles[v].kind == vehicles::KIND_TANK => {}
             _ if swimming => {}

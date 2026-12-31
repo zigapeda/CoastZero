@@ -257,6 +257,11 @@ static func _left(b: StreamPeerBuffer) -> int:
 	return b.get_size() - b.get_position()
 
 
+## Fahrzeugschaden aus einem Byte: bis 200 genau, darüber in Zehnern. Gegenstück: `hit_byte` in server/src/sim/combat.rs
+static func vehicle_damage(byte: int) -> int:
+	return byte if byte <= 200 else 200 + (byte - 200) * 10
+
+
 static func _pos(b: StreamPeerBuffer) -> Vector3:
 	var x := b.get_16()
 	var y := b.get_16()
@@ -545,6 +550,6 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		var to := _pos(b)
 		# Nur Treffer an Figuren kennzeichnen den Kopf in Bit 7.
 		var whole := ekind == Game.EV_VEHICLE_HIT
-		events.append({"id": eid, "type": ekind, "a": a, "b": bb, "value": value if whole else value & 0x7F, "head": not whole and (value & 0x80) != 0, "from": from, "to": to})
+		events.append({"id": eid, "type": ekind, "a": a, "b": bb, "value": vehicle_damage(value) if whole else value & 0x7F, "head": not whole and (value & 0x80) != 0, "from": from, "to": to})
 	s.events = events
 	return s

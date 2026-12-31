@@ -47,10 +47,11 @@ static func view(ride: Transform3D, body: Transform3D) -> Transform3D:
 
 
 ## Innenansicht an oder aus. Das Modell von außen ist für den Blick von innen zu eng: Drinnen steht ein eigenes Cockpit
-## vor den Augen, und der Propeller verschwindet, der sonst mitten durch das Fadenkreuz flimmert.
+## vor den Augen, und statt der Propellerblätter dreht sich nur ein durchsichtiger Schleier.
 static func show_cockpit(plane: Node3D, on: bool, speed := 0.0, height := 0.0) -> void:
 	var body := plane.get_node("Body") as Node3D
-	(body.get_node("Prop") as Node3D).visible = not on
+	var prop := body.get_node("Prop") as Node3D
+	prop.visible = not on
 	for hood in body.find_children("Hood*", "MeshInstance3D", true, false):
 		(hood as Node3D).visible = not on
 	var office := plane.get_node_or_null("Office") as Node3D
@@ -59,6 +60,8 @@ static func show_cockpit(plane: Node3D, on: bool, speed := 0.0, height := 0.0) -
 			return
 		office = _office(plane)
 	office.visible = on
+	# Ein Drittel der Drehzahl: ruhig genug zum Zielen, und bei drei Blättern springt es beim Überlauf des Winkels nicht.
+	(office.get_node("Blur") as Node3D).rotation.z = prop.rotation.z / 3.0
 	# Verkleinert auf die Augen zu: Das Bild bleibt gleich, aber der Rumpf ragt nicht durch das Brett.
 	office.transform = view(Transform3D.IDENTITY, body.transform) * Transform3D(Basis.from_scale(Vector3.ONE * OFFICE_SCALE), Vector3.ZERO)
 	for hand: Array in [["Speed", speed / DIAL_SPEED], ["Height", height / DIAL_HEIGHT]]:
@@ -133,7 +136,8 @@ static func _office(plane: Node3D) -> Node3D:
 		M.rod(office, Vector3(0.74 * side, -0.48, -0.9), bow.call(PI / 2.0 + side * 0.46), 0.016, "dark")
 		M.box(office, Vector3(0.06, 0.5, 1.2), Vector3(1.05 * side, -0.85, -0.4), "interior")  # Bordwand
 	_cowl(office)
-	M.bake(office, ["Speed", "Height", "Cowl"])
+	_blur(office)
+	M.bake(office, ["Speed", "Height", "Cowl", "Blur"])
 	for m: MeshInstance3D in office.find_children("*", "MeshInstance3D", true, false):
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return office
@@ -170,6 +174,42 @@ static func _cowl(office: Node3D) -> void:
 	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
 	skin.material_override = paint
 	M.pivot(office, Vector3.ZERO, "Cowl").add_child(skin)
+
+
+## Drehender Propeller von innen: eine fast klare Scheibe mit drei weichen Schlieren und einem Hauch Gelb von den Blattspitzen.
+## Größer als das Modell, damit ihr Rand nicht am Fadenkreuz liegt.
+const BLUR_AT := Vector3(0, -2.4, -7.2)
+const BLUR_RADIUS := 5.0
+const BLUR_ALPHA := Vector2(0.03, 0.13)  # zwischen und in den Schlieren
+
+
+static func _blur(office: Node3D) -> void:
+	const FIELDS := 72
+	# Radius und Stärke; der Rand läuft weich aus
+	var rings: Array[Vector2] = [Vector2(0.12, 0.0), Vector2(0.3, 1.0), Vector2(0.86, 1.0), Vector2(0.93, 0.9), Vector2(1.0, 0.0)]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var add := func(ring: int, field: int) -> void:
+		var a := TAU * field / FIELDS
+		var smear := pow(0.5 + 0.5 * cos(3.0 * a), 3.0)
+		var tint := Color(0.75, 0.6, 0.2) if ring == 3 else Color(0.08, 0.08, 0.1)
+		tint.a = lerpf(BLUR_ALPHA.x, BLUR_ALPHA.y, smear) * rings[ring].y
+		st.set_color(tint)
+		st.add_vertex(Vector3(cos(a), sin(a), 0) * rings[ring].x * BLUR_RADIUS)
+	for ring in rings.size() - 1:
+		for field in FIELDS:
+			for v: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+				add.call(ring + v.x, field + v.y)
+	var haze := MeshInstance3D.new()
+	haze.name = "Haze"
+	haze.mesh = st.commit()
+	var look := StandardMaterial3D.new()
+	look.vertex_color_use_as_albedo = true
+	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	look.cull_mode = BaseMaterial3D.CULL_DISABLED
+	haze.material_override = look
+	M.pivot(office, BLUR_AT, "Blur").add_child(haze)
 
 
 ## Verjüngtes Rundteil entlang z: vorn Radius `front`, hinten `back`.

@@ -112,7 +112,10 @@ func _ready() -> void:
 				["drive", {"buttons": FWD, "secs": 1.5, "yaw": 1.5, "pitch": 0.0, "name": "Kurve"}], ["camera"], ["shot", "51_kurve"],
 				["drive", {"buttons": FWD, "secs": 0.8, "yaw": 1.5, "pitch": -1.3, "name": "Sinkflug"}], ["camera"], ["shot", "52_sinken"],
 				["inside", true], ["drive", {"buttons": FWD, "secs": 2.0, "yaw": 1.5, "pitch": 0.5, "name": "Cockpit steigt"}], ["shot", "53_cockpit"],
-				["drive", {"buttons": FWD | FIRE, "secs": 1.0, "yaw": 1.5, "pitch": -0.35, "name": "Cockpit im Anflug"}], ["shot", "54_cockpit_anflug"], ["inside", false]]
+				["drive", {"buttons": FWD | FIRE, "secs": 1.0, "yaw": 1.5, "pitch": -0.35, "name": "Cockpit im Anflug"}], ["shot", "54_cockpit_anflug"], ["inside", false],
+				["drive", {"buttons": FWD, "secs": 2.5, "yaw": 1.5, "pitch": 0.4, "name": "Geradeaus"}], ["banked", false], ["levels", false],
+				["drive", {"buttons": FWD, "secs": 0.3, "yaw": 1.5, "pitch": 0.2, "name": "Schräglage halten"}],
+				["drive", {"buttons": FWD, "secs": 2.5, "yaw": 2.3, "pitch": 0.2, "name": "Kurve gehalten"}], ["banked", true], ["shot", "55_schraeglage"], ["levels", true]]
 		"besatzung_fahrer", "besatzung_schuetze", "besatzung_gast":
 			# Drei Leute in einem Boot: Der erste fährt, der zweite hat das Buggeschütz, der dritte seine eigene Waffe.
 			var seat := ["besatzung_fahrer", "besatzung_schuetze", "besatzung_gast"].find(scenario)
@@ -655,6 +658,13 @@ func _run_step(step: Array) -> bool:
 			return true
 		"inside":
 			_game.inside = step[1]
+			return true
+		"levels":  # nur für diesen Lauf, nicht gespeichert
+			_game.Settings.plane_levels = step[1]
+			return true
+		"banked":
+			var roll: float = _game._vehicles[me.vehicle].rotation.z
+			_check(_game.flying() and (roll > 0.5) == step[1] and (absf(roll) < 0.2) != step[1], "Schräglage %.2f" % roll)
 			return true
 		"camera":
 			var plane: Node3D = _game._vehicles[me.vehicle]

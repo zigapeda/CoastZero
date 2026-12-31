@@ -37,7 +37,7 @@ func _run() -> void:
 	ground.material_override = Models.material("olive")
 	root.add_child(ground)
 	var ok := true
-	for view: Array in [["waagerecht", 0.0, 0.0], ["sturzflug", -0.5, 0.0], ["kurve", 0.0, 0.6]]:
+	for view: Array in [["waagerecht", 0.0, 0.0], ["sturzflug", -1.2, 0.0], ["kurve", 0.0, 1.2]]:
 		var plane := Models.vehicle(3)
 		root.add_child(plane)
 		plane.rotation = Vector3(view[1], 0.0, view[2])
@@ -69,7 +69,7 @@ func _run() -> void:
 func _blocked(plane: Node3D, eye: Vector3, dir: Vector3) -> int:
 	var tris := PackedVector3Array()
 	for m: MeshInstance3D in plane.find_children("*", "MeshInstance3D", true, false):
-		if m.is_visible_in_tree() and m.name != "Pane":  # durch die Scheibe des Visiers sieht man hindurch
+		if m.is_visible_in_tree() and m.name not in ["Pane", "Haze"]:  # durch die Scheibe des Visiers und den Propellerschleier sieht man hindurch
 			for v in m.mesh.get_faces():
 				tris.append(m.global_transform * v)
 	var side := dir.cross(Vector3.UP).normalized()
