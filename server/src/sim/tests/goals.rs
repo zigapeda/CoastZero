@@ -180,6 +180,7 @@ fn orders_never_strand_a_bot_on_any_map() {
                 let mut p = Pilot::join(&mut w, "A", Class::Rifle);
                 let lost = lose_objective(&mut w);
                 let mut since: Vec<(V3, u32)> = vec![(V3::default(), 0); w.soldiers.len()];
+                let mut ditched = vec![false; w.soldiers.len()];
                 let (mut walked, mut raided, mut jumps, mut ticks) = (0.0, false, 0, 0);
                 for t in 0..30 * 120 {
                     if !w.round.playing() {
@@ -191,7 +192,9 @@ fn orders_never_strand_a_bot_on_any_map() {
                     raided |= lost.is_some_and(|k| w.round.owns(TEAM_BOTS, k));
                     for i in 0..w.soldiers.len() {
                         let s = &w.soldiers[i];
-                        let Some(b) = s.bot.as_ref().filter(|_| s.alive && s.vehicle.is_none() && !s.chute) else {
+                        // Wer mit dem Schirm im Wasser landet, darf an Land schwimmen.
+                        ditched[i] = s.alive && (s.chute || ditched[i] && w.level.too_deep_at(s.pos.x, s.pos.z, s.pos.y));
+                        let Some(b) = s.bot.as_ref().filter(|_| s.alive && s.vehicle.is_none() && !ditched[i]) else {
                             since[i] = (s.pos, t);
                             continue;
                         };
@@ -201,7 +204,7 @@ fn orders_never_strand_a_bot_on_any_map() {
                         // Auch vor einem fahrenden Panzer her geht es ruckweise.
                         let shoved = w.vehicles.iter().any(|v| v.solid() && v.pos.sub(s.pos).len_xz() < 6.0);
                         jumps += (step > 0.5 && step < 3.0 && !shoved) as u32;
-                        assert!(!w.level.too_deep_at(s.pos.x, s.pos.z, s.pos.y), "{id} {back}: {} im Wasser", s.name);
+                        assert!(!w.level.too_deep_at(s.pos.x, s.pos.z, s.pos.y), "{id} {back}: {} (Team {}) nach {t} Takten im Wasser bei {:?}, vorher {:?}", s.name, s.team, s.pos, before[i]);
                         if b.mode != Mode::Move || b.job.is_some() || w.holds_back(i) || s.pos.sub(since[i].0).len_xz() > 0.5 {
                             since[i] = (s.pos, t);
                         }

@@ -431,6 +431,8 @@ fn bots_do_not_stand_inside_each_other() {
 fn players_at_the_landing_point_are_left_alone_until_they_shoot() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    // Nahe den Startplätzen, aber mit freiem Blick übers Deck
+    p.place(&mut w, -58.0, 203.0);
     let at = p.me(&w).pos;
     let bot = add_bot_at(&mut w, at.x - 18.0, at.z);
     w.soldiers[bot].yaw = -std::f32::consts::FRAC_PI_2;

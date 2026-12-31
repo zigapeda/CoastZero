@@ -502,9 +502,15 @@ fn bots_stay_out_of_the_enemy_base() {
             threads.spawn(move || {
                 let mut w = world(Config { rotation: on(map, back), players: MAX_SOLDIERS, team_one: MAX_SOLDIERS / 2, ..Config::default() });
                 w.add_human("x", Class::Rifle).unwrap();
+                let mut dropped = vec![false; w.soldiers.len()];
                 for _ in 0..TICK_RATE * 60 {
                     w.step();
-                    assert!(w.soldiers.iter().all(|s| s.bot.is_none() || s.hq_t < 2.0), "{map} back={back}");
+                    // Wen es abgeschossen am Schirm dorthin verschlägt, der ist nicht hineingelaufen.
+                    for (d, s) in dropped.iter_mut().zip(&w.soldiers) {
+                        *d = s.alive && (s.chute || *d && s.hq_t > 0.0);
+                    }
+                    let trespasser = w.soldiers.iter().zip(&dropped).find(|(s, d)| s.bot.is_some() && !**d && s.hq_t >= 2.0).map(|t| t.0);
+                    assert!(trespasser.is_none(), "{map} back={back}: {:?}", trespasser.map(|s| (&s.name, s.team, s.pos, s.vehicle)));
                 }
             });
         }
