@@ -133,7 +133,7 @@ func _switch_class(cls: int) -> void:
 func _use(k: int) -> void:
 	var before: int = game.me.charges[k]
 	var name_: String = Game.GADGET_NAMES[game.me.cls][k]
-	game.pitch = 0.1
+	game.pitch = 0.6 if name_ == "Panzerfaust" else 0.1  # über den Wall vor den Startplätzen
 	await _click()
 	_check(game.me.charges[k] == before - 1, "%s verbraucht ein Stück" % name_)
 	_check(not game.latest.devices.is_empty() and not game._devices.is_empty(), "%s ist in der Welt zu sehen" % name_)
