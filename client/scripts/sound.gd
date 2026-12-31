@@ -77,6 +77,15 @@ func _ready() -> void:
 		[0.0, 0.09, 0.48, 523, 0, 0.0, 0.0],
 		[0.09, 0.11, 0.48, 784, 0, 0.0, 0.0],
 	])
+	_make("ping", [
+		[0.0, 0.05, 0.5, 880, 0, 0.0, 0.0],
+		[0.11, 0.09, 0.5, 1175, 0, 0.0, 0.0],
+	])
+
+
+## Neue Marke oder Ruf nach einem Sanitäter
+func ping(urgent := false) -> void:
+	_local("ping", -13, 0.8 if urgent else 1.0)
 
 
 func _make(key: String, layers: Array) -> void:

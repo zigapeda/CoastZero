@@ -176,6 +176,7 @@ impl World {
         self.count_heads();
         self.events.clear();
         self.devices.clear();
+        self.pings.clear();
         self.level.rebuild();
         self.plans.clear();
         if self.nav.altered {

@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 32
+const VERSION := 33
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 5
 
@@ -39,7 +39,7 @@ const FIRST_BOT_ID := 68
 const FIRST_ALLY_ID := 132
 
 ## Ein Kommando im INPUT-Paket (CMD_BYTES im Server)
-const COMMAND_BYTES := 32
+const COMMAND_BYTES := 40
 const COUNTERS := ["shot", "use", "ability", "reload", "restart", "cls", "stance", "slot", "confirm", "spawn", "team", "lamp", "flare"]
 ## Einstiegspunkt nach Wahl des Servers, für Testläufe (SPAWN_ANY im Server)
 const SPAWN_ANY := 255
@@ -83,6 +83,7 @@ const VEHICLE_BYTES := 16
 const CRUISER := 8
 const CRUISER_PITCH := Vector2(-0.05, 0.6)
 const EVENT_BYTES := 18
+const PING_BYTES := 10
 const DEVICE_BYTES := 8
 
 var peer := PacketPeerUDP.new()
@@ -192,6 +193,10 @@ static func put_command(b: StreamPeerBuffer, c: Dictionary) -> void:
 	for key: String in COUNTERS:
 		b.put_u8(int(c[key]) & 0xFF)
 	b.put_u16(c.kit)
+	b.put_u8(int(c.ping) & 0xFF)
+	b.put_u8(c.ping_kind)
+	for axis in 3:
+		b.put_16(clampi(roundi(c.ping_at[axis] * 50.0), -32768, 32767))
 
 
 static func get_command(b: StreamPeerBuffer) -> Dictionary:
@@ -204,6 +209,9 @@ static func get_command(b: StreamPeerBuffer) -> Dictionary:
 	for key: String in COUNTERS:
 		c[key] = b.get_u8()
 	c.kit = b.get_u16()
+	c.ping = b.get_u8()
+	c.ping_kind = b.get_u8()
+	c.ping_at = _pos(b)
 	return c
 
 
@@ -367,9 +375,9 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 
 
 static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
-	# Kopf (34 + Fortschritt) + Eigenzustand (44) + vier Zähler + Gerätemaske (8); Fahrzeuge und Geräte sind
+	# Kopf (34 + Fortschritt) + Eigenzustand (44) + fünf Zähler + Gerätemaske (8); Fahrzeuge und Geräte sind
 	# unvollständig, _complete_snapshot in game.gd ergänzt sie.
-	if _left(b) < 90 + MAX_OBJECTIVES:
+	if _left(b) < 91 + MAX_OBJECTIVES:
 		return {}
 	var s := {"kind": SNAPSHOT}
 	s.tick = b.get_u32()
@@ -446,8 +454,15 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	me.work_left = (work & 31) / 10.0
 	s.me = me
 
-	var entities := {}
+	# Marken, die einen angehen, siehe pings.gd
+	s.pings = []
 	var n := b.get_u8()
+	if _left(b) < n * PING_BYTES + 1:
+		return {}
+	for i in n:
+		s.pings.append({"id": b.get_u8(), "kind": b.get_u8(), "owner": b.get_u8(), "left": b.get_u8(), "pos": _pos(b)})
+	var entities := {}
+	n = b.get_u8()
 	for i in n:
 		if _left(b) < SEATED_BYTES:
 			return {}

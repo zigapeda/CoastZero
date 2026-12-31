@@ -2,6 +2,9 @@ extends "res://tests/gear_probe.gd"
 ## Hubschrauber: Platz wechseln, als Mitfahrer aus den eigenen Augen schießen, den Sturz ohne Pilot abfangen.
 ## Aufruf: ... -- --connect=IP:PORT --input-test=seat [--shots=ORDNER]   (Server mit --map flusstal)
 
+## Mitten durch das Osttor der Südwestbasis (x, z): davor und dahinter
+const GATE: Array[Vector2] = [Vector2(-74.0, 145.0), Vector2(-62.0, 145.0)]
+
 
 func _height() -> float:
 	var at: Vector3 = game.my_vehicle().pos
@@ -34,28 +37,17 @@ func _run() -> void:
 		_finish()
 		return
 	var at: Vector3 = game.latest.vehicles[best].pos
-	var waited := 0.0
-	# Der Hubschrauber steht gut 100 m vom Einstieg: sprinten und Hindernissen ausweichen.
-	_key(KEY_W, true)
+	# Auf der Luftlinie vom Einstieg zum Hubschrauber steht die Mauer der Basis: Der Weg führt durch ihr Tor.
 	_key(KEY_SHIFT, true)
-	var dodge := 0.0
-	var stalls := 0
-	var last: Vector3 = game.me.pos
-	while game.vehicle_in_reach() != best and waited < 45.0:
-		game.yaw = wrapf(atan2(game.me.pos.x - at.x, game.me.pos.z - at.z) + ((1.5 if stalls % 2 == 1 else -1.5) if dodge > 0.0 else 0.0), -PI, PI)
-		await _wait(0.25)
-		waited += 0.25
-		dodge -= 0.25
-		if game.me.pos.distance_to(last) < 0.4:  # Abwechselnd nach beiden Seiten, jedes Mal weiter: So endet jede Mauer.
-			stalls += 1
-			dodge = 0.75 * stalls
-		last = game.me.pos
+	for stop: Vector2 in GATE:
+		await _walk(stop, 1.0)
+	await _walk(Vector2(at.x, at.z), 4.0)
 	_key(KEY_SHIFT, false)
-	_key(KEY_W, false)
+	_check(game.vehicle_in_reach() == best, "am Hubschrauber angekommen (%.1f m entfernt)" % game.me.pos.distance_to(at))
 	await _tap(KEY_E)
 	await _wait(0.3)
 	var flies: bool = game.me.in_vehicle and game.my_vehicle().get("type", -1) == 2 and game.me.seat == 0
-	_check(flies, "E steigt als Pilot ein (%.0f m entfernt nach %.0f s)" % [game.me.pos.distance_to(at), waited])
+	_check(flies, "E steigt als Pilot ein")
 	if not flies:
 		_finish()
 		return

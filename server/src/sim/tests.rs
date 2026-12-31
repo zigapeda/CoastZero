@@ -6,6 +6,7 @@ mod ferry;
 mod goals;
 mod lockers;
 mod modes;
+mod pings;
 mod senses;
 mod sides;
 
