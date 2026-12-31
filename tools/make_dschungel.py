@@ -15,6 +15,28 @@ for a, b, w in [((-90, 42), (-46, 33), 7), ((-88, -44), (-44, -58), 7), ((12, 13
 # Stege des Dorfs, alle auf einer Höhe und mit dem Ufer verbunden
 m.deck((-92, 62), (-92, 116), 5, 3.4); m.deck((-118, 84), (-94, 84), 5, 3.4, ramps=False); m.deck((-90, 98), (-64, 98), 5, 3.4, ramps=False)
 
+# Startlager in zwei gegenüberliegenden Ecken der Karte, jeweils hinter einem bewachsenen Erdwall im Bogen um die Ecke.
+# An beiden Enden führt ein Durchgang am Kartenrand entlang hinaus; davor verdeckt ihn ein zweiter Wall, der am Rand
+# ansetzt, und ein kurzer davor die Mündung. Steiler als `climb`, also von keiner Seite zu besteigen.
+def camp(*pts, side=0):
+    """Punkte im Lager von Team 1 oder 2, gemessen in Metern von der Kartenecke: erst entlang x, dann entlang z."""
+    return [(m.hx - a, b - m.hz) if side else (a - m.hx, m.hz - b) for a, b in pts]
+
+ARC = [(39, 15), (41, 22), (38, 31), (31, 38), (22, 41), (15, 39)]
+# Kammlinie, Höhe, Abstand vom Kamm bis zum Fuß
+WALLS = [(camp(*line, side=side), top + 0.3 * side, foot) for side in (0, 1) for line, top, foot in [
+    (ARC, 8.0, 7.5),
+    ([(66, -9), (65, 8), (62, 19)], 7.4, 7.5), ([(-9, 66), (8, 65), (19, 62)], 7.4, 7.5),
+    ([(59, 42), (63, 41)] if side else [(60, 43), (70, 41)], 6.2, 5.5), ([(44, 63), (42, 71)] if side else [(43, 60), (41, 70)], 6.2, 5.5)]]
+for side in (0, 1):
+    m.disc(*camp((0, 0), side=side)[0], 56, 3.5, 14)
+bank = np.zeros(m.X.shape)
+for line, top, foot in WALLS:
+    crest = top + 0.7 * np.sin(m.X * 0.31 + 1) + 0.5 * np.sin(m.Z * 0.43 + m.X * 0.12)
+    bank = np.maximum(bank, crest * np.clip((foot - dist(m.X, m.Z, curve(line))) / (foot - 1.2), 0, 1))
+bank[[0, -1]] = 0; bank[:, [0, -1]] = 0      # sonst zöge der Client die Wälle über den Kartenrand hinaus bis zum Horizont
+m.H = m.H + bank
+
 # C: Stufentempel aus dem Gelände: vier Terrassen, Treppen im Süden und Norden
 T = (24, 6)
 q = np.maximum(np.abs(m.X - T[0]), np.abs(m.Z - T[1]))
@@ -68,24 +90,25 @@ for x, z, along in [(88, -92, True), (102, -84, True), (76, -96, False), (112, -
 m.crates((90, -112), (100, -106), (84, -98)); m.box(70, -84, 6, 2.6, 2.4, TRUCK)
 
 # Stützpunkte
-m.box(-146, 146, 14, 9, 4.5, BARRACK); m.box(-120, 154, 9, 7, 3, TENT); m.box(-106, 156, 9, 7, 3, TENT); m.tower(-150, 122, 0)
-m.box(122, -160, 14, 9, 5, CONCRETE); m.box(104, -158, 9, 7, 3, TENT); m.tower(120, -140, 1); m.prop("mast", 152, -128, 1)
+m.box(-156, 162, 14, 9, 4.5, BARRACK); m.box(-88, 157, 9, 7, 3, TENT); m.box(-75, 158, 9, 7, 3, TENT); m.tower(-150, 90, 0)
+m.box(156, -162, 14, 9, 5, CONCRETE); m.box(88, -158, 9, 7, 3, TENT); m.tower(124, -80, 1); m.prop("mast", 163, -152, 1)
 
-m.vehicle(HELI, -134, 128, 0, "fwd"); m.vehicle(TANKV, -98, 142, 0, "fwd")
-m.vehicle(HELI, 146, -112, 180, "rev"); m.vehicle(TANKV, 128, -124, 180, "rev")
-m.vehicle(HELI, 146, -112, 180, "fwd", "botvehicle")
+m.vehicle(HELI, -124, 122, 0, "fwd"); m.vehicle(TANKV, *camp((61, 31))[0], 0, "fwd")
+m.vehicle(HELI, 122, -122, 180, "rev"); m.vehicle(TANKV, *camp((33, 61), side=1)[0], 180, "rev")
+m.vehicle(HELI, 122, -122, 180, "fwd", "botvehicle")
 m.flak(62, -104, 4)
-m.settle((-126, 142))
-ROADS = [curve([(-126, 142), (-92, 134), (-92, 116)]), curve([(-92, 62), (-94, 50), (-90, 42)]), curve([(-46, 33), (-10, 36), (24, 54), (24, 42)]), curve([(24, 54), (70, 60), (106, 60)]),
-         curve([(106, 30), (92, -20), (94, -70), (96, -96)]), curve([(24, -30), (30, -60), (92, -80)]), curve([(-126, 142), (-60, 146), (12, 132)]), curve([(34, 98), (26, 76), (24, 54)]),
-         curve([(-104, 56), (-116, 10), (-100, -36), (-88, -44)]), curve([(-44, -58), (0, -56), (30, -60)]), curve([(96, -96), (124, -126), (146, -146)])]
+m.settle((-147, 146))
+ROADS = [curve(camp((21, 22), (32, 9), (52, 6), (53, 22), (56, 34), (76, 35), (76, 52))), curve([(-92, 62), (-94, 50), (-90, 42)]), curve([(-46, 33), (-10, 36), (24, 54), (24, 42)]), curve([(24, 54), (70, 60), (106, 60)]),
+         curve([(106, 30), (92, -20), (94, -70), (96, -96)]), curve([(24, -30), (30, -60), (92, -80)]), curve([(-92, 133), (-60, 146), (12, 132)]), curve([(34, 98), (26, 76), (24, 54)]),
+         curve([(-104, 56), (-116, 10), (-100, -36), (-88, -44)]), curve([(-44, -58), (0, -56), (30, -60)]), curve([(96, -96), *camp((64, 52), (58, 34), (53, 22), (52, 6), (32, 9), (21, 22), side=1)]),
+         curve([(-124, 122), *camp((33, 56), (22, 53), (6, 52), (9, 32), (21, 22))]), curve([(96, -96), *camp((58, 76), (36, 78), (32, 64), (22, 53), (6, 52), (9, 32), (21, 22), side=1)])]
 m.goal("A", "Fischerdorf", -92, 60, 12, [(-22, 62), (-116, 20)], [(-134, 112), (-80, 134)], posts=30)
 m.goal("B", "Holzbrücke", -30, 34, 11, [(0, 70), (-24, -12)], [(-84, 46), (-104, 40)])
 m.goal("C", "Tempel", *T, 11, [(60, -34), (0, -50)], [(-6, 40), (50, 60)], posts=32)
 m.goal("D", "Flugzeugwrack", 112, 28, 13, [(98, -20), (140, -10)], [(60, 56), (100, 80)])
 m.goal("E", "Funklager", 90, -98, 13, [(126, -132), (60, -126)], [(94, -40), (40, -64)])
-m.place((-126, 142), (152, -152))
-clear = lambda x, z: min(dist(x, z, r) for r in ROADS) > 5.5 and dist(x, z, RIVER) > 15 and rect_gap(x, z, (-12, -36, 60, 48)) > 0 and math.hypot(x - 112, z - 42) > 24 and math.hypot(x - 95, z + 98) > 20
+m.place(*camp((20, 21)), *camp((17, 19), side=1))
+clear = lambda x, z: min(dist(x, z, r) for r in ROADS) > 5.5 and dist(x, z, RIVER) > 15 and rect_gap(x, z, (-12, -36, 60, 48)) > 0 and math.hypot(x - 112, z - 42) > 24 and math.hypot(x - 95, z + 98) > 20 and all(math.dist((x, z), camp((0, 0), side=side)[0]) > 36 for side in (0, 1))
 m.trees(JUNGLE, 900, (-166, -166, 166, 166), 7.5, ok=clear)
 m.trees(PALM, 420, (-166, -166, 166, 166), 6.5, ok=clear)
 for a in [(-12, -34, -2, 46), (52, -34, 60, 46)]:
@@ -93,16 +116,21 @@ for a in [(-12, -34, -2, 46), (52, -34, 60, 46)]:
 
 m.paint_base("z", "g", "r", 0.8)
 m.paint[(m.jag > 0.6) & (m.paint == "z")] = "h"
+for line, _, foot in WALLS:                   # bewachsen, nur stellenweise schaut Erde heraus
+    near = (dist(m.PX, m.PZ, curve(line)) < foot + 2) & (m.steep > 0.42)
+    m.paint[near] = "z"; m.paint[near & (m.jag > 0.5)] = "h"; m.paint[near & (m.jag > 0.93)] = "e"
 m.paint[m.mean < 1.6] = "s"
 for r in ROADS:
     m.paint_line(r, 3.4, "d", 1.4, where=m.mean > 1.2)
-m.paint_disc(112, 42, 26, "e", 9); m.paint_disc(95, -98, 20, "d", 8); m.paint_disc(-128, 142, 18, "d", 8); m.paint_disc(148, -150, 20, "d", 8)
+m.paint_disc(112, 42, 26, "e", 9); m.paint_disc(95, -98, 20, "d", 8)
+for side in (0, 1):
+    m.paint_disc(*camp((19, 20), side=side)[0], 17, "d", 8)
 QP = np.maximum(np.abs(m.PX - T[0]), np.abs(m.PZ - T[1]))
 m.paint[QP < 33] = "l"; m.paint[(QP < 33) & (m.jag > 0.35)] = "o"
 m.paint[(QP > 12) & (QP < 33) & ((QP - 12) % 6 < 3)] = "t"            # Stirnseiten der Terrassen
 STAIRS = (np.abs(m.PX - T[0]) < 6) & (np.abs(m.PZ - T[1]) < 36) & (QP > 12)
 m.paint[STAIRS] = "c"; m.paint[STAIRS & (((m.PZ + 200) % 3) < 1.5)] = "r"
-m.paint_pad(-134, 128); m.paint_pad(146, -112)
+m.paint_pad(-124, 122); m.paint_pad(122, -122)
 # MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
 for nest_at in [(-98, 52, 180), (-32, 40, 90), (24, 14, 180), (98, 32, 90), (92, -88, 180)]:
     m.mg(*nest_at)
