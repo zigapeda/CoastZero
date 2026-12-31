@@ -237,7 +237,7 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 <td width="50%" valign="top"><img src="docs/screenshots/jaeger.jpg" alt="Jäger in der Kurve über der Insel"><br><b>Jäger</b><br>Bordwaffen und fünf Bomben. Hebt mit genug Tempo von selbst ab. Ohne Gas wird er langsamer und sinkt: So landet ihr flach auf Land oder Träger, S bremst, A/D lenkt am Boden. Steile Kurven, Steig- und Sturzflüge sind drin; soll er in der Kurve bleiben, schaltet in den Einstellungen **Flugzeug richtet sich selbst auf** aus. Rund um die Karte ist Platz zum Wenden und Anfliegen, und bis 150 m Höhe auch für Bomben von weit oben. Mit V zielt ihr aus dem Cockpit durch das Reflexvisier.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/hubschrauber.jpg" alt="Hubschrauber mit Besatzung über der Steinbrücke"><br><b>Hubschrauber</b><br>Der Pilot fliegt und feuert das Bord-MG, zwei Mitfahrer schießen mit ihrer eigenen Waffe.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/hubschrauber.jpg" alt="Hubschrauber mit Besatzung über der Steinbrücke"><br><b>Hubschrauber</b><br>Der Pilot fliegt und feuert das Bord-MG; das Fadenkreuz zeigt, wo es einschlägt, mit V auch durch das Visier in der Glaskanzel. Zwei Mitfahrer schießen mit ihrer eigenen Waffe.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/landungsboot.jpg" alt="Voll besetztes Landungsboot vor dem Strand"><br><b>Landungsboot</b><br>Bringt acht Leute an Land. Der zweite Platz bedient das Buggeschütz.</td>
 </tr>
 <tr>

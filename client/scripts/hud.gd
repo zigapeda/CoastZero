@@ -467,7 +467,7 @@ func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
 			var goal := _screen(c, origin + Game.dir_from(game.yaw if Game.Settings.plane_levels else game.vehicle_turn(game.me.vehicle), game.pitch) * 60.0)
 			if goal != Vector2.INF:
 				c.draw_arc(goal, 22.0, 0, TAU, 32, Color(1.0, 0.92, 0.6, 0.7), 2.0)
-		if game.flying() and game.inside_view():
+		if game.inside_view() and game.my_vehicle().type in [2, 3]:
 			_reflector(c, at, me)
 			return
 		if game.tank_optic():
@@ -495,7 +495,8 @@ func _reflector(c: Control, at: Vector2, me: Dictionary) -> void:
 	var office := (game._vehicles[me.vehicle] as Node3D).get_node_or_null("Office") as Node3D
 	if office == null:
 		return
-	var pane := office.global_transform  # samt Verkleinerung, die Lage im Bild ändert sich dadurch nicht
+	var swing := office.get_node_or_null("Sight") as Node3D  # im Hubschrauber folgt die Scheibe dem Blick
+	var pane := office.global_transform if swing == null else swing.global_transform  # samt Verkleinerung, die Lage im Bild ändert sich dadurch nicht
 	var half := Game.Fighter.SIGHT_HALF
 	var left := _screen(c, pane * (Game.Fighter.SIGHT_AT + Vector3(-half.x * 0.9, half.y * 0.8, 0)))
 	var right := _screen(c, pane * (Game.Fighter.SIGHT_AT + Vector3(half.x * 0.9, half.y * 0.8, 0)))
@@ -503,7 +504,8 @@ func _reflector(c: Control, at: Vector2, me: Dictionary) -> void:
 		return
 	_text(c, left, "%.0f km/h" % (game.air_speed * 3.6), 16, REFLEX)
 	_text(c, right, "%.0f m" % game.air_height(game.vehicle_position(me.vehicle)), 16, REFLEX, HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(c, left + Vector2(0, 20), "Bomben %d" % me.get("bombs", 0), 14, REFLEX)
+	if game.flying():
+		_text(c, left + Vector2(0, 20), "Bomben %d" % me.get("bombs", 0), 14, REFLEX)
 
 
 ## Kurzer Balken, solange Scharfschützengewehr oder Kanone noch nicht schussbereit sind.

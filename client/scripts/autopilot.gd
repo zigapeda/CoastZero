@@ -93,7 +93,8 @@ func _ready() -> void:
 				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"], ["board", 2],
 				["drive", {"buttons": UP, "secs": 5.0, "yaw": -0.7, "min_alt": 15.0, "name": "Hubschrauber steigt"}],
 				["drive", {"buttons": FWD, "secs": 3.0, "yaw": -0.7, "pitch": -0.35, "min_move": 20.0, "name": "Hubschrauber fliegt"}],
-				["shot", "21_luftbild"], ["leave"],
+				["shot", "21_luftbild"], ["impact"], ["inside", true],
+				["drive", {"buttons": FIRE, "secs": 1.5, "yaw": -0.7, "pitch": -0.5, "name": "Hubschrauber feuert aus dem Cockpit"}], ["impact"], ["shot", "21_cockpit"], ["inside", false], ["leave"],
 				["assault", 0], ["shot", "22_dorf"], ["assault", 1], ["shot", "23_bruecke"], ["assault", 2], ["shot", "24_burgruine"],
 				["assault", 3], ["shot", "25_waldlager"], ["assault", 4], ["shot", "26_depot"], ["phase", 1], ["restart"]]
 		"flugplatz":
@@ -658,6 +659,12 @@ func _run_step(step: Array) -> bool:
 			return true
 		"inside":
 			_game.inside = step[1]
+			return true
+		"impact":  # Das Fadenkreuz liegt dort, wo die Schüsse einschlagen, nicht irgendwo auf dem Weg.
+			var ray := _game.aim_ray()
+			var end: Vector3 = ray[0] + ray[1] * _game.aim_range
+			var above := end.y - maxf(0.0, _game.level.surface(end.x, end.z))
+			_check(_game.aim_range < 199.0 and absf(above) < 4.0, "Fadenkreuz am Einschlag: %.0f m weit, %.1f m über Grund" % [_game.aim_range, above])
 			return true
 		"levels":  # nur für diesen Lauf, nicht gespeichert
 			_game.Settings.plane_levels = step[1]

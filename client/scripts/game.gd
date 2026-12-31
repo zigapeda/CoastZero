@@ -50,7 +50,7 @@ const CRUISER_AA_ARC := 1.55
 const CRUISER_AA_PITCH := Vector2(-0.25, 1.4)
 ## Kamera dicht hinter dem Schützen und außenbords versetzt, sonst steht sie in der Brücke (steuerbord; backbord gespiegelt).
 const CRUISER_AA_CAM := Vector3(0.6, 2.3, 2.0)
-const VEHICLE_CAM := [11.0, 12.5, 13.5, 14.0]
+const VEHICLE_CAM := [11.0, 12.5, 15.0, 14.0]
 ## Mausrad im Fahrzeug: Kameraabstand als Vielfaches des üblichen, eine Raste ändert ihn um ZOOM_STEP.
 const ZOOM_STEP := 1.12
 const ZOOM_NEAR := 0.5
@@ -146,6 +146,10 @@ const PLANE_PITCH := 1.2
 const PLANE_LEAD := 1.2
 ## Fester Kameraplatz hinter und über dem Flugzeug und Neigung gegen den Rumpf.
 const PLANE_CAM := Vector3(0, 5.5, 14.0)
+## Der Hubschrauber hängt so weit unter der Blicklinie, dass sein Rumpf nie vor dem Fadenkreuz liegt; ganz herangeholt etwas weniger.
+const HELI_BELOW := Vector2(5.8, 7.5)
+## So weit schießt das Bord-MG.
+const HELI_RANGE := 200.0
 const PLANE_TILT := -0.22
 var _plane_look := Vector2.INF
 var sound := preload("res://scripts/sound.gd").new()
@@ -172,6 +176,10 @@ var camera: Camera3D
 ## Entfernung, in der das Fadenkreuz eines Fahrzeugs auf der Schusslinie liegt.
 const AIM_RANGE := 60.0
 var aim_range := AIM_RANGE
+## Einschlag des Hubschraubers: zuletzt berechnete und weich gezeigte Entfernung, Zeit bis zur nächsten Rechnung
+var _impact := AIM_RANGE
+var _impact_shown := AIM_RANGE
+var _impact_t := 0.0
 var zoom := 1.0  # gewählter Kameraabstand im Fahrzeug
 var _zoomed := 1.0  # läuft weich hinterher
 var optic := 0  # gewählte Stufe aus OPTIC_POWERS
@@ -1232,8 +1240,9 @@ func _inside_camera(kind: int) -> void:
 			camera.position = (ride.get_node("Body/Turret") as Node3D).global_transform * OPTIC
 			# Nah am Rohr: Das Fadenkreuz gilt für die Entfernung des anvisierten Ziels.
 			aim_range = _find_aim_range()
-		2:  # etwas links der Mitte, sonst verdeckt der Mittelsteg der Scheibe das Fadenkreuz
-			camera.position = _ride_eye(ride, 2) + ride.basis * Vector3(-0.2, 0.14, 0)
+		2:
+			camera.position = _ride_eye(ride, 2) + ride.basis * Vector3(0, 0.14, 0)
+			Heli.aim_cockpit(ride, camera.transform)
 		3:  # Der Blick ist fest mit dem Cockpit verbunden.
 			camera.transform = Fighter.view(ride.transform, (ride.get_node("Body") as Node3D).transform)
 			# Die Augen sitzen über den Bordwaffen: Das Fadenkreuz gilt für die Entfernung des anvisierten Ziels.
@@ -2219,6 +2228,11 @@ func _update_vehicles(delta: float) -> void:
 				if now.driver != 0 or _aloft(now):
 					(body.get_node("Rotor") as Node3D).rotate_y(delta * 22.0)
 					(body.get_node("TailRotor") as Node3D).rotate_x(delta * 30.0)
+				var mine: bool = me.in_vehicle and me.vehicle == id
+				if mine:
+					air_speed = lerpf(air_speed, a.pos.distance_to(b.pos) / (maxf(1.0, b.tick - a.tick) * DT), minf(1.0, delta * 6.0))
+				Heli.soften_rotor(node, mine and me.seat == 0)
+				Heli.show_cockpit(node, mine and inside_view(), air_speed, air_height(node.position))
 			3:
 				if now.driver != 0 or _aloft(now):
 					var idle: bool = me.in_vehicle and me.vehicle == id and not Bindings.held("forward")
@@ -2529,8 +2543,8 @@ func reach_from(v: Dictionary, at: Vector2) -> float:
 
 ## So weit vor der Mündung liegt das Fadenkreuz. Die Kamera steht neben dem Geschütz, auf nahe
 ## Ziele zeigt es deshalb nur richtig, wenn es in deren Entfernung liegt.
-func _find_aim_range() -> float:
-	var nearest := AIM_RANGE
+func _find_aim_range(otherwise := AIM_RANGE) -> float:
+	var nearest := otherwise
 	var hit := false
 	var ray := aim_ray()
 	var targets: Array = []
@@ -2548,6 +2562,24 @@ func _find_aim_range() -> float:
 			nearest = along
 			hit = true
 	return nearest
+
+
+## Entfernung, in der die Schüsse des Hubschraubers wirklich einschlagen: Ziel, Boden, Wand oder Wasser. Das MG sitzt weit unter
+## der Kamera, nur dort zeigt das Fadenkreuz auf die richtige Stelle.
+func _impact_range() -> float:
+	var ray := aim_ray()
+	var from: Vector3 = ray[0]
+	var dir: Vector3 = ray[1]
+	var far := HELI_RANGE
+	if dir.y < 0.0 and from.y > 0.0:
+		far = minf(far, from.y / -dir.y)
+	far = level.shot_reach(from, dir, far)
+	return maxf(4.0, minf(_find_aim_range(far), far))
+
+
+## Beim Blick nach oben rückt das Heck in die Blicklinie, dann hängt er noch tiefer.
+static func heli_below(look: float, zoomed: float) -> float:
+	return lerpf(HELI_BELOW.x, HELI_BELOW.y, clampf(inverse_lerp(ZOOM_NEAR, 1.0, zoomed), 0.0, 1.0)) + 10.0 * maxf(0.0, sin(look))
 
 
 ## Hinter dem Richtschützen; vor Wänden und Gelände rückt die Kamera näher heran.
@@ -2691,11 +2723,20 @@ func _update_camera(delta: float) -> void:
 			var dir := dir_from(yaw, pitch)
 			var over := center + Vector3(0, [3.6, 4.4, 4.1][v.type], 0)
 			var at: Vector3 = over - dir * float(VEHICLE_CAM[v.type]) * _zoomed
+			if v.type == 2:  # quer zum Blick versetzt, damit er auch beim Schuss nach unten nicht ins Bild steigt
+				at += dir_from(yaw, pitch + PI / 2.0) * heli_below(pitch, _zoomed) - Vector3(0, 4.1, 0)
 			at.y = maxf(at.y, maxf(level.height(at.x, at.z), level.water(at.x, at.z) + view.swell(at)) + 1.0)
 			# Vor Häusern und Felsen rückt sie näher heran, statt darin zu stecken.
 			camera.position = _clear_spot(over, at)
 			camera.rotation = Vector3(pitch, yaw, 0)
 			aim_range = AIM_RANGE
+			if v.type == 2:
+				_impact_t -= delta
+				if _impact_t <= 0.0:  # zehnmal je Sekunde reicht, dazwischen läuft es weich nach
+					_impact_t = 0.1
+					_impact = _impact_range()
+				_impact_shown = 1.0 / lerpf(1.0 / _impact_shown, 1.0 / _impact, minf(1.0, delta * 15.0))
+				aim_range = _impact_shown
 	elif me.alive:
 		_orbit = 0.0
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth

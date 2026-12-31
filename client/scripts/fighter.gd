@@ -91,17 +91,7 @@ static func _office(plane: Node3D) -> Node3D:
 	office.add_child(board)
 	# Runde Anzeigen; Tempo (links) und Höhe (rechts) leben, die kleinen sind Zierde.
 	for dial: Array in [[-0.3, -0.6, 0.1, "Speed"], [0.3, -0.6, 0.1, "Height"], [0.0, -0.61, 0.09, ""], [-0.56, -0.62, 0.065, ""], [0.56, -0.62, 0.065, ""]]:
-		var at := Vector3(dial[0], dial[1], -0.925)
-		var r: float = dial[2]
-		disc(office, r + 0.012, 0.012, at, "steel").rotation.x = PI / 2.0
-		disc(office, r, 0.016, at, "dark").rotation.x = PI / 2.0
-		for n in 9:
-			var a := lerpf(2.4, -2.4, n / 8.0)
-			var mark := M.box(office, Vector3(0.006, r * 0.22, 0.004), at + Vector3(-sin(a), cos(a), 0) * r * 0.82 + Vector3(0, 0, 0.01), "white")
-			mark.rotation.z = a
-		var hand := M.pivot(office, at + Vector3(0, 0, 0.014), dial[3] if dial[3] != "" else "Dial")
-		M.box(hand, Vector3(0.01, r * 0.75, 0.004), Vector3(0, r * 0.32, 0), "brass")
-		hand.rotation.z = 0.0 if dial[3] != "" else dial[0] * 2.0
+		gauge(office, Vector3(dial[0], dial[1], -0.925), dial[2], dial[3], dial[0] * 2.0)
 	# Reflexvisier: Gehäuse auf dem Brett, zwei Streben, dazwischen die Scheibe
 	M.box(office, Vector3(0.2, 0.13, 0.12), Vector3(0, -0.38, -0.85), "dark")
 	M.cylinder(office, 0.05, 0.03, Vector3(0, -0.3, -0.85), "glass", 14)
@@ -112,6 +102,25 @@ static func _office(plane: Node3D) -> Node3D:
 		M.rod(office, foot, head, 0.011, "dark")
 		M.rod(office, foot, Vector3(0.09 * side, -0.4, SIGHT_AT.z), 0.014, "dark")
 	M.rod(office, Vector3(-SIGHT_HALF.x * 0.86, low, SIGHT_AT.z), Vector3(SIGHT_HALF.x * 0.86, low, SIGHT_AT.z), 0.009, "dark")
+	sight_pane(office)
+	# Frontscheibe: Bogen über dem Brett, davor zwei schräge Streben; dazwischen ist alles frei.
+	var bow := func(t: float) -> Vector3: return Vector3(-cos(t) * 1.12, -0.55 + sin(t) * 1.2, -0.8)
+	for n in 24:
+		M.rod(office, bow.call(PI * n / 24.0), bow.call(PI * (n + 1) / 24.0), 0.028, "dark")
+		ball(office, 0.028, bow.call(PI * (n + 1) / 24.0), "dark")
+	for side: float in [-1.0, 1.0]:
+		M.rod(office, Vector3(0.74 * side, -0.48, -0.9), bow.call(PI / 2.0 + side * 0.46), 0.016, "dark")
+		M.box(office, Vector3(0.06, 0.5, 1.2), Vector3(1.05 * side, -0.85, -0.4), "interior")  # Bordwand
+	_cowl(office)
+	haze(office, "Blur", BLUR_AT, BLUR_RADIUS, 3)
+	M.bake(office, ["Speed", "Height", "Cowl", "Blur"])
+	for m: MeshInstance3D in office.find_children("*", "MeshInstance3D", true, false):
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return office
+
+
+## Scheibe des Reflexvisiers; das Leuchtbild darauf zeichnet hud.gd.
+static func sight_pane(parent: Node3D) -> void:
 	var pane := MeshInstance3D.new()
 	pane.name = "Pane"
 	var st := SurfaceTool.new()
@@ -126,21 +135,20 @@ static func _office(plane: Node3D) -> Node3D:
 	tint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	tint.cull_mode = BaseMaterial3D.CULL_DISABLED
 	pane.material_override = tint
-	office.add_child(pane)
-	# Frontscheibe: Bogen über dem Brett, davor zwei schräge Streben; dazwischen ist alles frei.
-	var bow := func(t: float) -> Vector3: return Vector3(-cos(t) * 1.12, -0.55 + sin(t) * 1.2, -0.8)
-	for n in 24:
-		M.rod(office, bow.call(PI * n / 24.0), bow.call(PI * (n + 1) / 24.0), 0.028, "dark")
-		ball(office, 0.028, bow.call(PI * (n + 1) / 24.0), "dark")
-	for side: float in [-1.0, 1.0]:
-		M.rod(office, Vector3(0.74 * side, -0.48, -0.9), bow.call(PI / 2.0 + side * 0.46), 0.016, "dark")
-		M.box(office, Vector3(0.06, 0.5, 1.2), Vector3(1.05 * side, -0.85, -0.4), "interior")  # Bordwand
-	_cowl(office)
-	_blur(office)
-	M.bake(office, ["Speed", "Height", "Cowl", "Blur"])
-	for m: MeshInstance3D in office.find_children("*", "MeshInstance3D", true, false):
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return office
+	parent.add_child(pane)
+
+
+## Runde Anzeige, zum Betrachter (+z) gewandt. Der Zeiger heißt `hand_name`; ohne Namen steht er fest auf `rest`.
+static func gauge(parent: Node3D, at: Vector3, r: float, hand_name := "", rest := 0.0) -> void:
+	disc(parent, r + 0.012, 0.012, at, "steel").rotation.x = PI / 2.0
+	disc(parent, r, 0.016, at, "dark").rotation.x = PI / 2.0
+	for n in 9:
+		var a := lerpf(2.4, -2.4, n / 8.0)
+		var mark := M.box(parent, Vector3(0.006, r * 0.22, 0.004), at + Vector3(-sin(a), cos(a), 0) * r * 0.82 + Vector3(0, 0, 0.01), "white")
+		mark.rotation.z = a
+	var hand := M.pivot(parent, at + Vector3(0, 0, 0.014), hand_name if hand_name != "" else "Dial")
+	M.box(hand, Vector3(0.01, r * 0.75, 0.004), Vector3(0, r * 0.32, 0), "brass")
+	hand.rotation.z = 0.0 if hand_name != "" else rest
 
 
 ## Motorhaube für den Blick von innen: beginnt so breit wie das Instrumentenbrett zwischen den Streben und läuft nach vorn
@@ -176,14 +184,14 @@ static func _cowl(office: Node3D) -> void:
 	M.pivot(office, Vector3.ZERO, "Cowl").add_child(skin)
 
 
-## Drehender Propeller von innen: eine fast klare Scheibe mit drei weichen Schlieren und einem Hauch Gelb von den Blattspitzen.
-## Größer als das Modell, damit ihr Rand nicht am Fadenkreuz liegt.
+## Drehender Propeller oder Rotor von innen: eine fast klare Scheibe mit einer weichen Schliere je Blatt und einem Hauch Gelb
+## von den Blattspitzen. Beim Jäger größer als das Modell, damit ihr Rand nicht am Fadenkreuz liegt.
 const BLUR_AT := Vector3(0, -2.4, -7.2)
 const BLUR_RADIUS := 5.0
 const BLUR_ALPHA := Vector2(0.03, 0.13)  # zwischen und in den Schlieren
 
 
-static func _blur(office: Node3D) -> void:
+static func haze(office: Node3D, node_name: String, at: Vector3, radius: float, blades: int) -> void:
 	const FIELDS := 72
 	# Radius und Stärke; der Rand läuft weich aus
 	var rings: Array[Vector2] = [Vector2(0.12, 0.0), Vector2(0.3, 1.0), Vector2(0.86, 1.0), Vector2(0.93, 0.9), Vector2(1.0, 0.0)]
@@ -191,25 +199,25 @@ static func _blur(office: Node3D) -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var add := func(ring: int, field: int) -> void:
 		var a := TAU * field / FIELDS
-		var smear := pow(0.5 + 0.5 * cos(3.0 * a), 3.0)
+		var smear := pow(0.5 + 0.5 * cos(blades * a), 3.0)
 		var tint := Color(0.75, 0.6, 0.2) if ring == 3 else Color(0.08, 0.08, 0.1)
 		tint.a = lerpf(BLUR_ALPHA.x, BLUR_ALPHA.y, smear) * rings[ring].y
 		st.set_color(tint)
-		st.add_vertex(Vector3(cos(a), sin(a), 0) * rings[ring].x * BLUR_RADIUS)
+		st.add_vertex(Vector3(cos(a), sin(a), 0) * rings[ring].x * radius)
 	for ring in rings.size() - 1:
 		for field in FIELDS:
 			for v: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
 				add.call(ring + v.x, field + v.y)
-	var haze := MeshInstance3D.new()
-	haze.name = "Haze"
-	haze.mesh = st.commit()
+	var veil := MeshInstance3D.new()
+	veil.name = "Haze"
+	veil.mesh = st.commit()
 	var look := StandardMaterial3D.new()
 	look.vertex_color_use_as_albedo = true
 	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	look.cull_mode = BaseMaterial3D.CULL_DISABLED
-	haze.material_override = look
-	M.pivot(office, BLUR_AT, "Blur").add_child(haze)
+	veil.material_override = look
+	M.pivot(office, at, node_name).add_child(veil)
 
 
 ## Verjüngtes Rundteil entlang z: vorn Radius `front`, hinten `back`.
