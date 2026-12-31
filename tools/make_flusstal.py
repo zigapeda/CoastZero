@@ -18,6 +18,8 @@ from emplace import nest, settle
 CELL_M = 12.0
 SIZE = 32 * CELL_M
 HALF = SIZE / 2
+EAST = 48.0           # so viel reicht die Map im Osten über die Vorlage hinaus, für den Hof der roten Basis
+XMAX = HALF + EAST
 GRID = 3.0            # Abstand der Höhenpunkte
 PAINT = 1.5           # Kantenlänge eines Farbfelds
 LAND = 4.0            # normales Gelände über dem Wasserspiegel (0)
@@ -27,6 +29,11 @@ rnd = random.Random(1944)
 
 def W(px, py):
     return (px - 35) * S - HALF, (py - 99) / 599 * SIZE - HALF
+
+
+def px(x, z):
+    """Gegenrichtung von W(), für Orte östlich der Vorlage, die in Metern feststehen."""
+    return (x + HALF) / S + 35, (z + HALF) * 599 / SIZE + 99
 
 
 def line(*pts):
@@ -68,7 +75,9 @@ DECKS = [STONE, WOOD_NW, WOOD_SE,
 # ------------------------------------------------------------------ Gelände
 n = int(SIZE / GRID) + 1
 axis = np.arange(n) * GRID - HALF
-X, Z = np.meshgrid(axis, axis)
+more = int(EAST / GRID)
+nx = n + more
+X, Z = np.meshgrid(np.arange(nx) * GRID - HALF, axis)
 
 
 def dist(px, pz, pts):
@@ -101,6 +110,7 @@ noise = np.random.default_rng(7).random((n, n))
 for _ in range(14):
     noise = (noise + np.roll(noise, 1, 0) + np.roll(noise, -1, 0) + np.roll(noise, 1, 1) + np.roll(noise, -1, 1)) / 5
 noise = (noise - noise.mean()) / noise.std() * 0.18
+noise = np.pad(noise, ((0, 0), (0, more)), "wrap")     # die Vorlage behält ihre Höhen, das Rauschen ist periodisch
 
 rise = np.maximum.reduce([
     hill(214, 382, 30, 66, 9.6),             # Burghügel
@@ -109,7 +119,7 @@ rise = np.maximum.reduce([
     hill(245, 95, 30, 72, 8.0, 0.9),         # Nordhügel
 ])
 # Plateau der roten Basis: rechts oberhalb des Schützengrabens
-edge = line((425, 60), (428, 180), (452, 245), (490, 278), (552, 296), (680, 300))
+edge = line((425, 60), (428, 180), (452, 245), (490, 278), (552, 296), (680, 300), (800, 300))
 ex = np.interp(Z.ravel(), [p[1] for p in edge], [p[0] for p in edge]).reshape(Z.shape)
 inside = (X > ex) & (Z < edge[-1][1])
 rise = np.maximum(rise, np.where(inside, np.clip(dist(X, Z, edge) / 22, 0, 1) * 3.2, 0))
@@ -273,7 +283,7 @@ props.append(("mast_roof", *W(575, 135), 1))
 wall((446, 106), (446, 168), 2.6, WALL)
 wall((449, 200), (500, 248), 2.6, WALL)
 wall((500, 248), (537, 248), 2.6, WALL)
-wall((560, 253), (636, 253), 2.6, WALL)
+wall((560, 253), (630, 253), 2.6, WALL)     # endet im Erdwall des Hofs
 tower(470, 121, 1)
 tower(509, 221, 1)
 for p, w, d in [((507, 112), 6.5, 3), ((505, 156), 6.5, 3), ((470, 155), 5, 2.6), ((534, 208), 3, 6), ((484, 213), 2.6, 5)]:
@@ -307,11 +317,13 @@ GUARDS = [
     [(478, 395), (470, 408), (488, 412), (460, 392), (456, 404), (484, 384), (492, 396), (480, 422), (462, 422), (440, 392), (494, 440), (440, 410)],
     [(350, 241), (342, 252), (358, 254), (366, 245), (350, 222), (350, 268), (366, 270), (346, 208), (380, 254), (402, 240), (402, 270), (345, 276)],
 ]
+PAD = 206, -148         # Landeplatz der roten Basis
 VEHICLES = [(1, 140, 632, -90), (1, 200, 628, -90), (2, 280, 664, 0)]     # die Panzer an beiden Enden des Erdwalls
 # Gegenrichtung: Start in der roten Basis, Nachschub der Verteidiger je Ziel von der anderen Seite
-REV_SPAWNS = [(x, z) for z in (201, 208, 216, 224) for x in (577, 582)]     # zwischen Erdwall und Betonbau
+REV_SPAWNS = [px(x, z) for z in (-103, -98, -93, -88) for x in (198, 204)]     # Hof östlich der Betonbauten, zwischen den Erdwällen
 REV_BOTSPAWNS = [[(250, 625), (200, 612)], [(262, 445), (310, 500)], [(130, 325), (190, 475)], [(425, 480), (600, 470)], [(300, 150), (255, 200)]]
-REV_VEHICLES = [("vehicle", 1, 590, 242, 90), ("vehicle", 1, 552, 218, 180), ("vehicle", 2, 498, 134, 90),
+# An jedem Ausgang des Hofs steht ein Panzer: Nur mit beiden holen Bots ein Ziel zurück, bevor nach 30 s ohne Ziel die Runde endet.
+REV_VEHICLES = [("vehicle", 1, *px(185, -73), 125), ("vehicle", 1, *px(174, -100), 90), ("vehicle", 2, *px(*PAD), 90),
                 ("botvehicle", 1, 330, 190, -90), ("botvehicle", 2, 375, 196, -90)]
 
 # Bauplätze ebnen, sonst schweben oder versinken Häuser am Hang
@@ -322,12 +334,17 @@ for x, z, w, d, h, mat in boxes:
         y = max(1.5, float(np.median(H[gap < 2.0])))
         H = H * (1 - k) + y * k
 # Erdwälle schützen die Höfe, in denen beide Seiten starten. An beiden Enden führt ein Gang zwischen Wall und Haus oder
-# Mauer hinaus, dazu geht es hinter den Häusern herum. Nah an den alten Plätzen: Wer alle Ziele verloren hat, muss
+# Mauer hinaus, dazu geht es hinter den Häusern herum. Nicht weiter von den Zielen weg: Wer alle Ziele verloren hat, muss
 # in 30 Sekunden wieder an einem stehen.
 BANKS = [[(-111, 171), (-112, 163), (-107, 157), (-95, 156), (-85, 157), (-79, 162), (-79, 173)],
-         [(156, -136), (151, -136), (147, -131), (146, -122), (146, -113), (149, -105)]]
+         [(194, -111), (188, -103), (187, -92), (190, -84), (196, -80), (204, -80)],
+         [(190, -122), (200, -122), (209, -119), (215, -111), (217, -102), (217, -89), (216, -79), (213, -71), (205, -68), (196, -68)]]
 for bank in BANKS:
     H += (3.9 + 1.5 * noise) * np.clip((5.2 - dist(X, Z, bank)) / 3.9, 0, 1)
+# Nach Süden fällt das Plateau ab: Ein höherer Innenwall nimmt dem Wald dort die Sicht über beide Wälle hinweg.
+H += 1.7 * np.clip((5.2 - dist(X, Z, BANKS[1][-4:])) / 3.9, 0, 1)
+# Sperrzonen (Seite, x0, z0, x1, z1): die blaue wie von selbst berechnet, die rote bis über alle Kronen ihrer Wälle
+HQS = [(0, -119.6, 153.3, -74.3, 192), (1, 181, -127, 223, -62)]
 H = np.round(H, 1)
 
 # ------------------------------------------------------------------ Bäume
@@ -337,8 +354,8 @@ taken += [(*W(v[1], v[2]), 7) for v in VEHICLES] + [(*W(o[0], o[1]), 6) for o in
 taken += [(x, z, 9) for x, z in CRATERS]
 
 
-def tree(x, z, gap):
-    if max(abs(x), abs(z)) > HALF - 4 or any(math.hypot(x - a, z - b) < r + 2.5 for a, b, r in taken):
+def tree(x, z, gap, east=HALF):
+    if not (4 - HALF < x < east - 4 and abs(z) < HALF - 4) or any(math.hypot(x - a, z - b) < r + 2.5 for a, b, r in taken):
         return False
     if min(dist(x, z, r) for r in ROADS) < 7 or dist(x, z, RIVER) < 19 or min(dist(x, z, t) for t in TRENCHES) < 5:
         return False
@@ -371,18 +388,26 @@ grove(12, 545, 570, 600, 690)
 grove(9, 592, 280, 634, 350)
 for p in [(263, 318), (215, 300), (400, 556), (420, 113), (290, 330)]:
     tree(*W(*p), 7)
+# Der Streifen östlich der Vorlage, zuletzt, damit der übrige Wald stehen bleibt: Wald, zur Basis hin lichter
+taken += [(200, z, 9) for z in range(-160, -60, 8)] + [(*PAD, 13)]
+for count, x0, z0, x1, z1 in [(7, 194, -188, 236, -166), (7, 222, -160, 236, -70), (12, 192, -58, 236, 0), (13, 190, 0, 236, 90), (26, 190, 90, 236, 188)]:
+    for _ in range(count * 12):
+        if count <= 0:
+            break
+        count -= tree(rnd.uniform(x0, x1), rnd.uniform(z0, z1), 7.5, XMAX)
 
 # ------------------------------------------------------------------ Bodenfarben
 m = int(SIZE / PAINT)
 pa = (np.arange(m) + 0.5) * PAINT - HALF
-PX, PZ = np.meshgrid(pa, pa)
-gi = np.clip(((PX + HALF) / GRID).astype(int), 0, n - 2)
+mx = m + int(EAST / PAINT)
+PX, PZ = np.meshgrid((np.arange(mx) + 0.5) * PAINT - HALF, pa)
+gi = np.clip(((PX + HALF) / GRID).astype(int), 0, nx - 2)
 gj = np.clip(((PZ + HALF) / GRID).astype(int), 0, n - 2)
 quad = np.stack([H[gj, gi], H[gj, gi + 1], H[gj + 1, gi], H[gj + 1, gi + 1]])
 steep = (quad.max(0) - quad.min(0)) / GRID
 level = quad.mean(0)
-jag = np.random.default_rng(3).random((m, m))
-paint = np.full((m, m), "g")
+jag = np.pad(np.random.default_rng(3).random((m, m)), ((0, 0), (0, mx - m)), "wrap")
+paint = np.full((m, mx), "g")
 paint[jag > 0.82] = "h"
 paint[steep > 0.38] = "e"                                   # Terrassenkanten und Böschungen
 river_p = dist(PX, PZ, RIVER)
@@ -396,6 +421,11 @@ for p, r in [((80, 610), 26), ((150, 625), 20), ((500, 135), 24), ((556, 190), 2
     x, z = W(*p)
     paint[(np.hypot(PX - x, PZ - z) + jag * 7 < r) & (steep < 0.38)] = "d"
 road_p = np.minimum.reduce([dist(PX, PZ, r) for r in ROADS])
+# Fahrspuren von der Straße zu beiden Ausgängen des Hofs der roten Basis und zum Landeplatz
+for spur in ([(140, -101), (181, -101), (185, -113), (196, -114), (200, -97)], [(140, -133), (176, -133), (184, -140), (198, -147), PAD], [(185, -113), (185, -129), (176, -133)],
+             [(203, -90), (210, -78), (204, -74), (188, -74), (165, -70), (139, -62)]):
+    paint[(dist(PX, PZ, spur) + jag * 1.8 < 3.4) & (steep < 0.38)] = "d"
+paint[(np.hypot(PX - 200, PZ + 97) + jag * 5 < 12) & (steep < 0.38)] = "d"
 paint[(road_p + jag * 1.4 < 4.6) & (level > 1.2)] = "d"
 x0, z0 = W(304, 214)
 x1, z1 = W(394, 279)
@@ -403,12 +433,12 @@ paint[(PX > x0) & (PX < x1) & (PZ > z0) & (PZ < z1) & (level > 1.6)] = "a"
 x0, z0 = W(cx0, cy0)
 x1, z1 = W(cx1, cy1)
 paint[(PX > x0) & (PX < x1) & (PZ > z0) & (PZ < z1) & (jag > 0.4)] = "a"
-hx, hz = W(280, 664)
-d = np.hypot(PX - hx, PZ - hz)
-paint[d < 9.5] = "w"
-paint[d < 8] = "a"
-paint[(np.abs(np.abs(PX - hx) - 2.6) < 0.8) & (np.abs(PZ - hz) < 4.2)] = "w"
-paint[(np.abs(PX - hx) < 2.6) & (np.abs(PZ - hz) < 0.8)] = "w"
+for hx, hz in (W(280, 664), PAD):
+    d = np.hypot(PX - hx, PZ - hz)
+    paint[d < 9.5] = "w"
+    paint[d < 8] = "a"
+    paint[(np.abs(np.abs(PX - hx) - 2.6) < 0.8) & (np.abs(PZ - hz) < 4.2)] = "w"
+    paint[(np.abs(PX - hx) < 2.6) & (np.abs(PZ - hz) < 0.8)] = "w"
 
 # ------------------------------------------------------------------ Ausgabe
 
@@ -447,7 +477,7 @@ def yaw(a, b):
 
 
 def ground_at(x, z):
-    return float(H[min(n - 1, max(0, round((z + HALF) / GRID))), min(n - 1, max(0, round((x + HALF) / GRID)))])
+    return float(H[min(n - 1, max(0, round((z + HALF) / GRID))), min(nx - 1, max(0, round((x + HALF) / GRID)))])
 
 
 # ------------------------------------------------------------------ Stellungen wie auf der Insel
@@ -468,15 +498,16 @@ for p, goal in [((470, 446), 3), ((350, 200), 4)]:
     busy.append((x, z, 6))
     GUARDS[goal].insert(1, ((x + 2.6 + HALF) / S + 35, (z + HALF) * 599 / SIZE + 99))
 rows = [b for b in rows if b[5] != TREE or all(math.dist(b[:2], s[:2]) > 4.5 for s in NESTS + FLAKS)]
+rows = [b for b in rows if b[5] != TREE or all(math.dist(b[:2], W(*v[2:4])) > 7 for v in REV_VEHICLES if v[0] == "vehicle")]
 rows += [b for s in NESTS for b in nest(*s)]
 rows += [(x, z, 1.8, 1.8, 1.0, CONCRETE) for x, z in FLAKS]
 
 out = ['# Coast Zero – Level "Flusstal". Erzeugt von tools/make_flusstal.py, nicht von Hand ändern.',
-       f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(HALF)}", f"labels {LABELS}",
+       f"bounds {num(-HALF)} {num(XMAX)} {num(-HALF)} {num(HALF)}", f"labels {LABELS}",
        "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern (Wasserspiegel 0)",
-       f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n}"]
+       f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {nx} {n}"]
 out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]
-out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {m} {m}"]
+out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {mx} {m}"]
 out += ["p " + "".join(row) for row in paint]
 out += ["# deck x z länge breite winkel oberkante"] + ["deck " + " ".join(num(v) for v in d) for d in DECKS]
 out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in rows]
@@ -494,12 +525,20 @@ out += [f"fwd vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px
 out += [f"rev {art} {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for art, k, px, py, a in REV_VEHICLES if art == "vehicle"]
 out += [f"vehicle 4 {num(x)} {num(z)} 0" for x, z in FLAKS]
 out += [f"botvehicle 7 {num(x)} {num(z)} {a}" for x, z, a in NESTS]
+out += [f"{way} hq {team ^ swap} " + " ".join(map(num, area)) for way, swap in (("fwd", 0), ("rev", 1)) for team, *area in HQS]
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "flusstal.txt")
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")
 import bushes, clutter, lockers, rooms  # tools/rooms.py, clutter.py, bushes.py: begehbare Gebäude, Kulisse und Büsche
 rooms.add_to(path)
+# Felsen und Kisten noch in den Grenzen der Vorlage streuen, sonst lägen sie auf der ganzen Map anders.
+full = open(path, encoding="utf-8").read().split("\n", 2)
+with open(path, "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join([full[0], f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(HALF)}", full[2]]))
 clutter.add_to(path)
+rest = open(path, encoding="utf-8").read().split("\n", 2)[2]
+with open(path, "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join([*full[:2], rest]))
 bushes.add_to(path)
 lockers.add_to(path)
 print(f"{len(boxes)} Quader, davon {sum(b[5] == TREE for b in boxes)} Bäume; Höhe {H.min():.1f} bis {H.max():.1f} m; {os.path.getsize(path) // 1024} KB")
@@ -510,7 +549,7 @@ if len(sys.argv) > 1:
     img = np.array([[colors[c] for c in row] for row in paint], float) * (0.75 + np.clip(level, 0, 16)[..., None] / 32)
     img[level < 0] = (45, 100, 180)
     k = 4
-    im = Image.fromarray(img.clip(0, 255).astype("uint8")).resize((m * k, m * k), 0)
+    im = Image.fromarray(img.clip(0, 255).astype("uint8")).resize((mx * k, m * k), 0)
     dr = ImageDraw.Draw(im)
 
     def P(x, z):
