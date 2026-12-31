@@ -14,11 +14,12 @@ import sys
 import numpy as np
 
 from emplace import nest, settle
+from schutz import hall, lamps, panels
 
 CELL_M = 12.0
 SIZE = 32 * CELL_M
 HALF = SIZE / 2
-EAST = 48.0           # so viel reicht die Map im Osten über die Vorlage hinaus, für den Hof der roten Basis
+EAST = 48.0           # so viel reicht die Map im Osten über die Vorlage hinaus, für die Halle der roten Basis
 XMAX = HALF + EAST
 GRID = 3.0            # Abstand der Höhenpunkte
 PAINT = 1.5           # Kantenlänge eines Farbfelds
@@ -208,11 +209,11 @@ wall((182, 545), (229, 592), 2.6, WALL)
 wall((229, 592), (229, 611), 2.6, WALL)
 wall((229, 638), (229, 697), 2.6, WALL)
 tower(167, 560, 0)
-tower(182, 686, 0)
+tower(221, 684, 0)
 box(160, 588, 9, 7, 3, TENT)
 box(113, 585, 2.6, 5.5, 2.2, TRUCK)
 box(196, 588, 2.6, 5.5, 2.2, TRUCK)
-box(196, 690, 5.5, 2.6, 2.2, TRUCK)
+box(203, 690, 5.5, 2.6, 2.2, TRUCK)
 for p in [(214, 606), (157, 690), (106, 690)]:
     box(*p, 2, 2, 1.3, WOOD)
 box(260, 640, 4, 3, 2.6, TENT)
@@ -283,7 +284,7 @@ props.append(("mast_roof", *W(575, 135), 1))
 wall((446, 106), (446, 168), 2.6, WALL)
 wall((449, 200), (500, 248), 2.6, WALL)
 wall((500, 248), (537, 248), 2.6, WALL)
-wall((560, 253), (630, 253), 2.6, WALL)     # endet im Erdwall des Hofs
+wall((560, 253), (630, 253), 2.6, WALL)     # endet an der Blende vor dem Westtor der Halle
 tower(470, 121, 1)
 tower(509, 221, 1)
 for p, w, d in [((507, 112), 6.5, 3), ((505, 156), 6.5, 3), ((470, 155), 5, 2.6), ((534, 208), 3, 6), ((484, 213), 2.6, 5)]:
@@ -301,9 +302,16 @@ for a, b in [((332, 156), (332, 178)), ((378, 163), (395, 163)), ((117, 378), (1
 
 # ------------------------------------------------------------------ Ziele, Sammelpunkte, Posten
 OBJ = [(335, 550, 13, "Dorf"), (356, 398, 14, "Steinbrücke"), (215, 384, 13, "Burgruine"), (478, 404, 14, "Waldlager"), (350, 250, 13, "Depot")]
+# Je Basis steigt man in einer Betonhalle ein (Mitte, Breite, Tiefe, Tore, in Metern): Team 1 südlich der Straße, Team 2 östlich
+# der Betonbauten. Nicht weiter von den Zielen weg: Wer alle Ziele verloren hat, muss in 30 Sekunden wieder an einem stehen.
+HALLS = [(-95, 172, 26, 16, {"n": [-7, 7], "s": [0]}), (205, -94, 26, 16, {"n": [0], "s": [0], "w": [4]})]
+GANG = 5                # Platz ringsum für Gang und Blenden
+HALL_PARTS = [hall(*spec) for spec in HALLS]     # je Halle Quader, Dächer, Startplätze
+# Längere Blenden dort, wo man von Dorf, Waldlager und Burghügel schräg an ihnen vorbei in ein Tor sähe
+BLINDS = panels((-97, 160), (-93, 160)) + panels((-83, 160), (-78, 160)) + panels((188, -85), (188, -82.5)) + panels((192.5, -82), (200, -82))
 LABELS = "A B C D E"  # C fehlt in der Vorlage und ist hier die Burgruine
 SPAWNS = [
-    [(x, z) for z in (661, 676) for x in (172, 180, 188, 196)],     # Hof südlich der Straße, hinter dem Erdwall
+    [px(*p) for p in HALL_PARTS[0][2]],
     [(318, 556), (326, 566), (340, 570), (350, 578), (312, 566), (304, 560), (345, 540), (322, 535)],
     [(300, 392), (300, 398), (300, 404), (307, 392), (307, 398), (307, 404), (314, 395), (314, 401)],
     [(288, 390), (288, 398), (288, 406), (280, 394), (280, 402), (274, 408), (294, 402), (294, 394)],
@@ -318,12 +326,12 @@ GUARDS = [
     [(350, 241), (342, 252), (358, 254), (366, 245), (350, 222), (350, 268), (366, 270), (346, 208), (380, 254), (402, 240), (402, 270), (345, 276)],
 ]
 PAD = 206, -148         # Landeplatz der roten Basis
-VEHICLES = [(1, 140, 632, -90), (1, 200, 628, -90), (2, 280, 664, 0)]     # die Panzer an beiden Enden des Erdwalls
+VEHICLES = [(1, 140, 632, -90), (1, 200, 628, -90), (2, 280, 664, 0)]     # die Panzer zwischen Halle und Straße
 # Gegenrichtung: Start in der roten Basis, Nachschub der Verteidiger je Ziel von der anderen Seite
-REV_SPAWNS = [px(x, z) for z in (-103, -98, -93, -88) for x in (198, 204)]     # Hof östlich der Betonbauten, zwischen den Erdwällen
+REV_SPAWNS = [px(*p) for p in HALL_PARTS[1][2]]
 REV_BOTSPAWNS = [[(250, 625), (200, 612)], [(262, 445), (310, 500)], [(130, 325), (190, 475)], [(425, 480), (600, 470)], [(300, 150), (255, 200)]]
-# An jedem Ausgang des Hofs steht ein Panzer: Nur mit beiden holen Bots ein Ziel zurück, bevor nach 30 s ohne Ziel die Runde endet.
-REV_VEHICLES = [("vehicle", 1, *px(185, -73), 125), ("vehicle", 1, *px(174, -100), 90), ("vehicle", 2, *px(*PAD), 90),
+# Nördlich und südlich der Blende am Westtor steht je ein Panzer, der südliche nah am Ausgang: Nur mit beiden holen Bots ein Ziel zurück, bevor nach 30 s ohne Ziel die Runde endet.
+REV_VEHICLES = [("vehicle", 1, *px(186, -78), 125), ("vehicle", 1, *px(174, -100), 90), ("vehicle", 2, *px(*PAD), 90),
                 ("botvehicle", 1, 330, 190, -90), ("botvehicle", 2, 375, 196, -90)]
 
 # Bauplätze ebnen, sonst schweben oder versinken Häuser am Hang
@@ -333,18 +341,23 @@ for x, z, w, d, h, mat in boxes:
         k = 1 - smooth(1.5, 7.0, gap)
         y = max(1.5, float(np.median(H[gap < 2.0])))
         H = H * (1 - k) + y * k
-# Erdwälle schützen die Höfe, in denen beide Seiten starten. An beiden Enden führt ein Gang zwischen Wall und Haus oder
-# Mauer hinaus, dazu geht es hinter den Häusern herum. Nicht weiter von den Zielen weg: Wer alle Ziele verloren hat, muss
-# in 30 Sekunden wieder an einem stehen.
-BANKS = [[(-111, 171), (-112, 163), (-107, 157), (-95, 156), (-85, 157), (-79, 162), (-79, 173)],
-         [(194, -111), (188, -103), (187, -92), (190, -84), (196, -80), (204, -80)],
-         [(190, -122), (200, -122), (209, -119), (215, -111), (217, -102), (217, -89), (216, -79), (213, -71), (205, -68), (196, -68)]]
-for bank in BANKS:
-    H += (3.9 + 1.5 * noise) * np.clip((5.2 - dist(X, Z, bank)) / 3.9, 0, 1)
-# Nach Süden fällt das Plateau ab: Ein höherer Innenwall nimmt dem Wald dort die Sicht über beide Wälle hinweg.
-H += 1.7 * np.clip((5.2 - dist(X, Z, BANKS[1][-4:])) / 3.9, 0, 1)
-# Sperrzonen (Seite, x0, z0, x1, z1): die blaue wie von selbst berechnet, die rote bis über alle Kronen ihrer Wälle
-HQS = [(0, -119.6, 153.3, -74.3, 192), (1, 181, -127, 223, -62)]
+# Ebener Grund für die Hallen samt Gang
+
+
+def outside(x, z, area):
+    """Abstand zu einem Rechteck (Mitte, Breite, Tiefe) in Metern; innen negativ."""
+    return np.maximum(np.abs(x - area[0]) - area[2] / 2, np.abs(z - area[1]) - area[3] / 2)
+
+
+APRONS = [(x, z, w + 2 * GANG, d + 2 * GANG) for x, z, w, d, _ in HALLS]
+for area in APRONS:
+    k = 1 - smooth(1.0, 13.0, outside(X, Z, area))
+    H = H * (1 - k) + float(np.median(H[k == 1])) * k
+for parts in HALL_PARTS:
+    boxes += parts[0]
+boxes += BLINDS
+# Sperrzonen (Seite, x0, z0, x1, z1): Halle, Gang und Blenden
+HQS = [(0, -119.6, 153.3, -74.3, 192), (1, 184, -112, 226, -78.5)]
 H = np.round(H, 1)
 
 # ------------------------------------------------------------------ Bäume
@@ -421,12 +434,13 @@ for p, r in [((80, 610), 26), ((150, 625), 20), ((500, 135), 24), ((556, 190), 2
     x, z = W(*p)
     paint[(np.hypot(PX - x, PZ - z) + jag * 7 < r) & (steep < 0.38)] = "d"
 road_p = np.minimum.reduce([dist(PX, PZ, r) for r in ROADS])
-# Fahrspuren von der Straße zu beiden Ausgängen des Hofs der roten Basis und zum Landeplatz
-for spur in ([(140, -101), (181, -101), (185, -113), (196, -114), (200, -97)], [(140, -133), (176, -133), (184, -140), (198, -147), PAD], [(185, -113), (185, -129), (176, -133)],
-             [(203, -90), (210, -78), (204, -74), (188, -74), (165, -70), (139, -62)]):
+# Fahrspuren von der Straße zu den Toren beider Hallen und zum Landeplatz
+for spur in ([(140, -101), (187, -101)], [(140, -133), (176, -133), (184, -140), (198, -147), PAD], [(205, -107), (205, -147)],
+             [(205, -81), (202, -76), (188, -76), (165, -70), (139, -62)], [(-102, 158), (-102, 143)], [(-88, 158), (-88, 145)]):
     paint[(dist(PX, PZ, spur) + jag * 1.8 < 3.4) & (steep < 0.38)] = "d"
-paint[(np.hypot(PX - 200, PZ + 97) + jag * 5 < 12) & (steep < 0.38)] = "d"
 paint[(road_p + jag * 1.4 < 4.6) & (level > 1.2)] = "d"
+for area in APRONS:
+    paint[outside(PX, PZ, area) + jag * 0.8 < 0] = "a"
 x0, z0 = W(304, 214)
 x1, z1 = W(394, 279)
 paint[(PX > x0) & (PX < x1) & (PZ > z0) & (PZ < z1) & (level > 1.6)] = "a"
@@ -480,6 +494,13 @@ def ground_at(x, z):
     return float(H[min(n - 1, max(0, round((z + HALF) / GRID))), min(nx - 1, max(0, round((x + HALF) / GRID)))])
 
 
+def to_gate(spot, spec):
+    """Blick vom Startplatz zum nächsten Tor der Halle."""
+    x, z, w, d, doors = spec
+    gates = [(x + u, z + (-d if s == "n" else d) / 2) if s in "ns" else (x + (-w if s == "w" else w) / 2, z + u) for s in doors for u in doors[s]]
+    return yaw(spot, min(gates, key=lambda g: math.dist(g, spot)))
+
+
 # ------------------------------------------------------------------ Stellungen wie auf der Insel
 # Erst hier, damit Wald und Posten bleiben, wie sie waren; nur Bäume direkt an einer Stellung fallen weg.
 rows = sandbag_rows(boxes)
@@ -516,11 +537,11 @@ objs = [W(o[0], o[1]) for o in OBJ]
 out += [f"obj {i} {num(objs[i][0])} {num(objs[i][1])} {o[2]} {o[3]}" for i, o in enumerate(OBJ)]
 for i in range(len(OBJ)):
     middle = tuple(np.mean([W(*p) for p in SPAWNS[i]], axis=0))
-    out += [f"spawn {i} {num(x)} {num(z)} {yaw((x, z), objs[i])}" for x, z in (W(*p) for p in SPAWNS[i])]
+    out += [f"spawn {i} {num(x)} {num(z)} {yaw((x, z), objs[i]) if i else to_gate((x, z), HALLS[0])}" for x, z in (W(*p) for p in SPAWNS[i])]
     out += [f"botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in BOTSPAWNS[i])]
     out += [f"guard {i} {num(x)} {num(z)} {yaw((x, z), middle)}" for x, z in (W(*p) for p in GUARDS[i])]
     out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in REV_BOTSPAWNS[i])]
-out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), objs[-1])}" for x, z in (W(*p) for p in REV_SPAWNS)]
+out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {to_gate((x, z), HALLS[1])}" for x, z in HALL_PARTS[1][2]]
 out += [f"fwd vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in VEHICLES]
 out += [f"rev {art} {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for art, k, px, py, a in REV_VEHICLES if art == "vehicle"]
 out += [f"vehicle 4 {num(x)} {num(z)} 0" for x, z in FLAKS]
@@ -538,7 +559,9 @@ with open(path, "w", encoding="utf-8", newline="\n") as f:
 clutter.add_to(path)
 rest = open(path, encoding="utf-8").read().split("\n", 2)[2]
 with open(path, "w", encoding="utf-8", newline="\n") as f:
-    f.write("\n".join([*full[:2], rest]))
+    f.write("\n".join([*full[:2], rest.rstrip("\n"), "# Dächer und Leuchten der Hallen, erst nach der Kulisse, damit die übrige liegen bleibt"]
+                      + ["roof " + " ".join(num(v) for v in roof) for parts in HALL_PARTS for roof in parts[1]]
+                      + [lamps(*spec[:4]) for spec in HALLS]) + "\n")
 bushes.add_to(path)
 lockers.add_to(path)
 print(f"{len(boxes)} Quader, davon {sum(b[5] == TREE for b in boxes)} Bäume; Höhe {H.min():.1f} bis {H.max():.1f} m; {os.path.getsize(path) // 1024} KB")
@@ -561,6 +584,8 @@ if len(sys.argv) > 1:
     for x, z, w, d, _, mat in boxes:
         r = 3.2 if mat == TREE else 0
         dr.rectangle([*P(x - w / 2 - r, z - d / 2 - r), *P(x + w / 2 + r, z + d / 2 + r)], fill=fills[mat])
+    for x, z, w, d, *_ in [roof for parts in HALL_PARTS for roof in parts[1]]:
+        dr.rectangle([*P(x - w / 2, z - d / 2), *P(x + w / 2, z + d / 2)], fill=(200, 200, 205))
     for i in range(len(OBJ)):
         for group, col in [(SPAWNS, (60, 120, 255)), (BOTSPAWNS, (255, 60, 220)), (GUARDS, (255, 50, 40))]:
             for p in group[i]:
