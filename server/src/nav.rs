@@ -593,8 +593,7 @@ impl Nav {
         if let Some(floors) = &self.floors {
             return floors.next_step(&route.cost, p);
         }
-        let (x, z) = self.follow(&route.cost, self.cell(p.x, p.z));
-        v3(x, p.y, z)
+        self.follow_from(&route.cost, p)
     }
 
     /// Restlicher Weg auf der Route in Metern; None abseits davon.
@@ -637,8 +636,7 @@ impl Nav {
         if let Some(floors) = &self.floors {
             return floors.next_step(&self.fields[field], p);
         }
-        let (x, z) = self.follow(&self.fields[field], self.cell(p.x, p.z));
-        v3(x, p.y, z)
+        self.follow_from(&self.fields[field], p)
     }
 
     /// Führt von hier ein Weg weiter? In Fensteröffnungen etwa kann man stehen, aber kein Bot käme weg.
@@ -676,6 +674,23 @@ impl Nav {
         let mut reachable = f[here] != UNREACHED;
         self.neighbours(here, |n, _, _, _| reachable |= f[n] != UNREACHED);
         reachable
+    }
+
+    /// Wie `follow` für jemanden, der bei `p` steht. Am Rand einer Brücke liegt die Mitte seiner Zelle womöglich über dem Fluss
+    /// und alle Nachbarn höher als sie: Dann geht es zurück auf die nächste Zelle in seiner eigenen Höhe.
+    fn follow_from(&self, f: &[u32], p: V3) -> V3 {
+        let here = self.cell(p.x, p.z);
+        let (cx, cz) = ((here % self.w) as isize, (here / self.w) as isize);
+        let mut at = self.follow(f, here);
+        if f[here] == UNREACHED && at == self.center(here) {
+            let near = (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (cx + dx, cz + dz)))
+                .filter(|(x, z)| *x >= 0 && *z >= 0 && *x < self.w as isize && *z < self.h as isize)
+                .map(|(x, z)| z as usize * self.w + x as usize)
+                .filter(|n| f[*n] != UNREACHED && (self.heights[*n] - p.y).abs() <= LEDGE)
+                .map(|n| self.center(n));
+            at = near.min_by(|a, b| (a.0 - p.x).hypot(a.1 - p.z).total_cmp(&(b.0 - p.x).hypot(b.1 - p.z))).unwrap_or(at);
+        }
+        v3(at.0, p.y, at.1)
     }
 
     fn follow(&self, f: &[u32], here: usize) -> (f32, f32) {

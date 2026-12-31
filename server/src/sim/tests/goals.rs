@@ -186,6 +186,18 @@ fn a_stuck_bot_is_never_put_into_deep_water() {
     assert_eq!(w.soldiers[i].pos.x, land.x);
 }
 
+/// Wer an den Rand einer Brücke gedrängt wird, geht auf ihr weiter, statt zur Mitte seiner Zelle über dem Fluss zu wollen.
+#[test]
+fn the_way_from_the_edge_of_a_bridge_leads_back_onto_it() {
+    let w = world(Config { rotation: on("staudamm", false), ..quiet() });
+    let edge = v3(5.32, 4.4, 60.55);
+    assert!(w.level.too_deep(5.0, 61.0) && !w.level.too_deep(edge.x, edge.z));
+    for field in 0..w.level.guards.len() {
+        let to = w.nav.next_step(field, edge);
+        assert!(!w.level.too_deep(to.x, to.z), "Posten {field}: {to:?}");
+    }
+}
+
 /// Alle Maps, beide Richtungen, mit Rückeroberung: niemand hängt fest, schwimmt oder schwebt.
 #[test]
 fn orders_never_strand_a_bot_on_any_map() {
