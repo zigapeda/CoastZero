@@ -47,6 +47,9 @@ func _run() -> void:
 	await _wait(2.0)
 	var cls: int = game.me.cls
 	_check(game.connected and game.alive(), "verbunden als " + Game.CLASS_NAMES[cls])
+	if cls == 3:  # Panzerfaust und Panzer brauchen Platz: durchs Nordtor aus der Halle von Flusstal, um die Blende herum ins Freie
+		for at: Vector2 in [Vector2(-88, 168), Vector2(-88, 162.2), Vector2(-76, 162.2), Vector2(-76, 154)]:
+			await _walk(at)
 	game.pitch = 0.0
 	await _shot("k%d_1" % cls)
 

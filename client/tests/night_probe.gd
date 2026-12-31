@@ -22,7 +22,7 @@ func _run() -> void:
 	_check(not game._lights._own.visible, "L schaltet sie wieder aus")
 	# Leuchtraketen brauchen freien Himmel: durchs Südtor aus der Halle und neben die Blende.
 	for at: Vector2 in [Vector2(-167, 138), Vector2(-167, 142), Vector2(-157, 142.5), Vector2(-152, 146)]:
-		await _walk_to(at.x, at.y)
+		await _walk(at)
 	_check(game.me.flares == 2, "Zwei Leuchtraketen dabei")
 	await _tap(KEY_N)
 	await _wait(2.5)
