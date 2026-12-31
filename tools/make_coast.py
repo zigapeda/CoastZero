@@ -13,12 +13,14 @@ import clutter
 import lockers
 import rooms
 from emplace import nest
-from schutz import carrier_tower
+from schutz import carrier_tower, hall, lamps
 
 XMIN, XMAX, ZMIN, ZMAX = -240, 240, -552, 300
 A, B, C = (0, 9), (-40, -187), (0, -383)
 BASE_Z = -341          # um so viel liegt die rote Basis weiter hinten als auf der alten, kleinen Küste
 CARRIER = (-66, 200)   # Mitte des Trägers: quer zur Küste, Bug nach Westen
+# Halle der roten Basis hinter dem Hauptgebäude: Mitte, Breite, Tiefe, Tore. Ihre Rückwand liegt in der Flucht der Basismauer.
+HALL = (0, -196 + BASE_Z, 28, 16, {"s": [0], "w": [2], "o": [2]})
 
 # Materialien der Quader wie in tools/mapkit.py; CLIP ist unsichtbar und gehört zu einem gezeichneten `prop`
 WOOD, HOUSE, SANDBAG, ROCK, TREE, TENT, WALL, BARRACK, TRUCK, FENCE, HEDGEHOG, WIRE, CLIP = 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 34, 35
@@ -155,9 +157,8 @@ def hinterland(x, z):
     # Ebene Bauplätze: Bauernhof, Funklager, rote Basis
     for cx, cz, hx, hz, level, soft in [(-40, -187, 27, 18, 7, 14), (7, -384, 36, 19, 2.6, 14), (0, -500, 50, 28, 7, 14)]:
         y += (level - y) * (1 - smooth(0, soft, rect(x, z, cx, cz, hx, hz)))
-    if z < -500:         # Hof hinter dem Hauptgebäude, davor an beiden Seitentoren ein Erdwall
-        y += (7 - y) * (1 - smooth(0, 8, rect(x, z, 0, -533, 50, 10)))
-        y += 3.4 * (1 - smooth(1, 6, rect(abs(x), z, 60, -525, 0, 9)))
+    if z < -500:         # Hof mit der Halle hinter dem Hauptgebäude
+        y += (7 - y) * (1 - smooth(0, 8, rect(x, z, 0, -535, 50, 13)))
     y -= sum(1.5 * (1 - smooth(r * 0.2, r, math.hypot(x - cx, z - cz))) for cx, cz, r in HOLES)
     edge = beach_height(x, BACK)
     y = edge + (y - edge) * smooth(BACK, -45, z)
@@ -671,8 +672,7 @@ for _ in range(9000):
         if trees == 680:
             break
 
-lines.append("# Hof hinter dem Hauptgebäude der roten Basis: Hier steigt man geschützt ein. Hinaus geht es links und rechts am Gebäude")
-lines.append("# vorbei nach vorn und durch die Seitentore hinter den Erdwällen. Erst nach den Bäumen gesetzt, damit der Wald bleibt.")
+lines.append("# Rückseite der roten Basis: Die Mauer schließt beiderseits an die Halle an, an den Seiten bleibt je ein Tor.")
 
 
 def in_yard(line):
@@ -680,22 +680,12 @@ def in_yard(line):
     return p[:1] == ["box"] and p[6] == str(TREE) and rect(float(p[1]), float(p[2]), 0, -534, 50, 12) < 0
 
 
-lines = [line for line in lines if not in_yard(line)]
-box(0, -200 + BASE_Z, 99.3, 1.6, 3.2, WALL)
+lines = [line for line in lines if not in_yard(line)]      # erst jetzt gerodet, damit der Wald ringsum bleibt
 for side in (-1, 1):
-    box(side * 48.84, -194.6 + BASE_Z, 1.6, 9.2, 3.2, WALL)
-# Kisten hinter der Hintertür, sonst sähe man durchs ganze Haus in den Hof
-for x, w in [(-1.1, 2.2), (1.1, 2.2), (3, 1.4)]:
-    box(x, -184.6 + BASE_Z, w, 1.8 if w > 2 else 1.4, 2.1 if w > 2 else 1.3, WOOD)
-for x in (-17.5, 17.5):       # schließen den Blick durch die Lücken neben dem Hauptgebäude
-    box(x, -184 + BASE_Z, 5.5, 8, 2.3, TENT)
-box(-39, -194 + BASE_Z, 5.5, 8, 2.3, TENT)
-box(29, -195.5 + BASE_Z, 6.4, 2.6, 2.6, TRUCK)
-box(38, -195.5 + BASE_Z, 6.4, 2.6, 2.6, TRUCK)
-for x, z in [(-7.5, -190), (7.5, -190), (-9, -193), (9, -193), (-3, -194), (3, -194), (-4, -188.5), (6, -187.5), (-7.5, -196), (7.5, -196), (0, -190.5), (0, -197)]:
-    put("rev spawn 2", x, z + BASE_Z, 90 if x < 0 else -90)
-# Gesperrt ist die ganze Basis samt Erdwällen: Von dort oben sähe man über die Mauer in den Hof.
-lines += ["fwd hq 1 -67 -546 67 -469", "rev hq 0 -67 -546 67 -469"]
+    box(side * 31.82, -203.2 + BASE_Z, 35.64, 1.6, 3.2, WALL)
+    box(side * 48.84, -196.2 + BASE_Z, 1.6, 12.4, 3.2, WALL)
+# Gesperrt ist die ganze Basis bis zum Kartenrand samt den Seitentoren.
+lines += ["fwd hq 1 -67 -552 67 -469", "rev hq 0 -67 -552 67 -469"]
 
 path = pathlib.Path(__file__).resolve().parent.parent / "client" / "level" / "coast.txt"
 path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
@@ -725,3 +715,33 @@ kept = [line for line in text.splitlines() if not in_the_way(line)]
 print(f"{len(text.splitlines()) - len(kept)} Hindernisse aus den Schussfeldern genommen")
 text = "\n".join(kept) + "\n"
 path.write_text(text, encoding="utf-8", newline="\n")
+
+# Die Halle kommt erst nach Kulisse und Büschen, sonst verschöbe sie deren Zufallsfolge auf der ganzen Karte.
+def yard(x, z):
+    """Boden um die Halle: Beton bis hinter die Blenden, dazu ein Weg durch beide Seitentore; sonst None."""
+    if rect(x, z, 0, -535, 22, 10) < 0:
+        return "a"
+    return "d" if rect(x, z, 0, -527, 54, 3) < 0.4 * math.sin(x * 0.9) and rect(x, z, 0, -500, 38, 26) >= 0 else None
+
+
+kept, z = [], ZMIN + 1
+for line in text.splitlines():
+    if line.startswith("p "):
+        line = "p " + "".join(yard(XMIN + 1 + 2 * i, z) or code for i, code in enumerate(line[2:]))
+        z += 2
+    if not (line.startswith("prop bush") and yard(*map(float, line.split()[2:4]))):
+        kept.append(line)
+text = "\n".join(kept) + "\n"
+walls, roofs, starts = hall(*HALL)
+hx, hz, hw, hd, doors = HALL
+gates = [(hx + u, hz + hd / 2) if side == "s" else (hx + (hw if side == "o" else -hw) / 2, hz + u) for side, mids in doors.items() for u in mids]
+lines = ["# Halle der roten Basis: Hier steigt man geschützt ein, vor jedem Tor steht eine Blende (tools/schutz.py)."]
+for part in walls:
+    put("box", *part)
+for part in roofs:
+    put("roof", *part)
+lines.append(lamps(hx, hz, hw, hd))
+for x, z in starts:                    # Blick zum nächsten Tor
+    gx, gz = min(gates, key=lambda g: math.dist(g, (x, z)))
+    put("rev spawn 2", x, z, round(math.degrees(math.atan2(x - gx, z - gz))))
+path.write_text(text + "\n".join(lines) + "\n", encoding="utf-8", newline="\n")
