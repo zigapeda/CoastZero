@@ -17,7 +17,7 @@ const PITCH_LOW := -0.05
 ## Wirkungskreis der Granate (CRUISER_SPLASH)
 const SPLASH := 8.0
 ## Streukreis als Anteil der Entfernung (CRUISER_SPREAD)
-const SPREAD := 0.04
+const SPREAD := 0.025
 ## Schrittweite der Abtastung in Metern
 const STEP := 3.0
 const HIT_SECS := 4.0

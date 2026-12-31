@@ -2205,20 +2205,77 @@ fn an_abandoned_plane_falls_all_the_way_even_from_the_ceiling() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
-    let high = vehicles::CEILING - 1.0;
+    let high = vehicles::PLANE_CEILING - 1.0;
     (w.vehicles[k].pos, w.vehicles[k].pitch, w.vehicles[k].speed) = (v3(0.0, high, 210.0), 0.5, 34.0);
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
-    let mut low = high;
+    let mut last = w.vehicles[k].pos;
     for _ in 0..30 * 25 {
         p.run(&mut w, 1);
         if !w.vehicles[k].alive {
             break;
         }
-        assert!(w.vehicles[k].pos.sub(v3(0.0, low, 210.0)).len() < 400.0);
-        low = w.vehicles[k].pos.y;
+        let at = w.vehicles[k].pos;
+        assert!(at.sub(last).len() < 3.0, "springt nicht: {last:?} nach {at:?}");
+        last = at;
     }
-    assert!(!w.vehicles[k].alive && low < 8.0, "aufgeschlagen, nicht zurückgesetzt: {low}");
+    let above = last.y - w.level.height(last.x, last.z).max(0.0);
+    assert!(!w.vehicles[k].alive && above < 8.0, "aufgeschlagen, nicht zurückgesetzt: {last:?}, {above} m über Grund");
+}
+
+/// Schräglage halten: Eine Mausbewegung kippt das Flugzeug, und es kurvt weiter, bis sie zurückgenommen wird. Ohne richtet es sich auf.
+#[test]
+fn a_plane_keeps_its_bank_until_the_mouse_takes_it_back() {
+    let fly = |hold: bool| {
+        let mut w = world(quiet());
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+        (w.vehicles[k].pos, w.vehicles[k].speed) = (v3(0.0, 60.0, 0.0), 30.0);
+        p.cmd.buttons = BTN_FWD;
+        p.cmd.stance = if hold { STANCE_BANK } else { 0 };
+        (p.cmd.yaw, p.cmd.pitch) = (w.vehicles[k].yaw, 0.0);
+        p.run(&mut w, 5);
+        p.cmd.yaw += 0.8;
+        p.run(&mut w, 60);
+        (w, p, k)
+    };
+    let (w, _, k) = fly(false);
+    assert!(w.vehicles[k].roll.abs() < 0.05, "richtet sich auf: {}", w.vehicles[k].roll);
+    let (mut w, mut p, k) = fly(true);
+    assert!((w.vehicles[k].roll - 0.8).abs() < 0.01, "bleibt schräg: {}", w.vehicles[k].roll);
+    let turned = |w: &mut World, p: &mut Pilot| {
+        let before = w.vehicles[k].yaw;
+        p.run(w, 30);
+        wrap_angle(w.vehicles[k].yaw - before)
+    };
+    assert!(turned(&mut w, &mut p) > 0.9, "dreht weiter nach links");
+    assert!(wrap_angle(p.me(&w).yaw - w.vehicles[k].yaw).abs() < 0.05, "der Pilot blickt nach vorn");
+    p.cmd.yaw -= 0.78; // nicht ganz genau zurück
+    p.run(&mut w, 30);
+    assert!(w.vehicles[k].roll == 0.0 && turned(&mut w, &mut p).abs() < 0.001, "wieder geradeaus");
+    p.cmd.yaw -= 3.0;
+    p.run(&mut w, 30);
+    assert!((w.vehicles[k].roll + vehicles::PLANE_BANK).abs() < 0.01, "höchstens die größte Schräglage: {}", w.vehicles[k].roll);
+    assert!(turned(&mut w, &mut p) < -1.3 && w.vehicles[k].alive, "enge Kurve nach rechts");
+}
+
+#[test]
+fn planes_climb_and_dive_steeply_but_level_off_at_the_ceiling() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+    (w.vehicles[k].pos, w.vehicles[k].speed) = (v3(0.0, 30.0, 0.0), 30.0);
+    (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (w.vehicles[k].yaw, 1.4, BTN_FWD);
+    p.run(&mut w, 45);
+    assert!((w.vehicles[k].pitch - vehicles::PLANE_PITCH).abs() < 0.01, "steil hinauf: {}", w.vehicles[k].pitch);
+    p.run(&mut w, 30 * 7);
+    assert!(w.vehicles[k].pitch < 0.3 && w.vehicles[k].pos.y > 145.0, "oben flach: {} in {} m", w.vehicles[k].pitch, w.vehicles[k].pos.y);
+    p.cmd.pitch = -1.4;
+    p.run(&mut w, 60);
+    assert!((w.vehicles[k].pitch + vehicles::PLANE_PITCH).abs() < 0.01 && w.vehicles[k].alive, "steil hinab: {}", w.vehicles[k].pitch);
+    p.cmd.pitch = 1.0;
+    p.run(&mut w, 75);
+    assert!(w.vehicles[k].alive && w.vehicles[k].pitch > 0.5, "lässt sich wieder abfangen");
 }
 
 #[test]
@@ -2714,7 +2771,7 @@ fn grenades_fly_explode_and_refill_slowly() {
     assert_eq!(p.me(&w).charges[0], 1);
     p.run(&mut w, 60);
     let at = w.devices[0].pos;
-    assert!(at.sub(p.me(&w).pos).len_xz() > 6.0, "{at:?}");
+    assert!(at.sub(p.me(&w).pos).len_xz() > 4.0, "{at:?}"); // nur angetippt
     assert!((at.y - w.level.height(at.x, at.z)) < 1.0);
     let b = tough_bot(&mut w, at.x + 1.5, at.z);
     p.run(&mut w, 20);
@@ -3754,6 +3811,10 @@ fn gunner_hits(map: &str, kind: u8, turret: f32, rise: f32) -> [[Option<bool>; 3
     let mut w = world(Config { rotation: on(map, false), ..quiet() });
     let p = Pilot::join(&mut w, "A", Class::Rifle);
     let gun = w.vehicles.iter().position(|v| v.kind == kind).unwrap();
+    // Es geht nur um dieses Geschütz: Unbenutzte daneben sind neutral und fingen sonst Kugeln ab.
+    for (_, v) in w.vehicles.iter_mut().enumerate().filter(|(k, _)| *k != gun) {
+        v.crew_side = Some(TEAM_PLAYERS);
+    }
     let at = w.vehicles[gun].pos;
     let gunner = add_bot_at(&mut w, at.x + 2.0, at.z);
     assert!(w.board_vehicle(gunner, gun));
@@ -4147,7 +4208,7 @@ fn a_steep_landing_and_water_are_no_runway() {
 }
 
 #[test]
-fn aircraft_may_leave_the_battle_area_for_five_seconds() {
+fn planes_have_room_to_turn_outside_the_map_but_not_forever() {
     for back_in_time in [true, false] {
         let mut w = world(quiet());
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
@@ -4158,8 +4219,10 @@ fn aircraft_may_leave_the_battle_area_for_five_seconds() {
         (w.vehicles[k].pos, w.vehicles[k].yaw, w.vehicles[k].speed, w.vehicles[k].pitch) = (v3(w.level.xmax - 5.0, y, 0.0), -std::f32::consts::FRAC_PI_2, 30.0, 0.0);
         (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (-std::f32::consts::FRAC_PI_2, 0.0, BTN_FWD);
         let mut outside = 0;
-        for tick in 0..400 {
-            if back_in_time && tick == 10 {
+        for tick in 0..600 {
+            // Weit über dem Rand noch ohne Countdown: Platz für eine Kehre.
+            if back_in_time && tick == 100 {
+                assert!(w.vehicles[k].pos.x > w.level.xmax + 60.0 && w.vehicles[k].outside_t == 0.0);
                 p.cmd.yaw = std::f32::consts::FRAC_PI_2; // umkehren, zurück nach Westen
             }
             p.run(&mut w, 1);
@@ -4167,8 +4230,11 @@ fn aircraft_may_leave_the_battle_area_for_five_seconds() {
             if !v.alive {
                 break;
             }
-            assert!(v.pos.x > w.level.xmax - 40.0 || back_in_time, "keine Wand mehr am Rand: {:?}", v.pos);
+            assert!(v.pos.x > w.level.xmax - 40.0 || back_in_time && tick > 100, "keine Wand mehr am Rand: {:?}", v.pos);
             outside += usize::from(!v.in_battle_area(&w.level));
+            if back_in_time && v.pos.x < w.level.xmax - 60.0 && tick > 100 {
+                break;
+            }
         }
         assert!(outside > 30, "war draußen: {outside} Schritte");
         assert_eq!(w.vehicles[k].alive, back_in_time, "rechtzeitig zurück überlebt, sonst Absturz");
@@ -4854,8 +4920,9 @@ fn direct_hits_spare_own_vehicles_and_bullets_bounce_off_the_cruiser() {
     let p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = cruiser(&w);
     let full = w.vehicles[k].hp;
+    w.vehicles[k].crew_side = Some(p.me(&w).team);
     w.hit_vehicle(k, 500.0, combat::Damage::Shell, p.id, w.vehicles[k].pos);
-    assert_eq!(w.vehicles[k].hp, full, "eigener Kreuzer, auch unbesetzt");
+    assert_eq!(w.vehicles[k].hp, full, "Kreuzer der eigenen Leute, auch verlassen");
     let bot = add_bot_at(&mut w, 0.0, 0.0);
     let id = w.soldiers[bot].id;
     w.hit_vehicle(k, 500.0, combat::Damage::Bullet, id, w.vehicles[k].pos);
@@ -5488,7 +5555,7 @@ fn bot_tanks_have_routes_past_the_guns() {
     }
 }
 
-/// Leere Fahrzeuge des Gegners nehmen durch direkte Treffer Schaden, eigene nicht.
+/// Noch nie bestiegene Fahrzeuge sind neutral: Beide Seiten können sie treffen. Danach schützt die letzte Besatzung sie nur vor den eigenen Leuten.
 #[test]
 fn empty_enemy_vehicles_can_be_shot() {
     let mut seen = std::collections::HashSet::new();
@@ -5505,11 +5572,12 @@ fn empty_enemy_vehicles_can_be_shot() {
             let aim = if kind == vehicles::KIND_MG { w.vehicles[k].pos.add(v3(0.0, 0.8, 0.0)) } else { w.vehicles[k].aim_point() };
             let from = aim.add(v3(0.0, 0.0, 45.0));
             let i = p.i(&w);
-            for team in [side, enemy_of(side)] {
+            for (crew, team) in [(None, side), (None, enemy_of(side)), (Some(side), side), (Some(side), enemy_of(side))] {
                 w.soldiers[i].team = team;
+                w.vehicles[k].crew_side = crew;
                 let full = w.vehicles[k].hp;
                 w.fire(combat::Shot { shooter: p.id, team, origin: from, dir: v3(0.0, 0.0, -1.0), range: 90.0, damage: 0.0, rewind: 0.0, vehicle_damage: 50.0, kind: combat::Damage::Shell });
-                assert_eq!(w.vehicles[k].hp < full, team != side, "{map}: Art {kind}, Schütze {team}, Fahrzeug von {side}");
+                assert_eq!(w.vehicles[k].hp < full, crew != Some(team), "{map}: Art {kind}, Schütze {team}, zuletzt gefahren von {crew:?}");
             }
             w.vehicles[k].alive = false;
             seen.insert(kind);
@@ -6665,4 +6733,253 @@ fn coast_guns_have_a_clear_field_of_fire() {
         let least = if v.kind == vehicles::KIND_MG { 88 } else { 75 };
         assert!(free >= least, "Geschütz {} bei {:?}: nur {free} % frei", v.kind, v.pos);
     }
+}
+
+/// Wurfweite einer Granate, wenn die Taste so viele Takte gehalten wird.
+fn throw_distance(class: Class, slot: u8, held: usize) -> f32 {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", class);
+    p.place(&mut w, 0.0, 52.0);
+    p.cmd.slot = slot;
+    p.cmd.pitch = 0.4;
+    p.run(&mut w, 15);
+    p.cmd.shot += 1;
+    p.cmd.buttons = if held > 0 { BTN_FIRE } else { 0 };
+    p.run(&mut w, held.max(1));
+    if held > 0 {
+        assert!(w.devices.is_empty(), "geworfen wird erst beim Loslassen");
+        p.cmd.buttons = 0;
+        p.run(&mut w, 1);
+    }
+    assert_eq!(w.devices.len(), 1);
+    p.run(&mut w, 40);
+    assert_eq!(p.me(&w).charges[slot as usize - 2], 1, "nur eine");
+    w.devices[0].pos.sub(p.me(&w).pos).len_xz()
+}
+
+#[test]
+fn holding_the_button_throws_grenades_farther_up_to_a_limit() {
+    for (class, slot) in [(Class::Rifle, 2), (Class::Medic, 3)] {
+        let far: Vec<f32> = [0, 10, 20, 30, 90].map(|held| throw_distance(class, slot, held)).to_vec();
+        assert!(far[0] > 5.0 && far.windows(2).take(3).all(|w| w[1] > w[0] + 2.0), "{far:?}");
+        assert!((far[4] - far[3]).abs() < 0.5, "ab einer Sekunde nicht weiter: {far:?}");
+    }
+}
+
+#[test]
+fn switching_the_slot_cancels_a_throw() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    p.cmd.slot = 2;
+    p.run(&mut w, 15);
+    p.cmd.shot += 1;
+    p.cmd.buttons = BTN_FIRE;
+    p.run(&mut w, 20);
+    p.cmd.slot = 1;
+    p.cmd.buttons = 0;
+    p.run(&mut w, 1);
+    p.cmd.slot = 2;
+    p.run(&mut w, 30);
+    assert!(w.devices.is_empty() && p.me(&w).charges[0] == 2);
+}
+
+/// Ein Fahrzeug bleibt nach dem Aussteigen das seiner letzten Besatzung, auch wenn es von der anderen Seite stammt.
+#[test]
+fn a_stolen_vehicle_can_be_destroyed_after_the_thief_leaves() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+    let side = p.me(&w).team;
+    w.vehicles[k].home.defender = side == TEAM_PLAYERS;
+    let i = p.i(&w);
+    assert!(w.exit_vehicle(i));
+    assert_eq!(w.vehicle_side(k), side);
+    let owner = Pilot::join(&mut w, "B", Class::Engineer);
+    let o = owner.i(&w);
+    w.soldiers[o].team = enemy_of(side);
+    let full = w.vehicles[k].hp;
+    let at = w.vehicles[k].aim_point();
+    w.hit_vehicle(k, 50.0, combat::Damage::Shell, owner.id, at);
+    assert!(w.vehicles[k].hp < full, "sein früherer Besitzer trifft ihn");
+    w.reset_vehicle(k);
+    assert_eq!(w.vehicle_side(k), enemy_of(side), "der neue gehört wieder dorthin, wo er steht");
+}
+
+/// Alles, womit man schießen oder sprengen kann, schadet leeren gegnerischen Fahrzeugen; nur Kugeln prallen an Panzer und Kreuzer ab.
+#[test]
+fn every_weapon_hurts_every_empty_enemy_vehicle() {
+    use combat::Damage::*;
+    use vehicles::*;
+    for map in ["coast", "flugplatz", "insel"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let p = Pilot::join(&mut w, "A", Class::Engineer);
+        let i = p.i(&w);
+        for k in 0..w.vehicles.len() {
+            if !w.vehicles[k].alive || w.vehicles[k].kind == KIND_CRUISER {
+                continue;
+            }
+            let (kind, team) = (w.vehicles[k].kind, enemy_of(w.vehicle_side(k)));
+            w.soldiers[i].team = team;
+            w.vehicles[k].pos.y = 200.0;
+            let full = w.vehicles[k].hp;
+            let aim = if kind == KIND_MG { w.vehicles[k].pos.add(v3(0.0, 0.8, 0.0)) } else { w.vehicles[k].aim_point() };
+            let from = aim.add(v3(0.0, 0.0, 12.0));
+            for ammo in [Bullet, Wing, Shell, Flak] {
+                w.vehicles[k].hp = full;
+                w.fire(combat::Shot { shooter: p.id, team, origin: from, dir: v3(0.0, 0.0, -1.0), range: 90.0, damage: 0.0, rewind: 0.0, vehicle_damage: 5.0, kind: ammo });
+                let bounces = kind == KIND_TANK && ammo.is_bullet();
+                assert_eq!(w.vehicles[k].hp < full, !bounces, "{map}: {ammo:?} gegen Art {kind}");
+            }
+            // Panzerfaust, Bombe und Schiffsgranate fliegen als Gerät.
+            for dev in [gear::DEV_ROCKET, gear::DEV_BOMB, gear::DEV_SHELL] {
+                w.vehicles[k].hp = 5000.0;
+                w.spawn_device(dev, p.id, from, v3(0.0, 0.0, -48.0));
+                w.devices.last_mut().unwrap().rounds = u16::MAX;
+                for _ in 0..20 {
+                    w.step_devices();
+                }
+                assert!(w.vehicles[k].hp < 5000.0 - 200.0, "{map}: Gerät {dev} gegen Art {kind}, {} übrig", w.vehicles[k].hp);
+                w.devices.clear();
+            }
+            w.vehicles[k].alive = false;
+        }
+    }
+}
+
+/// Von außerhalb der Karte anfliegen und ein Ziel direkt am Rand treffen.
+#[test]
+fn planes_attack_the_map_edge_from_outside() {
+    for map in ["coast", "flugplatz", "insel"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_PLANE && v.alive).unwrap();
+        let i = p.i(&w);
+        w.vehicles[k].home.needs = None;
+        w.soldiers[i].pos = w.vehicles[k].pos;
+        assert!(w.board_vehicle(i, k));
+        // Freie Stelle am Ostrand; der Anflug kommt aus dem Osten.
+        let x = w.level.xmax - 3.0;
+        let (start, target) = (0..100)
+            .map(|n| w.level.zmin + 20.0 + n as f32 * (w.level.zmax - w.level.zmin - 40.0) / 100.0)
+            .map(|z| (v3(x + 100.0, w.level.height(x, z).max(0.0) + 30.0, z), v3(x, w.level.height(x, z).max(0.0) + 1.0, z)))
+            .find(|(a, b)| w.level.line_of_sight(*a, *b)).expect("freie Bahn");
+        let (yaw, pitch) = yaw_pitch_to(start.add(v3(0.0, 1.4, 0.0)), target);
+        let v = &mut w.vehicles[k];
+        (v.pos, v.yaw, v.pitch, v.speed) = (start, yaw, pitch, 30.0);
+        (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (yaw, pitch, BTN_FWD | BTN_FIRE);
+        let mut hit = false;
+        for _ in 0..45 {
+            p.run(&mut w, 1);
+            assert!(w.vehicles[k].alive && w.vehicles[k].outside_t == 0.0, "{map}");
+            hit |= w.events.iter().any(|e| e.kind == EV_SHOT && e.a == p.id && {
+                // Über Wasser endet die Bahn erst am Grund: Es zählt, wie nah sie am Ziel vorbeiführt.
+                let way = e.to.sub(e.from);
+                let along = ((target.x - e.from.x) * way.x + (target.y - e.from.y) * way.y + (target.z - e.from.z) * way.z) / way.len().powi(2);
+                e.from.add(way.scale(along.clamp(0.0, 1.0))).sub(target).len() < 3.0
+            });
+        }
+        assert!(hit, "{map}: kein Treffer am Rand");
+    }
+}
+
+/// Der Kreuzer vor der Küste zerstört den Panzer am Strand, solange ihn niemand bestiegen hat; einen der eigenen Leute verschont er.
+#[test]
+fn the_cruiser_hurts_an_unused_tank_on_the_beach_but_not_one_of_its_team() {
+    for unused in [true, false] {
+        let mut w = world(quiet());
+        let k = cruiser(&w);
+        let mut p = Pilot::join(&mut w, "K", Class::Rifle);
+        let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+        p.place(&mut w, helm.x, helm.z);
+        p.cmd.use_ += 1;
+        p.run(&mut w, 1);
+        assert_eq!(p.me(&w).vehicle, Some((k, 0)));
+        let tank = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_TANK && (v.pos.x - 27.0).abs() < 1.0 && (v.pos.z - 114.0).abs() < 1.0).expect("Panzer am Strand");
+        assert_eq!(w.vehicle_side(tank), p.me(&w).team, "er steht dort für die Angreifer bereit");
+        w.vehicles[tank].crew_side = if unused { None } else { Some(p.me(&w).team) };
+        let full = w.vehicles[tank].hp;
+        let eye = w.vehicles[k].pos.add(v3(0.0, vehicles::CRUISER_EYE, 0.0));
+        (p.cmd.yaw, p.cmd.pitch) = yaw_pitch_to(eye, w.vehicles[tank].aim_point());
+        p.run(&mut w, 30 * 8);
+        let mut hurt = false; // laufend prüfen: Zerstört kommt er nach 20 s neu
+        for _ in 0..3 {
+            p.cmd.shot += 1;
+            for _ in 0..30 * 10 {
+                p.run(&mut w, 1);
+                hurt |= !w.vehicles[tank].alive || w.vehicles[tank].hp < full;
+            }
+        }
+        assert_eq!(hurt, unused);
+    }
+}
+
+#[test]
+fn planes_bomb_from_high_above() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_PLANE);
+    (w.vehicles[k].pos, w.vehicles[k].yaw, w.vehicles[k].speed) = (v3(0.0, 100.0, 60.0), 0.0, 30.0);
+    (p.cmd.yaw, p.cmd.pitch, p.cmd.buttons) = (0.0, 0.5, BTN_FWD);
+    p.run(&mut w, 30 * 6);
+    let high = w.vehicles[k].pos.y;
+    assert!(high > 145.0 && high <= vehicles::PLANE_CEILING, "{high}");
+    p.cmd.pitch = 0.0;
+    p.cmd.buttons = BTN_FWD | BTN_UP;
+    p.run(&mut w, 2);
+    p.cmd.buttons = BTN_FWD;
+    assert_eq!(w.devices.iter().filter(|d| d.kind == gear::DEV_BOMB).count(), 1);
+    let mut low = high;
+    for _ in 0..30 * 8 {
+        p.run(&mut w, 1);
+        match w.devices.iter().find(|d| d.kind == gear::DEV_BOMB) {
+            Some(d) => low = d.pos.y,
+            None => break,
+        }
+    }
+    assert!(w.devices.is_empty() && low - w.level.height(0.0, 0.0).max(0.0) < 40.0, "schlägt unten auf: {low}");
+}
+
+/// Ein Volltreffer des Kreuzers zerstört jedes Fahrzeug, ein naher Einschlag beschädigt einen Panzer schwer; andere Kreuzer halten viel aus.
+#[test]
+fn naval_shells_wreck_any_vehicle_but_a_cruiser() {
+    for map in ["coast", "flugplatz", "insel"] {
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let p = Pilot::join(&mut w, "A", Class::Rifle);
+        for k in 0..w.vehicles.len() {
+            if !w.vehicles[k].alive {
+                continue;
+            }
+            let (kind, full) = (w.vehicles[k].kind, w.vehicles[k].hp);
+            w.vehicles[k].pos.y = 200.0;
+            let aim = if kind == vehicles::KIND_MG { w.vehicles[k].pos.add(v3(0.0, 0.8, 0.0)) } else { w.vehicles[k].aim_point() };
+            // Nah genug, dass sie auf dem Weg nicht unter dem Ziel durchfällt; der Kreuzer ist 58 m lang.
+            let far = if kind == vehicles::KIND_CRUISER { 45.0 } else { 15.0 };
+            w.spawn_device(gear::DEV_SHELL, p.id, aim.add(v3(0.0, 0.0, far)), v3(0.0, 0.0, -110.0));
+            w.devices.last_mut().unwrap().rounds = u16::MAX;
+            for _ in 0..20 {
+                w.step_devices();
+            }
+            if kind == vehicles::KIND_CRUISER {
+                assert!((w.vehicles[k].hp - (full - 320.0)).abs() < 1.0, "{map}: Kreuzer hat noch {}", w.vehicles[k].hp);
+            } else {
+                assert!(!w.vehicles[k].alive, "{map}: Art {kind} hat noch {}", w.vehicles[k].hp);
+            }
+            w.vehicles[k].alive = false;
+            w.vehicles[k].wreck_t = 0.0; // sonst fängt das Wrack die nächste Granate ab
+            w.devices.clear();
+        }
+    }
+    let mut w = world(quiet());
+    let p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_TANK && v.alive).unwrap();
+    w.vehicles[k].pos.y = 200.0;
+    let (full, beside) = (w.vehicles[k].hp, w.vehicles[k].hit_box().1.add(v3(4.0, 0.0, 0.0)));
+    w.detonate(beside, 8.0, 200.0, p.me(&w).team, p.id, None, true);
+    let lost = full - w.vehicles[k].hp;
+    assert!(lost > 200.0 && w.vehicles[k].alive, "{lost}");
+}
+
+#[test]
+fn vehicle_damage_fits_into_a_byte() {
+    assert_eq!([0.0, 1.0, 200.0, 320.0, 600.0, 700.0, 4000.0].map(combat::hit_byte), [0, 1, 200, 212, 240, 250, 255]);
 }

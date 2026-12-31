@@ -50,7 +50,7 @@ const CRUISER_AA_ARC := 1.55
 const CRUISER_AA_PITCH := Vector2(-0.25, 1.4)
 ## Kamera dicht hinter dem Schützen und außenbords versetzt, sonst steht sie in der Brücke (steuerbord; backbord gespiegelt).
 const CRUISER_AA_CAM := Vector3(0.6, 2.3, 2.0)
-const VEHICLE_CAM := [11.0, 12.5, 13.5, 14.0]
+const VEHICLE_CAM := [11.0, 12.5, 15.0, 14.0]
 ## Mausrad im Fahrzeug: Kameraabstand als Vielfaches des üblichen, eine Raste ändert ihn um ZOOM_STEP.
 const ZOOM_STEP := 1.12
 const ZOOM_NEAR := 0.5
@@ -142,10 +142,14 @@ var force_captured := false
 var _tree_windows := {}
 
 ## Größter Steig- und Sinkwinkel wie im Server; so weit eilt die Maus dem Flugzeug höchstens voraus.
-const PLANE_PITCH := 0.55
+const PLANE_PITCH := 1.2
 const PLANE_LEAD := 1.2
 ## Fester Kameraplatz hinter und über dem Flugzeug und Neigung gegen den Rumpf.
 const PLANE_CAM := Vector3(0, 5.5, 14.0)
+## Der Hubschrauber hängt so weit unter der Blicklinie, dass sein Rumpf nie vor dem Fadenkreuz liegt; ganz herangeholt etwas weniger.
+const HELI_BELOW := Vector2(5.8, 7.5)
+## So weit schießt das Bord-MG.
+const HELI_RANGE := 200.0
 const PLANE_TILT := -0.22
 var _plane_look := Vector2.INF
 var sound := preload("res://scripts/sound.gd").new()
@@ -172,6 +176,10 @@ var camera: Camera3D
 ## Entfernung, in der das Fadenkreuz eines Fahrzeugs auf der Schusslinie liegt.
 const AIM_RANGE := 60.0
 var aim_range := AIM_RANGE
+## Einschlag des Hubschraubers: zuletzt berechnete und weich gezeigte Entfernung, Zeit bis zur nächsten Rechnung
+var _impact := AIM_RANGE
+var _impact_shown := AIM_RANGE
+var _impact_t := 0.0
 var zoom := 1.0  # gewählter Kameraabstand im Fahrzeug
 var _zoomed := 1.0  # läuft weich hinterher
 var optic := 0  # gewählte Stufe aus OPTIC_POWERS
@@ -277,6 +285,8 @@ const FALLEN_PITCH := -0.35
 var _orbit := 0.0
 const JUMP := 1
 const CROUCH := 2
+## Am Steuer eines Flugzeugs: Der Server hält die Schräglage, bis die Maus sie ändert.
+const BANK := 8
 const PRONE := 4
 const PRONE_PACE := 0.25
 const PRONE_MIN := -0.15
@@ -292,6 +302,13 @@ var _chutes := {}
 var _swim_arms: Array[Node3D] = []
 var _stroke := 0.0
 var _fire_held := false
+## So lange (s) wächst die Wurfweite einer Granate beim Halten. Gegenstück: THROW_SECS in server/src/sim/gear.rs
+const THROW_SECS := 1.0
+## Sekunden, die schon ausgeholt wird; -1 = gar nicht. Nur für die Anzeige, der Server rechnet selbst.
+var throw_t := -1.0
+## Tempo des eigenen Flugzeugs in m/s, für die Anzeigen im Cockpit
+var air_speed := 0.0
+var _throw_shot := 0
 var _aim_held := false
 var _counters := {"shot": 0, "use": 0, "ability": 0, "reload": 0, "restart": 0, "confirm": 0, "flare": 0, "ping": 0}
 ## Eigene Taschenlampe, nur in der Nacht
@@ -1223,12 +1240,13 @@ func _inside_camera(kind: int) -> void:
 			camera.position = (ride.get_node("Body/Turret") as Node3D).global_transform * OPTIC
 			# Nah am Rohr: Das Fadenkreuz gilt für die Entfernung des anvisierten Ziels.
 			aim_range = _find_aim_range()
-		2:  # etwas links der Mitte, sonst verdeckt der Mittelsteg der Scheibe das Fadenkreuz
-			camera.position = _ride_eye(ride, 2) + ride.basis * Vector3(-0.2, 0.14, 0)
+		2:
+			camera.position = _ride_eye(ride, 2) + ride.basis * Vector3(0, 0.14, 0)
+			Heli.aim_cockpit(ride, camera.transform)
 		3:  # Der Blick ist fest mit dem Cockpit verbunden.
-			var seat := ride.transform * Fighter.pilot((ride.get_node("Body") as Node3D).transform, 0.0)
-			camera.position = seat * Vector3(0, EYE - 0.55, 0)
-			camera.basis = seat.basis.orthonormalized()
+			camera.transform = Fighter.view(ride.transform, (ride.get_node("Body") as Node3D).transform)
+			# Die Augen sitzen über den Bordwaffen: Das Fadenkreuz gilt für die Entfernung des anvisierten Ziels.
+			aim_range = _find_aim_range()
 		CRUISER when me.seat > 0:
 			camera.position = ride.transform * seat_place(CRUISER, me.seat, yaw - ride.rotation.y) + Vector3(0, EYE, 0)
 		CRUISER:  # Ausguck über der Brücke, genau auf dem Zielstrahl
@@ -1763,6 +1781,7 @@ func _physics_process(_delta: float) -> void:
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
 	_aiming = (on_foot and not swimming() or rides_ego()) and (buttons & LevelData.BTN_UP) != 0
 	scoped = _aiming and slot == 0 and gun_effect().fov > 0.0
+	_charge_throw(on_foot and not swimming(), (buttons & LevelData.BTN_FIRE) != 0)
 	_switch_lob((buttons & LevelData.BTN_UP) != 0)
 	var stance := 0
 	if on_foot:
@@ -1781,6 +1800,8 @@ func _physics_process(_delta: float) -> void:
 		_seat_wish_t -= _delta
 		if _seat_wish_t > 0.0 and me.in_vehicle and me.seat != _seat_wish - 1:
 			stance = _seat_wish << 4
+		if flying() and not Settings.plane_levels:
+			stance |= BANK
 	_jump_requested = false
 	_seq += 1
 	var f32 := PackedFloat32Array([yaw + sway.x + kick.x, clampf(pitch + sway.y + kick.y, -1.5, 1.5)])
@@ -1792,6 +1813,20 @@ func _physics_process(_delta: float) -> void:
 	net.send_input(session, _history)
 	_run_command(cmd)
 	net.recorder.step(cmd, camera, predicted_position(), inside, overview)
+
+
+## Zählt wie der Server (`charge_throw`), wie weit für den Granatenwurf ausgeholt ist.
+func _charge_throw(free: bool, held: bool) -> void:
+	var pressed: bool = _counters.shot != _throw_shot
+	_throw_shot = _counters.shot
+	var grenade: bool = free and slot >= 2 and [int(me.cls), slot] in [[0, 2], [2, 3]] and me.charges[slot - 2] > 0
+	if not grenade or not held:
+		throw_t = -1.0
+		return
+	if pressed:
+		throw_t = 0.0
+	if throw_t >= 0.0 and me.cooldown <= 0.05:
+		throw_t = minf(throw_t + DT, THROW_SECS)
 
 
 ## Vor dem ersten Snapshot: hält die Verbindung wach und überbringt die Teamwahl.
@@ -2197,6 +2232,11 @@ func _update_vehicles(delta: float) -> void:
 				if now.driver != 0 or _aloft(now):
 					(body.get_node("Rotor") as Node3D).rotate_y(delta * 22.0)
 					(body.get_node("TailRotor") as Node3D).rotate_x(delta * 30.0)
+				var mine: bool = me.in_vehicle and me.vehicle == id
+				if mine:
+					air_speed = lerpf(air_speed, a.pos.distance_to(b.pos) / (maxf(1.0, b.tick - a.tick) * DT), minf(1.0, delta * 6.0))
+				Heli.soften_rotor(node, mine and me.seat == 0)
+				Heli.show_cockpit(node, mine and inside_view(), air_speed, air_height(node.position))
 			3:
 				if now.driver != 0 or _aloft(now):
 					var idle: bool = me.in_vehicle and me.vehicle == id and not Bindings.held("forward")
@@ -2209,6 +2249,9 @@ func _update_vehicles(delta: float) -> void:
 				var stands := move_toward(node.get_meta("stands", want), want, delta * 2.5)
 				node.set_meta("stands", stands)
 				body.transform = Fighter.stance(stands)
+				if me.in_vehicle and me.vehicle == id:
+					air_speed = lerpf(air_speed, a.pos.distance_to(b.pos) / (maxf(1.0, b.tick - a.tick) * DT), minf(1.0, delta * 6.0))
+				Fighter.show_cockpit(node, inside_view() and me.vehicle == id, air_speed, air_height(node.position))
 	_hang_boats(newer, boats)
 	if view.water != null:
 		view.water.keep_dry(boats)
@@ -2232,6 +2275,11 @@ func _hang_boats(newer: Dictionary, boats: Array[Node3D]) -> void:
 			node.position = ship.position + (davit.at as Vector3).rotated(Vector3.UP, ship.rotation.y)
 			node.rotation = Vector3(0, ship.rotation.y + davit.yaw, 0)
 			boats.erase(node)
+
+
+## Höhe über Boden, Dach oder Wasser
+func air_height(at: Vector3) -> float:
+	return maxf(0.0, at.y - maxf(0.0, level.surface(at.x, at.z)))
 
 
 ## 1 = steht auf dem Boden oder einem Deck, 0 = fliegt.
@@ -2473,6 +2521,12 @@ func vehicle_position(id: int) -> Vector3:
 	return Vector3.INF if not _vehicles.has(id) else (_vehicles[id] as Node3D).position
 
 
+## Kurs, auf den die Schräglage ein Flugzeug zieht, für den Ring vor der Nase.
+func vehicle_turn(id: int) -> float:
+	var ride: Node3D = _vehicles.get(id)
+	return yaw if ride == null else ride.rotation.y + ride.rotation.z
+
+
 ## Ursprung und Richtung, mit denen der Server aus dem Fahrzeug bzw. Sitz schießt.
 func aim_ray() -> Array:
 	var v := my_vehicle()
@@ -2514,8 +2568,8 @@ func reach_from(v: Dictionary, at: Vector2) -> float:
 
 ## So weit vor der Mündung liegt das Fadenkreuz. Die Kamera steht neben dem Geschütz, auf nahe
 ## Ziele zeigt es deshalb nur richtig, wenn es in deren Entfernung liegt.
-func _find_aim_range() -> float:
-	var nearest := AIM_RANGE
+func _find_aim_range(otherwise := AIM_RANGE) -> float:
+	var nearest := otherwise
 	var hit := false
 	var ray := aim_ray()
 	var targets: Array = []
@@ -2524,7 +2578,7 @@ func _find_aim_range() -> float:
 			targets.append([e.pos + Vector3(0, 0.9, 0), 1.3])
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
-		if v.alive and enemy_vehicle(v):
+		if v.alive and (enemy_vehicle(v) or v.driver == 0 and id != me.vehicle):  # auch leere lassen sich zerstören
 			targets.append([v.pos + Vector3(0, 1.2, 0), VEHICLE_RADIUS[v.type] + 1.0])
 	for target: Array in targets:
 		var way: Vector3 = target[0] - ray[0]
@@ -2533,6 +2587,24 @@ func _find_aim_range() -> float:
 			nearest = along
 			hit = true
 	return nearest
+
+
+## Entfernung, in der die Schüsse des Hubschraubers wirklich einschlagen: Ziel, Boden, Wand oder Wasser. Das MG sitzt weit unter
+## der Kamera, nur dort zeigt das Fadenkreuz auf die richtige Stelle.
+func _impact_range() -> float:
+	var ray := aim_ray()
+	var from: Vector3 = ray[0]
+	var dir: Vector3 = ray[1]
+	var far := HELI_RANGE
+	if dir.y < 0.0 and from.y > 0.0:
+		far = minf(far, from.y / -dir.y)
+	far = level.shot_reach(from, dir, far)
+	return maxf(4.0, minf(_find_aim_range(far), far))
+
+
+## Beim Blick nach oben rückt das Heck in die Blicklinie, dann hängt er noch tiefer.
+static func heli_below(look: float, zoomed: float) -> float:
+	return lerpf(HELI_BELOW.x, HELI_BELOW.y, clampf(inverse_lerp(ZOOM_NEAR, 1.0, zoomed), 0.0, 1.0)) + 10.0 * maxf(0.0, sin(look))
 
 
 ## Hinter dem Richtschützen; vor Wänden und Gelände rückt die Kamera näher heran.
@@ -2564,7 +2636,8 @@ func _plane_camera(delta: float) -> void:
 	var heading := plane.rotation.y
 	# Die Maus gibt nur die Richtung vor; weiter als hier darf sie dem Flugzeug nicht vorauseilen.
 	pitch = clampf(pitch, -PLANE_PITCH, PLANE_PITCH)
-	yaw = wrapf(heading + clampf(wrapf(yaw - heading, -PI, PI), -PLANE_LEAD, PLANE_LEAD), -PI, PI)
+	if Settings.plane_levels:  # sonst zählt nur die Bewegung der Maus, nicht ihre Richtung
+		yaw = wrapf(heading + clampf(wrapf(yaw - heading, -PI, PI), -PLANE_LEAD, PLANE_LEAD), -PI, PI)
 	var turn := 1.0 if _plane_look == Vector2.INF else minf(1.0, delta * 12.0)
 	_plane_look = Vector2(lerp_angle(_plane_look.x, plane.rotation.x, turn), lerp_angle(_plane_look.y, heading, turn)) if turn < 1.0 else Vector2(plane.rotation.x, heading)
 	var at := plane.position + Basis.from_euler(Vector3(_plane_look.x, _plane_look.y, 0)) * PLANE_CAM * _zoomed
@@ -2637,9 +2710,12 @@ func _update_camera(delta: float) -> void:
 		_map_camera()
 		return
 	if not flying():
+		if _plane_look != Vector2.INF and not Settings.plane_levels:
+			yaw = _plane_look.y  # Nach dem Absprung geht der Blick in Flugrichtung weiter.
 		_plane_look = Vector2.INF
 	if flying() and _vehicles.has(me.vehicle):
 		_plane_camera(delta)
+		aim_range = AIM_RANGE
 	elif rides_ego() and _vehicles.has(me.vehicle):
 		sway = Vector2.ZERO
 		camera.position = _ride_eye(_vehicles[me.vehicle], v.type)
@@ -2672,11 +2748,20 @@ func _update_camera(delta: float) -> void:
 			var dir := dir_from(yaw, pitch)
 			var over := center + Vector3(0, [3.6, 4.4, 4.1][v.type], 0)
 			var at: Vector3 = over - dir * float(VEHICLE_CAM[v.type]) * _zoomed
+			if v.type == 2:  # quer zum Blick versetzt, damit er auch beim Schuss nach unten nicht ins Bild steigt
+				at += dir_from(yaw, pitch + PI / 2.0) * heli_below(pitch, _zoomed) - Vector3(0, 4.1, 0)
 			at.y = maxf(at.y, maxf(level.height(at.x, at.z), level.water(at.x, at.z) + view.swell(at)) + 1.0)
 			# Vor Häusern und Felsen rückt sie näher heran, statt darin zu stecken.
 			camera.position = _clear_spot(over, at)
 			camera.rotation = Vector3(pitch, yaw, 0)
 			aim_range = AIM_RANGE
+			if v.type == 2:
+				_impact_t -= delta
+				if _impact_t <= 0.0:  # zehnmal je Sekunde reicht, dazwischen läuft es weich nach
+					_impact_t = 0.1
+					_impact = _impact_range()
+				_impact_shown = 1.0 / lerpf(1.0 / _impact_shown, 1.0 / _impact, minf(1.0, delta * 15.0))
+				aim_range = _impact_shown
 	elif me.alive:
 		_orbit = 0.0
 		var p := _prev_pred.lerp(_pred, Engine.get_physics_interpolation_fraction()) + _smooth

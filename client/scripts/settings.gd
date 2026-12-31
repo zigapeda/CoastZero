@@ -20,12 +20,15 @@ static var effects := 1.0
 static var invert := false
 ## Im Flugzeug gilt nur dieser Schalter: an wie ein Steuerknüppel, Maus zurück hebt die Nase.
 static var invert_plane := true
+## Aus: Das Flugzeug bleibt in der Kurve, bis die Maus es zurückkippt.
+static var plane_levels := true
 
 var _mouse := _slider(0.0008, 0.006, 0.0001)
 var _view := _slider(60.0, 100.0, 1.0)
 var _loudness := _slider(0.0, 1.0, 0.05)
 var _invert := CheckBox.new()
 var _invert_plane := CheckBox.new()
+var _plane_levels := CheckBox.new()
 ## Eine Taste wurde neu belegt oder das Fenster dafür geschlossen.
 signal keys_changed
 
@@ -38,6 +41,7 @@ static func restore() -> void:
 	effects = _number(config, "audio", "effects", 1.0, 0.0, 1.0)
 	invert = _switch(config, "invert", false)
 	invert_plane = _switch(config, "invert_plane", true)
+	plane_levels = _switch(config, "plane_levels", true)
 	apply_volume()
 
 
@@ -90,6 +94,8 @@ func _ready() -> void:
 	_invert.tooltip_text = "Maus zurückziehen hebt den Blick, zu Fuß und in allen Fahrzeugen außer dem Flugzeug."
 	_invert_plane.text = "Maus im Flugzeug umkehren"
 	_invert_plane.tooltip_text = "Wie ein Steuerknüppel: Maus zurückziehen hebt die Nase, vorschieben senkt sie."
+	_plane_levels.text = "Flugzeug richtet sich selbst auf"
+	_plane_levels.tooltip_text = "Aus: Maus zur Seite kippt das Flugzeug, und es bleibt in der Kurve, bis du zurücklenkst."
 	var keys := Button.new()
 	keys.text = "Tasten belegen …"
 	add_child(Control.new())
@@ -117,6 +123,9 @@ func _ready() -> void:
 	_invert_plane.toggled.connect(func(on: bool) -> void:
 		invert_plane = on
 		_save("player", "invert_plane", on))
+	_plane_levels.toggled.connect(func(on: bool) -> void:
+		plane_levels = on
+		_save("player", "plane_levels", on))
 
 
 func _row(caption: String, slider: HSlider) -> void:
@@ -130,7 +139,7 @@ func _row(caption: String, slider: HSlider) -> void:
 	add_child(shown)
 	slider.set_meta("shown", shown)
 	if slider == _loudness:
-		for box: CheckBox in [_invert, _invert_plane]:
+		for box: CheckBox in [_invert, _invert_plane, _plane_levels]:
 			add_child(Control.new())
 			add_child(box)
 			add_child(Control.new())
@@ -151,6 +160,7 @@ func refresh() -> void:
 	_loudness.set_value_no_signal(effects)
 	_invert.set_pressed_no_signal(invert)
 	_invert_plane.set_pressed_no_signal(invert_plane)
+	_plane_levels.set_pressed_no_signal(plane_levels)
 	(_mouse.get_meta("shown") as Label).text = "%d %%" % roundi(100.0 * sensitivity / SENSITIVITY)
 	(_view.get_meta("shown") as Label).text = "%d°" % roundi(fov)
 	(_loudness.get_meta("shown") as Label).text = "%d %%" % roundi(100.0 * effects) if effects > 0.0 else "aus"

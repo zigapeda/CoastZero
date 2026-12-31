@@ -93,7 +93,8 @@ func _ready() -> void:
 				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"], ["board", 2],
 				["drive", {"buttons": UP, "secs": 5.0, "yaw": -0.7, "min_alt": 15.0, "name": "Hubschrauber steigt"}],
 				["drive", {"buttons": FWD, "secs": 3.0, "yaw": -0.7, "pitch": -0.35, "min_move": 20.0, "name": "Hubschrauber fliegt"}],
-				["shot", "21_luftbild"], ["leave"],
+				["shot", "21_luftbild"], ["impact"], ["inside", true],
+				["drive", {"buttons": FIRE, "secs": 1.5, "yaw": -0.7, "pitch": -0.5, "name": "Hubschrauber feuert aus dem Cockpit"}], ["impact"], ["shot", "21_cockpit"], ["inside", false], ["leave"],
 				["assault", 0], ["shot", "22_dorf"], ["assault", 1], ["shot", "23_bruecke"], ["assault", 2], ["shot", "24_burgruine"],
 				["assault", 3], ["shot", "25_waldlager"], ["assault", 4], ["shot", "26_depot"], ["phase", 1], ["restart"]]
 		"flugplatz":
@@ -110,7 +111,12 @@ func _ready() -> void:
 			_steps = [["join", 1], ["board", 3],
 				["drive", {"buttons": FWD, "secs": 4.0, "yaw": -PI / 2.0, "pitch": 1.3, "min_alt": 8.0, "name": "Steigflug"}], ["camera"], ["shot", "50_steigen"],
 				["drive", {"buttons": FWD, "secs": 1.5, "yaw": 1.5, "pitch": 0.0, "name": "Kurve"}], ["camera"], ["shot", "51_kurve"],
-				["drive", {"buttons": FWD, "secs": 0.8, "yaw": 1.5, "pitch": -1.3, "name": "Sinkflug"}], ["camera"], ["shot", "52_sinken"]]
+				["drive", {"buttons": FWD, "secs": 0.8, "yaw": 1.5, "pitch": -1.3, "name": "Sinkflug"}], ["camera"], ["shot", "52_sinken"],
+				["inside", true], ["drive", {"buttons": FWD, "secs": 2.0, "yaw": 1.5, "pitch": 0.5, "name": "Cockpit steigt"}], ["shot", "53_cockpit"],
+				["drive", {"buttons": FWD | FIRE, "secs": 1.0, "yaw": 1.5, "pitch": -0.35, "name": "Cockpit im Anflug"}], ["shot", "54_cockpit_anflug"], ["inside", false],
+				["drive", {"buttons": FWD, "secs": 2.5, "yaw": 1.5, "pitch": 0.4, "name": "Geradeaus"}], ["banked", false], ["levels", false],
+				["drive", {"buttons": FWD, "secs": 0.3, "yaw": 1.5, "pitch": 0.2, "name": "Schräglage halten"}],
+				["drive", {"buttons": FWD, "secs": 2.5, "yaw": 2.3, "pitch": 0.2, "name": "Kurve gehalten"}], ["banked", true], ["shot", "55_schraeglage"], ["levels", true]]
 		"besatzung_fahrer", "besatzung_schuetze", "besatzung_gast":
 			# Drei Leute in einem Boot: Der erste fährt, der zweite hat das Buggeschütz, der dritte seine eigene Waffe.
 			var seat := ["besatzung_fahrer", "besatzung_schuetze", "besatzung_gast"].find(scenario)
@@ -650,6 +656,22 @@ func _run_step(step: Array) -> bool:
 		"fired":
 			var fired: bool = _game.latest.entities[_game.my_id].firing
 			_check(fired == step[1], "eigene Waffe %s" % ("feuert" if fired else "schweigt"))
+			return true
+		"inside":
+			_game.inside = step[1]
+			return true
+		"impact":  # Das Fadenkreuz liegt dort, wo die Schüsse einschlagen, nicht irgendwo auf dem Weg.
+			var ray := _game.aim_ray()
+			var end: Vector3 = ray[0] + ray[1] * _game.aim_range
+			var above := end.y - maxf(0.0, _game.level.surface(end.x, end.z))
+			_check(_game.aim_range < 199.0 and absf(above) < 4.0, "Fadenkreuz am Einschlag: %.0f m weit, %.1f m über Grund" % [_game.aim_range, above])
+			return true
+		"levels":  # nur für diesen Lauf, nicht gespeichert
+			_game.Settings.plane_levels = step[1]
+			return true
+		"banked":
+			var roll: float = _game._vehicles[me.vehicle].rotation.z
+			_check(_game.flying() and (roll > 0.5) == step[1] and (absf(roll) < 0.2) != step[1], "Schräglage %.2f" % roll)
 			return true
 		"camera":
 			var plane: Node3D = _game._vehicles[me.vehicle]

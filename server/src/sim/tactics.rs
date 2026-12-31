@@ -234,7 +234,7 @@ impl World {
         let best = (0..7)
             .map(|n| -0.3 + n as f32 * 0.2)
             .map(|pitch| {
-                let (mut pos, mut vel) = self.throw_from(eye, dir_from(yaw, pitch));
+                let (mut pos, mut vel) = self.throw_from(eye, dir_from(yaw, pitch), THROW_BOT);
                 for _ in 0..ticks {
                     roll(&self.level, &mut pos, &mut vel);
                     if vel == V3::default() {
