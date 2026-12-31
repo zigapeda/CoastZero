@@ -569,6 +569,16 @@ HQS = [(0, -190, 100, -136, 164), (1, 140, -190, 190, -132)]
 # Je ein Panzer steht am Ausgang im Schutz des Walls; der Lkw macht dem Wall Platz.
 MOVED = [("fwd vehicle 1", (168, 627), (-151.2, 147.5), "180"), ("rev vehicle 1", (480, 184), (151.2, -145.8), "90"),
          ("box", (112, 583), (-124, 112), "2.6 5.5 2.2 9")]
+# Flugfeldzaun vor der Südwestbasis: Ohne ihn hätte Team 1 zum Rollfeld gut 50 m weniger zu laufen als Team 2.
+# Hinein geht es durch die Wachbaracke und nördlich davon oder um das Ostende des Südzauns; bis zur Landebahn bleiben 22 m.
+FENCES = [((-116.09, 52.3), (-116.09, 11.4)),      # verlängert den Zaun an der Halle bis zur Baracke
+          ((-98.3, 89.2), (-98.3, 92)),            # schließt die Lücke zwischen Zaun und Mauer der Basis
+          ((-72.8, 117.4), (-25, 117.4))]          # von der Mauer südlich an Vorfeld und Rollweg entlang
+first = len(boxes)
+for (x0, z0), (x1, z1) in FENCES:
+    count = max(1, round(math.dist((x0, z0), (x1, z1)) / 8))      # kurze Stücke folgen dem Boden
+    w, d = abs(x1 - x0) / count, abs(z1 - z0) / count
+    boxes += [(x0 + (x1 - x0) * (i + 0.5) / count, z0 + (z1 - z0) * (i + 0.5) / count, max(w, THIN), max(d, THIN), 2.2, FENCE) for i in range(count)]
 berm = np.zeros_like(H)
 for crest, top in BERMS:
     berm = np.maximum(berm, (top + 0.3 * np.sin(X * 0.4 + Z * 0.55)) * np.clip((5 - dist(X, Z, crest)) / 3.4, 0, 1))
@@ -588,6 +598,7 @@ for head, rows in [("grid ", ["r " + " ".join(str(int(round(v * 10))) for v in r
     lines[i:i] = rows
 lines += ["# Geschützte Startbereiche und ihre Sperrzonen"]
 lines += [f"{line} {num(x)} {num(z)} {a}" for line, yard, a in zip(("spawn 0", f"rev spawn {len(OBJ) - 1}"), YARDS, LOOK) for x, z in yard]
+lines += ["box " + " ".join(num(v) for v in b) for b in boxes[first:]]
 # In der Gegenrichtung tauschen die Teams die Basen.
 lines += [f"{way} hq {team ^ swap} " + " ".join(map(num, area)) for way, swap in (("fwd", 0), ("rev", 1)) for team, *area in HQS]
 # Kulisse und Büsche auf den Wällen, in den Höfen und bei den Panzern fallen weg.
