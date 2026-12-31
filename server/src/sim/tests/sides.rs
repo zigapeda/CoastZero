@@ -351,6 +351,52 @@ fn thirty_two_players_per_team_fit_at_every_base() {
     }
 }
 
+/// Selten, aber möglich: Alle wählen dieselbe Seite. Auch dann hat jeder seinen eigenen Platz.
+#[test]
+fn sixty_four_players_of_one_team_fit_at_every_base() {
+    for (map, back) in both_ways() {
+        for team in [TEAM_PLAYERS, TEAM_BOTS] {
+            let mut w = world(Config { rotation: on(map, back), ..quiet() });
+            let ids: Vec<u8> = (0..MAX_SOLDIERS).map(|_| w.add_human_to("x", Class::Rifle, team).unwrap()).collect();
+            w.soldiers.iter_mut().for_each(|s| s.alive = false);
+            for id in &ids {
+                let (i, spots) = (w.index_of(*id).unwrap(), w.level.base(team).to_vec());
+                w.spawn_at(i, spots);
+            }
+            let what = format!("{map} back={back} Team {} allein", team + 1);
+            check_places(&w, &w.nav, &ids, &what);
+            if let Some(hq) = w.level.hqs.iter().find(|h| h.team == team) {
+                assert!(w.soldiers.iter().all(|s| hq.contains(s.pos.x, s.pos.z)), "{what}: außerhalb der Sperrzone");
+            }
+        }
+    }
+}
+
+/// Basen, die noch keinen geschützten Startbereich haben. Beim Träger der Insel genügt der Abstand zum Land.
+const OPEN_BASES: [(&str, u8); 24] = [
+    ("insel", 0), ("insel_konzept", 0),
+    ("insel", 1), ("insel_konzept", 1),
+    ("staudamm", 0), ("staudamm", 1), ("polar", 0), ("polar", 1), ("coast", 0), ("coast", 1),
+    ("dschungel", 0), ("dschungel", 1), ("flusstal", 0), ("flusstal", 1), ("flugplatz", 0), ("flugplatz", 1),
+    ("oelfeld", 0), ("oelfeld", 1), ("hafen", 0), ("hafen", 1), ("stadt", 0), ("stadt", 1), ("silo", 0), ("silo", 1),
+];
+
+/// Wer an der Basis einsteigt, steht in Deckung: kaum einsehbar, nicht im Blick von Zielen oder Gegnerbasis, und mit
+/// zwei Wegen hinaus. Messen mit `cargo run --release --example spots -- shelter MAP`.
+#[test]
+fn bases_are_sheltered() {
+    std::thread::scope(|threads| {
+        for (map, m) in MAPS.iter().enumerate() {
+            for team in [TEAM_PLAYERS, TEAM_BOTS].into_iter().filter(|t| !OPEN_BASES.contains(&(m.id, *t))) {
+                threads.spawn(move || {
+                    let faults = crate::audit::shelter(map, false, team).faults();
+                    assert!(faults.is_empty(), "{} Team {}: {}", m.id, team + 1, faults.join("; "));
+                });
+            }
+        }
+    });
+}
+
 #[test]
 fn eight_players_fit_at_every_goal() {
     for (map, back) in both_ways() {

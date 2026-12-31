@@ -1084,7 +1084,7 @@ impl World {
     }
 
     /// Freie Stelle für einen Einstieg: möglichst dort, wohin kein Gegner in der Nähe sieht, sonst an einem Platz, der
-    /// noch frei ist, sonst daneben. So passen auch 32 Leute gleichzeitig an eine Basis.
+    /// noch frei ist, sonst daneben. So passen auch 64 Leute gleichzeitig an eine Basis.
     fn free_spot(&self, i: usize, spots: &[Spot]) -> (Spot, V3) {
         let me = &self.soldiers[i];
         let first = (me.id as usize - 1) % spots.len();

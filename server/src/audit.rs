@@ -3,7 +3,8 @@
 use crate::level::{Level, Locker, Spot, BODY_HALF, LOCKER_SIZE};
 use crate::math::{v3, V3};
 use crate::nav::Nav;
-use crate::sim::vehicles;
+use crate::rotation::{Stop, Weather};
+use crate::sim::{vehicles, Class, Config, World, MAX_SOLDIERS};
 
 /// So weit neben dem Kreis des Ziels darf man noch stehen.
 const BESIDE: f32 = 4.0;
@@ -120,4 +121,108 @@ pub fn exposure(l: &Level, spots: &[V3], stands: &[V3], from: f32, to: f32) -> (
 
 pub fn at(s: &Spot) -> V3 {
     v3(s.x, s.y, s.z)
+}
+
+/// Höchstens so viel der Umgebung darf einen Einstiegsplatz an der Basis sehen.
+pub const SHELTERED: f32 = 0.02;
+/// Aus dieser Entfernung zählt ein Blick auf die Basis.
+const WATCH: std::ops::Range<f32> = 30.0..250.0;
+/// So weit von der Mitte der Basis gilt jemand als draußen.
+const AWAY: f32 = 32.0;
+
+/// Wie geschützt eine Basis ist, wenn ein ganzes volles Spiel (MAX_SOLDIERS) auf einmal dort einsteigt.
+pub struct Shelter {
+    /// Je Platz der Anteil der begehbaren Stellen außerhalb der Sperrzone, die ihn sehen; der offenste zuerst.
+    pub places: Vec<(V3, f32)>,
+    /// Posten der Ziele und Startplätze der Gegner mit Sicht auf mindestens einen Platz.
+    pub watchers: Vec<V3>,
+    /// Engstelle, durch die jeder hinausmuss; keine heißt: Es gibt mindestens zwei Ausgänge.
+    pub choke: Option<V3>,
+    /// An Deck gibt es keine Ausgänge zu prüfen.
+    pub afloat: bool,
+}
+
+impl Shelter {
+    pub fn worst(&self) -> f32 {
+        self.places.first().map_or(1.0, |p| p.1)
+    }
+
+    pub fn faults(&self) -> Vec<String> {
+        let mut out = vec![];
+        let open: Vec<_> = self.places.iter().filter(|p| p.1 > SHELTERED).collect();
+        if !open.is_empty() {
+            let (p, share) = open[0];
+            out.push(format!("{} von {} Plätzen zu offen, am meisten ({:.0}, {:.0}) mit {:.1} %", open.len(), self.places.len(), p.x, p.z, 100.0 * share));
+        }
+        if !self.watchers.is_empty() {
+            out.push(format!("Gegner sehen hinein von {}", self.watchers.iter().map(|p| format!("({:.0}, {:.0})", p.x, p.z)).collect::<Vec<_>>().join(" ")));
+        }
+        if let Some(p) = self.choke {
+            out.push(format!("nur ein Ausgang, Engstelle bei ({:.0}, {:.0})", p.x, p.z));
+        }
+        out
+    }
+}
+
+/// `map` ist der Index in `MAPS`, `team` 0 oder 1.
+pub fn shelter(map: usize, back: bool, team: u8) -> Shelter {
+    let stop = Stop { map, back, both: false, night: false, weather: Weather::Clear };
+    let mut w = World::new(Config { players: MAX_SOLDIERS, bots: false, rotation: vec![stop], ..Config::default() });
+    let ids: Vec<u8> = (0..MAX_SOLDIERS).filter_map(|_| w.add_human_to("x", Class::Rifle, team)).collect();
+    w.soldiers.iter_mut().for_each(|s| s.alive = false);
+    let base = w.level.base(team).to_vec();
+    for id in &ids {
+        let i = w.index_of(*id).unwrap();
+        w.spawn_at(i, base.clone());
+    }
+    let (l, nav) = (&w.level, &w.nav);
+    let spots: Vec<V3> = ids.iter().map(|id| w.soldiers[w.index_of(*id).unwrap()].pos).collect();
+    let mid = spots.iter().fold(v3(0.0, 0.0, 0.0), |a, p| a.add(*p)).scale(1.0 / spots.len() as f32);
+    let sees = |from: V3, p: V3| l.line_of_sight(from.add(v3(0.0, 1.6, 0.0)), p.add(v3(0.0, 1.2, 0.0)));
+    let zone = l.hqs.iter().find(|h| h.team == team);
+    let eyes: Vec<V3> = (0..nav.nodes()).map(|n| nav.place(n))
+        .filter(|p| WATCH.contains(&p.sub(mid).len_xz()) && !zone.is_some_and(|h| h.contains(p.x, p.z)))
+        .filter(|p| (0..l.objectives.len()).any(|f| nav.reachable(f, *p))).collect();
+    let eyes: Vec<V3> = eyes.iter().copied().step_by(eyes.len().div_ceil(1500).max(1)).collect();
+    let mut places: Vec<(V3, f32)> = spots.iter().map(|p| (*p, eyes.iter().filter(|e| sees(**e, *p)).count() as f32 / eyes.len().max(1) as f32)).collect();
+    places.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let watchers = l.guards.iter().chain(l.base(1 - team)).map(at).filter(|e| spots.iter().any(|p| sees(*e, *p))).collect();
+    let afloat = spots.iter().any(|p| l.decks.iter().any(|d| d.hull && d.contains(p.x, p.z, 0.0)));
+    Shelter { places, watchers, choke: if afloat { None } else { choke(l, &spots, mid) }, afloat }
+}
+
+/// Stelle, deren Sperrung mit 3 m Radius alle in der Basis einschlösse.
+fn choke(l: &Level, spots: &[V3], mid: V3) -> Option<V3> {
+    let near = |a: V3, b: V3, r: f32| a.sub(b).len_xz() < r;
+    // Kürzester Weg nach draußen auf einem Raster von einem Meter, an `shut` vorbei
+    let way = |shut: Option<V3>| -> Option<Vec<V3>> {
+        let free = |p: V3| !shut.is_some_and(|s| near(s, p, 3.0));
+        let key = |p: V3| (p.x.round() as i32, p.z.round() as i32);
+        let mut from = std::collections::HashMap::new();
+        let mut todo: std::collections::VecDeque<V3> = spots.iter().copied().filter(|p| free(*p)).collect();
+        todo.iter().for_each(|p| { from.insert(key(*p), None); });
+        while let Some(p) = todo.pop_front() {
+            if p.sub(mid).len_xz() > AWAY {
+                let mut path = vec![p];
+                while let Some(Some(q)) = from.get(&key(path[path.len() - 1])) {
+                    path.push(*q);
+                }
+                return Some(path);
+            }
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let k = (key(p).0 + dx, key(p).1 + dz);
+                if from.contains_key(&k) {
+                    continue;
+                }
+                let (x, z) = (k.0 as f32, k.1 as f32);
+                if let Some(y) = l.walk_clear(p, x, z).filter(|y| free(v3(x, *y, z)) && !l.too_deep_at(x, z, *y)) {
+                    from.insert(k, Some(p));
+                    todo.push_back(v3(x, y, z));
+                }
+            }
+        }
+        None
+    };
+    let Some(path) = way(None) else { return Some(mid) };
+    path.into_iter().step_by(2).find(|p| way(Some(*p)).is_none())
 }
