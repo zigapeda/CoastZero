@@ -553,6 +553,64 @@ import bushes, clutter, lockers, rooms  # tools/rooms.py, clutter.py, bushes.py:
 rooms.add_to(path)
 clutter.add_to(path)
 bushes.add_to(path)
+
+# ------------------------------------------------------------------ Geschützte Startbereiche
+# Erst hier umgebaut, damit Kulisse und Büsche auf der übrigen Karte bleiben, wo sie waren. Alle Orte in Metern.
+# Team 1 steigt im Hof zwischen den beiden westlichen Baracken ein, Team 2 in der Gasse zwischen den großen Gebäuden.
+YARDS = [[(x, z) for z in (129, 135.5) for x in (-172.5, -168.5, -164.5, -160.5)],
+         [(x, z) for x in (164, 169) for z in (-172, -167, -162, -157)]]
+LOOK = (-90, 180)      # Blick zu den Ausgängen
+# Splitterschutzwälle aus Erde vor den Höfen: Kammlinie, Höhe über dem Gelände; 5 m vom Kamm bis zum Fuß
+BERMS = [([(-149, 107), (-143.5, 114), (-142.5, 130), (-143.5, 148)], 3.6),
+         ([(-127, 153.5), (-127, 158)], 3.2),      # Blende vor dem Südostausgang, zur Flakstellung hin
+         ([(149, -138), (158, -138), (166, -139)], 3.4)]
+# Sperrzonen samt Wällen, sonst schösse man von der Krone in den Hof
+HQS = [(0, -190, 100, -136, 164), (1, 140, -190, 190, -132)]
+# Je ein Panzer steht am Ausgang im Schutz des Walls; der Lkw macht dem Wall Platz.
+MOVED = [("fwd vehicle 1", (168, 627), (-151.2, 147.5), "180"), ("rev vehicle 1", (480, 184), (151.2, -145.8), "90"),
+         ("box", (112, 583), (-124, 112), "2.6 5.5 2.2 9")]
+berm = np.zeros_like(H)
+for crest, top in BERMS:
+    berm = np.maximum(berm, (top + 0.3 * np.sin(X * 0.4 + Z * 0.55)) * np.clip((5 - dist(X, Z, crest)) / 3.4, 0, 1))
+H = np.round(H + berm, 1)
+quad = np.stack([berm[gj, gi], berm[gj, gi + 1], berm[gj + 1, gi], berm[gj + 1, gi + 1]])
+for x, z, r in [(-166, 132, 13), (166, -163, 11), (166, -150, 10)]:      # festgetretene Erde
+    paint[(np.hypot(PX - x, PZ - z) + jag * 5 < r)] = "d"
+paint[quad.max(0) - quad.min(0) > 1.1] = "e"
+SPAWNS[0], REV_SPAWNS = YARDS
+with open(path, encoding="utf-8") as f:
+    lines = [t for t in f.read().splitlines() if not t.startswith(("r ", "p ", "spawn 0 ", f"rev spawn {len(OBJ) - 1} "))]
+for kind, old, new, tail in MOVED:
+    i = next(i for i, t in enumerate(lines) if t.startswith(f"{kind} {num(W(*old)[0])} {num(W(*old)[1])} "))
+    lines[i] = f"{kind} {num(new[0])} {num(new[1])} {tail}"
+for head, rows in [("grid ", ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]), ("paint ", ["p " + "".join(row) for row in paint])]:
+    i = next(i for i, t in enumerate(lines) if t.startswith(head)) + 1
+    lines[i:i] = rows
+lines += ["# Geschützte Startbereiche und ihre Sperrzonen"]
+lines += [f"{line} {num(x)} {num(z)} {a}" for line, yard, a in zip(("spawn 0", f"rev spawn {len(OBJ) - 1}"), YARDS, LOOK) for x, z in yard]
+# In der Gegenrichtung tauschen die Teams die Basen.
+lines += [f"{way} hq {team ^ swap} " + " ".join(map(num, area)) for way, swap in (("fwd", 0), ("rev", 1)) for team, *area in HQS]
+# Kulisse und Büsche auf den Wällen, in den Höfen und bei den Panzern fallen weg.
+clear = [(*p, 5) for yard in YARDS for p in yard] + [(*m[2], 6.5) for m in MOVED]
+fresh = bushes.parse(lines)
+inside_clutter = False
+
+
+def in_the_way(line):
+    global inside_clutter
+    inside_clutter = (inside_clutter or line == clutter.BEGIN) and line != clutter.END
+    t = line.split()
+    if bushes.is_bush(line):
+        return not bushes.spot(fresh, float(t[2]), float(t[3]), [])
+    if not inside_clutter or t[0] != "box":
+        return False
+    x, z = float(t[1]), float(t[2])
+    return any(math.hypot(x - a, z - b) < r for a, b, r in clear) or any(dist(x, z, crest) < 6 for crest, _ in BERMS)
+
+
+lines = [t for t in lines if not in_the_way(t)]
+with open(path, "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join(lines) + "\n")
 lockers.add_to(path)
 print(f"{len(boxes)} Quader, davon {sum(b[5] == TREE for b in boxes)} Bäume; Höhe {H.min():.1f} bis {H.max():.1f} m; {os.path.getsize(path) // 1024} KB")
 
