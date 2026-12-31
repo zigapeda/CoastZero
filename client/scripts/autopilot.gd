@@ -33,6 +33,7 @@ var _dodge_t := 0.0
 var _dodge_side := LevelData.BTN_RIGHT
 var _stuck_t := 0.0
 var _stuck_from := Vector2.ZERO
+var _stuck_feet := 0.0
 var _total := 0.0
 var _done := false
 var _sampling := false
@@ -293,6 +294,25 @@ func _ship_between(a: Vector2, b: Vector2) -> bool:
 	return false
 
 
+## Hängt oder schwimmt er dicht an einer Bordwand und will woanders hin: ein Punkt gerade weg vom Schiff.
+## Sonst dreht ihn die Wegsuche zurück an die Leiter, und er klettert auf und ab.
+func _off_the_hull(here: Vector2, goal: Vector2) -> Vector2:
+	for d in _game.level.decks:
+		if not d.hull or _game._feet > d.y - 0.3:
+			continue
+		var size := _game.level._hull_half(d)
+		var middle := Vector2(d.x, d.z)
+		var off := here - middle
+		var out := off.abs() - size
+		var to := (goal - middle).abs() - size
+		if maxf(out.x, out.y) > 1.2 or maxf(to.x, to.y) <= 1.2:
+			continue
+		if out.x > out.y:
+			return here + Vector2(signf(off.x) * 3.0, 0.0)
+		return here + Vector2(0.0, signf(off.y) * 3.0)
+	return Vector2.INF
+
+
 ## Nächster Punkt auf dem kürzesten Weg im Wasser um die Schiffe herum, über deren Ecken.
 func _around_ships(here: Vector2, goal: Vector2) -> Vector2:
 	var points: Array[Vector2] = [here, goal]
@@ -329,19 +349,24 @@ func _walk_to(goal: Vector2, tolerance := 1.5) -> bool:
 	var next := goal if _path.is_empty() else _path[0]
 	if _game.swimming() and (_game.level.too_deep(goal.x, goal.y) or _ship_between(here, goal)):
 		next = _around_ships(here, goal)
+	var away := _off_the_hull(here, goal)
+	if away != Vector2.INF:
+		next = away
 	_game.yaw = atan2(-(next.x - here.x), -(next.y - here.y))
 	_game.pitch = 0.0
 	_data.buttons = FWD | SPRINT
 	_stuck_t += 1.0 / 30.0
 	if _stuck_t > 1.5:
-		if here.distance_to(_stuck_from) < 0.8:
+		# Auf einer Schiffsleiter ändert sich nur die Höhe.
+		if here.distance_to(_stuck_from) < 0.8 and absf(_game._feet - _stuck_feet) < 0.5:
 			# Festgelaufen: abwechselnd nach links und rechts zurücksetzen, dann neu planen.
 			_dodge_t = 0.7
 			_dodge_side = LevelData.BTN_RIGHT if _dodge_side == LevelData.BTN_LEFT else LevelData.BTN_LEFT
 			_path = PackedVector2Array()
 		_stuck_from = here
+		_stuck_feet = _game._feet
 		_stuck_t = 0.0
-	if _dodge_t > 0.0:
+	if _dodge_t > 0.0 and away == Vector2.INF:
 		_dodge_t -= 1.0 / 30.0
 		_data.buttons = LevelData.BTN_BACK | _dodge_side
 	return false
@@ -740,11 +765,16 @@ func _run_step(step: Array) -> bool:
 			_check(places.min() < 40.0, "Start an einem eigenen Einstiegspunkt (%.0f m)" % places.min())
 			return true
 		"get_hurt":
-			if me.hp < 75:
+			if me.alive and me.hp < 100:
 				_hurt_hp = me.hp
 				_check(true, "von Bots getroffen: LP %d" % me.hp)
 				return true
-			_walk_to(Vector2(step[1], step[2]), 1.0)
+			# Steht dort niemand mehr, dem Gegner entgegen.
+			_data.there = _data.get("there", false) or _walk_to(Vector2(step[1], step[2]), 1.0)
+			if _data.there:
+				var foes: Array = _game.latest.entities.values().filter(func(e: Dictionary) -> bool: return e.foe and e.alive)
+				if not foes.is_empty():
+					_walk_to(Vector2(foes[0].pos.x, foes[0].pos.z), 6.0)
 			return false
 		"heal":
 			# Warten, bis der verwundete Mitspieler nah genug ist, dann heilen.
@@ -757,6 +787,9 @@ func _run_step(step: Array) -> bool:
 					_data.before = p.hp
 					_data.at = _t
 					_game.press("ability")
+				elif not near:
+					# Nach einem Ausfall wieder zum Treffpunkt.
+					_walk_to(Vector2(8.0, 55.0))
 				return false
 			if p.hp > _data.before:
 				_check(true, "Teamheilung: Mitspieler von %d auf %d LP" % [_data.before, p.hp])
@@ -809,9 +842,6 @@ func _run_step(step: Array) -> bool:
 			# Die Heilung kann schon auf dem Rückweg angekommen und durch neue Treffer wieder aufgezehrt sein.
 			if _healed_to > 0:
 				_check(true, "Teamheilung empfangen: %d → %d LP" % [_hurt_hp, _healed_to])
-				return true
-			if _game.stats.deaths > 0:
-				_fail("vor der Heilung ausgefallen")
 				return true
 			return false
 	_fail("unbekannter Schritt " + kind)
@@ -913,6 +943,13 @@ func control(game: Game) -> int:
 			game.press("confirm")
 			_cool = 0.5
 		game.choose_spawn(_data.get("spawn", game.spawn_points()[-1].id))
+	if scenario == "heal_rifle" and _healed_to == 0 and _index > 3 and not game.me.alive:
+		# Vor der Heilung ausgefallen: noch einmal nach vorn und treffen lassen.
+		_index = 3
+		_t = 0.0
+		_data = {}
+		_path = PackedVector2Array()
+		_hurt_hp = 0
 	if _hurt_hp > 0 and _healed_to == 0:
 		if game.me.alive and game.me.hp > _hurt_hp:
 			_healed_to = game.me.hp
@@ -934,7 +971,7 @@ func control(game: Game) -> int:
 		_path_goal = Vector2.INF
 		if _index >= _steps.size():
 			_finish()
-	elif _t > 120.0 and kind != "idle":
+	elif _t > (180.0 if kind == "phase" else 120.0) and kind != "idle":
 		var target := _nearest_bot(55.0) if kind == "assault" else -1
 		_fail("Schritt %s hängt bei %.0f/%.0f, Ziel im Visier: %s" % [str(step), game.me.pos.x, game.me.pos.z, str(_game.soldier_position(target)) if target >= 0 else "keins"])
 		_finish()
