@@ -1250,9 +1250,10 @@ impl World {
         self.unstick(i, p);
     }
 
-    /// Festhänger: nach zwei Sekunden ohne Fortschritt auf den nächsten Wegpunkt setzen.
-    fn unstick(&mut self, i: usize, next: V3) {
-        let floors = !self.level.solids.boxes.is_empty();
+    /// Festhänger: nach zwei Sekunden ohne Fortschritt auf den nächsten Wegpunkt setzen, aber nie ins tiefe Wasser.
+    pub(super) fn unstick(&mut self, i: usize, next: V3) {
+        let y = if self.level.solids.boxes.is_empty() { self.level.height(next.x, next.z) } else { next.y };
+        let dry = !self.level.too_deep_at(next.x, next.z, y);
         let s = &mut self.soldiers[i];
         let b = s.bot.as_mut().unwrap();
         b.stuck_t += DT;
@@ -1267,7 +1268,9 @@ impl World {
             } else {
                 // Auch wo ein Fahrzeug den Weg auf beiden Seiten versperrt, etwa ein Panzer neben einer Mauer.
                 b.turned = false;
-                s.pos = v3(next.x, if floors { next.y } else { self.level.height(next.x, next.z) }, next.z);
+                if dry {
+                    s.pos = v3(next.x, y, next.z);
+                }
             }
             b.stuck_t = 0.0;
             b.stuck_pos = s.pos;

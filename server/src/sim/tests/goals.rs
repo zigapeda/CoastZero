@@ -168,6 +168,24 @@ fn three_bots_gather_before_they_storm_a_lost_objective() {
     assert!(squad(&w, Goal::Capture(k)).is_empty(), "nach der Einnahme folgt der nächste Auftrag");
 }
 
+/// Ein Panzer drängt Bots an die Kante einer Brücke: Der nächste Wegpunkt kann dann im Fluss liegen.
+#[test]
+fn a_stuck_bot_is_never_put_into_deep_water() {
+    let mut w = world(quiet());
+    let i = add_bot_at(&mut w, -40.0, -187.0);
+    let at = w.soldiers[i].pos;
+    let sea = (100..280).map(|z| v3(0.0, w.level.height(0.0, z as f32), z as f32)).find(|p| w.level.too_deep_at(p.x, p.z, p.y)).expect("kein Meer");
+    for _ in 0..TICK_RATE * 5 {
+        w.unstick(i, sea);
+    }
+    assert_eq!(w.soldiers[i].pos, at);
+    let land = v3(at.x + 3.0, w.level.height(at.x + 3.0, at.z), at.z);
+    for _ in 0..TICK_RATE * 5 {
+        w.unstick(i, land);
+    }
+    assert_eq!(w.soldiers[i].pos.x, land.x);
+}
+
 /// Alle Maps, beide Richtungen, mit Rückeroberung: niemand hängt fest, schwimmt oder schwebt.
 #[test]
 fn orders_never_strand_a_bot_on_any_map() {
