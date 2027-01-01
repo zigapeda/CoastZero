@@ -7,7 +7,9 @@ const M := preload("res://scripts/models.gd")
 const Surfaces := preload("res://scripts/surfaces.gd")
 const DIR := "res://models/kulisse/%s.glb"
 ## Kantenlänge der Kacheln, in denen gleiche Modelle gemeinsam gezeichnet werden.
-const TILE := 60.0
+const TILE := 96.0
+## Weiter weg als das (ab Kachelmitte) genügt vom Busch der Kern, wie bei den Baumkronen (LevelView.CANOPY_LEAVES).
+const SHRUB_DETAIL := 220.0
 
 ## Nur Netze, keine Knoten: Die überleben das Beenden und lassen das fertige Spiel dabei abstürzen.
 static var _meshes := {}
@@ -58,8 +60,10 @@ static func scatter(parent: Node3D, spots: Dictionary) -> void:
 			var node := MultiMeshInstance3D.new()
 			node.multimesh = many
 			node.material_override = Surfaces.leaves() if kind[1] == "Blatt" else Surfaces.foliage() if kind[1] == "Kern" else Surfaces.baked()
-			if kind[1] == "Blatt":
+			if kind[1] == "Blatt" or (kind[0] as String).begins_with("busch") and kind[1] != "Kern":
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # den Schatten wirft der Kern
+			if (kind[0] as String).begins_with("busch") and kind[1] != "Kern":
+				node.visibility_range_end = SHRUB_DETAIL
 			parent.add_child(node)
 
 

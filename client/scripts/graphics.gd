@@ -1,5 +1,5 @@
 extends GridContainer
-## Anzeigemodus und Auflösung, als Feld im Startmenü und im Esc-Menü.
+## Anzeigemodus, Auflösung und Bildratenanzeige, als Feld im Startmenü und im Esc-Menü.
 ## Im Fenster ist die Auflösung die Fenstergröße. Im Vollbild bleibt der Desktop, wie er ist;
 ## dann bestimmt sie, wie fein die 3D-Ansicht gerechnet wird, die Anzeige bleibt scharf.
 ## Ohne class_name, damit auch per Update nachgeladene Pakete das Skript finden.
@@ -11,15 +11,19 @@ const SIZES: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1366, 768), Vector
 static var path := "user://settings.cfg"
 static var fullscreen := false
 static var resolution := Vector2i(1280, 720)
+## Bilder pro Sekunde oben rechts im Spiel.
+static var show_fps := true
 
 var _mode := OptionButton.new()
 var _size := OptionButton.new()
+var _fps := CheckBox.new()
 
 
 static func restore() -> void:
 	var config := ConfigFile.new()
 	config.load(path)
 	fullscreen = config.get_value("graphics", "fullscreen", false) == true
+	show_fps = config.get_value("graphics", "show_fps", true) != false
 	var saved: Variant = config.get_value("graphics", "resolution", resolution)
 	if saved is Vector2i and saved.x >= 640 and saved.y >= 360:
 		resolution = saved
@@ -32,6 +36,7 @@ static func _save() -> void:
 	config.load(path)
 	config.set_value("graphics", "fullscreen", fullscreen)
 	config.set_value("graphics", "resolution", resolution)
+	config.set_value("graphics", "show_fps", show_fps)
 	config.save(path)
 
 
@@ -72,6 +77,14 @@ func _ready() -> void:
 	_mode.add_item("Fenster")
 	_mode.add_item("Vollbild (F11)")
 	_row("Auflösung", _size)
+	_fps.text = "Bildrate anzeigen (FPS)"
+	_fps.tooltip_text = "Bilder pro Sekunde oben rechts im Spiel. Mehr als dein Monitor zeigen kann, zeichnet das Spiel nicht."
+	add_child(Control.new())
+	add_child(_fps)
+	_fps.toggled.connect(func(on: bool) -> void:
+		show_fps = on
+		_save()
+		get_tree().call_group(GROUP, "refresh"))
 	_mode.item_selected.connect(func(i: int) -> void: change(i == 1, resolution))
 	_size.item_selected.connect(func(i: int) -> void: change(fullscreen, _size.get_item_metadata(i)))
 	refresh()
@@ -87,6 +100,7 @@ func _row(caption: String, field: OptionButton) -> void:
 
 func refresh() -> void:
 	_mode.select(1 if fullscreen else 0)
+	_fps.set_pressed_no_signal(show_fps)
 	var screen := DisplayServer.screen_get_size(get_window().current_screen)
 	var sizes := SIZES.filter(func(s: Vector2i) -> bool: return s.x <= screen.x and s.y <= screen.y)
 	for extra: Vector2i in [screen, resolution]:

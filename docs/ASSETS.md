@@ -21,7 +21,7 @@ ElevenLabs: seit Commit `8bd8dda` nicht mehr im Spiel. Bis einschließlich v0.39
 | Asset | Werkzeug | Lizenz, Rechte | Beleg |
 |---|---|---|---|
 | `client/models/figuren`, `client/models/waffen` samt `teile` | in Blender gebaut, mit Unterstützung durch Claude | eigenes Werk, GPL-3.0 | Export aus Blender: Datei; Eigenbau: Angabe |
-| `client/models/fahrzeuge/jaeger.glb` | in Blender per Skript gebaut, geschrieben mit Claude | eigenes Werk, GPL-3.0 | Datei: `tools/make_fighter.py` |
+| `client/models/fahrzeuge/jaeger.glb` | in Blender per Skript gebaut, geschrieben mit Claude | eigenes Werk, GPL-3.0 | Datei: `tools/make_fighter.py`, Flächen zusammengefasst mit `tools/merge_surfaces.py` |
 | `client/models/fahrzeuge/` (alle übrigen `.glb`) | in Blender per Skript gebaut, geschrieben mit Claude | eigenes Werk, GPL-3.0 | Dateien: `tools/blender/` |
 | `client/models/kulisse/*.glb` | in Blender per Skript gebaut, geschrieben mit Claude | eigenes Werk, GPL-3.0 | Dateien: `tools/blender/kulisse.py`, `bauten.py`, `pflanzen.py` |
 | Fahrzeuge, Schiffe, Gebäude, Pflanzen, Schränke | entstehen im Spielcode | eigenes Werk, GPL-3.0 | Datei: `client/scripts` |

@@ -2164,6 +2164,15 @@ func _update_vehicles(delta: float) -> void:
 			_vehicles[id] = node
 		var node: Node3D = _vehicles[id]
 		node.visible = now.alive and not (_map_open and enemy_vehicle(now))
+		# Was unbemannt steht, steht schon richtig. Boote schaukeln immer, Schiffe tragen andere.
+		var pose: Array = [b.pos, b.yaw, b.pitch, b.roll, b.turret]
+		var rests: bool = b.type not in [0, CRUISER] and now.driver == 0 and not (me.in_vehicle and me.vehicle == id) \
+			and pose == [a.pos, a.yaw, a.pitch, a.roll, a.turret] and not (b.type in [2, 3] and _aloft(now))
+		if rests and node.get_meta("rests", []) == pose:
+			_sync_wreck(id, node, now.get("wreck", false), b.type)
+			_smoke_vehicle(id, now, delta)
+			continue
+		node.set_meta("rests", pose if rests else [])
 		node.position = _lerp_pos(a.pos, b.pos, t)
 		if now.alive and now.driver != 0 and mobile(b.type):
 			var span := maxf(1.0, b.tick - a.tick) / 30.0
@@ -2253,6 +2262,8 @@ func _update_vehicles(delta: float) -> void:
 				var want := plane_stance(node.position)
 				var stands := move_toward(node.get_meta("stands", want), want, delta * 2.5)
 				node.set_meta("stands", stands)
+				if stands != want:
+					node.set_meta("rests", [])
 				body.transform = Fighter.stance(stands)
 				if me.in_vehicle and me.vehicle == id:
 					air_speed = lerpf(air_speed, a.pos.distance_to(b.pos) / (maxf(1.0, b.tick - a.tick) * DT), minf(1.0, delta * 6.0))

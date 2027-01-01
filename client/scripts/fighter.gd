@@ -258,19 +258,49 @@ const LIVERIES := {
 	"neutral": {"paint": Color("6b6b47"), "belly": Color("a3a48f"), "seam": Color("35351f"), "rudder": Color("6b6b47")},
 }
 static var _paints := {}
+static var _shader: Shader
+## Alle undurchsichtigen Stoffe in einer Fläche (tools/merge_surfaces.py): UV.x ist die Nummer des Stoffs.
+const PARTS := "
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 tint[%d] : source_color;
+uniform vec2 finish[%d];
+uniform vec3 glow[%d];
+varying flat int part;
+void vertex() {
+	part = int(round(UV.x));
+}
+void fragment() {
+	ALBEDO = tint[part];
+	ROUGHNESS = finish[part].x;
+	METALLIC = finish[part].y;
+	EMISSION = glow[part];
+}
+"
 
 
-## Lack des Modells in der Farbe des Anstrichs; null, wenn der Anstrich diesen Stoff nicht ändert.
-static func _paint(livery: String, from: Material) -> Material:
-	var part := from.resource_name
-	if not (LIVERIES[livery] as Dictionary).has(part):
-		return null
-	var key := livery + part
-	if not _paints.has(key):
-		var coat := from.duplicate() as StandardMaterial3D
-		coat.albedo_color = LIVERIES[livery][part]
-		_paints[key] = coat
-	return _paints[key]
+## Gemeinsames Material des Modells mit den Farben des Anstrichs.
+static func _paint(livery: String, from: Material) -> ShaderMaterial:
+	if not _paints.has(livery):
+		var parts: Array = from.get_meta("extras").parts
+		var tint := PackedColorArray()
+		var finish := PackedVector2Array()
+		var glow := PackedVector3Array()
+		for part: Dictionary in parts:
+			var own := Color(part.color[0], part.color[1], part.color[2]).linear_to_srgb()
+			tint.append((LIVERIES[livery] as Dictionary).get(part.name, own))
+			finish.append(Vector2(part.rough, part.metal))
+			glow.append(Vector3(part.glow[0], part.glow[1], part.glow[2]))
+		var coat := ShaderMaterial.new()
+		if _shader == null:
+			_shader = Shader.new()
+			_shader.code = PARTS % [parts.size(), parts.size(), parts.size()]
+		coat.shader = _shader
+		coat.set_shader_parameter("tint", tint)
+		coat.set_shader_parameter("finish", finish)
+		coat.set_shader_parameter("glow", glow)
+		_paints[livery] = coat
+	return _paints[livery]
 
 
 ## Einmotoriger Jäger mit Möwenflügeln; Ursprung am Boden unter der Flügelmitte, Nase nach -z.
@@ -299,6 +329,8 @@ static func build(livery := "ally") -> Node3D:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.lod_bias = 8.0  # dünne Linien nicht schon aus der Nähe ausdünnen
 		for n in mi.mesh.get_surface_count():
-			mi.set_surface_override_material(n, _paint(livery, mi.mesh.surface_get_material(n)))
+			var from := mi.mesh.surface_get_material(n)
+			if from.resource_name == "parts":
+				mi.set_surface_override_material(n, _paint(livery, from))
 	body.transform = stance(1.0)
 	return root
