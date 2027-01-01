@@ -1590,6 +1590,8 @@ func _carrier(d: Dictionary) -> void:
 		if _on_carrier(b) == d:
 			var half: Vector2 = (spot.call(b.max.x, b.max.z) - spot.call(b.min.x, b.min.z)).abs() / 2.0
 			tower.append({"at": spot.call((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0), "half": half, "top": b.max.y - d.y})
+	if LevelData.slanted(d):
+		tower = _whole_tower(tower)
 	tower.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.half.y > q.half.y)
 	var guns := []
 	var pads := []
@@ -1603,6 +1605,22 @@ func _carrier(d: Dictionary) -> void:
 	ship.position = Vector3(d.x, d.y, d.z)
 	ship.rotation.y = PI / 2.0 - d.angle  # Bug am Ende -x, dorthin starten die Jäger
 	add_child(ship)
+
+
+## Auf einem schrägen Träger besteht der Turm aus vielen achsparallelen Scheiben (`slices` in tools/schutz.py). Gleich hohe
+## ergeben zusammen wieder Sockel, Brücke und Schornstein; deren Maße stehen wie dort in `carrier_tower`.
+func _whole_tower(slices: Array) -> Array:
+	var lowest_first := {}
+	for s: Dictionary in slices:
+		lowest_first.get_or_add(snappedf(s.top, 0.1), []).append(s.at)
+	var tops := lowest_first.keys()
+	tops.sort()
+	var tower := []
+	for i in tops.size():
+		var at: Array = lowest_first[tops[i]]
+		var middle: Vector2 = at.reduce(func(sum: Vector2, p: Vector2) -> Vector2: return sum + p, Vector2.ZERO) / at.size()
+		tower.append({"at": middle, "half": [Vector2(2.8, 17.0), Vector2(2.5, 7.5), Vector2(1.8, 3.5)][i], "top": tops[i]})
+	return tower
 
 
 ## Träger, zu dessen Turm dieser Quader gehört, sonst leer. Gezeichnet wird er mit dem Schiff.

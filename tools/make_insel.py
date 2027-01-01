@@ -17,12 +17,13 @@ import sys
 
 import numpy as np
 
-from schutz import carrier_tower, hall, lamps
+from schutz import carrier_tower, hall, lamps, slices
 
 CONCEPT = "--konzept" in sys.argv
 CELL_M = 20.0
 SIZE = 32 * CELL_M
 HALF = SIZE / 2
+SOUTH = 420.0         # Hinter dem Träger reicht das Meer weiter als auf den anderen Seiten (HALF).
 GRID = 3.0            # Abstand der Höhenpunkte
 PAINT = 1.0 if CONCEPT else 1.5     # Kantenlänge eines Farbfelds
 SHORE = 0.4           # Höhe an der Wasserlinie (Wasserspiegel 0)
@@ -463,24 +464,33 @@ SHIPS = [(470, 600, 58, 16, 0), (552, 648, 58, 16, 0)]   # Kreuzer sind alle 58 
 
 
 # Die Kriegsschiffe sind Kreuzer (Fahrzeug 8): Aufbauten zeichnet und prüft das Spiel selbst, sie fahren mit ihrem Deck.
-# Weiter draußen liegt der Flugzeugträger (Weltkoordinaten, Länge entlang x): Er ist mit den Kreuzern das HQ der Blauen,
+# Weiter draußen liegt der Flugzeugträger (Weltkoordinaten, Länge, Breite, Winkel), parallel zur Küste und mit dem Bug leicht
+# von ihr weg. Gedreht und so weit draußen deckt der Turm die Startplätze auch gegen den Vulkan. Er ist mit den Kreuzern das HQ der Blauen,
 # das niemand einnehmen kann. Die Blauen beginnen nur auf den Schiffen und landen mit Booten und Jägern.
-CARRIER = (112.0, 280.0, 96, 28)
-CX, CZ = CARRIER[:2]
-boxes += carrier_tower(CX + 10, CZ - 9.9)      # Turm an der Landseite
-boxes.append((CX - 5.5, CZ - 3, 2.6, 8, 2.7, 21))      # Militärcontainer (CONT_GREEN), nimmt die schräge Sicht vom Vulkan hinter den Turm
+CARRIER = (150.0, 340.0, 96, 28, -23)
+CX, CZ, _, _, TURN = CARRIER
+
+
+def aboard(u, v, *more):
+    """Platz auf dem Träger: u Meter zum Heck, v zur Seeseite; eine Blickrichtung dreht mit."""
+    c, s = math.cos(math.radians(TURN)), math.sin(math.radians(TURN))
+    return (CX + u * c - v * s, CZ + u * s + v * c, *((a - TURN + 180) % 360 - 180 for a in more))
+
+
+for part in carrier_tower(CX + 10, CZ - 9.9):      # Turm an der Landseite
+    boxes += slices(part, (CX, CZ), TURN)
 # Startplätze hinter der Mitte des Turms, abseits der beiden Startbahnen.
-CARRIER_SPOTS = [(CX + dx, CZ - 4.2) for dx in (16, 12, 20, 10, 18, 14)]
-# Zwei Jäger, Nase nach Westen: einer startet über die ganze Länge an der Seeseite,
+CARRIER_SPOTS = [aboard(u, -4.2) for u in (16, 12, 20, 10, 18, 14)]
+# Zwei Jäger, Nase zum Bug: einer startet über die ganze Länge an der Seeseite,
 # der andere vom Bug vor dem Turm (35 m Anlauf, nötig sind knapp 20 m).
-CARRIER_PLANES = [(CX + 40, CZ + 7.8), (CX - 13, CZ - 3)]
+CARRIER_PLANES = [aboard(40, 7.8, 90), aboard(-13, -3, 90)]
 # Flak am Bug und am Heck auf der Turmseite: neben den Startbahnen beider Jäger, Rohre in Ruhe längs nach außen.
-CARRIER_FLAK = [(CX + 45, CZ - 11.8, -90), (CX - 43, CZ - 11.8, 90)]
+CARRIER_FLAK = [aboard(45, -11.8, -90), aboard(-43, -11.8, 90)]
 # An Deck der Kreuzer: vor dem vorderen und hinter dem hinteren Turm, frei von Brücke und Schornstein.
 CRUISER_SPOTS = [(W(px, py)[0] + du, W(px, py)[1] + dv) for px, py, *_ in SHIPS for du, dv in [(-13.5, -4.5), (13.5, 4.5)]]
 # Vier Landungsboote am Träger, damit man auch an Land kommt, wenn die Jäger unterwegs sind: zwei vor Bug und Heck am
 # seeseitigen Ende, wohin man hinter dem Turm gedeckt kommt, und zwei längsseits an der Landseite neben dem Turm.
-CARRIER_BOATS = [(CX - 50.4, CZ + 11, 0), (CX + 50.4, CZ + 11, 0)] + [(CX + dx, CZ - CARRIER[3] / 2 - 2.4, 90) for dx in (-38, 38)]
+CARRIER_BOATS = [aboard(-50.4, 11, 0), aboard(50.4, 11, 0)] + [aboard(u, -CARRIER[3] / 2 - 2.4, 90) for u in (-38, 38)]
 # Je ein Landungsboot längsseits an der Landseite jedes Kreuzers, mittschiffs am Liegeplatz. Mit 3 m Abstand
 # bleibt es knapp außerhalb des Liegeplatzes (Bootsradius 2,4 m), sonst erschiene ein versenkter Kreuzer nicht wieder.
 CRUISER_BOATS = [(W(px, py)[0], W(px, py)[1] - width / 2 - 3.0, 90) for px, py, _, width, _ in SHIPS]
@@ -796,13 +806,14 @@ def yaw(a, b):
     return round(math.degrees(math.atan2(-(b[0] - a[0]), -(b[1] - a[1]))))
 
 
+GRID_MORE, PAINT_MORE = int((SOUTH - HALF) / GRID), int((SOUTH - HALF) / PAINT)      # Zeilen offenes Meer bis SOUTH
 out = ['# Coast Zero – Level "Insel' + (' (Konzept)' if CONCEPT else '') + '". Erzeugt von tools/make_insel.py, nicht von Hand ändern.',
-       f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(HALF)}", "labels " + " ".join(o[0] for o in OBJ),
+       f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(SOUTH)}", "labels " + " ".join(o[0] for o in OBJ),
        # Land-HQ: vorwärts das rote Hauptquartier (Team 1), in der Gegenrichtung die Startbasis der Spieler (Team 0)
        "fwd hq 1 " + " ".join(num(v) for v in HQ_ZONE), "rev hq 0 " + " ".join(num(v) for v in HQ_ZONE),
        "# Boote fahren rundum; an Land hält sie das Gelände auf.", f"boatmin {num(-HALF + 3)}",
        "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern",
-       f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n}"]
+       f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n + GRID_MORE}"]
 if CONCEPT:
     out.insert(1, "fenster")        # Steinhäuser mit offenen Fenstern zum Durchschauen und Durchschießen
     out.insert(1, "look fein")      # runde Schattierung, weiche Bodenübergänge und runde Bauteile (nur Optik)
@@ -817,12 +828,12 @@ if CONCEPT:
     slabs += [(cx + s * dx, cz - dz, cx + s * dx, cz + dz, edge) for s in (-1, 1)] + [(cx - dx, cz + s * dz, cx + dx, cz + s * dz, edge) for s in (-1, 1)]
     out += ["bahn " + " ".join(num(v) for v in slab) + " 0" for slab in slabs]
     out += [f"pad {num(W(*p)[0])} {num(W(*p)[1])}" for p in PADS]
-out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]
-out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {m} {m}"]
-out += ["p " + "".join(row) for row in paint]
+out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in np.pad(H, ((0, GRID_MORE), (0, 0)), "edge")]
+out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {m} {m + PAINT_MORE}"]
+out += ["p " + "".join(row) for row in np.pad(paint, ((0, PAINT_MORE), (0, 0)), "edge")]
 out += ["# Kriegsschiffe: deck x z länge breite winkel höhe"]
 out += [f"deck {num(W(px, py)[0])} {num(W(px, py)[1])} {length} {width} {angle} 2.8 warship" for px, py, length, width, angle in SHIPS]
-out += [f"deck {num(CX)} {num(CZ)} {CARRIER[2]} {CARRIER[3]} 0 2.8 carrier"]
+out += [f"deck {num(CX)} {num(CZ)} {CARRIER[2]} {CARRIER[3]} {TURN} 2.8 carrier"]
 strips_on_ground = [st for _, strips in AIRFIELDS for st in strips if st[2] <= 12]      # nur Roll- und Landebahnen, keine Vorfelder
 on_runway = lambda b: b[5] == SANDBAG and min(strip_gap(b[0], b[1], st) for st in strips_on_ground) < 1.0
 blocking = [b for b in boxes if b[5] not in (SANDBAG, TREE) and min(strip_gap(b[0], b[1], st) - max(b[2], b[3]) / 2 for st in strips_on_ground) < 1.0]
@@ -862,7 +873,7 @@ out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
 own = VEHICLES[:3]
 out += [f"vehicle 8 {num(W(px, py)[0])} {num(W(px, py)[1])} {-(angle + 90)}" for px, py, _, _, angle in SHIPS]
 out += [f"fwd vehicle 0 {num(x)} {num(z)} {a}" for x, z, a in CARRIER_BOATS + CRUISER_BOATS]
-out += [f"fwd vehicle 3 {num(x)} {num(z)} 90" for x, z in CARRIER_PLANES]
+out += [f"fwd vehicle 3 {num(x)} {num(z)} {a}" for x, z, a in CARRIER_PLANES]
 out += [f"fwd vehicle 6 {num(x)} {num(z)} {a}" for x, z, a in CARRIER_FLAK]
 out += [("fwd " if v in own else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]
 out += [f"rev vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" for k, px, py, a in REV_VEHICLES]
