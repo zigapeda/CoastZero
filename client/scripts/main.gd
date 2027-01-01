@@ -185,6 +185,7 @@ func _build_menu() -> void:
 	player.add_child(hint)
 
 	_tabs.tabs_visible = false
+	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# Alle Seiten gleich groß, sonst springt das Menü beim Wechseln.
 	_tabs.use_hidden_tabs_for_min_size = true
 	layout.add_child(_tabs)
@@ -193,8 +194,8 @@ func _build_menu() -> void:
 	var loadouts := LoadoutMenu.new()
 	loadouts.cls = _saved_class()
 	loadouts.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_page(Tab.CLASSES).add_child(loadouts)
-	_build_settings(_page(Tab.SETTINGS))
+	_scrolled(_page(Tab.CLASSES)).add_child(loadouts)
+	_build_settings(_scrolled(_page(Tab.SETTINGS)))
 
 	_show_choice()
 	_build_password_dialog()
@@ -262,6 +263,22 @@ func _page(tab: Tab) -> VBoxContainer:
 	return page
 
 
+## Inhalt einer Seite, der bei Platzmangel rollt, statt das ganze Menü aus dem Bild zu schieben.
+func _scrolled(page: VBoxContainer) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# Ein sichtbarer Balken bräuchte Breite, und das Menü spränge beim Seitenwechsel.
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(scroll)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 10)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(content)
+	return content
+
+
 func _build_settings(page: VBoxContainer) -> void:
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 24)
@@ -282,8 +299,8 @@ func _build_settings(page: VBoxContainer) -> void:
 	_music.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sound.add_child(_music)
 	left.add_child(sound)
-	left.add_child(Graphics.new())
 
+	right.add_child(Graphics.new())
 	_updates = UpdateMenu.new()
 	_updates.pending_changed.connect(func() -> void:
 		_nav[Tab.SETTINGS].text = (TAB_TITLES[Tab.SETTINGS] + (" (Update)" if not _updates.pending.is_empty() else "")).to_upper())
