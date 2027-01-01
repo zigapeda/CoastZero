@@ -111,6 +111,8 @@ var paint_size := Vector2i.ZERO
 ## {kind: String, x, z, team}
 ## `look fein`: rund schattiertes Gelände, weiche Bodenübergänge, runde Kronen (nur Optik).
 var fine_look := false
+## `look fein blender`: Fahrzeuge, Kulisse und Pflanzen aus Blender statt aus dem Spielcode (nur Optik).
+var blender_look := false
 var windows := false
 ## Bahnen [x1, z1, x2, z2, Breite, Mittellinie] und Landeplätze für den Bodenshader (nur Optik)
 var lanes: Array[PackedFloat64Array] = []
@@ -439,6 +441,7 @@ func parse(text: String) -> void:
 				windows = true
 			"look":
 				fine_look = p[1] == "fein"
+				blender_look = p.size() > 2 and p[2] == "blender"
 			"sky":
 				sky = p.slice(1)
 			"obj":
@@ -647,7 +650,7 @@ const FOOTPRINTS := {
 	7: [[0.0, 0.0, 0.45, 0.45, 0.0, 1.37]],
 	# Kreuzer: Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill (footprint_parts im Server)
 	8: [[0.0, 3.48, 4.0, 5.8, 0.0, 4.5], [0.0, 1.98, 2.56, 1.5, 0.0, 7.0], [0.0, 11.6, 1.5, 1.5, 0.0, 8.5], [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],
-		[0.0, -16.0, 2.1, 2.1, 0.0, 1.8], [0.0, 18.56, 2.1, 2.1, 0.0, 1.8], [0.0, -24.0, 1.6, 0.8, 0.0, 1.0]],
+		[0.0, -16.0, 2.1, 2.1, 0.0, 1.8], [0.0, 20.2, 2.1, 2.1, 0.0, 1.8], [0.0, -24.0, 1.6, 0.8, 0.0, 1.0]],
 }
 
 

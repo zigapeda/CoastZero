@@ -4609,6 +4609,9 @@ fn cruiser_shells_fly_in_an_arc_and_one_turret_fires_where_the_other_cannot_reac
         (captain.cmd.yaw, captain.cmd.pitch) = yaw_pitch_to(eye, v.flat_world(v3(x, -v.pos.y, z)));
         captain.run(&mut w, 30 * 8);
         let target = w.vehicles[k].target;
+        let (want, _) = yaw_pitch_to(w.vehicles[k].flat_world(v3(0.0, 1.3, vehicles::CRUISER_TURRETS[1])), target);
+        let off = wrap_angle(want - w.vehicles[k].turret2_yaw).abs();
+        assert!(off < 0.02, "der hintere Turm dreht ringsum, nach ({x}, {z}) fehlen {off}");
         captain.cmd.shot += 1;
         captain.run(&mut w, 2);
         let shells = |w: &World| w.devices.iter().filter(|d| d.kind == gear::DEV_SHELL).map(|d| d.pos).collect::<Vec<_>>();
@@ -4635,6 +4638,41 @@ fn cruiser_shells_fly_in_an_arc_and_one_turret_fires_where_the_other_cannot_reac
             assert!(top > start[0].y.max(target.y) + 4.0, "kein Bogen: Scheitel {top}");
         }
     }
+}
+
+/// Der hintere Turm kommt von genau voraus zurück in seinen Bereich: Er feuert erst, wenn das Rohr selbst darin steht.
+#[test]
+fn cruiser_rear_turret_never_fires_through_its_own_ship() {
+    let mut w = world(quiet());
+    let k = cruiser(&w);
+    let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+    let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
+    captain.place(&mut w, helm.x, helm.z);
+    captain.cmd.use_ += 1;
+    captain.run(&mut w, 1);
+    let aim = |w: &World, captain: &mut Pilot, x: f32, z: f32| {
+        let v = &w.vehicles[k];
+        let eye = v.pos.add(v3(0.0, vehicles::CRUISER_EYE, 0.0));
+        (captain.cmd.yaw, captain.cmd.pitch) = yaw_pitch_to(eye, v.flat_world(v3(x, -v.pos.y, z)));
+    };
+    let off = |w: &World| wrap_angle(w.vehicles[k].turret2_yaw - w.vehicles[k].yaw - std::f32::consts::PI).abs();
+    aim(&w, &mut captain, 0.0, -170.0);
+    captain.run(&mut w, 30 * 8);
+    assert!(off(&w) > vehicles::CRUISER_ARC + 0.4, "der Turm zeigt nach vorn");
+    // Ziel knapp innerhalb des erlaubten Winkels
+    let bow = std::f32::consts::PI - vehicles::CRUISER_ARC + 0.02;
+    aim(&w, &mut captain, -170.0 * bow.sin(), vehicles::CRUISER_TURRETS[1] - 170.0 * bow.cos());
+    for _ in 0..30 * 6 {
+        captain.cmd.shot += 1;
+        captain.run(&mut w, 1);
+        let shells = w.devices.iter().filter(|d| d.kind == gear::DEV_SHELL).count();
+        if shells > 0 {
+            assert_eq!(shells, 2, "beide Türme erreichen das Ziel");
+            assert!(off(&w) <= vehicles::CRUISER_ARC + 0.002, "Schuss bei {} rad", off(&w));
+            return;
+        }
+    }
+    panic!("kein Schuss");
 }
 
 /// Streuung einer Salve: nie außerhalb des Kreises, gleichmäßig verteilt und je Turm verschieden.
