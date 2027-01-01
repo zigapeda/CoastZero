@@ -5260,9 +5260,9 @@ fn a_fighter_is_hit_on_its_wings_and_loses_them_on_a_wall() {
     assert!(!w.vehicles[k].alive, "Flügel bleibt hängen: {:?}", w.vehicles[k].pos);
 }
 
-#[test]
-fn no_trunk_slips_between_the_probes_of_a_fighters_wing() {
-    for step in 0..=94 {
+/// Alle 95 Abstände über die Spannweite, auf vier Tests verteilt: Jeder nimmt ab `first` jeden vierten.
+fn trunks_across_a_fighters_wing(first: usize) {
+    for step in (first..=94).step_by(4) {
         let across = step as f32 * 0.1 - 4.7;
         let mut w = world(quiet());
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
@@ -5273,6 +5273,26 @@ fn no_trunk_slips_between_the_probes_of_a_fighters_wing() {
         p.run(&mut w, 60);
         assert!(!w.vehicles[k].alive, "Stamm bei {across:.1} m: {:?}", w.vehicles[k].pos);
     }
+}
+
+#[test]
+fn no_trunk_slips_between_the_probes_of_a_fighters_wing_1() {
+    trunks_across_a_fighters_wing(0);
+}
+
+#[test]
+fn no_trunk_slips_between_the_probes_of_a_fighters_wing_2() {
+    trunks_across_a_fighters_wing(1);
+}
+
+#[test]
+fn no_trunk_slips_between_the_probes_of_a_fighters_wing_3() {
+    trunks_across_a_fighters_wing(2);
+}
+
+#[test]
+fn no_trunk_slips_between_the_probes_of_a_fighters_wing_4() {
+    trunks_across_a_fighters_wing(3);
 }
 
 #[test]

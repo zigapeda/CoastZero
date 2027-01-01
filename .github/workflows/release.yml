@@ -14,7 +14,7 @@ defaults:
     shell: bash
 
 jobs:
-  # Drei Runner teilen sich die Tests, tools/test_shard.sh verteilt sie nach Dauer.
+  # Drei Runner teilen sich die Tests, tools/test_shard.sh verteilt sie nach CPU-Zeit.
   test:
     strategy:
       fail-fast: false

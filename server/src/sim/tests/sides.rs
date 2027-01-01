@@ -235,10 +235,9 @@ fn a_battle_is_won_by_holding_every_goal_for_a_while() {
 }
 
 /// Auf jeder Map und in beiden Richtungen kämpfen beide Seiten: Es gibt Ausfälle auf beiden Seiten, und
-/// die Angreifer kommen an ein Ziel heran.
-#[test]
-fn bots_of_both_sides_fight_on_every_map() {
-    let runs: Vec<_> = MAPS.iter().flat_map(|m| [false, true].map(|back| (m.id, back))).collect();
+/// die Angreifer kommen an ein Ziel heran. Auf drei Tests verteilt: Jeder nimmt ab `first` jede dritte Map aus `MAPS`.
+fn both_sides_fight(first: usize) {
+    let runs: Vec<_> = MAPS.iter().skip(first).step_by(3).flat_map(|m| [false, true].map(|back| (m.id, back))).collect();
     let failures = std::sync::Mutex::new(vec![]);
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
@@ -271,6 +270,21 @@ fn bots_of_both_sides_fight_on_every_map() {
     });
     let failures = failures.into_inner().unwrap();
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn bots_of_both_sides_fight_on_every_map_1() {
+    both_sides_fight(0);
+}
+
+#[test]
+fn bots_of_both_sides_fight_on_every_map_2() {
+    both_sides_fight(1);
+}
+
+#[test]
+fn bots_of_both_sides_fight_on_every_map_3() {
+    both_sides_fight(2);
 }
 
 /// Ausgang ganzer Runden nur mit Bots; Ausgabe mit `--ignored --nocapture`, eine Map mit `SEITEN_MAP=coast`,
