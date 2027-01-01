@@ -340,4 +340,6 @@ tris = {o.name: sum(len(p.vertices)-2 for p in o.data.polygons) for o in bpy.dat
 print('DREIECKE', tris, sum(tris.values()))
 for o in bpy.data.objects: o.select_set(True)
 bpy.ops.export_scene.gltf(filepath=ARGS[0], export_format='GLB', use_selection=True)
+sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+__import__('merge_surfaces').merge(ARGS[0])
 if len(ARGS) > 1: bpy.ops.wm.save_as_mainfile(filepath=ARGS[1])
