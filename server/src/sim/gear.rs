@@ -130,7 +130,7 @@ impl Soldier {
         self.throw_t = None;
         self.dropped = false;
         self.primary = self.class;
-        self.kit = self.human.as_ref().map_or(kit::Kit::default(), |h| kit::Kit(h.wanted_kit).fitting(self.class));
+        self.kit = self.human.as_ref().map_or(kit::Kit::look(self.id), |h| kit::Kit(h.wanted_kit)).fitting(self.class);
         self.ammo = [self.weapon_in(0).magazine, self.weapon_in(1).magazine];
         self.reserve = [spare(self.class, 0), spare(self.class, 1)];
         self.reload_t = 0.0;

@@ -3300,6 +3300,42 @@ fn stadt_every_objective_has_a_working_mg_nest() {
     }
 }
 
+/// Turm-MG und Stand-MG: Dauerfeuer überhitzt und kostet mehr Zeit, als rechtzeitig abzusetzen; wer Pausen macht, feuert immer weiter.
+#[test]
+fn machine_guns_overheat_without_breaks() {
+    for (kind, button) in [(vehicles::KIND_TANK, BTN_UP), (vehicles::KIND_MG, BTN_FIRE)] {
+        let mut w = world(quiet());
+        let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        let k = board(&mut w, &mut p, kind);
+        // Zählt die Ticks, bis `done` gilt.
+        let until = |w: &mut World, p: &mut Pilot, buttons: u8, done: &dyn Fn(&vehicles::Vehicle) -> bool| {
+            p.cmd.buttons = buttons;
+            (1..=30 * 20).find(|_| {
+                p.run(w, 1);
+                done(&w.vehicles[k])
+            }).expect("dauert zu lange")
+        };
+        let hot = until(&mut w, &mut p, button, &|v| v.overheated);
+        assert!((30 * 4..=30 * 5).contains(&hot), "{kind}: überhitzt nach {hot} Ticks");
+        let snap = crate::client::parse_snapshot(&w.snapshot_for(p.id).unwrap());
+        assert!(snap.is_some());
+        // Gedrückt halten hilft nicht, es bleibt stumm, bis es kalt ist.
+        w.events.clear();
+        let locked = until(&mut w, &mut p, button, &|v| !v.overheated);
+        assert!((30 * 5..=30 * 6).contains(&locked), "{kind}: gesperrt für {locked} Ticks");
+        until(&mut w, &mut p, button, &|v| v.heat >= 0.9);
+        let rest = until(&mut w, &mut p, 0, &|v| v.heat == 0.0);
+        assert!(rest * 3 < locked * 2, "{kind}: rechtzeitig absetzen muss sich lohnen ({rest} gegen {locked})");
+        for _ in 0..8 {
+            p.cmd.buttons = button;
+            p.run(&mut w, 60);
+            assert!(!w.vehicles[k].overheated, "{kind}: überhitzt trotz Pausen");
+            p.cmd.buttons = 0;
+            p.run(&mut w, 45);
+        }
+    }
+}
+
 /// Mit ruhiger Hand trifft das Stand-MG auf mittlere Entfernung; ein Bot dahinter streut mehr.
 #[test]
 fn the_mg_nest_is_steadier_for_people_than_for_bots() {
@@ -3322,7 +3358,7 @@ fn the_mg_nest_is_steadier_for_people_than_for_bots() {
         (w.vehicles[k].turret_yaw, w.vehicles[k].gun_pitch) = (0.0, 0.0);
         let mut hits = 0;
         for _ in 0..200 {
-            w.vehicles[k].cooldown = 0.0;
+            (w.vehicles[k].cooldown, w.vehicles[k].heat, w.vehicles[k].overheated) = (0.0, 0.0, false);
             w.events.clear();
             w.vehicle_weapon(k);
             let shot = w.events.iter().find(|e| e.kind == EV_SHOT).unwrap();
@@ -3736,7 +3772,8 @@ fn bots_reload_and_draw_the_pistol_up_close() {
     assert!(w.soldiers[bot].ammo[1] < 12);
     p.place(&mut w, -100.0, 90.0);
     p.run(&mut w, 30 * 12);
-    assert_eq!((w.soldiers[bot].slot, w.soldiers[bot].ammo), (0, [32, 12]));
+    let full = w.soldiers[bot].weapon_in(0).magazine;
+    assert_eq!((w.soldiers[bot].slot, w.soldiers[bot].ammo), (0, [full, 12]));
 }
 
 #[test]

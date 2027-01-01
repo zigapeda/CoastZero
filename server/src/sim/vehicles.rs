@@ -158,6 +158,13 @@ const BOAT_CREW_REACH: f32 = 4.0;
 /// Turm-MG des Panzers gegen Fußtruppen, unabhängig von der Kanone.
 const MG_INTERVAL: f32 = 0.1;
 const MG_DAMAGE: f32 = 18.0;
+/// Turm-MG und MG-Stellung werden beim Feuern warm: Anteil je Schuss, Abkühlung je Sekunde in der Feuerpause
+/// und überhitzt. Gut vier Sekunden Dauerfeuer überhitzen es; dann schweigt es, bis es ganz kalt ist.
+const MG_HEAT: f32 = 0.024;
+const MG_COOL: f32 = 0.4;
+const MG_COOL_HOT: f32 = 0.2;
+/// So lange nach dem letzten Schuss beginnt es abzukühlen.
+const MG_REST: f32 = 0.3;
 /// Neigung der MG-Stellung (wie im Client).
 pub const MG_ARC: (f32, f32) = (-0.5, 0.9);
 /// Die Flak steht auf einem Betonsockel dieser Höhe.
@@ -356,6 +363,9 @@ pub struct Vehicle {
     pub gun_pitch: f32,
     pub cooldown: f32,
     pub mg_cooldown: f32,
+    /// Hitze des MGs von 0 bis 1, und ob es überhitzt ist und erst auskühlen muss.
+    pub heat: f32,
+    pub overheated: bool,
     pub idle_t: f32,
     /// Seite der letzten Besatzung: Verlassen gehört das Fahrzeug weiter ihr, bis es ersetzt wird oder andere einsteigen.
     pub crew_side: Option<u8>,
@@ -390,6 +400,20 @@ pub struct Vehicle {
 }
 
 impl Vehicle {
+    fn warm_mg(&mut self) {
+        self.heat = (self.heat + MG_HEAT).min(1.0);
+        self.overheated = self.heat >= 1.0;
+    }
+
+    fn cool_mg(&mut self) {
+        let wait = if self.kind == KIND_MG { self.cooldown } else { self.mg_cooldown };
+        if self.heat == 0.0 || wait > -MG_REST {
+            return;
+        }
+        self.heat = (self.heat - if self.overheated { MG_COOL_HOT } else { MG_COOL } * DT).max(0.0);
+        self.overheated &= self.heat > 0.0;
+    }
+
     pub fn new(home: VehicleSpot, level: &Level) -> Vehicle {
         // Ein Kreuzer gehört zum nächsten Kriegsschiffdeck; seine Lage ist die Mitte des Decks.
         let deck = (home.kind == KIND_CRUISER)
@@ -420,6 +444,8 @@ impl Vehicle {
             gun_pitch: 0.0,
             cooldown: 0.0,
             mg_cooldown: 0.0,
+            heat: 0.0,
+            overheated: false,
             idle_t: 0.0,
             crew_side: None,
             outside_t: 0.0,
@@ -1259,6 +1285,7 @@ impl World {
             }
             self.vehicles[k].cooldown -= DT;
             self.vehicles[k].mg_cooldown -= DT;
+            self.vehicles[k].cool_mg();
             match self.vehicles[k].kind {
                 KIND_BOAT => self.step_boat(k),
                 KIND_TANK => self.step_tank(k),
@@ -2323,10 +2350,11 @@ impl World {
     fn tank_mg(&mut self, k: usize) {
         let v = &mut self.vehicles[k];
         let Some(driver) = v.seats[0] else { return };
-        if v.kind != KIND_TANK || v.buttons & BTN_UP == 0 || v.mg_cooldown > 0.0 {
+        if v.kind != KIND_TANK || v.buttons & BTN_UP == 0 || v.mg_cooldown > 0.0 || v.overheated {
             return;
         }
         v.mg_cooldown = MG_INTERVAL + v.mg_cooldown.max(-DT);
+        v.warm_mg();
         let (yaw, pitch) = (v.turret_yaw, v.gun_pitch);
         let origin = v.pos.add(v3(0.0, muzzle_height(KIND_TANK), 0.0));
         let spread = 0.008;
@@ -2347,10 +2375,13 @@ impl World {
         let s = spec(v.kind);
         let held = v.buttons & BTN_FIRE != 0;
         let auto = !matches!(v.kind, KIND_TANK | KIND_CANNON);
-        if v.cooldown > 0.0 || !(request || (auto && held)) {
+        if v.cooldown > 0.0 || v.kind == KIND_MG && v.overheated || !(request || (auto && held)) {
             return;
         }
         v.cooldown = s.interval + v.cooldown.max(-DT);
+        if v.kind == KIND_MG {
+            v.warm_mg();
+        }
         v.fire_request = 0.0;
         let (yaw, pitch) = match v.kind {
             KIND_TANK | KIND_FLAK | KIND_CANNON | KIND_AA | KIND_MG => (v.turret_yaw, v.gun_pitch),

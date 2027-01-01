@@ -4,7 +4,8 @@ use super::*;
 use std::sync::OnceLock;
 
 /// Plätze in der Reihenfolge ihrer Bits in `Kit`: (Name, erstes Bit, Zahl der Bits).
-const PLACES: [(&str, u16, u16); 5] = [("visier", 0, 3), ("muendung", 3, 3), ("unterlauf", 6, 2), ("magazin", 8, 2), ("seite", 10, 2)];
+/// `modell` ist die Waffe selbst, mit eigenen Werten gegenüber `weapon`; ein Magazin als Anbauteil geht vor.
+const PLACES: [(&str, u16, u16); 6] = [("visier", 0, 3), ("muendung", 3, 3), ("unterlauf", 6, 2), ("magazin", 8, 2), ("seite", 10, 2), ("modell", 12, 2)];
 
 /// Bit im gewünschten Loadout: damit gleich neu einsteigen, auch in derselben Klasse.
 pub const KIT_NOW: u16 = 1 << 15;
@@ -16,6 +17,8 @@ pub struct Kit(pub u16);
 /// Wirkung aller Teile zusammen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Effect {
+    pub damage: f32,
+    pub rate: f32,
     pub aim: f32,
     pub hip: f32,
     pub prone: f32,
@@ -27,10 +30,12 @@ pub struct Effect {
 }
 
 impl Effect {
-    const NONE: Effect = Effect { aim: 1.0, hip: 1.0, prone: 1.0, reload: 1.0, reach: 1.0, magazine: None, heavy: false, quiet: false };
+    const NONE: Effect = Effect { damage: 1.0, rate: 1.0, aim: 1.0, hip: 1.0, prone: 1.0, reload: 1.0, reach: 1.0, magazine: None, heavy: false, quiet: false };
 
     fn with(self, o: &Effect) -> Effect {
         Effect {
+            damage: self.damage * o.damage,
+            rate: self.rate * o.rate,
             aim: self.aim * o.aim,
             hip: self.hip * o.hip,
             prone: self.prone * o.prone,
@@ -65,6 +70,8 @@ fn read(line: &str) -> Part {
         let (key, value) = word.split_once('=').unwrap_or_else(|| panic!("Wert fehlt: {line}"));
         let value: f32 = value.parse().unwrap_or_else(|_| panic!("Zahl erwartet: {line}"));
         match key {
+            "dmg" => effect.damage = value,
+            "rate" => effect.rate = value,
             "aim" => effect.aim = value,
             "hip" => effect.hip = value,
             "prone" => effect.prone = value,
@@ -81,6 +88,11 @@ fn read(line: &str) -> Part {
 }
 
 impl Kit {
+    /// Standardteile, aber je Bot eine andere Waffe.
+    pub fn look(id: u8) -> Kit {
+        Kit(u16::from(id / 4 % 4) << 12)
+    }
+
     fn number(self, place: usize) -> u16 {
         let (_, shift, bits) = PLACES[place];
         self.0 >> shift & ((1 << bits) - 1)
@@ -96,7 +108,7 @@ impl Kit {
     }
 
     pub fn effect(self, class: Class) -> Effect {
-        (0..PLACES.len()).filter_map(|p| self.part(class, p)).fold(Effect::NONE, |e, p| e.with(&p.effect))
+        (0..PLACES.len()).rev().filter_map(|p| self.part(class, p)).fold(Effect::NONE, |e, p| e.with(&p.effect))
     }
 }
 
@@ -108,6 +120,8 @@ pub fn fitted(class: Class, slot: u8, kit: Kit) -> Weapon {
     }
     let e = kit.effect(class);
     Weapon {
+        damage: w.damage * e.damage,
+        interval: w.interval / e.rate,
         magazine: e.magazine.unwrap_or(w.magazine),
         reload: w.reload * e.reload,
         spread_hip: w.spread_hip * e.hip,
@@ -171,8 +185,27 @@ mod tests {
         for raw in 0..=u16::MAX {
             for class in ALL {
                 let w = fitted(class, 0, Kit(raw).fitting(class));
-                assert!(w.magazine <= 60 && w.range <= weapon(class).range && w.reload >= weapon(class).reload);
+                let plain = fitted(class, 0, Kit(raw & 3 << 12).fitting(class));
+                assert!(w.magazine <= 60 && w.range <= plain.range && w.reload >= plain.reload);
+                assert_eq!((w.damage, w.interval), (plain.damage, plain.interval));
             }
         }
+    }
+
+    #[test]
+    fn every_gun_is_its_own_and_none_outclasses_the_others() {
+        for class in ALL {
+            let guns: Vec<Weapon> = (0..4).map(|n| Kit(n << 12)).filter(|k| k.fitting(class) == *k).map(|k| fitted(class, 0, k)).collect();
+            assert!(guns.len() >= 3);
+            // Sekunden vom ersten Treffer bis zum Ausschalten bei vollem Schaden
+            let secs: Vec<f32> = guns.iter().map(|g| ((100.0 / g.damage).ceil() - 1.0) * g.interval).collect();
+            for (i, g) in guns.iter().enumerate() {
+                assert!(guns[..i].iter().all(|o| o.damage != g.damage && o.interval != g.interval || class == Class::Rifle && o.damage != g.damage), "{class:?} {i}");
+                assert!(class == Class::Sniper || secs.iter().all(|s| secs[i] < s * 1.25), "{class:?} {secs:?}");
+            }
+        }
+        // Ein Magazin als Anbauteil geht vor dem der Waffe.
+        assert_eq!(fitted(Class::Rifle, 0, Kit(1 << 12)).magazine, 20);
+        assert_eq!(fitted(Class::Rifle, 0, Kit(1 << 12 | 1 << 8)).magazine, 40);
     }
 }

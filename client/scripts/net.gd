@@ -449,7 +449,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		me.charges[i] = b.get_u8()
 		me.recharge[i] = b.get_u8()
 	me.down = b.get_u8() / 10.0
-	me.bombs = b.get_u8()
+	me.bombs = b.get_u8()  # im Panzer und an der MG-Stellung die Hitze des MGs, siehe Game.mg_heat
 	me.outside = b.get_u8() / 10.0
 	me.reserve = b.get_u8()  # Ersatzmunition der Waffe in der Hand, 255 = unbegrenzt
 	me.gun = b.get_u8()  # Klasse der Hauptwaffe in der Hand; nach dem Aufheben nicht mehr die eigene

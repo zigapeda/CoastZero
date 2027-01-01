@@ -23,6 +23,8 @@ const STEP := 1.65
 const STROKE := 2.4
 const LOOPS := ["weld", "tank", "boat", "heli", "plane"]
 const GUNS := ["rifle", "sniper", "smg", "carbine"]
+## Klang je Waffe der Klasse (Kit.MODEL), damit man sie am Schuss erkennt
+const GUN_PITCH := [[1.0, 1.14, 0.87, 1.06], [1.0, 1.08, 1.0, 1.15], [1.0, 0.85, 1.0, 1.13], [1.0, 1.14, 1.0, 0.9]]
 ## Tonhöhe des gedämpften Schusses je Waffe, damit sie sich unterscheiden
 const QUIET_PITCH := {"rifle": 1.0, "sniper": 0.88, "smg": 1.12, "carbine": 1.05, "pistol": 1.0}
 ## So weit hört man einen Schuss mit Schalldämpfer.
@@ -225,6 +227,11 @@ func on_device(type: int, at: Vector3) -> void:
 			_world("place", at, -12.0)
 
 
+## Das eigene MG ist überhitzt.
+func hiss() -> void:
+	_local("smoke", -12, 1.5)
+
+
 func on_event(e: Dictionary, game: Game) -> void:
 	match e.type:
 		Game.EV_SHOT:
@@ -243,6 +250,9 @@ func on_event(e: Dictionary, game: Game) -> void:
 			elif shooter.get("slot", 0) == 1:
 				key = "pistol"
 			var pitch := _rng.randf_range(0.96, 1.04)
+			if key in GUNS:
+				var kit: int = game.me.get("kit", 0) if mine else game.roster.get(e.a, {}).get("kit", 0)
+				pitch *= GUN_PITCH[GUNS.find(key)][Game.Kit.number(kit, Game.Kit.MODEL)]
 			if e.b == Game.SHOT_QUIET:  # Schalldämpfer: nur in der Nähe zu hören
 				pitch *= QUIET_PITCH.get(key, 1.0)
 				key = "pistol_quiet" if key == "pistol" else "rifle_quiet"

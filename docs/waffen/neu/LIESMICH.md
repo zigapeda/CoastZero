@@ -4,6 +4,11 @@ Maße in Metern, Lauf nach -z, Ursprung am Abzug, Visierlinie auf 0,096 (wie `SI
 Die Dateinamen entsprechen `client/models/waffen`.
 Die Texturen im Spiel malt `python tools/detail_weapons.py` aus diesen Vorlagen; welche Waffe welches Material hat, steht dort in `LOOKS`.
 
+Die Waffen nach Vorbildern aus dem Zweiten Weltkrieg und Vietnam liegen in `docs/waffen/historisch`, gebaut von `tools/blender/waffen.py`.
+Sie haben dieselben Befestigungspunkte, und in `teile` liegen dazu passende alte Anbauteile. Die malt
+`python tools/detail_weapons.py docs/waffen/historisch/teile client/models/waffen/teile/historisch`. Welche Waffen je Klasse wählbar sind, steht als Platz `modell` in `client/kit/parts.txt`.
+Die moderne Pistole, Rakete und den modernen Raketenwerfer gibt es nur noch hier, im Spiel sind sie ersetzt.
+
 ## Umbauen
 1. Standardteil der Waffe ausblenden (`visible = false`).
 2. Anbauteil als Kind an den Befestigungspunkt hängen, ohne Verschiebung oder Drehung.

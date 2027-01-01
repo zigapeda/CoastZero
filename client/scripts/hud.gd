@@ -361,6 +361,7 @@ func paint(c: Control) -> void:
 		_seat_plan(c, Vector2(mid.x, size.y - 88.0), me)
 	_crosshair(c, mid, me)
 	_reload_ring(c, mid, me)
+	_heat(c, mid, me)
 	if game.throw_t > 0.0:  # Wurfweite der Granate
 		_bar(c, Rect2(mid.x - 40, mid.y + 36, 80, 5), game.throw_t / Game.THROW_SECS, Color(1.0, 0.85, 0.3))
 	if game.pings.open:
@@ -557,6 +558,20 @@ func _reload_ring(c: Control, mid: Vector2, me: Dictionary) -> void:
 	_bar(c, Rect2(mid.x - 40, mid.y + 36, 80, 5), 1.0 - me.cooldown / full, Color(1.0, 0.85, 0.3))
 
 
+## Wie heiß das eigene MG ist; überhitzt blinkt der Balken, bis es ausgekühlt ist.
+func _heat(c: Control, mid: Vector2, me: Dictionary) -> void:
+	var heat := game.mg_heat()
+	if not me.alive or heat == 0.0:
+		return
+	var hot := heat < 0.0
+	var color := Color(1.0, 0.25, 0.15) if hot or heat > 0.75 else Color(1.0, 0.85, 0.3).lerp(Color(1.0, 0.45, 0.15), heat)
+	if hot and Time.get_ticks_msec() % 500 < 250:
+		color.a = 0.55
+	_bar(c, Rect2(mid.x - 60, mid.y + 48, 120, 6), absf(heat), color)
+	if hot or heat > 0.75:
+		_text(c, mid + Vector2(0, 74), "MG ÜBERHITZT" if hot else "MG HEISS – PAUSE MACHEN", 16, color, HORIZONTAL_ALIGNMENT_CENTER, true)
+
+
 const OPTIC_COLOR := Color(1.0, 0.72, 0.42)
 
 
@@ -576,7 +591,7 @@ func _tank_optic(c: Control, size: Vector2, me: Dictionary) -> void:
 	if me.seat == 0:
 		var loading: bool = me.cooldown > 0.05
 		_text(c, mid + Vector2(-half.x - 14.0, half.y - 22.0), "KANONE LÄDT %.1f" % me.cooldown if loading else "KANONE BEREIT", 18, Color(1.0, 0.45, 0.35) if loading else OPTIC_COLOR, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(c, mid + Vector2(-half.x - 14.0, half.y), "MG BEREIT", 18, OPTIC_COLOR, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(c, mid + Vector2(-half.x - 14.0, half.y), "MG ÜBERHITZT" if game.mg_heat() < 0.0 else "MG BEREIT", 18, Color(1.0, 0.45, 0.35) if game.mg_heat() < 0.0 else OPTIC_COLOR, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## Dunkler Rand um die runde Linse, nach innen weich.
@@ -1051,7 +1066,7 @@ func _weapon(c: Control, at: Vector2, me: Dictionary) -> float:
 		var rest := " / " + spare
 		_text(c, Vector2(foot.x, rect.position.y + 42.0), rest, 22, Color(0.88, 0.88, 0.88), HORIZONTAL_ALIGNMENT_RIGHT, true)
 		_text(c, Vector2(foot.x - _width(rest, 22, true), rect.position.y + 42.0), str(me.ammo), 42, THEIRS if me.ammo == 0 else Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
-	_text(c, foot + Vector2(0, -26), ("Pistole" if game.slot == 1 else Game.GUN_NAMES[held]).to_upper(), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	_text(c, foot + Vector2(0, -26), ("Colt M1911" if game.slot == 1 else Game.Kit.gun_name(held, me.kit, Game.GUN_NAMES[held])).to_upper(), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	_text(c, foot + Vector2(0, -9), "am besten " + Game.sweet_text(held if game.slot == 0 else 4, game.gun_effect().reach if game.slot == 0 else 1.0), 13, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	var top := rect.position.y - 6.0
 	if dry:

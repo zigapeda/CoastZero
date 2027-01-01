@@ -9,6 +9,8 @@ const GOOD := Color(0.55, 0.9, 0.55)
 const BAD := Color(1.0, 0.62, 0.5)
 ## Kurzfassung der Werte: kleiner ist besser, außer bei „reach“.
 const WORDS := {"aim": "Streuung beim Zielen", "hip": "Streuung aus der Hüfte", "prone": "Streuung im Liegen", "reload": "Nachladezeit", "reach": "Reichweite", "kick": "Rückstoß", "ads": "Zeit zum Anlegen"}
+## Eigenheiten einer Waffe: Wert, Worte für kleiner und für größer als üblich
+const TRAITS := [["aim", "sehr genau", "streut stärker"], ["kick", "wenig Rückstoß", "starker Rückstoß"], ["reach", "kurze Reichweite", "große Reichweite"], ["hip", "gut aus der Hüfte", "schlecht aus der Hüfte"], ["reload", "lädt schnell", "lädt langsam"]]
 const TURN_SECS := 24.0
 
 var cls := 0
@@ -191,6 +193,8 @@ func _process(delta: float) -> void:
 
 ## Vor- und Nachteile eines Teils in Worten.
 static func describe(part: Dictionary) -> String:
+	if part.get("place", -1) == Kit.MODEL:
+		return _describe_gun(part)
 	var words := PackedStringArray()
 	var values: Dictionary = part.get("values", {})
 	if part.get("number", 0) == 0:
@@ -215,11 +219,24 @@ static func describe(part: Dictionary) -> String:
 	return " · ".join(words)
 
 
-## Alle Teile zusammen gegenüber der Standardwaffe.
+## Werte einer Waffe und darunter, was sie von den anderen ihrer Klasse unterscheidet.
+static func _describe_gun(part: Dictionary) -> String:
+	var v: Dictionary = part.values
+	var base: Array = Game.GUN_BASE[int(part.classes)]
+	var traits := PackedStringArray()
+	for t: Array in TRAITS:
+		var value: float = v.get(t[0], 1.0)
+		if (value >= 1.1 or value <= 0.9) and traits.size() < 3:
+			var high := value > 1.0
+			traits.append("[color=#%s]%s[/color]" % [(GOOD if high == (t[0] == "reach") else BAD).to_html(false), t[2] if high else t[1]])
+	return "Schaden %d · %d Schuss/min · Magazin %d\n%s" % [roundi(base[0] * v.get("dmg", 1.0)), roundi(base[1] * v.get("rate", 1.0) * 6.0) * 10, v.get("mag", base[2]), " · ".join(traits) if not traits.is_empty() else "ausgewogen"]
+
+
+## Alle Teile zusammen gegenüber derselben Waffe ohne Anbauteile.
 func _totals(kit: int) -> String:
 	var e := Kit.effect(cls, kit)
-	var plain := Kit.effect(cls, 0)
-	var words := PackedStringArray(["[b]%s[/b] · am besten %s" % [Game.GUN_NAMES[cls], Game.sweet_text(cls, e.reach)]])
+	var plain := Kit.effect(cls, Kit.with(0, Kit.MODEL, Kit.number(kit, Kit.MODEL)))
+	var words := PackedStringArray(["[b]%s[/b] · am besten %s" % [Kit.gun_name(cls, kit, Game.GUN_NAMES[cls]), Game.sweet_text(cls, e.reach)]])
 	for key: String in WORDS:
 		var change := roundi((e[key] / plain[key] - 1.0) * 100.0)
 		if change != 0:

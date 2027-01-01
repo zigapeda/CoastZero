@@ -722,7 +722,7 @@ impl World {
             KIND_TANK => (-0.2..=0.45).contains(&pitch),
             _ => true,
         };
-        let armed = v.cooldown <= 0.0 && target.is_some() && aligned && in_arc && b.reaction <= 0.0 && b.pause <= 0.0;
+        let armed = v.cooldown <= 0.0 && !(kind == vehicles::KIND_MG && v.overheated) && target.is_some() && aligned && in_arc && b.reaction <= 0.0 && b.pause <= 0.0;
         let advancing = kind == KIND_TANK && !waits && distance > obj.radius * 0.6
             && target.is_none_or(|p| p.sub(pos).len_xz() > 22.0)
             && !self.nav.drive_done(stage, pos.x, pos.z)
