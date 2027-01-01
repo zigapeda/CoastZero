@@ -321,7 +321,7 @@ impl World {
             let over = match b.goal {
                 Goal::Position | Goal::Muster => false,
                 Goal::Vehicle(k) => !self.vehicle_free(team, k) || b.goal_t > GIVE_UP,
-                Goal::Ferry(k) => !self.docked(team, k) || b.goal_t > GIVE_UP,
+                Goal::Ferry(k) => !self.boardable(team, k) || b.goal_t > GIVE_UP,
                 Goal::Capture(k) => !targets[team as usize].contains(&k),
                 Goal::Defend(k) => !self.threatened(team, k),
             };

@@ -17,14 +17,8 @@ const CELL: f32 = 4.0;
 const BERTH: f32 = 3.0;
 /// Ein Platz bleibt immer für einen Spieler frei.
 const FREE_SEATS: usize = 1;
-/// So lange wartet das besetzte Boot noch, bevor es ablegt.
-pub const CAST_OFF: f32 = 5.0;
 /// Bis kurz vor dem Ablegen kommen noch Nachzügler dazu.
 const LAST_CALL: f32 = 2.0;
-/// Weniger als so viele Bots warten eine Weile auf weitere, und auf Trödler wartet niemand ewig.
-const GROUP: usize = 3;
-const GROUP_WAIT: f32 = 15.0;
-const LONGEST_WAIT: f32 = 25.0;
 /// Legt ein Spieler am Steuer so lange nicht ab, suchen sich die Bots ein anderes Boot.
 const IDLE_DRIVER: f32 = 40.0;
 /// So nah am Ufer geht es an Land.
@@ -42,9 +36,8 @@ const UNREACHED: f32 = f32::INFINITY;
 /// Überfahrt eines Boots.
 #[derive(Clone, Default)]
 pub struct Ferry {
-    /// Sekunden seit der erste Bot an Bord ist, und seit das Boot zum Ablegen bereit ist.
+    /// Sekunden seit der erste Bot an Bord ist.
     pub wait_t: f32,
-    pub ready_t: f32,
     pub trip: Option<Trip>,
     /// Angekommen: Alle gehen von Bord.
     pub landed: bool,
@@ -211,7 +204,17 @@ impl World {
     pub(super) fn docked(&self, team: u8, k: usize) -> bool {
         let v = &self.vehicles[k];
         v.kind == KIND_BOAT && v.alive && self.home_of(team, k) && self.vehicle_team(k).is_none_or(|t| t == team)
-            && v.ferry.trip.is_none() && !v.ferry.landed && (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) <= 3.0
+            && v.ferry.trip.is_none() && !v.ferry.landed && (self.hangs(k) || self.davit(k).is_none() && self.at_berth(k))
+    }
+
+    fn at_berth(&self, k: usize) -> bool {
+        let v = &self.vehicles[k];
+        (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) <= 3.0
+    }
+
+    /// Können Bots zu diesem Boot gehen? Ihre Wege führen nur zum Liegeplatz, nicht über das Deck eines fahrenden Kreuzers.
+    pub(super) fn boardable(&self, team: u8, k: usize) -> bool {
+        self.docked(team, k) && self.at_berth(k)
     }
 
     fn bots_aboard(&self, k: usize) -> Vec<usize> {
@@ -224,6 +227,11 @@ impl World {
             let s = &self.soldiers[*i];
             s.alive && s.vehicle.is_none() && s.bot.as_ref().is_some_and(|b| b.goal == Goal::Ferry(k))
         }).collect()
+    }
+
+    /// Kurz vor dem Ablegen geht niemand mehr los.
+    fn takes_more(&self, k: usize) -> bool {
+        self.vehicles[k].seats[0].is_none() || self.human_drives(k) || self.vehicles[k].board_t > LAST_CALL
     }
 
     fn human_drives(&self, k: usize) -> bool {
@@ -254,7 +262,7 @@ impl World {
                 continue;
             }
             let pos = s.pos;
-            let boat = (0..self.vehicles.len()).filter(|k| self.docked(team, *k) && self.vehicles[*k].ferry.ready_t < CAST_OFF - LAST_CALL)
+            let boat = (0..self.vehicles.len()).filter(|k| self.boardable(team, *k) && self.takes_more(*k))
                 .filter_map(|k| {
                     let v = &self.vehicles[k];
                     let (aboard, coming) = (v.seats.iter().flatten().count(), self.boarding(k).len());
@@ -297,11 +305,8 @@ impl World {
             }
             return;
         }
-        let complete = coming.is_empty() && (crew.len() >= GROUP || f.wait_t > GROUP_WAIT);
-        if f.ready_t > 0.0 || complete || f.wait_t > LONGEST_WAIT {
-            f.ready_t += ORDER_DT;
-        }
-        if f.ready_t > CAST_OFF && self.cast_off(k) {
+        // Wie lange der Bot am Steuer wartet, zählt `awaits_crew`; ein volles Boot legt sofort ab.
+        if self.vehicles[k].seats[0].is_some() && self.vehicles[k].board_t <= 0.0 && self.cast_off(k) {
             for i in coming {
                 self.go_home(i);
             }
@@ -363,9 +368,12 @@ impl World {
             self.change_seat(i, 0);
             return;
         }
+        if seat == 0 {
+            self.awaits_crew(k);
+        }
         let v = &self.vehicles[k];
         let (heading, id) = (v.yaw, self.soldiers[i].id);
-        let away = (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) > 20.0;
+        let away = !self.hangs(k) && (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) > 20.0;
         if self.human_drives(k) && away && v.speed.abs() < 1.5 && landfall(&self.level, &self.nav, v.pos, 9.0).is_some() {
             self.vehicles[k].ferry.landed = true;
         }

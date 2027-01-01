@@ -253,7 +253,7 @@ Eine Militärbasis mit drei Toren, darunter ein offener Bunker auf drei Ebenen. 
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/hubschrauber.jpg" alt="Hubschrauber mit Besatzung über der Steinbrücke"><br><b>Hubschrauber</b><br>Der Pilot fliegt und feuert das Bord-MG; das Fadenkreuz zeigt, wo es einschlägt, mit V auch durch das Visier in der Glaskanzel. Zwei Mitfahrer schießen mit ihrer eigenen Waffe.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/landungsboot.jpg" alt="Voll besetztes Landungsboot vor dem Strand"><br><b>Landungsboot</b><br>Bringt acht Leute an Land. Der zweite Platz bedient das Buggeschütz.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/landungsboot.jpg" alt="Voll besetztes Landungsboot vor dem Strand"><br><b>Landungsboot</b><br>Bringt acht Leute an Land. Der zweite Platz bedient das Buggeschütz. Am Kreuzer hängt ein eigenes: Es fährt mit und fällt ins Wasser, sobald jemand am Steuer Gas gibt.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Ein Volltreffer zerstört jeden Panzer. Die Zielkarte (rechte Maustaste) lenkt Granaten auch hinter Hügel und Häuser; je weiter weg, desto mehr streuen sie. Das gegnerische Hauptquartier ist gesperrt. Nur Menschen können ihn steuern.</td>

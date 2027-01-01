@@ -74,6 +74,9 @@ const BOW_SHARE := 0.3
 const CRUISER := 8
 ## Transportflugzeug (KIND_TRANSPORT im Server)
 const TRANSPORT := 9
+## Beiboote: Abstand des Startplatzes zur Bordwand und Höhe über dem Wasser, wie DAVIT_REACH und DAVIT_HEIGHT im Server.
+const DAVIT_REACH := 4.0
+const DAVIT_HEIGHT := 1.4
 
 const BTN_FWD := 1
 const BTN_BACK := 2
@@ -187,6 +190,8 @@ var objectives: Array[Dictionary] = []
 ## Schränke (`locker`): {medical, goal, hq, pos, yaw}; hq ist das Team des Hauptquartiers oder -1 an einem Ziel; Gegenstück: `Locker` in server/src/level.rs
 var lockers: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
+## Boot -> {ship, at, yaw}: sein Kreuzer und seine Lage daran (rechts, Höhe zum Deck, hinten), wie World::davit im Server.
+var davits := {}
 var strips: Array[Dictionary] = []
 ## Gesperrtes Hauptquartier (Zeile "hq"): team, x0, z0, x1, z1 und top, unter dem es gilt; leer, wenn die Map keins hat.
 var hq: Dictionary = {}
@@ -1007,6 +1012,19 @@ func _bind_cruisers() -> void:
 				nearest = gap
 		if best >= 0:
 			decks[best].cruiser = id
+			_bind_boats(id, decks[best])
+
+
+func _bind_boats(ship: int, d: Dictionary) -> void:
+	var berth: Dictionary = vehicle_homes[ship]
+	for id in vehicle_homes.size():
+		var home: Dictionary = vehicle_homes[id]
+		if home.type != 0 or davits.has(id):
+			continue
+		var at := _in_ship(d, Vector2(home.x, home.z))
+		if absf(at.x) <= d.half_len + DAVIT_REACH and absf(at.y) <= half_width_at(d, at.x) + DAVIT_REACH:
+			var off := Vector3(home.x - berth.x, DAVIT_HEIGHT - d.y, home.z - berth.z).rotated(Vector3.UP, -berth.yaw)
+			davits[id] = {"ship": ship, "at": off, "yaw": home.yaw - berth.yaw}
 
 
 ## Deck eines Kreuzers auf seine Lage setzen; `yaw` wie beim Fahrzeug (vorn = -z).
