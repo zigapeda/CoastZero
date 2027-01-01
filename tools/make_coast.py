@@ -684,6 +684,9 @@ for side in (-1, 1):
     box(side * 48.84, -196.2 + BASE_Z, 1.6, 12.4, 3.2, WALL)
 # Gesperrt ist die ganze Basis bis zum Kartenrand samt den Seitentoren.
 lines += ["fwd hq 1 -67 -552 67 -469", "rev hq 0 -67 -552 67 -469"]
+# Die Startbahn des Jägers vor der roten Basis (siehe `clear`) ist zugleich deren Flugplatz.
+lines += ["# airfield ziel|hq0|hq1 x1 z1 x2 z2 breite: Flugplatz; hier werden Jäger und Hubschrauber des Besitzers versorgt",
+          "airfield hq1 0 -469 0 -396 32"]
 
 path = pathlib.Path(__file__).resolve().parent.parent / "client" / "level" / "coast.txt"
 path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

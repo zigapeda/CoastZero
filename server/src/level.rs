@@ -1,6 +1,7 @@
 //! Level laden, Geländehöhe, Kollision, Sichtlinien und die Bewegungsregeln der Infanterie.
 //! Die Bewegungsregeln sind in `client/scripts/level_data.gd` identisch nachgebaut.
 
+use crate::airfield::{self, Airfield, Owner, Runway};
 use crate::math::{ray_aabb, v3, V3};
 
 /// Eine wählbare Map; die Dateien liegen beim Client und werden hier einkompiliert.
@@ -1031,6 +1032,10 @@ pub struct Level {
     pub solids: Solids,
     pub objectives: Vec<Objective>,
     pub lockers: Vec<Locker>,
+    /// Flugplätze (`airfield`) und Träger: Hier werden Jäger und Hubschrauber versorgt.
+    pub airfields: Vec<Airfield>,
+    /// Bahnen, auf denen Bots landen, je zwei Richtungen hintereinander.
+    pub runways: Vec<Runway>,
     pub spawns: Vec<Spot>,
     pub bot_spawns: Vec<Spot>,
     /// Nachschubplätze für Bots von Team 1: die der Gegenrichtung.
@@ -1099,6 +1104,8 @@ impl Level {
             solids: Solids::default(),
             objectives: vec![],
             lockers: vec![],
+            airfields: vec![],
+            runways: vec![],
             spawns: vec![],
             bot_spawns: vec![],
             ally_spawns: vec![],
@@ -1237,6 +1244,18 @@ impl Level {
                         boxes.push((x, z, w, d, h, None, MAT_LOCKER));
                     }
                     l.lockers.push(Locker { medical, goal, hq, pos: v3(x, floor.unwrap_or(f32::NAN), z), yaw: turn.to_radians() });
+                }
+                // Fläche als Strecke mit Breite: airfield ziel|hq0|hq1 x1 z1 x2 z2 breite; Besitzer wie bei `locker`.
+                "airfield" => {
+                    let owner = match p.get(1) {
+                        Some(&"hq0") => Owner::Team(reversed as u8),
+                        Some(&"hq1") => Owner::Team(!reversed as u8),
+                        _ => Owner::Goal(num(1)? as usize),
+                    };
+                    if matches!(owner, Owner::Goal(k) if k >= l.objectives.len()) {
+                        return Err(format!("Zeile {}: airfield vor seinem obj", n + 1));
+                    }
+                    l.airfields.push(Airfield { owner, from: (num(2)?, num(3)?), to: (num(4)?, num(5)?), width: num(6)?, deck: false });
                 }
                 // Vorwärts zählt nur der Start; weiter vorn steigt man an den Zielen selbst ein.
                 "spawn" if only == Some(false) && num(1)? != 0.0 => {}
@@ -1385,6 +1404,10 @@ impl Level {
         if l.hqs.is_empty() {
             l.fence_bases();
         }
+        // Wie in `hand_out_vehicles`: Was auf See liegt, gehört immer der ersten Startseite.
+        let carriers = airfield::carriers(&l, (l.mode == Mode::Defend) as u8);
+        l.airfields.extend(carriers);
+        l.runways = airfield::survey(&l);
         Ok(l)
     }
 

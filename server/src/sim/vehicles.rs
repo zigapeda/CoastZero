@@ -131,9 +131,9 @@ const BOAT_BENCH: f32 = 0.65;
 /// Tempo, ab dem ein Flugzeug abhebt und in der Luft voll getragen wird; darunter sackt es durch.
 pub const PLANE_TAKEOFF: f32 = 28.0;
 /// Langsamer wird es in der Luft nicht.
-const PLANE_STALL: f32 = 14.0;
+pub(super) const PLANE_STALL: f32 = 14.0;
 /// Sinken bei PLANE_STALL in m/s, und wie viel davon das Fahrwerk beim Aufsetzen aushält.
-const PLANE_SINK: f32 = 7.3;
+pub(super) const PLANE_SINK: f32 = 7.3;
 const PLANE_GEAR: f32 = 8.0;
 const PLANE_REVERSE: f32 = 3.0;
 /// So tief darf das Wasser sein, durch das es noch rollt.
@@ -204,7 +204,7 @@ pub struct Spec {
 const TANK_END: f32 = 1.75;
 const TANK_END_HALF: f32 = 1.5;
 /// Halbe Kante, mit der ein Hubschrauber an Dächer stößt und auf ihnen aufsetzt.
-const HELI_HALF: f32 = 2.05;
+pub(super) const HELI_HALF: f32 = 2.05;
 
 pub fn spec(kind: u8) -> Spec {
     match kind {
@@ -256,7 +256,7 @@ const PLANE_LIMIT: f32 = 650.0;
 
 /// Abstand zwischen zwei Bomben (s) und Mindesthöhe über Grund (m) für den Abwurf.
 pub const BOMB_INTERVAL: f32 = 4.0;
-/// Bomben je Flugzeug; Nachschub gibt es erst mit dem nächsten Flugzeug.
+/// Bomben je Flugzeug; Nachschub gibt es auf dem eigenen Flugplatz oder Träger (`service`) oder mit dem nächsten Flugzeug.
 pub const BOMBS: u8 = 5;
 const BOMB_MIN_HEIGHT: f32 = 6.0;
 
@@ -396,6 +396,9 @@ pub struct Vehicle {
     pub outside_t: f32,
     /// Verbleibende Bomben im Flugzeug; ein neues Flugzeug kommt mit BOMBS.
     pub bombs: u8,
+    /// Versorgung (`service`): Zeit auf die nächste Bombe, und wie lange sie nach einem Treffer noch ruht.
+    pub bomb_t: f32,
+    pub hit_t: f32,
     pub buttons: u8,
     pub aim_yaw: f32,
     pub aim_pitch: f32,
@@ -476,6 +479,8 @@ impl Vehicle {
             crew_side: None,
             outside_t: 0.0,
             bombs: if home.kind == KIND_PLANE { BOMBS } else { 0 },
+            bomb_t: 0.0,
+            hit_t: 0.0,
             buttons: 0,
             aim_yaw: home.yaw,
             aim_pitch: 0.0,
@@ -1166,6 +1171,7 @@ impl World {
             return;
         }
         v.hp -= dmg;
+        v.hit_t = super::service::SERVICE_PAUSE;
         if v.hp <= 0.0 {
             self.destroy_vehicle(k);
         }
@@ -1370,6 +1376,7 @@ impl World {
                 self.carry_crew(k);
                 continue;
             }
+            self.step_service(k);
             self.run_over(k);
             self.drop_bomb(k);
             self.vehicle_weapon(k);
@@ -2194,7 +2201,7 @@ impl World {
     fn step_plane(&mut self, k: usize) {
         let v = &self.vehicles[k];
         let piloted = v.seats[0].is_some();
-        let bot_pilot = v.seats[0].and_then(|id| self.index_of(id)).is_some_and(|i| self.soldiers[i].bot.is_some());
+        let bot_pilot = v.seats[0].and_then(|id| self.index_of(id)).is_some_and(|i| self.soldiers[i].bot.is_some() && !self.lands_plane(i, k));
         let (gas, steer) = Self::throttle(v.buttons);
         let l = &self.level;
         let ground = l.height(v.pos.x, v.pos.z).max(0.0);
@@ -2224,7 +2231,7 @@ impl World {
         let mut pitch = 0.0;
         if piloted && airborne {
             let mut want = v.aim_yaw;
-            // Bots drehen am Kartenrand von selbst zur Mitte; Menschen warnt der Countdown.
+            // Bots drehen am Kartenrand von selbst zur Mitte, außer im Landeanflug; Menschen warnt der Countdown.
             let margin = 30.0;
             if bot_pilot && (v.pos.x < l.xmin + margin || v.pos.x > l.xmax - margin || v.pos.z < l.zmin + margin || v.pos.z > l.zmax - margin) {
                 want = yaw_pitch_to(v.pos, v3((l.xmin + l.xmax) / 2.0, v.pos.y, (l.zmin + l.zmax) / 2.0)).0;

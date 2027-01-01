@@ -12,6 +12,7 @@ pub mod goals;
 pub mod round;
 pub mod routes;
 mod senses;
+pub mod service;
 pub mod snapshot;
 pub mod tactics;
 pub mod transport;

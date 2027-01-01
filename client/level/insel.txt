@@ -2463,6 +2463,14 @@ rev spawn 4 143.78 -253.48 32
 rev spawn 4 143.78 -247.83 -51
 rev spawn 4 143.78 -242.17 -28
 rev spawn 4 143.78 -236.52 -19
+# airfield ziel|hq0|hq1 x1 z1 x2 z2 breite: Flugplatz; hier werden Jäger und Hubschrauber des Besitzers versorgt
+airfield 1 -149.9 134.09 -17.01 59.3 12
+airfield 1 -107.38 37.93 -121.2 144.77 11
+airfield 1 -139.27 76.39 -114.82 76.39 22
+airfield 1 -180.73 76.39 -140.33 76.39 50
+airfield 2 -57.41 0.53 57.41 -58.23 12
+airfield 2 -54.22 -26.18 73.36 -26.18 10
+airfield 4 -1.06 -185.38 142.46 -145.84 18
 # vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]
 vehicle 8 142.46 215.29 113
 vehicle 8 229.63 246.28 113

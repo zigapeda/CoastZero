@@ -9,6 +9,7 @@ mod lockers;
 mod modes;
 mod pings;
 mod senses;
+mod service;
 mod sides;
 
 /// So viele Ticks dauern Heilen, Wiederbeleben und Auffüllen.
@@ -1895,8 +1896,12 @@ fn a_plane_survives_rifle_fire_during_takeoff() {
         w.soldiers[i].pos = v3(x, y, z);
         w.soldiers[i].class = Class::Rifle;
     }
-    p.run(&mut w, 30 * 8);
-    let hp = w.vehicles[k].hp;
+    // Der tiefste Stand zählt: Auf dem eigenen Träger wird er zwischen den Treffern wieder repariert.
+    let mut hp = w.vehicles[k].hp;
+    for _ in 0..30 * 8 {
+        p.run(&mut w, 1);
+        hp = hp.min(w.vehicles[k].hp);
+    }
     assert!(w.vehicles[k].alive && hp > 450.0 && hp < 700.0, "noch {hp}");
 }
 

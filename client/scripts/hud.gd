@@ -1124,7 +1124,9 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 	elif v.type == Game.CRUISER:
 		facts.append("lädt nach %.0f s" % me.cooldown if me.cooldown > 0.05 else "Türme feuerbereit")
 	elif v.type in [2, 3]:
-		facts.append("Höhe %.0f m" % maxf(0.0, v.pos.y - maxf(0.0, game.level.surface(v.pos.x, v.pos.z))))
+		var high := maxf(0.0, v.pos.y - maxf(0.0, game.level.surface(v.pos.x, v.pos.z)))
+		var worn: bool = v.hp < 100 or v.type == 3 and me.get("bombs", 0) < 5
+		facts.append("Service im Stand" if worn and high < 0.3 and game.own_airfield(v.pos) else "Höhe %.0f m" % high)
 	if v.type == 3 and me.seat == 0:
 		facts.append("Bomben %d/5" % me.get("bombs", 0))
 	var seats: int = Game.SEAT_COUNT.get(v.type, 0)
