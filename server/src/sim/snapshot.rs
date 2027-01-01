@@ -193,15 +193,15 @@ impl World {
         w.u8((me.reload_t.max(0.0) * 10.0).ceil() as u8);
         w.u8((me.ability_cd * 10.0).ceil() as u8);
         w.u8((me.respawn_t.max(0.0) * 10.0).ceil().min(255.0) as u8);
-        w.u8(me.alive as u8 | (me.vehicle.is_some() as u8) << 1 | (me.crouching as u8) << 2 | (me.chute as u8) << 3 | (me.prone as u8) << 4);
+        w.u8(me.alive as u8 | (me.vehicle.is_some() as u8) << 1 | (me.crouching as u8) << 2 | (me.chute as u8) << 3 | (me.prone as u8) << 4 | ((me.chute && me.canopy) as u8) << 5);
         w.u8(me.vehicle.map(|v| v.0 as u8).unwrap_or(255));
         w.u8(me.vehicle.map(|v| v.1 as u8).unwrap_or(255));
         w.u8(me.class as u8);
         // Restzeit bis zum nächsten Schuss, für die Anzeige.
         let wait = match me.vehicle {
+            Some((v, seat)) if vehicles::deck_flak(self.vehicles[v].kind, seat).is_some() => self.vehicles[v].flak[vehicles::deck_flak(self.vehicles[v].kind, seat).unwrap()].cooldown,
             Some((v, seat)) if seat == vehicles::gunner_seat(self.vehicles[v].kind) => self.vehicles[v].cooldown,
-            Some((v, seat)) if vehicles::deck_flak(self.vehicles[v].kind, seat).is_some() => self.vehicles[v].flak[seat - 1].cooldown,
-            _ => me.cooldown,
+                        _ => me.cooldown,
         };
         w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
 
@@ -248,8 +248,8 @@ impl World {
             }
             w.angle(s.yaw);
             w.tilt(s.pitch);
-            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm, Bit 6: liegt, Bit 7: Taschenlampe an
-            w.u8(s.crouching as u8 | s.slot << 1 | ((s.spotted && s.team != team) as u8) << 3 | ((!s.alive && s.team == team && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5 | (s.prone as u8) << 6 | (self.lamp_on(s) as u8) << 7);
+            // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm, Bit 6: liegt (im Sprung: Schirm von Hand geöffnet), Bit 7: Taschenlampe an
+            w.u8(s.crouching as u8 | s.slot << 1 | ((s.spotted && s.team != team) as u8) << 3 | ((!s.alive && s.team == team && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5 | ((if s.chute { s.canopy } else { s.prone }) as u8) << 6 | (self.lamp_on(s) as u8) << 7);
         }
 
         let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;

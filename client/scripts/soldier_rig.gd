@@ -11,7 +11,7 @@ const LIFT := 0.14
 const PALM := 0.1
 ## Beim Schwimmen kippt der Rumpf um diesen Punkt: Kopf und Trefferzone bleiben beisammen.
 const NECK := Vector3(0, 1.5, 0)
-enum Mode { FOOT, SWIM, CHUTE, PRONE, SIT, LEDGE }
+enum Mode { FOOT, SWIM, CHUTE, PRONE, SIT, LEDGE, FALL }
 ## Im Liegen: Nacken knapp über dem Boden, die Waffe vor dem Gesicht.
 const PRONE_NECK := Vector3(0, 0.44, -0.1)
 const PRONE_TILT := 1.28
@@ -205,6 +205,9 @@ func animate(delta: float, velocity: Vector3, crouching: bool, mode := Mode.FOOT
 			# Aus dem Liegen eingestiegen: Waffe, Hände und Kopf wieder aufrichten.
 			_lie = 0.0
 			_crawl(0.0, Vector3.ZERO, 0.0, false)
+		if _mode == Mode.FALL:
+			upper.transform = Transform3D.IDENTITY
+			_look_ahead(0.0)
 		_mode = mode
 		_posed = false
 	if mode == Mode.SWIM:
@@ -212,6 +215,9 @@ func animate(delta: float, velocity: Vector3, crouching: bool, mode := Mode.FOOT
 		return
 	if mode == Mode.CHUTE:
 		_hang(delta)
+		return
+	if mode == Mode.FALL:
+		_dive(delta)
 		return
 	if mode == Mode.SIT:
 		_sit()
@@ -336,6 +342,17 @@ func _dangle() -> void:
 		var side := -1.0 if i == 0 else 1.0
 		var foot := turn * Vector3(0.13 * side, -0.09 + 0.05 * i, -0.52 - 0.06 * i) - Vector3(0, -CROUCH_DROP, 0)
 		_reach(_legs[i], _to_model(foot), _to_model(turn * Vector3(0.12 * side, 0.9, -1.0)), false)
+
+
+## Freier Fall vor dem Öffnen des Schirms: bäuchlings, Kopf voraus, die Beine gespreizt und angewinkelt.
+func _dive(delta: float) -> void:
+	_phase = fmod(_phase + delta * 7.0, TAU)
+	var tilt := Basis(Vector3.BACK, sin(_phase) * 0.05) * Basis(Vector3.RIGHT, -1.15 + sin(_phase * 2.0) * 0.03)
+	upper.transform = Transform3D(tilt, NECK - tilt * NECK)
+	_look_ahead(0.8)
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		_reach(_legs[i], (_legs[i].end as Transform3D).origin + _to_model(Vector3(0.28 * side, 0.25 + sin(_phase + i) * 0.03, 0.3)), _to_model(Vector3(0.6 * side, 0, -1)), false)
 
 
 ## Am Fallschirm baumeln die Beine leicht angewinkelt.

@@ -119,7 +119,10 @@ func build(data: LevelData) -> void:
 	Kulisse.scatter(self, _spots)
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	building.emit()
-	Models.bake(scenery, [], true)
+	if level.night:
+		_bake_tiles(scenery)
+	else:
+		Models.bake(scenery, [], true)
 	building.emit()
 	for top: Node3D in _tops.values():
 		Models.bake(top, [], true)
@@ -152,6 +155,8 @@ const LAMP_RADIUS := 14.0
 const SMOKES: Array[String] = ["cloud", "smoke", "haze", "dust", "blast", "spray", "soot"]
 ## Kantenlänge der Geländekacheln bei Nacht: Je Netz wirken höchstens acht Lampen.
 const NIGHT_TILE := 40.0
+## Ebene des Geländes: Die Lampen unter Tage lassen es aus und nehmen denen darüber so keinen der acht Plätze weg.
+const GROUND_LAYER := 1 << 2
 const NIGHT_GLOW := Color("5f7aa8")
 const NIGHT_AMBIENT := 0.17
 ## Dichte des Dunstes: Bei Nebel verschwindet eine Figur nach etwa 80 m, passend zu FOG_SIGHT in server/src/sim/night.rs.
@@ -325,7 +330,7 @@ func _lamp(at: Node3D, head: Vector3, wide: float) -> void:
 
 
 ## Licht einer Deckenleuchte, Tag und Nacht; aus der Ferne spart es sich die Grafikkarte.
-func _ceiling_light(at: Node3D, where: Vector3, energy := 2.4) -> void:
+func _ceiling_light(at: Node3D, where: Vector3, energy := 2.4) -> OmniLight3D:
 	var light := OmniLight3D.new()
 	light.position = where
 	light.light_color = Color("ffe9c4")
@@ -335,6 +340,7 @@ func _ceiling_light(at: Node3D, where: Vector3, energy := 2.4) -> void:
 	light.distance_fade_begin = 45.0
 	light.distance_fade_length = 15.0
 	at.add_child(light)
+	return light
 
 
 ## Wellenhöhe an einer Stelle, 0 an Land.
@@ -497,6 +503,22 @@ func _roof_of(p: Dictionary) -> int:
 			if w.frame and level.blocks[w.index].has("hollow") and absf((w.min.x + w.max.x) / 2.0 - p.x) < 0.1 and absf((w.min.z + w.max.z) / 2.0 - p.z) < 0.1:
 				return n
 	return -1
+
+
+## Wie Models.bake, aber ein Netz je Kachel: Auf eines wirken höchstens 32 Lampen, in einem für die ganze Map blieben Hallen dunkel.
+func _bake_tiles(scenery: Node3D) -> void:
+	var tiles := {}
+	for part: Node in scenery.get_children():
+		if not part is Node3D:
+			continue
+		var at: Vector3 = part.position
+		var key := Vector2i(floori(at.x / NIGHT_TILE), floori(at.z / NIGHT_TILE))
+		if not tiles.has(key):
+			tiles[key] = Node3D.new()
+			scenery.add_child(tiles[key])
+		part.reparent(tiles[key], false)
+	for tile: Node3D in tiles.values():
+		Models.bake(tile, [], true)
 
 
 ## Kachel, in der herausreißbare Wandstücke zu einem Netz verbunden sind.
@@ -965,7 +987,7 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 		TILE:
 			_batch.box(size, c, "tile")
 		STEP:
-			_batch.box(size, c, "slab")
+			_indoors().box(size, c, "slab")
 		TOOTH:
 			Models.frustum(scenery, Vector3(size.x * 1.15, size.y, size.z * 1.15), 0.55, c, "block")
 		HEDGEHOG:
@@ -999,7 +1021,7 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 			pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(pool)
 		POST:
-			_batch.box(size, c, "wood")
+			_indoors().box(size, c, "wood")
 		SHIP_HULL:  # unter der Wasserlinie rot, darüber dunkel mit hellem Streifen
 			var sea := clampf(1.0, lo.y, hi.y)
 			if sea > lo.y:
@@ -1039,7 +1061,8 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 		LAMP:
 			Models.box(scenery, size, c, "white", true)
 			if size.y < 0.2:  # Deckenleuchte; Bildschirme leuchten nur selbst
-				_ceiling_light(self, c - Vector3(0, 0.6, 0))
+				# Nachts fehlt das Umgebungslicht
+				_ceiling_light(self, c - Vector3(0, 0.6, 0), 5.0 if level.night else 2.4).light_cull_mask &= ~GROUND_LAYER
 		NEST:
 			_nest(Vector3(c.x, lo.y, c.z), deg_to_rad(look.side.to_float()))
 		_:
@@ -1094,6 +1117,11 @@ func _ship_cargo(lo: Vector3, hi: Vector3, tint: int) -> void:
 
 
 ## Quader an den Rändern der Bunkerstücke zerteilt zeichnen.
+## Stufen und Kisten: Nachts brauchen auch sie kleine Netze, sonst reichen die acht Lampen je Netz nicht bis zu ihnen.
+func _indoors() -> Models.Batch:
+	return _bunker if level.night else _batch
+
+
 func _bunker_box(lo: Vector3, hi: Vector3, color: String) -> void:
 	var x := lo.x
 	while x < hi.x:
@@ -1398,6 +1426,7 @@ func _grid_terrain() -> void:
 		mesh.surface_set_material(0, mat)
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
+		mi.layers = GROUND_LAYER
 		add_child(mi)
 	_craters(mat, extent)
 

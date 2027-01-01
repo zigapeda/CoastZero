@@ -121,7 +121,7 @@ func draw(c: Control, hud: Hud, mid: Vector2, delta: float) -> void:
 	var ride := game.my_vehicle()
 	var me: Vector3 = ride.pos if not ride.is_empty() else game.predicted_position()
 	var heading := game.camera.global_rotation.y
-	var wide := REACH_FOOT if ride.is_empty() or not Game.mobile(ride.type) else REACH_AIR if ride.type in [2, 3] else REACH_VEHICLE
+	var wide := REACH_FOOT if ride.is_empty() or not Game.mobile(ride.type) else REACH_AIR if ride.type in [2, 3, Game.TRANSPORT] else REACH_VEHICLE
 	_reach = lerpf(wide, _reach, exp(-delta * 4.0))
 	_sheet(c, hud, mid, me, heading, _reach)
 	c.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -9), mid + Vector2(6, 7), mid + Vector2(0, 3), mid + Vector2(-6, 7)]), Color(1.0, 0.9, 0.3))

@@ -10,6 +10,7 @@ const Fighter := preload("res://scripts/fighter.gd")
 const Cruiser := preload("res://scripts/cruiser.gd")
 const Tank := preload("res://scripts/tank.gd")
 const Heli := preload("res://scripts/heli.gd")
+const Transport := preload("res://scripts/transport.gd")
 const DT := 1.0 / 30.0
 const EYE := 1.6
 ## Darstellungsverzug in Server-Ticks (ca. 100 ms).
@@ -33,12 +34,23 @@ const MG := 7
 ## Neigung der MG-Stellung (wie im Server).
 const MG_ARC := Vector2(-0.5, 0.9)
 const CRUISER := 8
-const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak", "Festgeschütz", "Flak", "MG", "Kreuzer"]
+const VEHICLE_NAMES := ["Landungsboot", "Panzer", "Hubschrauber", "Flugzeug", "Flak", "Festgeschütz", "Flak", "MG", "Kreuzer", "Transportflugzeug"]
 ## Fahrzeuge mit mehreren Plätzen (F1, F2 …), wie `seats` im Server.
-const SEAT_COUNT := {0: 8, 1: 3, 2: 3, 8: 3}
-const VEHICLE_RADIUS := [2.4, 3.0, 2.5, 2.4, 1.4, 1.5, 1.5, 0.6, 2.5]
+const SEAT_COUNT := {0: 8, 1: 3, 2: 3, 8: 3, 9: 8}
+const VEHICLE_RADIUS := [2.4, 3.0, 2.5, 2.4, 1.4, 1.5, 1.5, 0.6, 2.5, 3.0]
 ## Kreuzer (wie im Server): Steuerstand vor der Brücke, Kamera über dem Schiff, Nachladezeit der Türme.
-const VEHICLE_HEIGHT := [1.8, 3.2, 3.0, 2.9, 1.8, 2.0, 2.0, 1.3, 8.5]
+const VEHICLE_HEIGHT := [1.8, 3.2, 3.0, 2.9, 1.8, 2.0, 2.0, 1.3, 8.5, 3.4]
+## Transportflugzeug der Angreifer: kreist unverwundbar über der Map; Plätze 0 und 1 stehen an den Türgeschützen, dahinter
+## sitzen die Springer. Gegenstücke in server/src/sim/transport.rs (CABIN, DOORS, DOOR_*).
+const TRANSPORT := LevelData.TRANSPORT
+const TRANSPORT_CABIN := 2
+const TRANSPORT_DOORS := [Vector3(-1.45, 0.5, -3.5), Vector3(-1.45, 0.5, 4.0)]
+const TRANSPORT_GUN_Y := 1.1
+const TRANSPORT_GUN_BACK := 0.8
+const TRANSPORT_ARC := 1.15
+const TRANSPORT_PITCH := Vector2(-1.3, 0.3)
+## Augen des Bordschützen über und hinter dem Drehpunkt; sie schwenken mit, nach unten lehnt man sich so aus der Tür.
+const TRANSPORT_EYE := Vector3(0, 0.42, 0.75)
 const CRUISER_HELM := Vector3(0, 0, -3.3)
 const CRUISER_EYE := 14.0
 const CRUISER_RELOAD := 9.0
@@ -59,7 +71,7 @@ const ZOOM_FAR := 1.7
 ## Zieloptik des Panzers im Turm: rechts unter dem Rohr, das oben links ins Bild ragt. Das Mausrad wählt die Vergrößerung.
 const OPTIC := Vector3(0.36, 0.2, -1.2)
 const OPTIC_POWERS := [1.0, 2.0, 3.0, 4.0]
-const MUZZLE_HEIGHT := [1.6, 2.45, 0.4, 1.4, 0.9, 1.7, 1.7, 1.25, CRUISER_EYE]
+const MUZZLE_HEIGHT := [1.6, 2.45, 0.4, 1.4, 0.9, 1.7, 1.7, 1.25, CRUISER_EYE, 1.6]
 ## Kamera schräg hinter dem Richtschützen: (rechts, hoch, zurück). Rechts vorbei, damit er das Fadenkreuz nie verdeckt.
 const GUNNER_CAM := {FLAK: Vector3(0.9, 2.7, 4.2), CANNON: Vector3(1.0, 3.0, 4.6), AA: Vector3(1.0, 3.0, 4.6), MG: Vector3(0.75, 2.0, 2.7)}
 
@@ -294,9 +306,18 @@ const PRONE_MIN := -0.15
 var _prone := false
 ## Sinkgeschwindigkeit am Fallschirm (wie im Server).
 const CHUTE_SINK := 6.0
+## Erst so tief über Boden oder Wasser öffnet sich der Schirm, vorher fällt man frei (`glide` in server/src/sim/mod.rs):
+## bremsen am Schirm, Falltempo und Lenktempo im freien Fall
+const CHUTE_OPEN := 24.0
+const CHUTE_BRAKE := 60.0
+const DIVE_MAX := 38.0
+const DIVE_PACE := 2.4
 ## Im Flugzeug lenkt die Maus nur grob vor und ist deshalb träger.
 const PLANE_MOUSE := 0.45
 var _chute := false
+## Schirm in diesem Sprung von Hand geöffnet, mit der Taste zum Ein- und Aussteigen
+var _canopy := false
+var _last_use := -1
 ## Offene Fallschirme je Figur
 var _chutes := {}
 var _swim_arms: Array[Node3D] = []
@@ -323,6 +344,9 @@ var _prev_pred := Vector2.ZERO
 var _smooth := Vector2.ZERO
 var _was_predicting := false
 var _was_vehicle := 255
+var _was_at_door := false
+## Kurs des Transportflugzeugs im letzten Bild: Wer mitfliegt, dreht sich mit ihm.
+var _ride_yaw := 0.0
 
 var _soldiers := {}
 var _vehicles := {}
@@ -553,9 +577,19 @@ func swimming() -> bool:
 	return alive() and not me.in_vehicle and level.swims(_pred.x, _pred.y, _feet)
 
 
-## Hängt am Fallschirm.
+## Abgesprungen und noch nicht gelandet, ob im freien Fall oder am Schirm.
 func gliding() -> bool:
 	return alive() and not me.in_vehicle and _chute
+
+
+## Höhe eines Springers über dem, worauf er landen würde
+func drop_height(at: Vector3) -> float:
+	return at.y - maxf(level.floor_at(at.x, at.z, at.y), level.water(at.x, at.z))
+
+
+## Fällt frei, weil der Schirm weder von Hand noch von selbst offen ist.
+func diving() -> bool:
+	return gliding() and not _canopy and drop_height(predicted_position()) > CHUTE_OPEN
 
 
 ## Nimmt der Gegner dieses Ziel von uns gerade ein?
@@ -585,7 +619,8 @@ func spawn_points() -> Array[Dictionary]:
 	var two := not level.second_base_spots.is_empty()
 	if two:
 		var other := level.second_base_center()
-		out.append({"id": SECOND_BASE, "name": level.second_base_name, "pos": Vector3(other.x, level.height(other.x, other.y), other.y)})
+		var plane := transport_plane()  # dieser Startplatz fliegt
+		out.append({"id": SECOND_BASE, "name": level.second_base_name, "pos": Vector3(other.x, level.height(other.x, other.y), other.y) if plane.is_empty() else plane.pos})
 	out.append({"id": 1, "name": level.start_side() if two else "Basis", "pos": Vector3(base.x, level.height(base.x, base.y), base.y)})
 	for i in level.objectives.size():
 		if not goal_done(i) or goal_contested(i):
@@ -605,6 +640,14 @@ func choose_spawn(id: int) -> void:
 	for p in spawn_points():
 		if p.id == id:
 			spawn_choice = id
+
+
+## Stand des Transportflugzeugs, leer auf Maps ohne eins.
+func transport_plane() -> Dictionary:
+	for v: Dictionary in latest.get("vehicles", {}).values():
+		if v.type == TRANSPORT:
+			return v
+	return {}
 
 
 func my_vehicle() -> Dictionary:
@@ -1143,27 +1186,35 @@ const SEATS := {
 	0: [Vector3(0, 0.4, 2.4), Vector3.ZERO, Vector3(-0.95, 0.65, -0.5), Vector3(0.95, 0.65, -0.5), Vector3(-0.95, 0.65, 0.4), Vector3(0.95, 0.65, 0.4), Vector3(-0.95, 0.65, 1.3), Vector3(0.95, 0.65, 1.3)],
 	2: [Vector3(0, 0.67, -1.24), Vector3(-0.84, 0.62, -0.45), Vector3(0.84, 0.62, -0.45)],
 	3: [Vector3(0, 1.44, 0.72)],
+	9: [Vector3.ZERO, Vector3.ZERO, Vector3(-0.95, 0.75, -1.2), Vector3(0.95, 0.75, -1.2), Vector3(-0.95, 0.75, 0.1), Vector3(0.95, 0.75, 0.1), Vector3(-0.95, 0.75, 1.4), Vector3(0.95, 0.75, 1.4)],
 }
 ## Drehpunkt des Buggeschützes im Boot; der Schütze steht dahinter.
 const BOAT_GUN := Vector3(0, 1.6, -1.8)
 const BOAT_GUNNER_BACK := 0.75
 
 
-## Bedient dieser Platz eine Flak des Kreuzers?
+## Bedient dieser Platz eine Flak des Kreuzers oder ein Türgeschütz des Transportflugzeugs?
 static func deck_flak(kind: int, seat: int) -> bool:
-	return kind == CRUISER and seat in [1, 2]
+	return kind == CRUISER and seat in [1, 2] or door_gun(kind, seat)
 
 
-## Richtung der Bordflak gegenüber dem Schiff, begrenzt auf ihre Seite.
-static func flak_turn(seat: int, aim: float) -> float:
-	var abeam := PI / 2.0 if seat == 1 else -PI / 2.0
-	return abeam + clampf(angle_difference(abeam, aim), -CRUISER_AA_ARC, CRUISER_AA_ARC)
+static func door_gun(kind: int, seat: int) -> bool:
+	return kind == TRANSPORT and seat < TRANSPORT_CABIN
+
+
+## Richtung der Bordflak gegenüber dem Rumpf, begrenzt auf ihre Seite. Beide Türen des Flugzeugs liegen links.
+static func flak_turn(kind: int, seat: int, aim: float) -> float:
+	var abeam := PI / 2.0 if seat == 1 or kind == TRANSPORT else -PI / 2.0
+	var arc := TRANSPORT_ARC if kind == TRANSPORT else CRUISER_AA_ARC
+	return abeam + clampf(angle_difference(abeam, aim), -arc, arc)
 
 
 ## `aim` ist die Blickrichtung gegenüber dem Fahrzeug.
 static func seat_place(kind: int, seat: int, aim: float) -> Vector3:
 	if deck_flak(kind, seat):
-		var turn := flak_turn(seat, aim)
+		var turn := flak_turn(kind, seat, aim)
+		if kind == TRANSPORT:
+			return TRANSPORT_DOORS[seat] + Vector3(sin(turn), 0, cos(turn)) * TRANSPORT_GUN_BACK
 		return CRUISER_AA[seat - 1] + Vector3(sin(turn), 0, cos(turn)) * CRUISER_AA_BACK
 	if kind == 0 and seat == 1:
 		return Vector3(BOAT_GUN.x + sin(aim) * BOAT_GUNNER_BACK, 0.4, BOAT_GUN.z + cos(aim) * BOAT_GUNNER_BACK)
@@ -1172,7 +1223,7 @@ static func seat_place(kind: int, seat: int, aim: float) -> Vector3:
 
 
 static func _seat_offset(v: Dictionary, seat: int, aim_yaw: float) -> Vector3:
-	if deck_flak(v.type, seat):
+	if v.type == CRUISER and deck_flak(v.type, seat):
 		return seat_place(CRUISER, seat, aim_yaw - v.yaw).rotated(Vector3.UP, v.yaw)
 	if v.type == CRUISER:
 		return Vector3(0, 4.6, 1.98).rotated(Vector3.UP, v.yaw)
@@ -1200,12 +1251,12 @@ static func ledge_aim(seat: int, aim: float) -> float:
 
 ## Fährt, schwimmt oder fliegt; Geschütze stehen fest, der Kreuzer wird gesondert behandelt.
 static func mobile(kind: int) -> bool:
-	return kind < FLAK
+	return kind < FLAK or kind == TRANSPORT
 
 
-## Boote, Hubschrauber, Flugzeug und die Bordflak sind offen; im Panzer und in der Brücke sieht man niemanden.
+## Boote, Hubschrauber, Flugzeuge und die Bordflak sind offen; im Panzer und in der Brücke sieht man niemanden.
 static func open_crew(kind: int, seat := 0) -> bool:
-	return kind in [0, 2, 3] or deck_flak(kind, seat)
+	return kind in [0, 2, 3, TRANSPORT] or deck_flak(kind, seat)
 
 
 ## Im Boot schießt der zweite Mann mit der Bordwaffe, sonst der Fahrer.
@@ -1214,17 +1265,22 @@ static func gunner_seat(kind: int) -> int:
 
 
 ## Mitfahrer im Hubschrauber und auf den Bänken im Boot sehen durch die eigenen Augen und schießen mit der
-## eigenen Waffe hinaus.
+## eigenen Waffe hinaus. Springer im Transportflugzeug schauen nur.
 func rides_ego() -> bool:
 	if not alive() or not me.in_vehicle:
 		return false
 	var kind: int = my_vehicle().get("type", -1)
-	return (kind == 2 and me.seat > 0) or (kind == 0 and me.seat > 1)
+	return (kind == 2 and me.seat > 0) or (kind == 0 and me.seat > 1) or (kind == TRANSPORT and me.seat >= TRANSPORT_CABIN)
 
 
-## Innenansicht für alle, die sonst von außen auf ihr Fahrzeug sehen.
+## Schießt die eigene Figur vom Platz aus mit der eigenen Waffe?
+func rides_armed() -> bool:
+	return rides_ego() and seat_armed()
+
+
+## Innenansicht für alle, die sonst von außen auf ihr Fahrzeug sehen. An der Tür des Transportflugzeugs gibt es nur sie.
 func inside_view() -> bool:
-	return inside and alive() and me.in_vehicle and not rides_ego() and _vehicles.has(me.vehicle)
+	return (inside or door_gun(my_vehicle().get("type", -1), me.get("seat", 0))) and alive() and me.in_vehicle and not rides_ego() and _vehicles.has(me.vehicle)
 
 
 func tank_optic() -> bool:
@@ -1252,9 +1308,17 @@ func _inside_camera(kind: int) -> void:
 			camera.position = ride.transform * seat_place(CRUISER, me.seat, yaw - ride.rotation.y) + Vector3(0, EYE, 0)
 		CRUISER:  # Ausguck über der Brücke, genau auf dem Zielstrahl
 			camera.position = ride.position + Vector3(0, CRUISER_EYE, 0)
+		TRANSPORT:
+			var turn := ride.rotation.y + flak_turn(TRANSPORT, me.seat, yaw - ride.rotation.y)
+			camera.position = _door_pivot(ride.transform, me.seat) + Basis.from_euler(Vector3(pitch, turn, 0)) * TRANSPORT_EYE
 		_:
 			var facing := ride.rotation.y + (ride.get_node("Body/Turret") as Node3D).rotation.y
 			camera.position = ride.position + _seat_offset({"type": kind, "turret": facing}, 0, facing) + Vector3(0, EYE, 0)
+
+
+## Drehpunkt eines Türgeschützes in der Welt
+static func _door_pivot(ride: Transform3D, seat: int) -> Vector3:
+	return ride * (TRANSPORT_DOORS[seat] + Vector3(0, TRANSPORT_GUN_Y, 0))
 
 
 ## Augen des Mitfahrers im gezeichneten Fahrzeug; Gegenstück zum Schussursprung im Server (`seat_offset`).
@@ -1266,13 +1330,13 @@ func _ride_eye(ride: Node3D, kind: int) -> Vector3:
 ## Zeigt der Blick an der Bordflak über deren Schwenkbereich hinaus? Dann schweigt sie.
 func off_arc() -> bool:
 	var v := my_vehicle()
-	return not v.is_empty() and deck_flak(v.type, me.seat) and absf(angle_difference(flak_turn(me.seat, yaw - v.yaw), yaw - v.yaw)) > 0.001
+	return not v.is_empty() and deck_flak(v.type, me.seat) and absf(angle_difference(flak_turn(v.type, me.seat, yaw - v.yaw), yaw - v.yaw)) > 0.001
 
 
 ## Hat die eigene Figur auf ihrem Platz etwas zum Schießen?
 func seat_armed() -> bool:
 	var kind: int = my_vehicle().get("type", -1)
-	return not (kind == 0 and me.seat == 0) and not (kind == 1 and me.seat > 0)
+	return not (kind == 0 and me.seat == 0) and not (kind == 1 and me.seat > 0) and not (kind == TRANSPORT and me.seat >= TRANSPORT_CABIN)
 
 
 ## Serverstand übernehmen und unbestätigte Kommandos neu abspielen.
@@ -1287,12 +1351,19 @@ func _reconcile() -> void:
 		if me.in_vehicle and latest.vehicles.has(vehicle_id):
 			yaw = latest.vehicles[vehicle_id].yaw
 			pitch = 0.0
+			_ride_yaw = yaw
 		_was_vehicle = vehicle_id
 		optic = 0
+	var at_door: bool = me.in_vehicle and door_gun(latest.vehicles.get(vehicle_id, {}).get("type", -1), me.seat)
+	if at_door and not _was_at_door:  # Der Bordschütze blickt zur Tür hinaus auf die Basis.
+		yaw = wrapf(latest.vehicles[vehicle_id].yaw + PI / 2.0, -PI, PI)
+		pitch = -0.5
+	_was_at_door = at_door
 	var replay := Vector2(server_pos.x, server_pos.z)
 	_feet = server_pos.y
 	_vy = me.vy
 	_chute = me.chute
+	_canopy = me.canopy
 	if predicting:
 		for k in _pending.size():
 			_decks_ahead(k)
@@ -1346,12 +1417,16 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var locked: bool = aiming and cmd.slot == 0 and not swims and gun_effect().heavy
 	var prone: bool = (cmd.stance & PRONE) != 0 and (cmd.stance & JUMP) == 0 and not _chute and _vy == 0.0 and _feet > level.water(pos.x, pos.y) + PRONE_MIN
 	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims and not _chute and not prone
+	var dives := _chute and not _canopy and drop_height(Vector3(pos.x, _feet, pos.y)) > CHUTE_OPEN
+	if dives and cmd.pulls:
+		_canopy = true
+		dives = false
 	if _chute:
 		buttons &= ~LevelData.BTN_SPRINT
-		_vy = maxf(_vy, LevelData.GRAVITY * DT - CHUTE_SINK)
+		_vy = maxf(_vy, LevelData.GRAVITY * DT - DIVE_MAX) if dives else maxf(minf(_vy + CHUTE_BRAKE * DT, LevelData.GRAVITY * DT - CHUTE_SINK), _vy)
 	if crouching or prone:
 		buttons &= ~LevelData.BTN_SPRINT
-	var pace := (PRONE_PACE if prone else 0.5 if crouching else 1.0) * (LevelData.SCOPE_PACE if locked else 1.0)
+	var pace := (PRONE_PACE if prone else 0.5 if crouching else 1.0) * (LevelData.SCOPE_PACE if locked else DIVE_PACE if dives else 1.0)
 	var moved := level.step_foot(pos, _feet, _vy, cmd.yaw, buttons, DT, pace, (cmd.stance & JUMP) != 0 and not _chute and not locked)
 	_feet = moved[1]
 	_vy = moved[2]
@@ -1780,7 +1855,7 @@ func _physics_process(_delta: float) -> void:
 		pings.open = false
 	buttons |= _aim_at_ping()
 	var on_foot: bool = playing() and alive() and not me.in_vehicle
-	_aiming = (on_foot and not swimming() or rides_ego()) and (buttons & LevelData.BTN_UP) != 0
+	_aiming = (on_foot and not swimming() or rides_armed()) and (buttons & LevelData.BTN_UP) != 0
 	scoped = _aiming and slot == 0 and gun_effect().fov > 0.0
 	_charge_throw(on_foot and not swimming(), (buttons & LevelData.BTN_FIRE) != 0)
 	_switch_lob((buttons & LevelData.BTN_UP) != 0)
@@ -1855,7 +1930,7 @@ func _naval_targets() -> Array:
 	var out: Array = []
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
-		if v.alive and v.type != CRUISER and id != me.vehicle:
+		if v.alive and not v.type in [CRUISER, TRANSPORT] and id != me.vehicle:
 			var half: float = VEHICLE_RADIUS[v.type] * 0.85
 			out.append([AABB(v.pos - Vector3(half, 0, half), Vector3(half * 2.0, VEHICLE_HEIGHT[v.type], half * 2.0)), enemy_vehicle(v)])
 	return out
@@ -1881,7 +1956,7 @@ func _repeat_step(step: Dictionary) -> void:
 	lamp = cmd.lamp != 0
 	inside = step.inside
 	overview = step.overview
-	_aiming = alive() and (not me.in_vehicle and not swimming() or rides_ego()) and (int(cmd.buttons) & LevelData.BTN_UP) != 0
+	_aiming = alive() and (not me.in_vehicle and not swimming() or rides_armed()) and (int(cmd.buttons) & LevelData.BTN_UP) != 0
 	scoped = _aiming and slot == 0 and gun_effect().fov > 0.0
 	_run_command(cmd)
 
@@ -1903,6 +1978,8 @@ func seek_replay(to: float) -> void:
 
 ## Rechnet ein Kommando in der Vorhersage mit.
 func _run_command(cmd: Dictionary) -> void:
+	cmd.pulls = _last_use >= 0 and cmd.use != _last_use
+	_last_use = cmd.use
 	_pending.append(cmd)
 	while _pending.size() > 60:
 		_pending.pop_front()
@@ -2015,13 +2092,13 @@ func _update_soldiers(delta: float) -> void:
 		node.rotation = Vector3(0, heading, 0)
 		if ride != null:
 			# Fahrer blicken nach vorn, alle anderen dorthin, wohin sie zielen; das Fahrzeug nimmt sie samt Neigung mit.
-			var aim := 0.0 if b.seat == 0 else (yaw if id == my_id else heading) - ride.rotation.y
+			var aim := 0.0 if b.seat == 0 and kind != TRANSPORT else (yaw if id == my_id else heading) - ride.rotation.y
 			# Der Rumpf kann im Modell geneigt sein (Jäger am Boden): Die Figur sitzt mit ihm.
 			if kind == 3:
 				node.transform = ride.transform * Fighter.pilot((ride.get_node("Body") as Node3D).transform, aim).translated_local(Vector3.DOWN * Fighter.PILOT_DROP)
 			else:
 				if deck_flak(kind, b.seat):
-					aim = flak_turn(b.seat, aim)
+					aim = flak_turn(kind, b.seat, aim)
 				if on_ledge(kind, b.seat):
 					aim = ledge_aim(b.seat, aim)
 					(node.get_node("Body") as Models.SoldierRig).legs_turn = ledge_side(b.seat) - aim
@@ -2044,9 +2121,9 @@ func _update_soldiers(delta: float) -> void:
 		if not b.alive or gunner or ride != null or moved.length() > 30.0:
 			moved = Vector3.ZERO
 		if node.visible:
-			var mode := Models.SoldierRig.Mode.LEDGE if ride != null and on_ledge(kind, b.seat) else Models.SoldierRig.Mode.SIT if ride != null and b.crouching else Models.SoldierRig.Mode.SWIM if swims else (Models.SoldierRig.Mode.CHUTE if b.chute and b.alive else Models.SoldierRig.Mode.PRONE if lies else Models.SoldierRig.Mode.FOOT)
+			var mode := Models.SoldierRig.Mode.FALL if b.chute and b.alive and not b.seated and not _opened(b, pos) else Models.SoldierRig.Mode.LEDGE if ride != null and on_ledge(kind, b.seat) else Models.SoldierRig.Mode.SIT if ride != null and b.crouching else Models.SoldierRig.Mode.SWIM if swims else (Models.SoldierRig.Mode.CHUTE if b.chute and b.alive else Models.SoldierRig.Mode.PRONE if lies else Models.SoldierRig.Mode.FOOT)
 			body.animate(delta, node.basis.inverse() * moved, b.crouching and b.alive, mode)
-		_show_chute(id, b.chute and not b.seated, b.foe, pos, node.rotation.y)
+		_show_chute(id, b.chute and not b.seated and _opened(b, pos), b.foe, pos, node.rotation.y)
 	for id: int in _soldiers.keys():
 		if not newer.entities.has(id):
 			_soldiers[id].node.queue_free()
@@ -2069,9 +2146,14 @@ func _open_ride(s: Dictionary, e: Dictionary) -> Node3D:
 	return _vehicles.get(e.vehicle)
 
 
+## Hängt dieser Springer schon am offenen Schirm?
+func _opened(b: Dictionary, at: Vector3) -> bool:
+	return b.get("canopy", false) or drop_height(at) <= CHUTE_OPEN
+
+
 func _show_chute(id: int, open: bool, enemy: bool, at: Vector3, heading: float) -> void:
 	if id == my_id:
-		open = gliding()
+		open = gliding() and not diving()
 	if not open:
 		if _chutes.has(id):
 			_chutes[id].queue_free()
@@ -2080,6 +2162,8 @@ func _show_chute(id: int, open: bool, enemy: bool, at: Vector3, heading: float) 
 	if not _chutes.has(id):
 		_chutes[id] = Models.parachute(enemy, level.camo())
 		add_child(_chutes[id])
+		_chutes[id].scale = Vector3(0.2, 0.5, 0.2)
+		create_tween().tween_property(_chutes[id], "scale", Vector3.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	# Den eigenen führt die Kamera nach.
 	if id != my_id:
 		_chutes[id].position = at
@@ -2125,6 +2209,8 @@ func soldier_position(id: int) -> Vector3:
 
 
 func enemy_vehicle(v: Dictionary) -> bool:
+	if v.type == TRANSPORT:  # gehört immer den Angreifern, auch leer
+		return level.mode == LevelData.Mode.DEFEND
 	return v.driver != 0 and latest.entities.get(v.driver, {}).get("foe", false)
 
 
@@ -2145,7 +2231,7 @@ func _update_vehicles(delta: float) -> void:
 		if b.type == 3:
 			paint = plane_livery(id, now, _vehicles[id].get_meta("livery", "") if _vehicles.has(id) else "")
 		if not _vehicles.has(id):
-			var node := Models.vehicle(b.type, paint)
+			var node := Models.vehicle(b.type, paint, level.night)
 			node.set_meta("livery", paint)
 			if b.type == CRUISER:
 				for boat: int in level.davits:
@@ -2174,7 +2260,7 @@ func _update_vehicles(delta: float) -> void:
 			continue
 		node.set_meta("rests", pose if rests else [])
 		node.position = _lerp_pos(a.pos, b.pos, t)
-		if now.alive and now.driver != 0 and mobile(b.type):
+		if now.alive and (now.driver != 0 or b.type == TRANSPORT) and mobile(b.type):
 			var span := maxf(1.0, b.tick - a.tick) / 30.0
 			sound.engine(id, b.type, node.position, a.pos.distance_to(b.pos) / span, me.in_vehicle and me.vehicle == id)
 		node.rotation = Vector3(0.0 if not mobile(b.type) else lerp_angle(a.pitch, b.pitch, t), lerp_angle(a.yaw, b.yaw, t), 0.0 if b.type == CRUISER else lerp_angle(a.roll, b.roll, t))
@@ -2240,7 +2326,7 @@ func _update_vehicles(delta: float) -> void:
 					var mount: Node3D = body.get_node("Flak%d" % (n + 1))
 					var look := _crew_view(older, newer, id, n + 1, t)
 					var manned := look != Vector2.INF
-					mount.rotation.y = flak_turn(n + 1, look.x - node.rotation.y) if manned else Cruiser.AA_REST * (1.0 if n == 0 else -1.0)
+					mount.rotation.y = flak_turn(CRUISER, n + 1, look.x - node.rotation.y) if manned else Cruiser.AA_REST * (1.0 if n == 0 else -1.0)
 					(mount.get_node("Gun") as Node3D).rotation.x = clampf(look.y, CRUISER_AA_PITCH.x, CRUISER_AA_PITCH.y) if manned else Cruiser.AA_REST_UP
 			2:
 				if now.driver != 0 or _aloft(now):
@@ -2268,6 +2354,14 @@ func _update_vehicles(delta: float) -> void:
 				if me.in_vehicle and me.vehicle == id:
 					air_speed = lerpf(air_speed, a.pos.distance_to(b.pos) / (maxf(1.0, b.tick - a.tick) * DT), minf(1.0, delta * 6.0))
 				Fighter.show_cockpit(node, inside_view() and me.vehicle == id, air_speed, air_height(node.position))
+			TRANSPORT:
+				Transport.spin(node, delta)
+				for n in TRANSPORT_CABIN:
+					var look := _crew_view(older, newer, id, n, t)
+					if look == Vector2.INF:  # unbesetzt hängt das Rohr nach unten
+						look = Vector2(node.rotation.y + PI / 2.0, -0.6)
+					look.y = clampf(look.y, TRANSPORT_PITCH.x, TRANSPORT_PITCH.y)
+					Transport.aim(node, n, look, func(aim: float) -> float: return flak_turn(TRANSPORT, n, aim))
 	_hang_boats(newer, boats)
 	if view.water != null:
 		view.water.keep_dry(boats)
@@ -2553,6 +2647,10 @@ func aim_ray() -> Array:
 		origin = v.pos
 	if v.type == 0 and me.seat == 1:
 		return [origin + BOAT_GUN.rotated(Vector3.UP, v.yaw), dir_from(yaw, clampf(pitch, -0.5, 1.0))]
+	if door_gun(v.type, me.seat):
+		var ride: Node3D = _vehicles.get(me.vehicle)
+		var lies := ride.transform if ride != null else Transform3D(Basis.from_euler(Vector3(v.pitch, v.yaw, v.roll)), v.pos)
+		return [_door_pivot(lies, me.seat), dir_from(yaw, clampf(pitch, TRANSPORT_PITCH.x, TRANSPORT_PITCH.y))]
 	if deck_flak(v.type, me.seat):
 		var mount: Vector3 = CRUISER_AA[me.seat - 1] + Vector3(0, CRUISER_AA_GUN_Y, 0)
 		return [origin + mount.rotated(Vector3.UP, v.yaw), dir_from(yaw, clampf(pitch, CRUISER_AA_PITCH.x, CRUISER_AA_PITCH.y))]
@@ -2594,7 +2692,7 @@ func _find_aim_range(otherwise := AIM_RANGE) -> float:
 			targets.append([e.pos + Vector3(0, 0.9, 0), 1.3])
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
-		if v.alive and (enemy_vehicle(v) or v.driver == 0 and id != me.vehicle):  # auch leere lassen sich zerstören
+		if v.alive and v.type != TRANSPORT and (enemy_vehicle(v) or v.driver == 0 and id != me.vehicle):  # auch leere lassen sich zerstören
 			targets.append([v.pos + Vector3(0, 1.2, 0), VEHICLE_RADIUS[v.type] + 1.0])
 	for target: Array in targets:
 		var way: Vector3 = target[0] - ray[0]
@@ -2716,11 +2814,12 @@ func _update_camera(delta: float) -> void:
 	var mine: Dictionary = latest.entities.get(my_id, {})
 	var v := my_vehicle()
 	var fov := Settings.fov
-	if (me.in_vehicle and not rides_ego()) or not me.alive or slot > 1 or (slot == 0 and gun_effect().fov > 0.0):
+	if (me.in_vehicle and not rides_armed()) or not me.alive or slot > 1 or (slot == 0 and gun_effect().fov > 0.0):
 		ads_blend = 0.0
 	else:
 		ads_blend = move_toward(ads_blend, 1.0 if _aiming else 0.0, delta * 6.0 / (gun_effect().ads if slot == 0 else 1.0))
 	gun.visible = false
+	_turn_along()
 	_update_swim_arms(delta)
 	if _map_open:
 		_map_camera()
@@ -2736,12 +2835,17 @@ func _update_camera(delta: float) -> void:
 		sway = Vector2.ZERO
 		camera.position = _ride_eye(_vehicles[me.vehicle], v.type)
 		camera.rotation = Vector3(pitch + kick.y, yaw + kick.x, 0)
-		fov = _hold_gun()
+		if seat_armed():
+			fov = _hold_gun()
 	elif not v.is_empty():
 		var center := vehicle_position(me.vehicle)
 		if center == Vector3.INF:
 			center = v.pos
-		if deck_flak(v.type, me.seat):
+		if door_gun(v.type, me.seat):  # den Standort bestimmt _inside_camera
+			pitch = clampf(pitch, TRANSPORT_PITCH.x, TRANSPORT_PITCH.y)
+			camera.rotation = Vector3(pitch, yaw, 0)
+			aim_range = 1.0 / lerpf(1.0 / aim_range, 1.0 / _find_aim_range(level.shot_reach(aim_ray()[0], aim_ray()[1], 240.0)), minf(1.0, delta * 15.0))
+		elif deck_flak(v.type, me.seat):
 			pitch = clampf(pitch, CRUISER_AA_PITCH.x, CRUISER_AA_PITCH.y)
 			_gunner_camera(center + CRUISER_AA[me.seat - 1].rotated(Vector3.UP, v.yaw), CRUISER_AA_CAM * Vector3(-1.0 if me.seat == 1 else 1.0, 1, 1))
 			aim_range = 1.0 / lerpf(1.0 / aim_range, 1.0 / _find_aim_range(), minf(1.0, delta * 15.0))
@@ -2811,6 +2915,15 @@ func _update_camera(delta: float) -> void:
 	camera.fov = fov
 
 
+## Im Transportflugzeug dreht sich der Blick mit dem Rumpf: Es fliegt eine stete Kurve um die Basis.
+func _turn_along() -> void:
+	var ride: Node3D = _vehicles.get(me.vehicle) if alive() and me.in_vehicle else null
+	if ride == null or my_vehicle().get("type", -1) != TRANSPORT or replay != null:
+		return
+	yaw = wrapf(yaw + angle_difference(_ride_yaw, ride.rotation.y), -PI, PI)
+	_ride_yaw = ride.rotation.y
+
+
 ## Zeigt die Waffe aus der eigenen Sicht und liefert den Bildwinkel.
 func _hold_gun() -> float:
 	_show_gun(me.gun if slot == 0 else me.cls, slot, me.kit if slot == 0 else 0)  # Ausrüstung bleibt die der Klasse
@@ -2857,7 +2970,7 @@ func _on_event(e: Dictionary) -> void:
 				stats.shots_seen += 1
 			var from: Vector3 = e.from
 			var heavy: bool = e.b == 1 or e.b == 3
-			var own: bool = e.a == my_id and (not me.in_vehicle or rides_ego())
+			var own: bool = e.a == my_id and (not me.in_vehicle or rides_armed())
 			if own:
 				from = muzzle()
 				_recoil = 0.12 if me.gun == 1 and slot == 0 else 0.035
@@ -3143,13 +3256,13 @@ func weapon_in_reach() -> int:
 
 
 func vehicle_in_reach() -> int:
-	if not alive() or me.in_vehicle:
+	if not alive() or me.in_vehicle or diving():  # Im freien Fall öffnet die Taste den Schirm.
 		return -1
 	var best := -1
 	var nearest := INF
 	for id: int in latest.vehicles:
 		var v: Dictionary = latest.vehicles[id]
-		if not v.alive or latest.entities.get(v.driver, {}).get("foe", false):
+		if not v.alive or v.type == TRANSPORT or latest.entities.get(v.driver, {}).get("foe", false):
 			continue
 		var d := reach_from(v, _pred)
 		if d <= 2.2 and d < nearest and absf(v.pos.y - me.pos.y) < (1.5 if v.type == MG else 3.5):

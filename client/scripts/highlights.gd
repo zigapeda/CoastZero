@@ -112,7 +112,7 @@ func watch(raw: PackedByteArray, game: Game) -> void:
 		if _alive.get(id, false) and not v.alive and WORTH.has(v.type):
 			_wreck(id, v, game)
 		_alive[id] = v.alive
-		if v.alive and game.enemy_vehicle(v):
+		if v.alive and v.type != Game.TRANSPORT and game.enemy_vehicle(v):
 			_manned[id] = s.tick
 
 

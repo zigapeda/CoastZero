@@ -191,15 +191,18 @@ impl World {
         };
         let targets = self.raid_targets(team);
         let target = targets.get(pick % targets.len().max(1)).copied();
+        // Der Platz im Transportflugzeug liegt nicht am Boden; wer fliegt, entscheidet `bot_by_air`.
+        let flies = self.transport().is_some();
+        let base: Vec<Spot> = self.level.base(team).iter().copied().filter(|p| !(flies && p.second_base)).collect();
         let groups: Vec<Vec<Spot>> = if self.round.mode == crate::level::Mode::Battle {
             let quiet = |g: &usize| self.round.owns(team, *g) && !self.round.is_contested(team, *g)
                 && !near(self.level.objectives[*g].x, self.level.objectives[*g].z, 32.0);
             let goals = (0..self.round.stages).filter(quiet)
                 .map(|g| self.level.guards.iter().copied().filter(|p| p.stage == g).collect());
-            std::iter::once(self.level.base(team).to_vec()).chain(goals).collect()
+            std::iter::once(base).chain(goals).collect()
         } else if self.round.section == 0 {
             // Bis zum ersten Durchbruch aus der geschützten Basis wie die Menschen.
-            vec![self.level.base(team).to_vec()]
+            vec![base]
         } else {
             (0..self.round.stages).filter(|g| self.round.is_open(*g))
                 .map(|g| self.level.reinforcements(team).iter().copied().filter(|p| p.stage == g).collect()).collect()
@@ -494,6 +497,9 @@ impl World {
         if self.cfg.difficulty > DUMMY || self.unstationed(i) || self.at_sea(i) {
             self.go_home(i); // inzwischen kann dort ein anderer stehen
         }
+        if let Some(k) = self.bot_by_air(i) {
+            self.ride_transport(i, k);
+        }
     }
 
     /// Treffer: zum Schützen drehen, ihn suchen und Nachbarn warnen.
@@ -520,7 +526,7 @@ impl World {
         match foe {
             Foe::Soldier(id) => {
                 let s = &self.soldiers[self.index_of(id)?];
-                (s.alive && !self.aboard(s)).then(|| s.chest())
+                (s.alive && (!self.aboard(s) || self.door_gunner(s))).then(|| s.chest())
             }
             Foe::Vehicle(v) => {
                 let vehicle = &self.vehicles[v];
@@ -556,8 +562,10 @@ impl World {
 
     /// An der eigenen Basis unbehelligt, solange er nicht schießt.
     pub(super) fn sheltered(&self, o: &Soldier) -> bool {
+        // Mit Etagen zählt nur die der Basis, und der Platz im Transportflugzeug liegt nicht am Boden.
+        let floors = !self.level.solids.boxes.is_empty();
         o.fired_t > 3.0 && self.level.base(o.team).iter().any(|p| {
-            (p.x - o.pos.x).hypot(p.z - o.pos.z) < SPAWN_SHELTER
+            (p.x - o.pos.x).hypot(p.z - o.pos.z) < SPAWN_SHELTER && !(floors && ((p.y - o.pos.y).abs() > 4.0 || p.second_base && self.transport().is_some()))
         })
     }
 
@@ -646,6 +654,9 @@ impl World {
                     self.resting_pose(i);
                 }
             }
+        }
+        if let Some((vehicle, seat)) = self.soldiers[i].vehicle.filter(|v| self.vehicles[v.0].kind == vehicles::KIND_TRANSPORT) {
+            return self.bot_in_transport(i, vehicle, seat);
         }
         if let Some((vehicle, seat)) = self.soldiers[i].vehicle.filter(|v| self.vehicles[v.0].kind == vehicles::KIND_BOAT) {
             return self.bot_aboard(i, vehicle, seat);

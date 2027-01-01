@@ -7,11 +7,12 @@ const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
 const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt", "insel": "Insel",
-	"hafen": "Hafen", "oelfeld": "Ölfeld", "polar": "Polarstation", "staudamm": "Staudamm", "dschungel": "Dschungel", "insel_konzept": "Insel (Konzept)"}
+	"hafen": "Hafen", "oelfeld": "Ölfeld", "polar": "Polarstation", "staudamm": "Staudamm", "dschungel": "Dschungel", "bunker": "Bunker", "insel_konzept": "Insel (Konzept)"}
 ## Startseiten von Team 1, vorwärts und in Gegenrichtung; wie `sides` im Server.
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
 	"silo": ["Westkehre", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Flugzeugträger", "Nordplateau"],
 	"hafen": ["Landseite", "Hafenamt"], "oelfeld": ["Südlager", "Nordlager"], "polar": ["Südlager", "Nordlager"], "staudamm": ["Tal", "Westplateau"], "dschungel": ["Südwestbasis", "Nordostbasis"],
+	"bunker": ["Südlager", "Sperrzone"],
 	"insel_konzept": ["Flugzeugträger", "Nordplateau"]}
 ## Spielmodi aus Sicht einer Seite, Reihenfolge wie `level::Mode` im Server.
 enum Mode { ATTACK, DEFEND, BATTLE }
@@ -71,6 +72,8 @@ const HELD_SLACK := 0.05
 const BOW_SHARE := 0.3
 ## Fahrzeugart Kreuzer (KIND_CRUISER im Server)
 const CRUISER := 8
+## Transportflugzeug (KIND_TRANSPORT im Server)
+const TRANSPORT := 9
 ## Beiboote: Abstand des Startplatzes zur Bordwand und Höhe über dem Wasser, wie DAVIT_REACH und DAVIT_HEIGHT im Server.
 const DAVIT_REACH := 4.0
 const DAVIT_HEIGHT := 1.4
@@ -192,7 +195,8 @@ var vehicle_homes: Array[Dictionary] = []
 ## Boot -> {ship, at, yaw}: sein Kreuzer und seine Lage daran (rechts, Höhe zum Deck, hinten), wie World::davit im Server.
 var davits := {}
 var strips: Array[Dictionary] = []
-## Gesperrte Hauptquartiere als {team, area}, höchstens eines je Team: aus den Zeilen "hq", sonst aus den Startplätzen.
+## Gesperrte Hauptquartiere als {team, area, top}, höchstens eines je Team: aus den Zeilen "hq", sonst aus den
+## Startplätzen. Nur wer mit den Füßen unter `top` ist, steht darin (Bunker: unterstes Geschoss).
 var hqs: Array[Dictionary] = []
 ## Rand der Sperrzone um die Startplätze und Mindestabstand zum Kreis eines Ziels (wie in server/src/level.rs)
 const HQ_MARGIN := 15.0
@@ -212,8 +216,8 @@ func enemy_hqs() -> Array:
 	return hqs.filter(func(hq: Dictionary) -> bool: return hq.team != team).map(func(hq: Dictionary) -> Rect2: return hq.area)
 
 
-func in_enemy_hq(x: float, z: float) -> bool:
-	return hq_closed(Vector3(x, 0, z), 0.0)
+func in_enemy_hq(feet: Vector3) -> bool:
+	return hqs.any(func(hq: Dictionary) -> bool: return hq.team != team and feet.y < hq.top and hq.area.has_point(Vector2(feet.x, feet.z)))
 
 
 ## Ohne eigene Zeile "hq" ist jede Basis an Land gesperrt; Schiffe nicht, und neben einem Ziel bleibt der Weg frei.
@@ -230,7 +234,7 @@ func _fence_bases() -> void:
 			var middle := Vector2(o.x, o.z)
 			return middle.distance_to(middle.clamp(area.position, area.end)) < o.radius + HQ_CLEARANCE
 		if not objectives.any(beside):
-			hqs.append({"team": t, "area": area})
+			hqs.append({"team": t, "area": area, "top": INF})
 var hash_value := 0
 ## Dateiname ohne Endung
 var id := ""
@@ -292,7 +296,7 @@ static func side_title(map: String, from_back: bool) -> String:
 
 
 ## Maps mit Lampen, auf denen es eine Nacht gibt (NIGHT_MAPS in server/src/rotation.rs).
-const NIGHT_MAPS: Array[String] = ["flugplatz"]
+const NIGHT_MAPS: Array[String] = ["flugplatz", "bunker"]
 
 
 ## Wetter wie `Weather` in server/src/rotation.rs. RANDOM gibt es nur in der Reihenfolge, gespielt wird eines der anderen.
@@ -377,7 +381,8 @@ func parse(text: String) -> void:
 		match p[0]:
 			"hq":
 				var corner := Vector2(p[2].to_float(), p[3].to_float())
-				hqs.append({"team": p[1].to_int(), "area": Rect2(corner, Vector2(p[4].to_float(), p[5].to_float()) - corner).abs()})
+				hqs.append({"team": p[1].to_int(), "area": Rect2(corner, Vector2(p[4].to_float(), p[5].to_float()) - corner).abs(),
+					"top": p[6].to_float() if p.size() > 6 else INF})
 			"bounds":
 				xmin = p[1].to_float()
 				xmax = p[2].to_float()
@@ -695,7 +700,7 @@ func push_from_vehicles(vehicles: Array, pos: Vector2, feet: float) -> Array:
 ## Startseite. Gegenstück: `hand_out_vehicles` in server/src/level.rs
 func _hand_out_vehicles() -> void:
 	for home in vehicle_homes:
-		if home.type == CRUISER or decks.any(func(d: Dictionary) -> bool: return d.hull and _on_deck(d, home.x, home.z)):
+		if home.type in [CRUISER, TRANSPORT] or decks.any(func(d: Dictionary) -> bool: return d.hull and _on_deck(d, home.x, home.z)):
 			home.foe = not sections.is_empty() and reversed
 		elif home.type in FIXED_GUNS:
 			home.foe = false

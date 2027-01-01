@@ -67,7 +67,7 @@ impl Leg {
 }
 
 /// Auf diesen Maps gibt es Lampen und damit eine Nacht (NIGHT_MAPS in level_data.gd).
-const NIGHT_MAPS: [&str; 1] = ["flugplatz"];
+const NIGHT_MAPS: [&str; 2] = ["flugplatz", "bunker"];
 
 pub fn has_night(map: usize) -> bool {
     NIGHT_MAPS.contains(&MAPS[map].id)

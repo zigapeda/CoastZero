@@ -188,7 +188,7 @@ pub fn shelter(map: usize, back: bool, team: u8) -> Shelter {
     let sees = |from: V3, p: V3| l.line_of_sight(from.add(v3(0.0, 1.6, 0.0)), p.add(v3(0.0, 1.2, 0.0)));
     let zone = l.hqs.iter().find(|h| h.team == team);
     let eyes: Vec<V3> = (0..nav.nodes()).map(|n| nav.place(n))
-        .filter(|p| WATCH.contains(&p.sub(mid).len_xz()) && !zone.is_some_and(|h| h.contains(p.x, p.z)))
+        .filter(|p| WATCH.contains(&p.sub(mid).len_xz()) && !zone.is_some_and(|h| h.encloses(*p)))
         .filter(|p| (0..l.objectives.len()).any(|f| nav.reachable(f, *p))).collect();
     let eyes: Vec<V3> = eyes.iter().copied().step_by(eyes.len().div_ceil(1500).max(1)).collect();
     let mut places: Vec<(V3, f32)> = spots.iter().map(|p| (*p, eyes.iter().filter(|e| sees(**e, *p)).count() as f32 / eyes.len().max(1) as f32)).collect();

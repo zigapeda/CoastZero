@@ -235,10 +235,9 @@ fn a_battle_is_won_by_holding_every_goal_for_a_while() {
 }
 
 /// Auf jeder Map und in beiden Richtungen kämpfen beide Seiten: Es gibt Ausfälle auf beiden Seiten, und
-/// die Angreifer kommen an ein Ziel heran.
-#[test]
-fn bots_of_both_sides_fight_on_every_map() {
-    let runs: Vec<_> = MAPS.iter().flat_map(|m| [false, true].map(|back| (m.id, back))).collect();
+/// die Angreifer kommen an ein Ziel heran. Auf drei Tests verteilt: Jeder nimmt ab `first` jede dritte Map aus `MAPS`.
+fn both_sides_fight(first: usize) {
+    let runs: Vec<_> = MAPS.iter().skip(first).step_by(3).flat_map(|m| [false, true].map(|back| (m.id, back))).collect();
     let failures = std::sync::Mutex::new(vec![]);
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
@@ -271,6 +270,21 @@ fn bots_of_both_sides_fight_on_every_map() {
     });
     let failures = failures.into_inner().unwrap();
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn bots_of_both_sides_fight_on_every_map_1() {
+    both_sides_fight(0);
+}
+
+#[test]
+fn bots_of_both_sides_fight_on_every_map_2() {
+    both_sides_fight(1);
+}
+
+#[test]
+fn bots_of_both_sides_fight_on_every_map_3() {
+    both_sides_fight(2);
 }
 
 /// Ausgang ganzer Runden nur mit Bots; Ausgabe mit `--ignored --nocapture`, eine Map mit `SEITEN_MAP=coast`,
@@ -307,6 +321,16 @@ fn balance_of_full_rounds() {
     });
 }
 
+/// Startplätze an der Basis selbst; der im Transportflugzeug ist eine eigene Wahl und fliegt.
+fn ground(w: &World, team: u8) -> Vec<Spot> {
+    ground_of(&w.level, team)
+}
+
+fn ground_of(l: &Level, team: u8) -> Vec<Spot> {
+    let flies = l.vehicles.iter().any(|v| v.kind == vehicles::KIND_TRANSPORT);
+    l.base(team).iter().copied().filter(|s| !(flies && s.second_base)).collect()
+}
+
 fn both_ways() -> impl Iterator<Item = (&'static str, bool)> {
     MAPS.iter().flat_map(|m| [(m.id, false), (m.id, true)])
 }
@@ -339,7 +363,7 @@ fn thirty_two_players_per_team_fit_at_every_base() {
             }
             for id in &ids {
                 let i = w.index_of(*id).unwrap();
-                let spots = w.level.base(team).to_vec();
+                let spots = ground(&w, team);
                 w.spawn_at(i, spots);
             }
             check_places(&w, &w.nav, &ids, &format!("{map} back={back} Team {}", team + 1));
@@ -360,13 +384,13 @@ fn sixty_four_players_of_one_team_fit_at_every_base() {
             let ids: Vec<u8> = (0..MAX_SOLDIERS).map(|_| w.add_human_to("x", Class::Rifle, team).unwrap()).collect();
             w.soldiers.iter_mut().for_each(|s| s.alive = false);
             for id in &ids {
-                let (i, spots) = (w.index_of(*id).unwrap(), w.level.base(team).to_vec());
+                let (i, spots) = (w.index_of(*id).unwrap(), ground(&w, team));
                 w.spawn_at(i, spots);
             }
             let what = format!("{map} back={back} Team {} allein", team + 1);
             check_places(&w, &w.nav, &ids, &what);
             if let Some(hq) = w.level.hqs.iter().find(|h| h.team == team) {
-                assert!(w.soldiers.iter().all(|s| hq.contains(s.pos.x, s.pos.z)), "{what}: außerhalb der Sperrzone");
+                assert!(w.soldiers.iter().all(|s| hq.encloses(s.pos)), "{what}: außerhalb der Sperrzone");
             }
         }
     }
@@ -466,13 +490,14 @@ fn bases_on_land_are_closed_to_the_enemy() {
             let hq = l.hqs.iter().find(|h| h.team == team);
             assert_eq!(hq.is_none(), afloat || chamber, "{map} back={back} Team {}", team + 1);
             let Some(hq) = hq else { continue };
-            assert!(l.base(team).iter().all(|s| hq.contains(s.x, s.z)));
-            assert!(l.guards.iter().all(|g| !hq.contains(g.x, g.z)), "{map}: Posten in der Sperrzone");
-            assert!(l.base(enemy_of(team)).iter().chain(l.reinforcements(enemy_of(team))).all(|s| !hq.contains(s.x, s.z)), "{map}: Gegner beginnt in der Sperrzone");
+            let closed = |s: &Spot| hq.encloses(v3(s.x, s.y, s.z));
+            assert!(ground_of(&l, team).iter().all(closed));
+            assert!(!l.guards.iter().any(closed), "{map}: Posten in der Sperrzone");
+            assert!(l.base(enemy_of(team)).iter().chain(l.reinforcements(enemy_of(team))).all(|s| !closed(s)), "{map}: Gegner beginnt in der Sperrzone");
             // Kein üblicher Weg zwischen zwei Zielen führt hindurch.
             for (f, g) in (0..l.guards.len()).flat_map(|f| l.guards.iter().map(move |g| (f, g))).filter(|(f, g)| l.guards[*f].stage != g.stage) {
                 let Some(n) = nav.node(v3(g.x, g.y, g.z)) else { continue };
-                assert!(nav.usual_way(f, n).into_iter().all(|n| !hq.contains(nav.place(n).x, nav.place(n).z)), "{map}: Weg durch die Sperrzone");
+                assert!(nav.usual_way(f, n).into_iter().all(|n| !hq.encloses(nav.place(n))), "{map}: Weg durch die Sperrzone");
             }
         }
     }
@@ -485,10 +510,12 @@ fn attacking_bots_start_inside_their_base() {
         let w = world(Config { players: 64, difficulty: crate::sim::DUMMY, rotation: on(map, back), ..base() });
         for team in [TEAM_PLAYERS, TEAM_BOTS].into_iter().filter(|t| w.round.attacks(*t) && !w.seaborne(*t)) {
             let spots = w.level.base(team);
-            for s in w.soldiers.iter().filter(|s| s.team == team && s.bot.is_some()) {
+            // Wer im Transportflugzeug beginnt, sitzt auch wirklich darin.
+            let flying = |s: &Soldier| s.vehicle.is_some_and(|(k, _)| w.vehicles[k].kind == vehicles::KIND_TRANSPORT);
+            for s in w.soldiers.iter().filter(|s| s.team == team && s.bot.is_some() && !flying(s)) {
                 let far = spots.iter().map(|p| (p.x - s.pos.x).hypot(p.z - s.pos.z)).fold(f32::MAX, f32::min);
                 assert!(far < 10.0, "{map} back={back}: Bot beginnt {far:.0} m neben der Basis bei ({:.0}, {:.0})", s.pos.x, s.pos.z);
-                assert!(w.level.hqs.iter().filter(|h| h.team == team).all(|h| h.contains(s.pos.x, s.pos.z)), "{map}: außerhalb der Sperrzone");
+                assert!(w.level.hqs.iter().filter(|h| h.team == team).all(|h| h.contains(s.pos.x, s.pos.z)), "{map}: außerhalb der Sperrzone: {:?}", s.pos);
             }
         }
     }
