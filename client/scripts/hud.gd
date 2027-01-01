@@ -11,9 +11,20 @@ class Canvas:
 		hud._outage(self)
 
 
+## Felder am Rand: Sie folgen nicht der Kamera, deshalb genügt es, sie CALM_SECS lang stehen zu lassen.
+class Calm:
+	extends Canvas
+
+	func _draw() -> void:
+		if hud._splits():
+			hud._panels(self)
+
+
+const CALM_SECS := 1.0 / 60.0
 const Icons := preload("res://scripts/hud_icons.gd")
 const MenuStyle := preload("res://scripts/menu_style.gd")
 const Bindings := preload("res://scripts/bindings.gd")
+const Graphics := preload("res://scripts/graphics.gd")
 const BOARD_WIDTH := 520.0
 const EDGE := 20.0
 const OURS := Color(0.33, 0.69, 0.96)
@@ -33,6 +44,9 @@ const TEAM_CARD := Vector2(340, 184)
 var game: Game
 var menu_open := false
 var _canvas: Canvas
+var _calm: Calm
+var _calm_t := 0.0
+var _split := false
 var _menu: Control
 var _options: PanelContainer
 var _options_button: Button
@@ -70,6 +84,11 @@ func _ready() -> void:
 	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_canvas)
+	_calm = Calm.new()
+	_calm.hud = self
+	_calm.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_calm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_canvas.add_child(_calm)
 	MenuStyle.apply()
 	_menu = Control.new()
 	_menu.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -141,7 +160,7 @@ func _ready() -> void:
 	_options.add_child(fields)
 	fields.add_child(MenuStyle.heading("Einstellungen"))
 	fields.add_child(Game.Settings.new())
-	fields.add_child(preload("res://scripts/graphics.gd").new())
+	fields.add_child(Graphics.new())
 	_loadouts = PanelContainer.new()
 	_loadouts.custom_minimum_size.x = 820
 	_loadouts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -203,8 +222,28 @@ func toggle_menu() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menu_open or game._map_open else Input.MOUSE_MODE_CAPTURED
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_canvas.queue_redraw()
+	_calm_t -= delta
+	if _calm_t <= 0.0 or _splits() != _split:
+		_split = _splits()
+		_calm_t = clampf(_calm_t + CALM_SECS, 0.0, CALM_SECS)
+		_calm.queue_redraw()
+
+
+## Die Felder am Rand haben eine eigene Fläche, solange nichts über ihnen liegt.
+func _splits() -> bool:
+	return game.connected and not game.latest.is_empty() and not game.team_screen() and not game.highlights.showing() and not _menu.visible \
+		and not game._map_open and not game.pings.open and not game.interrupted() and game.latest.phase == 0 and not Bindings.held("score")
+
+
+func _panels(c: Control) -> void:
+	_objectives(c, c.size, game.latest)
+	_team(c, INF)
+	if game.me.alive and not game.scoped and not game.tank_optic():
+		_order(c, Vector2(EDGE, EDGE + 2.0 * game.minimap.RADIUS + 10.0))
+	_feed(c, c.size)
+	_status(c, c.size, game.me)
 
 
 func _text(c: Control, at: Vector2, text: String, size := 18, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_LEFT, bold := false) -> void:
@@ -311,16 +350,13 @@ func paint(c: Control) -> void:
 		_tank_optic(c, size, me)
 	_markers(c, size)
 	_repair_bars(c)
-	_objectives(c, size, s)
-	_team(c, INF)
+	if not _splits():
+		_panels(c)
 	if me.alive and not game.scoped and not game.tank_optic():
 		game.minimap.draw(c, self, Vector2.ONE * (EDGE + game.minimap.RADIUS), get_process_delta_time())
-		_order(c, Vector2(EDGE, EDGE + 2.0 * game.minimap.RADIUS + 10.0))
 		if game.captain():
 			_target_map(c, size)
-	_feed(c, size)
-	_notices(c, Vector2(mid.x, size.y * 0.6))
-	_status(c, size, me)
+	_notices(c, Vector2(mid.x, size.y * 0.6))  # nicht in _panels: Hinweise für Sanitäter liegen darüber
 	if me.alive and me.in_vehicle and not game.scoped:
 		_seat_plan(c, Vector2(mid.x, size.y - 88.0), me)
 	_crosshair(c, mid, me)
@@ -640,7 +676,8 @@ func _objectives(c: Control, size: Vector2, s: Dictionary) -> void:
 	var focus := _focus_goal()
 	for i in count:
 		_goal_diamond(c, Vector2(mid + (i - (count - 1) / 2.0) * 46.0, 66), i, i == focus)
-	_text(c, Vector2(size.x - EDGE, 16), "%d FPS" % Engine.get_frames_per_second(), 11, Color(0.8, 0.8, 0.8, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+	if Graphics.show_fps:
+		_text(c, Vector2(size.x - EDGE, 20), "%d FPS" % Engine.get_frames_per_second(), 15, Color(0.95, 0.95, 0.95, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
 	if game._map_open:
 		return
 	if focus < 0:

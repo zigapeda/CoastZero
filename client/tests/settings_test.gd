@@ -58,6 +58,19 @@ func _run() -> void:
 	script.effects = 1.0
 	script.restore()
 	_check(script.fov == 90.0 and script.invert and not script.invert_plane and not script.plane_levels and script.effects == 0.0, "nach dem Neustart wieder geladen")
+	var graphics: GDScript = load("res://scripts/graphics.gd")
+	graphics.path = script.path
+	graphics.restore()
+	var three: Control = graphics.new()
+	var four: Control = graphics.new()
+	root.add_child(three)
+	root.add_child(four)
+	_check(graphics.show_fps and three._fps.button_pressed, "ab Werk steht die Bildrate im Spiel")
+	three._fps.button_pressed = false
+	_check(not graphics.show_fps and not four._fps.button_pressed, "die Bildrate lässt sich in beiden Menüs ausschalten")
+	graphics.show_fps = true
+	graphics.restore()
+	_check(not graphics.show_fps, "die Bildrate bleibt nach dem Neustart aus")
 	config = ConfigFile.new()
 	config.load(script.path)
 	_check(config.get_value("player", "name") == "Anna", "andere Einstellungen bleiben stehen")
@@ -89,7 +102,7 @@ func _run() -> void:
 	_check(menu._nav[3].text.contains("UPDATE"), "ein gefundenes Update steht am Knopf")
 	menu._nav[1].pressed.emit()
 	_check(tabs.current_tab == 1 and menu._nav[1].button_pressed and not menu._nav[0].button_pressed, "die Knöpfe links wechseln die Seite")
-	for n: Node in [one, two, sound, menu]:
+	for n: Node in [one, two, three, four, sound, menu]:
 		n.free()
 	DirAccess.remove_absolute(file)
 	await create_timer(0.2).timeout
