@@ -4,6 +4,8 @@ Reine Geometrie ohne numpy: Die Funktionen liefern Quader (x, z, breite, tiefe, 
 (x, z, breite, tiefe, dicke, material, lichte Höhe). Alles ist so dick, dass Sprengstoff es stehen lässt
 (`split_box` in server/src/level.rs) und die Wegsuche es sieht."""
 
+import math
+
 WALL, STEEL = 7, 11  # nicht CONCRETE: Dem malt der Client ab 2,4 m Höhe Sehschlitze und eine Brüstung wie bei Bunkern auf
 THICK = 1.0         # dünner nähme sie als Bunkerwand Schaden (BUNKER_THICK), noch dünner übersähe sie die Wegsuche
 DOOR = 4.0          # Breite eines Tors
@@ -68,3 +70,24 @@ def carrier_tower(x, z):
     dahinter steigt man geschützt ein. Das Aussehen kommt aus client/scripts/carrier.gd."""
     barrack, wall = 8, WALL
     return [(x, z, 34, 5.6, 6.0, barrack), (x - 7, z, 15, 5.0, 10.5, barrack), (x + 8, z, 7, 3.6, 13.0, wall)]
+
+
+def slices(part, center, angle, step=1.0):
+    """Zerlegt einen Quader, der mit seinem Schiff um `center` gedreht liegt (`angle` in Grad wie in der `deck`-Zeile), in achsparallele
+    Scheiben quer zu x. Die Stufen weichen höchstens step/2 * tan(angle) von der glatten Wand ab; die malt der Client."""
+    x, z, w, d, h, mat = part
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    u, v = x - center[0], z - center[1]
+    mid = (center[0] + u * c - v * s, center[1] + u * s + v * c)
+    reach = (w * c + d * abs(s)) / 2
+    count = int(2 * reach / step)       # Scheiben nie dünner als step
+    out = []
+    for i in range(count):
+        dx = (2 * i + 1 - count) * reach / count
+        # Alle z mit |dx*c + z*s| <= w/2 und |z*c - dx*s| <= d/2
+        low, high = (dx * s - d / 2) / c, (dx * s + d / 2) / c
+        a, b = sorted(((-w / 2 - dx * c) / s, (w / 2 - dx * c) / s))
+        low, high = max(low, a), min(high, b)
+        if high - low >= 1:       # dünnere Spitzen nähmen Schaden (THICK)
+            out.append((mid[0] + dx, mid[1] + (low + high) / 2, 2 * reach / count, high - low, h, mat))
+    return out

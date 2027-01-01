@@ -203,6 +203,10 @@ impl Floors {
     }
 }
 
+/// An Deck eines schräg liegenden Trägers halten Bots so viel Abstand zur Kante: Die Zellen liegen dort als Treppe an der Bordwand,
+/// und der Weg von einer zur nächsten führte sonst über Bord.
+const EDGE: f32 = 1.0;
+
 /// Wohin Bots für ein Fahrzeug gehen: zu ihm selbst, für ein Boot neben einem Schiff an die Deckkante davor.
 fn berth(l: &Level, v: &crate::level::VehicleSpot) -> Option<V3> {
     use crate::sim::vehicles::KIND_BOAT;
@@ -216,7 +220,7 @@ fn berth(l: &Level, v: &crate::level::VehicleSpot) -> Option<V3> {
     let cells = (-4..=4).flat_map(|a| (-4..=4).map(move |b| (a as f32, b as f32))).map(|(a, b)| {
         (l.xmin + (((v.x - l.xmin) / CELL).floor() + a + 0.5) * CELL, l.zmin + (((v.z - l.zmin) / CELL).floor() + b + 0.5) * CELL)
     });
-    cells.filter(|(x, z)| l.decks.iter().any(|d| d.hull && d.contains(*x, *z, -0.1)) && !l.overlaps_block(*x, *z, 0.6))
+    cells.filter(|(x, z)| l.decks.iter().any(|d| d.hull && d.contains(*x, *z, if d.bow == 0.0 && d.slanted() { -EDGE } else { -0.1 })) && !l.overlaps_block(*x, *z, 0.6))
         .min_by(|a, b| (a.0 - v.x).hypot(a.1 - v.z).total_cmp(&(b.0 - v.x).hypot(b.1 - v.z)))
         .map(|(x, z)| v3(x, l.height(x, z), z))
 }
@@ -248,6 +252,7 @@ impl Nav {
             .map(|c| {
                 let (x, z) = nav.center(c);
                 l.too_deep(x, z) || l.steep_cell(x, z) || l.overlaps_block(x, z, 0.6) || l.near_vault(x, z, 1.0)
+                    || l.decks.iter().any(|d| d.hull && d.bow == 0.0 && d.slanted() && d.contains(x, z, 0.0) && !d.contains(x, z, -EDGE))
             })
             .collect();
         for g in &l.guards {

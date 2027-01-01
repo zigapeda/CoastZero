@@ -15,7 +15,7 @@ const APRON: [f32; 4] = [0.75, 1.1, 1.6, 2.1];
 
 /// Mitte und Ecken des Grundrisses, etwas eingerückt.
 fn corners(l: &Locker) -> [(f32, f32); 5] {
-    let across = l.yaw.sin().abs() > 0.5;
+    let across = l.yaw.sin().abs() >= 0.7;
     let (w, d) = if across { (LOCKER_SIZE.1, LOCKER_SIZE.0) } else { (LOCKER_SIZE.0, LOCKER_SIZE.1) };
     let (w, d) = (w / 2.0 - 0.03, d / 2.0 - 0.03);
     [(0.0, 0.0), (-w, -d), (w, -d), (-w, d), (w, d)].map(|(x, z)| (l.pos.x + x, l.pos.z + z))

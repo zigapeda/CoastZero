@@ -211,13 +211,15 @@ fn take_helm(w: &mut World, p: &mut Pilot, c: usize) {
 #[test]
 fn a_ship_boat_sails_along_and_drops_into_the_water_when_it_starts() {
     for (map, count, turning) in [("coast", 1, false), ("coast", 1, true), ("insel", 2, false), ("insel", 2, true), ("insel_konzept", 2, false)] {
-        let mut w = world(Config { rotation: on(map, false), ..quiet() });
-        let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
-        let mut sailor = Pilot::join(&mut w, "M", Class::Rifle);
-        captain.run(&mut w, 2);
-        let pairs = ship_boats(&w);
-        assert_eq!(pairs.len(), count, "{map}: nur die Boote am Kreuzer");
-        for (k, c) in pairs {
+        for n in 0..count {
+            // Je Kreuzer eine eigene Runde: Der erste bliebe sonst nach seiner Fahrt dem zweiten im Weg liegen.
+            let mut w = world(Config { rotation: on(map, false), ..quiet() });
+            let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
+            let mut sailor = Pilot::join(&mut w, "M", Class::Rifle);
+            captain.run(&mut w, 2);
+            let pairs = ship_boats(&w);
+            assert_eq!(pairs.len(), count, "{map}: nur die Boote am Kreuzer");
+            let (k, c) = pairs[n];
             assert!(w.hangs(k) && w.vehicles[k].pos.y == vehicles::DAVIT_HEIGHT, "{map}");
             let (berth, start) = (in_ship(&w, k, c), w.vehicles[c].pos);
             take_helm(&mut w, &mut captain, c);
@@ -256,8 +258,6 @@ fn a_ship_boat_sails_along_and_drops_into_the_water_when_it_starts() {
             sailor.run(&mut w, 30 * 95);
             let now = in_ship(&w, k, c);
             assert!(w.hangs(k) && (now.0 - berth.0).hypot(now.1 - berth.1) < 0.01, "{map}: nicht zurück am Kreuzer");
-            let c_seat = captain.i(&w);
-            w.vacate_seat(c_seat);
         }
     }
 }

@@ -450,7 +450,7 @@ func parse(text: String) -> void:
 				# hq0: das Hauptquartier, in dem vorwärts Team 0 beginnt
 				var hq_of := (int(p[2] == "hq1") ^ int(reversed)) if p[2].begins_with("hq") else -1
 				var turn := p[5].to_float()
-				var across := fposmod(turn, 180.0) != 0.0
+				var across := absf(sin(deg_to_rad(turn))) >= 0.7  # schräg nur an Bord eines schrägen Schiffs, der Quader bleibt achsparallel
 				var size := Vector3(LOCKER_SIZE.z, LOCKER_SIZE.y, LOCKER_SIZE.x) if across else LOCKER_SIZE
 				var at := Vector3(p[3].to_float(), p[6].to_float() if p.size() > 6 else NAN, p[4].to_float())
 				if p.size() > 6:  # `c`: Kollision, gezeichnet wird der Schrank selbst
@@ -1302,6 +1302,11 @@ func terrain(x: float, z: float) -> float:
 	return heights[heights.size() - 1].y
 
 
+## Bordwand nicht längs einer Achse: am spitzen Bug oder wenn das Schiff schräg liegt (Deck::slanted).
+static func slanted(d: Dictionary) -> bool:
+	return d.bow > 0.0 or absf(d.cos * d.sin) > 0.001
+
+
 ## Halbe Kantenlängen des Schiffsrumpfs in x und z.
 func _hull_half(d: Dictionary) -> Vector2:
 	var c := absf(d.cos)
@@ -1313,7 +1318,7 @@ func _hull_half(d: Dictionary) -> Vector2:
 func _hull_depth(d: Dictionary, x: float, z: float, half: float) -> float:
 	if not d.active:
 		return -1.0
-	if d.bow > 0.0:
+	if slanted(d):
 		var dx: float = x - d.x
 		var dz: float = z - d.z
 		var u: float = dx * d.cos + dz * d.sin
@@ -1335,7 +1340,7 @@ func _hull_stop(old: Vector2, new: Vector2, feet: float, half: float) -> Vector2
 		if before > SKIN:
 			new = old
 			continue
-		if d.bow > 0.0:  # schräge Bordwand am Bug: halbierend suchen wie Deck::hull_stop
+		if slanted(d):  # schräge Bordwand: halbierend suchen wie Deck::hull_stop
 			var lo := 0.0
 			var hi := 1.0
 			for i in 24:
