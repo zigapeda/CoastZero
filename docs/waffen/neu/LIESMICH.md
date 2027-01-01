@@ -7,6 +7,7 @@ Die Texturen im Spiel malt `python tools/detail_weapons.py` aus diesen Vorlagen;
 Die Waffen nach Vorbildern aus dem Zweiten Weltkrieg und Vietnam liegen in `docs/waffen/historisch`, gebaut von `tools/blender/waffen.py`.
 Sie haben dieselben Befestigungspunkte, und in `teile` liegen dazu passende alte Anbauteile. Die malt
 `python tools/detail_weapons.py docs/waffen/historisch/teile client/models/waffen/teile/historisch`. Welche Waffen je Klasse wählbar sind, steht als Platz `modell` in `client/kit/parts.txt`.
+Bewegliche Teile heißen `Verschluss` und `Magazin_Standard`; am modernen Scharfschützengewehr hat `tools/split_bolt.py` den Verschluss abgetrennt. `patrone.glb` und `ladestreifen.glb` zeigt `client/scripts/gun_motion.gd` beim Laden von oben.
 Die moderne Pistole, Rakete und den modernen Raketenwerfer gibt es nur noch hier, im Spiel sind sie ersetzt.
 
 ## Umbauen

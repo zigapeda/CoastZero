@@ -16,7 +16,7 @@ SIGHT = .096
 SIZE = 1024  # Kantenlänge der Vorlagentextur
 COLORS.update({n: [c / 255 for c in rgb] for n, rgb in {
     'holz': (106, 70, 41), 'stahl': (67, 68, 71), 'grau': (93, 94, 94), 'kunst': (38, 39, 41), 'blank': (112, 114, 118), 'schwarz': (20, 20, 22),
-    'bakelit': (53, 45, 43), 'oliv': (84, 90, 52), 'messing': (196, 146, 62), 'korn': (226, 120, 40), 'glas': (70, 130, 190),
+    'bakelit': (53, 45, 43), 'oliv': (84, 90, 52), 'messing': (196, 146, 62), 'kupfer': (178, 106, 62), 'korn': (226, 120, 40), 'glas': (70, 130, 190),
     'gelb': (214, 170, 50), 'feldgruen': (60, 64, 40), 'punkt': (255, 40, 30), 'licht': (250, 244, 214)}.items()})
 
 
@@ -405,6 +405,30 @@ def scharfschuetzengewehr_k98():
     for n, at in (('Magazin', (0, -.044, -.085)), ('Muendung', (0, 0, -.88)), ('Seite', (-.025, -.012, -.39)), ('Unterlauf', (0, -.04, -.41)), ('Visier', (0, .052, -.055))):
         point('Punkt_' + n, at)
     finish('scharfschuetzengewehr_k98')
+
+
+def patrone():
+    """Gewehrpatrone zum Laden von oben: Mitte im Ursprung, Spitze nach -z."""
+    global SIZE
+    keep, SIZE = SIZE, 128
+    start()
+    turned(0, [(.039, .0045), (.0395, .0059), (.0375, .006), (.0368, .0052), (.0355, .0052), (.0345, .006), (-.008, .0055), (-.013, .0045), (-.0205, .0044)], 'messing', 20)
+    turned(0, [(-.0195, .0041), (-.029, .0036), (-.037, .0019), (-.0405, .0003)], 'kupfer', 20)
+    cyl((0, 0, .0395), (0, 0, 1), .002, .0008, 'kupfer', 14)
+    finish('patrone')
+    SIZE = keep
+
+
+def ladestreifen():
+    """Blechstreifen, der fünf Patronen am Boden hält; sie stehen nach +y übereinander, die unterste im Ursprung."""
+    global SIZE
+    keep, SIZE = SIZE, 128
+    start()
+    box((.0125, .066, .0012), (0, .0245, .0408), 'blank', bevel=.0003)
+    for s in (-1, 1):
+        box((.0011, .066, .0055), (s*.0066, .0245, .0385), 'blank', bevel=.0003)
+    finish('ladestreifen')
+    SIZE = keep
 
 
 # ---------------------------------------------------------------- Maschinenpistole: MP 40
@@ -1196,7 +1220,7 @@ def laser():
 
 PARTS = (visier_rotpunkt, visier_holo, visier_4x, visier_8x, schalldaempfer_kurz, schalldaempfer_lang, muendungsbremse, kompensator,
          vordergriff, winkelgriff, zweibein, magazin_lang, magazin_mp_lang, magazin_trommel, taschenlampe, laser)
-ALL = (sturmgewehr_stg44, scharfschuetzengewehr_k98, maschinenpistole_mp40, karabiner_m1, pistole, raketenwerfer, rakete,
+ALL = (sturmgewehr_stg44, scharfschuetzengewehr_k98, patrone, ladestreifen, maschinenpistole_mp40, karabiner_m1, pistole, raketenwerfer, rakete,
        sturmgewehr_m16, sturmgewehr_ak, scharfschuetzengewehr_m40, maschinenpistole_m3, karabiner_xm177) + PARTS
 wanted = os.environ.get('WAFFEN', '').split()  # leer: alle
 for build in ALL:
