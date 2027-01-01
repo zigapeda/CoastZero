@@ -18,6 +18,8 @@ const INTERP_TICKS := 3.0
 const CLASS_NAMES := ["Schütze", "Scharfschütze", "Sanitäter", "Mechaniker"]
 ## Entfernung mit vollem Schaden in Metern, wie `sweet` in server/src/sim/mod.rs; zuletzt die Pistole.
 const GUN_SWEET := [Vector2(10, 55), Vector2(0, 220), Vector2(0, 18), Vector2(35, 90), Vector2(0, 15)]
+## Schaden, Schüsse je Sekunde und Magazin der Hauptwaffen wie in weapon() im Server, nur für die Anzeige
+const GUN_BASE := [[26.0, 1.0 / 0.13, 30], [100.0, 1.0 / 1.2, 5], [20.0, 10.0, 32], [20.0, 1.0 / 0.115, 25]]
 ## Schuss mit Schalldämpfer (SHOT_QUIET im Server)
 const SHOT_QUIET := 4
 const GUN_NAMES := ["Sturmgewehr", "Scharfschützengewehr", "Maschinenpistole", "Karabiner"]
@@ -251,6 +253,7 @@ var yaw := 0.0
 var pitch := 0.0
 var scoped := false
 const Kit := preload("res://scripts/kit.gd")
+const Casings := preload("res://scripts/casings.gd")
 const LoadoutMenu := preload("res://scripts/loadout_menu.gd")
 ## Anbauteile für Testläufe (--kit), sonst gilt das gewählte Loadout.
 var forced_kit := -1
@@ -366,6 +369,11 @@ var _effects: Array[Dictionary] = []
 var _effects_seen := 0
 var _seen_events := {}
 var _recoil := 0.0
+var _steam_t := -1.0
+## Hülsen, die erst beim Durchladen fliegen: Schuss, eigener?, Ort des Schützen dabei, Restzeit
+var _ejecting: Array[Dictionary] = []
+var motion := preload("res://scripts/gun_motion.gd").new()
+var casings := preload("res://scripts/casings.gd").new()
 var _tracer_mesh: BoxMesh
 
 # Anzeigezustand für das HUD
@@ -392,6 +400,7 @@ func _ready() -> void:
 	camera.position = Vector3(0, 30, 130)
 	camera.rotation.x = -0.25
 	add_child(camera)
+	add_child(casings)
 	camera.current = true
 	gun = Models.pivot(camera, Vector3(0.2, -0.17, -0.42))
 	gun.visible = false
@@ -468,6 +477,8 @@ func _change_level(s: Dictionary) -> bool:
 	for fx in _effects:
 		fx.node.queue_free()
 	_effects.clear()
+	casings.clear()
+	_ejecting.clear()
 	damage_numbers.clear()
 	snapshots.clear()
 	_pending.clear()
@@ -2930,7 +2941,67 @@ func _hold_gun() -> float:
 	var empty: bool = slot > 1 and GADGET_MAX[me.cls][slot - 2] > 0 and me.charges[slot - 2] == 0
 	gun.visible = not scoped and not empty and not swimming()
 	gun.position = Models.gun_position(ads_blend, _recoil)
+	if gun.visible:
+		var walking := (_pred - _prev_pred).length() / DT if me.alive and not me.in_vehicle else 0.0
+		motion.update(gun, get_process_delta_time(), me.gun if slot == 0 else me.cls, slot, me.kit, me.reload, me.ammo, _gun_interval(), walking, ads_blend, me.reserve)
 	return gun_effect().fov if scoped else lerpf(Settings.fov, Settings.aimed_fov(), ads_blend)
+
+
+## Hitze des MGs, an dem man sitzt: 0 bis 1, negativ = überhitzt und gesperrt.
+func mg_heat() -> float:
+	var v := my_vehicle()
+	if v.is_empty() or not v.type in [1, MG] or me.seat != 0:
+		return 0.0
+	return (me.bombs & 127) / 100.0 * (-1.0 if me.bombs & 128 else 1.0)
+
+
+## Aus dem überhitzten eigenen MG steigt Dampf, bis es ausgekühlt ist.
+func _steam(delta: float) -> void:
+	_steam_t -= delta
+	if mg_heat() >= 0.0 or not me.alive:
+		_steam_t = -1.0
+		return
+	if _steam_t > 0.0:
+		return
+	if _steam_t <= -1.0:
+		sound.hiss()
+	_steam_t = 0.3
+	var barrel := _barrel_of(my_id, false, camera.global_position)
+	if not barrel.is_empty():
+		_burst(_tip(barrel), 0.28, "haze", 0.9, 0.9)
+
+
+## Sekunden zwischen zwei Schüssen der Waffe in der Hand.
+func _gun_interval() -> float:
+	return 1.0 / (GUN_BASE[me.gun][1] * gun_effect().rate) if slot == 0 else 0.18
+
+
+## Wirft nach einem Schuss die Hülse aus, beim Repetiergewehr erst beim Durchladen.
+func _eject(e: Dictionary, own: bool) -> void:
+	var shooter: Dictionary = latest.entities.get(e.a, {})
+	if highlights.showing() or not e.b in [0, SHOT_QUIET] or shooter.is_empty() or shooter.get("slot", 0) > 1:
+		return
+	if (me.gun if own else shooter.get("cls", 0)) == 1 and (slot if own else shooter.get("slot", 0)) == 0:
+		_ejecting.append({"e": e, "own": own, "pos": shooter.pos, "t": 0.45})
+	else:
+		_throw_casing(e, own, shooter.pos)
+
+
+## `pos` = Ort des Schützen beim Schuss; seitdem kann er weitergelaufen sein.
+func _throw_casing(e: Dictionary, own: bool, pos: Vector3) -> void:
+	var shooter: Dictionary = latest.entities.get(e.a, {})
+	if shooter.is_empty() or not shooter.get("alive", false):
+		return
+	var pistol: bool = (slot if own else shooter.get("slot", 0)) == 1
+	var cls: int = me.gun if own else clampi(shooter.get("cls", 0), 0, 3)
+	var port: Vector3 = Casings.PORTS[4 if pistol else cls]
+	if own:
+		if not gun.visible or slot > 1 or me.in_vehicle and not rides_ego():
+			return
+		casings.eject(camera.global_transform * Transform3D(Basis.IDENTITY, gun.position + port * Models.VIEW_SCALE), Models.VIEW_SCALE, pistol or cls == 2, Vector3(_pred.x - _prev_pred.x, 0, _pred.y - _prev_pred.y) / DT, _feet)
+	elif not shooter.get("seated", false) and camera.global_position.distance_to(e.from) < Casings.SEEN and e.from.distance_to(e.to) > 0.3:
+		var hold := Basis.looking_at((e.to - e.from).normalized(), Vector3.UP if absf((e.to - e.from).normalized().y) < 0.99 else Vector3.RIGHT)
+		casings.eject(Transform3D(hold, e.from + shooter.pos - pos + hold * Vector3(0.18, -0.16, -0.35)), 1.0, pistol or cls == 2, Vector3.ZERO, shooter.pos.y)
 
 
 ## Im Fenster oder im Sprung kurz davor: Kopf rechtzeitig einziehen.
@@ -2973,10 +3044,12 @@ func _on_event(e: Dictionary) -> void:
 			var own: bool = e.a == my_id and (not me.in_vehicle or rides_armed())
 			if own:
 				from = muzzle()
+				motion.shot(slot)
 				_recoil = 0.12 if me.gun == 1 and slot == 0 else 0.035
 				if autopilot == null:
 					var push: Vector2 = KICK[me.gun if slot == 0 else 4]
 					kick += Vector2(randf_range(-push.x, push.x), push.y) * (0.5 if me.prone else 0.75 if me.crouching else 1.0) * (gun_effect().kick if slot == 0 else 1.0)
+			_eject(e, own)
 			var barrel: Array = [] if own else _barrel_of(e.a, heavy, from)
 			if not barrel.is_empty():
 				from = _tip(barrel)
@@ -3188,6 +3261,14 @@ func _burst(at: Vector3, radius: float, color: String, life: float, rise := 0.0,
 
 
 func _update_effects(delta: float) -> void:
+	motion.tick(delta)
+	casings.update(delta)
+	for i in range(_ejecting.size() - 1, -1, -1):
+		_ejecting[i].t -= delta
+		if _ejecting[i].t <= 0.0:
+			_throw_casing(_ejecting[i].e, _ejecting[i].own, _ejecting[i].pos)
+			_ejecting.remove_at(i)
+	_steam(delta)
 	for i in range(_effects.size() - 1, -1, -1):
 		var fx: Dictionary = _effects[i]
 		fx.t += delta

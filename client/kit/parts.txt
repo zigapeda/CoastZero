@@ -2,6 +2,7 @@
 # Platz Nummer Modell Klassen Name Werte …   (Nummer 0 = Standard, Klassen: 0 Schütze, 1 Scharfschütze, 2 Sanitäter, 3 Mechaniker)
 # Faktoren, 1 = wie Standard: aim Streuung beim Zielen, hip aus der Hüfte, prone im Liegen, reload Nachladezeit,
 #   reach Entfernung mit vollem Schaden und Reichweite, kick Rückstoß, ads Zeit bis zum Anlegen.
+# Nur bei Platz modell, den Waffen selbst: dmg Schaden, rate Schüsse je Sekunde. Nummer 0 hat die Werte aus weapon() in sim/mod.rs.
 # mag Schuss im Magazin; fov Bildwinkel im Zielfernrohr; heavy=1 bremst beim Zielen; quiet=1 leise, ohne Mündungsfeuer.
 visier 0 - 02 Kimme_und_Korn
 visier 0 - 1 Zielfernrohr fov=16 heavy=1
@@ -34,3 +35,16 @@ magazin 2 magazin_trommel 3 Trommel mag=50 reload=1.6 hip=1.1 aim=1.1
 seite 0 - 0123 Nichts
 seite 1 laser 0123 Laser hip=0.75
 seite 2 taschenlampe 0123 Taschenlampe
+modell 0 sturmgewehr_stg44 0 StG_44
+modell 1 sturmgewehr_m16 0 M16A1 dmg=0.85 rate=1.45 mag=20 aim=0.8 hip=1.1 reach=1.15 kick=0.8 reload=0.9
+modell 2 sturmgewehr_ak 0 AK-47 dmg=1.29 rate=0.75 aim=1.5 hip=1.15 reach=0.9 kick=1.4 reload=1.1
+modell 3 sturmgewehr 0 Modern dmg=0.97 mag=25 aim=0.8 hip=0.9 kick=0.8 reload=1.15
+modell 0 scharfschuetzengewehr_k98 1 Karabiner_98k
+modell 1 scharfschuetzengewehr_m40 1 M40 dmg=0.92 rate=1.2 aim=0.8 kick=0.85 reload=1.1
+modell 3 scharfschuetzengewehr 1 Modern dmg=0.8 rate=1.7 mag=7 aim=1.3 reach=0.9 kick=0.75
+modell 0 maschinenpistole_mp40 2 MP_40
+modell 1 maschinenpistole_m3 2 M3_Grease_Gun dmg=1.3 rate=0.72 mag=30 hip=0.9 aim=1.1 reach=0.85 kick=0.9 reload=1.1
+modell 3 maschinenpistole 2 Modern dmg=0.85 rate=1.3 mag=30 hip=1.05 kick=1.15 reload=0.95
+modell 0 karabiner_m1 3 M2_Carbine
+modell 1 karabiner_xm177 3 XM177 dmg=0.9 rate=1.3 mag=20 aim=1.3 hip=0.8 reach=0.8 kick=1.15 reload=0.9
+modell 3 karabiner 3 Modern dmg=1.28 rate=0.75 mag=20 aim=0.85 hip=1.2 kick=1.2 reload=1.1

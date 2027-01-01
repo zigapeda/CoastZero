@@ -17,17 +17,26 @@ func _init() -> void:
 func run() -> void:
 	var models: GDScript = load("res://scripts/models.gd")
 	for cls in 4:
-		for place in Kit.PLACES.size():
+		for place in Kit.PLACES.size() * 2:
+			var modern: bool = place >= Kit.PLACES.size()
+			place %= Kit.PLACES.size()
 			for part: Dictionary in Kit.options(cls, place):
 				var holder := Node3D.new()
 				root.add_child(holder)
-				var gun: Node3D = models.weapon(holder, cls, Vector3.ZERO, false, 0, Kit.with(0, place, part.number))
-				var mount := gun.find_child(Kit.PLACES[place][4], true, false)
-				if part.model != "":
+				var gun: Node3D = models.weapon(holder, cls, Vector3.ZERO, false, 0, Kit.with(3 << 12 if modern and place != Kit.MODEL else 0, place, part.number))
+				var mount := gun.find_child(Kit.PLACES[place][4], true, false) if place != Kit.MODEL else null
+				if place == Kit.MODEL:
+					for point in Kit.PLACES.slice(0, Kit.MODEL):
+						check(gun.find_child(point[4], true, false) != null, "Klasse %d: %s hat %s" % [cls, part.name, point[4]])
+					var end := gun.find_child("Punkt_Muendung", true, false) as Node3D
+					check(end.position.distance_to(models.BARREL_ENDS[cls]) < 0.001, "Klasse %d: Lauf von %s endet an der Mündung" % [cls, part.name])
+				elif part.model != "" and not modern:
+					check((load(Kit.part_path(cls, 0, part)) as PackedScene).can_instantiate() and "historisch" in Kit.part_path(cls, 0, part), "Klasse %d: %s gibt es auch alt" % [cls, part.name])
+				if part.model != "" and place != Kit.MODEL:
 					check(mount != null and mount.get_child_count() > 0, "Klasse %d: %s steckt am %s" % [cls, part.name, Kit.PLACES[place][3]])
 				if place == Kit.MUZZLE and part.number > 0:
 					var tip := mount.find_child("Spitze", true, false) as Node3D
-					check(tip != null and (tip.global_position * models.VIEW_SCALE).distance_to(holder.global_transform * models.muzzle_offset(cls, 0, Kit.with(0, place, part.number))) < 0.01, "Klasse %d: Schuss kommt aus der Spitze von %s" % [cls, part.name])
+					check(tip != null and (tip.global_position * models.VIEW_SCALE).distance_to(holder.global_transform * models.muzzle_offset(cls, 0, Kit.with(3 << 12 if modern else 0, place, part.number))) < 0.01, "Klasse %d: Schuss kommt aus der Spitze von %s" % [cls, part.name])
 				holder.free()
 	check(Kit.fitting(1, 1 << 3 | 3 << 6 | 2 << 8) == 1 << 3, "Unpassende Teile werden zum Standard")
 	check(Kit.effect(0, 0).fov == 0.0 and Kit.effect(1, 0).fov == 16.0 and Kit.effect(3, 0).fov == 34.0, "Zielfernrohre ohne Teile wie bisher")

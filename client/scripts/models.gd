@@ -452,12 +452,12 @@ static func muzzle_offset(cls: int, slot := 0, kit := 0) -> Vector3:
 
 
 ## Waffenmodelle: Lauf nach -z, Ursprung am Abzug, Visierlinie auf SIGHT_HEIGHT.
-const GUNS := [
-	preload("res://models/waffen/sturmgewehr.glb"),
-	preload("res://models/waffen/scharfschuetzengewehr.glb"),
-	preload("res://models/waffen/maschinenpistole.glb"),
-	preload("res://models/waffen/karabiner.glb"),
-]
+## Die Hauptwaffen stehen als Platz "modell" in kit/parts.txt, alle mit denselben Befestigungspunkten.
+static func gun_scene(cls: int, kit: int) -> PackedScene:
+	var gun := Kit.part(cls, kit, Kit.MODEL)
+	return load(Kit.GUNS % (gun if not gun.is_empty() else Kit.part(cls, 0, Kit.MODEL)).model)
+
+
 const PISTOL := preload("res://models/waffen/pistole.glb")
 const LAUNCHER := preload("res://models/waffen/raketenwerfer.glb")
 const ROCKET := preload("res://models/waffen/rakete.glb")
@@ -484,8 +484,8 @@ static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false,
 	if slot > 0:
 		_held(g, cls, slot, first_person)
 	else:
-		_fit(_place(g, GUNS[cls]), cls, kit)
-		if first_person and cls == 0 and Kit.number(kit, Kit.SIGHT) == 0:
+		_fit(_place(g, gun_scene(cls, kit)), cls, kit)
+		if first_person and cls == 0 and Kit.number(kit, Kit.SIGHT) == 0 and Kit.number(kit, Kit.MODEL) == 3:
 			# Leuchtkorn zwischen den Backen des Korns.
 			box(g, Vector3(0.004, 0.014, 0.004), Vector3(0, SIGHT_HEIGHT - 0.007, -0.29), "fire", true)
 	if first_person:
@@ -506,13 +506,13 @@ static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false,
 static func _fit(gun: Node3D, cls: int, kit: int) -> void:
 	for place in Kit.PLACES.size():
 		var part := Kit.part(cls, kit, place)
-		if part.is_empty() or part.model.is_empty():
+		if place == Kit.MODEL or part.is_empty() or part.model.is_empty():
 			continue
 		var plain := gun.find_child(Kit.PLACES[place][5], true, false) if Kit.PLACES[place][5] != "" else null
 		if plain != null:
 			plain.free()
 		var mount := gun.find_child(Kit.PLACES[place][4], true, false) as Node3D
-		_place(mount, load(Kit.MODELS % part.model))
+		_place(mount, load(Kit.part_path(cls, kit, part)))
 		if place == Kit.SIDE and part.number == Kit.LASER:
 			box(mount, Vector3(0.004, 0.004, LASER_REACH), Vector3(-0.018, 0, -0.045 - LASER_REACH / 2.0), "laser", true)
 

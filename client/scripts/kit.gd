@@ -9,14 +9,18 @@ const PLACES := [
 	["unterlauf", 6, 2, "Unterlauf", "Punkt_Unterlauf", "Unterlauf_Standard"],
 	["magazin", 8, 2, "Magazin", "Punkt_Magazin", "Magazin_Standard"],
 	["seite", 10, 2, "Seite", "Punkt_Seite", ""],
+	["modell", 12, 2, "Waffe", "", ""],  # die Waffe selbst mit eigenen Werten
 ]
 const SIGHT := 0
 const MUZZLE := 1
 const SIDE := 4
+const MODEL := 5
 const LASER := 1
 const TORCH := 2
 const MODELS := "res://models/waffen/teile/%s.glb"
-const FACTORS := ["aim", "hip", "prone", "reload", "reach", "kick", "ads"]
+const OLD_MODELS := "res://models/waffen/teile/historisch/%s.glb"
+const GUNS := "res://models/waffen/%s.glb"
+const FACTORS := ["dmg", "rate", "aim", "hip", "prone", "reload", "reach", "kick", "ads"]
 ## Damit gleich neu einsteigen (KIT_NOW im Server)
 const NOW := 1 << 15
 ## Loadout-Plätze je Klasse
@@ -78,14 +82,14 @@ static func fitting(cls: int, kit: int) -> int:
 	return out
 
 
-## Wirkung aller Teile zusammen; fov 0 = ohne Zielfernrohr, mag 0 = wie Standard.
+## Wirkung der Waffe und aller Teile zusammen; fov 0 = ohne Zielfernrohr, mag 0 = wie Standard.
 static func effect(cls: int, kit: int) -> Dictionary:
 	var key := cls << 16 | kit
 	if not _effects.has(key):
 		var e := {"mag": 0, "fov": 0.0, "heavy": false, "quiet": false}
 		for f: String in FACTORS:
 			e[f] = 1.0
-		for place in PLACES.size():
+		for place in range(PLACES.size() - 1, -1, -1):  # Die Waffe zuerst: Ein Magazin als Anbauteil geht vor.
 			var values: Dictionary = part(cls, kit, place).get("values", {})
 			for f: String in values:
 				if f in FACTORS:
@@ -103,9 +107,20 @@ static func summary(cls: int, kit: int) -> String:
 	var names := PackedStringArray()
 	for place in PLACES.size():
 		var p := part(cls, kit, place)
-		if not p.is_empty() and p.number > 0:
+		if not p.is_empty() and p.number > 0 and place != MODEL:
 			names.append(p.name)
-	return "Standard" if names.is_empty() else ", ".join(names)
+	return gun_name(cls, kit) + (" · " + ", ".join(names) if not names.is_empty() else "")
+
+
+## Modell eines Anbauteils: An Waffen aus dem Weltkrieg und Vietnam sitzen passende alte Teile.
+static func part_path(cls: int, kit: int, piece: Dictionary) -> String:
+	return (MODELS if part(cls, kit, MODEL).get("name", "") == "Modern" else OLD_MODELS) % piece.model
+
+
+## Wie die Hauptwaffe mit diesem Modell heißt; das moderne hat keinen eigenen Namen.
+static func gun_name(cls: int, kit: int, plain := "Standard") -> String:
+	var gun := part(cls, kit, MODEL)
+	return plain if gun.is_empty() or gun.name == "Modern" else gun.name
 
 
 ## Das gewählte Loadout dieser Klasse.

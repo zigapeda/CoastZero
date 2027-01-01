@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Gibt den Waffen Maserung, Kratzer, blanke Kanten und dunkle Fugen.
 
-Aufruf: python tools/detail_weapons.py [docs/waffen/neu [client/models/waffen]]   (braucht numpy, scipy, Pillow)
-Liest die glatten Vorlagen, malt nur ihre Textur neu und schreibt sie ins Spiel; Netz und Befestigungspunkte
+Aufruf: python tools/detail_weapons.py [ORDNER_DER_VORLAGEN [client/models/waffen]]   (braucht numpy, scipy, Pillow)
+Liest die glatten Vorlagen aus docs/waffen/neu und docs/waffen/historisch, malt nur ihre Textur neu und schreibt sie ins Spiel; Netz und Befestigungspunkte
 bleiben. Welches Material wo sitzt, sagt die Farbe der Vorlage. Die Kacheln liegen in tools/textures/waffen.jpg
 (erzeugt mit Codex): je Zeile Holz, Stahl, Lack, Kunststoff in drei Varianten.
 Welche Waffe welche Variante hat, steht in LOOKS; andere Aussehen entstehen durch andere Einträge.
@@ -23,6 +23,7 @@ TILE = 624       # Pixel je Kachel
 PIXEL = 0.00034  # Kantenlänge eines Kachelpixels auf der Waffe in Metern
 SCALE = 2        # so viel größer als die Vorlage wird die Textur; 1 spart Speicher
 REACH = 0.007    # so weit wirken Kanten und Fugen
+WEAR = {"historisch": 0.4, "teile": 0.4}  # so stark sind die Kanten blank gerieben, je Ordner; sonst 1
 WOOD, STEEL, PAINT, PLASTIC, PLAIN = range(5)
 # Farbe blanker Kanten und wie blank sie sind
 BLANK = {WOOD: ((196, 136, 84), 0.42), STEEL: ((150, 156, 166), 0.62), PAINT: ((138, 142, 132), 0.45),
@@ -39,8 +40,10 @@ STANDARD = ("nussbaum", "brueniert", "abgeplatzt", "genarbt")
 LOOKS = {
     "karabiner": ("nussbaum", "guss", "abgeplatzt", "genarbt"),
     "maschinengewehr": ("buche", "guss", "abgeplatzt", "genarbt"),
-    "maschinenpistole": ("buche", "brueniert", "abgewetzt", "rauten"),
-    "pistole": ("birke", "gebuerstet", "abgeplatzt", "rauten"),
+    "maschinenpistole": ("buche", "brueniert", "abgewetzt", "genarbt"),
+    "maschinenpistole_m3": ("buche", "guss", "abgewetzt", "genarbt"),
+    "sturmgewehr_ak": ("buche", "brueniert", "pulver", "fasern"),
+    "pistole": ("nussbaum", "gebuerstet", "abgeplatzt", "rauten"),
     "sturmgewehr": ("nussbaum", "brueniert", "pulver", "fasern"),
     "scharfschuetzengewehr": ("nussbaum", "gebuerstet", "abgeplatzt", "fasern"),
     "raketenwerfer": ("nussbaum", "guss", "abgeplatzt", "rauten"),
@@ -164,7 +167,7 @@ def bends(p, n):
     return ((values[who] * weight[..., None]).sum(1) / weight.sum(1, keepdims=True)).T
 
 
-def paint(image, head, body, tiles, look):
+def paint(image, head, body, tiles, look, worn=1.0):
     image = image.convert("RGB")
     rgb = np.array(image.resize((image.width * SCALE, image.height * SCALE), Image.NEAREST))
     h, w = rgb.shape[:2]
@@ -192,7 +195,7 @@ def paint(image, head, body, tiles, look):
     rough = noise(p, 0.0022) * 0.45 + noise(p, 0.0007) * 0.3 + noise(p, 0.012) * 0.25
     out = base * tone * (0.94 + 0.12 * noise(p, 0.03))[:, None]
     blank = np.array([BLANK[k][0] for k in range(5)], float)[kind]
-    much = np.array([BLANK[k][1] for k in range(5)])[kind]
+    much = np.array([BLANK[k][1] * worn for k in range(5)])[kind]
     wear = np.clip((edge * 2.4 + rough - 0.72) * 6, 0, 1) * np.clip((edge - 0.05) * 12, 0, 1) * much
     out = out * (1 - wear[:, None]) + blank * wear[:, None]
     out *= (1 - np.clip((gap - 0.02) * 4, 0, 1) * 0.45)[:, None]
@@ -209,22 +212,23 @@ def paint(image, head, body, tiles, look):
 
 
 def main():
-    source = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / "docs/waffen/neu"
+    sources = [Path(sys.argv[1])] if len(sys.argv) > 1 else [HERE.parent / "docs/waffen/neu", HERE.parent / "docs/waffen/historisch"]
     target = Path(sys.argv[2]) if len(sys.argv) > 2 else HERE.parent / "client/models/waffen"
+    # Gibt es eine Waffe in beiden Ordnern, gilt die historische.
+    found = {path.name: path for source in sources for path in sorted(source.glob("*.glb"))}
     sheet = Image.open(HERE / "textures/waffen.jpg").convert("L")
     tiles = {}
     for k in (WOOD, STEEL, PAINT, PLASTIC):
         for column in range(3):
             t = np.array(sheet.crop((column * TILE, k * TILE, (column + 1) * TILE, (k + 1) * TILE)), float)
             tiles[k, column] = np.clip((t - t.mean()) / t.std(), -3, 4)
-    for path in sorted(source.glob("*.glb")):
-        if not (target / path.name).exists():
-            print(path.name, "gibt es im Spiel nicht, übersprungen")
-            continue
+    for path in found.values():
+        if path.stem == "maschinengewehr":
+            continue  # gibt es im Spiel nicht
         head, body = read(path)
         view = head["bufferViews"][head["images"][0]["bufferView"]]
         at = view.get("byteOffset", 0)
-        image, share = paint(Image.open(io.BytesIO(bytes(body[at:at + view["byteLength"]]))), head, body, tiles, LOOKS.get(path.stem, STANDARD))
+        image, share = paint(Image.open(io.BytesIO(bytes(body[at:at + view["byteLength"]]))), head, body, tiles, LOOKS.get(path.stem) or LOOKS.get(path.stem.split("_")[0], STANDARD), WEAR.get(path.parent.name, 1.0))
         data = io.BytesIO()
         image.save(data, "JPEG", quality=90, subsampling=0)
         head["images"][0].update(name="farbe", mimeType="image/jpeg")

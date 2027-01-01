@@ -213,8 +213,11 @@ impl World {
             w.u8(me.recharge[k].ceil().clamp(0.0, 255.0) as u8);
         }
         w.u8((me.down_t * 10.0).ceil().min(255.0) as u8);
-        // Bomben im eigenen Flugzeug, sonst 0; Zehntelsekunden außerhalb des Kampfgebiets.
-        w.u8(me.vehicle.map_or(0, |(v, _)| self.vehicles[v].bombs));
+        // Bomben im eigenen Flugzeug; am Turm-MG und an der MG-Stellung Hitze in Prozent, Bit 7 überhitzt; sonst 0. Zehntelsekunden außerhalb des Kampfgebiets.
+        w.u8(me.vehicle.map_or(0, |(v, seat)| match &self.vehicles[v] {
+            v if matches!(v.kind, vehicles::KIND_TANK | vehicles::KIND_MG) && seat == 0 => (v.heat * 100.0).ceil() as u8 | (v.overheated as u8) << 7,
+            v => v.bombs,
+        }));
         // Auch zu Fuß: die Zeit im gegnerischen Hauptquartier läuft über dasselbe Feld.
         let outside = me.vehicle.map_or(0.0, |(v, _)| self.vehicles[v].outside_t).max(me.hq_t);
         w.u8((outside * 10.0).ceil().min(255.0) as u8);
