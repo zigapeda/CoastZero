@@ -320,7 +320,7 @@ pub struct Deck {
     pub cos: f32,
     pub sin: f32,
     pub y: f32,
-    /// Schiff statt Brücke: Unter dem Deck sitzt ein massiver Rumpf. Schiffe liegen im rechten Winkel.
+    /// Schiff statt Brücke: Unter dem Deck sitzt ein massiver Rumpf.
     pub hull: bool,
     /// Länge des spitz zulaufenden Bugs in Fahrtrichtung (+Länge); 0 bei Trägern und Brücken.
     pub bow: f32,
@@ -451,7 +451,7 @@ impl Deck {
         self.half_width_at(u)
     }
 
-    fn world(&self, u: f32, v: f32) -> (f32, f32) {
+    pub fn world(&self, u: f32, v: f32) -> (f32, f32) {
         (self.x + u * self.cos - v * self.sin, self.z + u * self.sin + v * self.cos)
     }
 
@@ -487,6 +487,11 @@ impl Deck {
         u.abs() <= self.half_len + margin && v.abs() <= self.half_width_at(u) + margin
     }
 
+    /// Bordwand nicht längs einer Achse: am spitzen Bug oder wenn das Schiff schräg liegt.
+    pub fn slanted(&self) -> bool {
+        self.bow > 0.0 || (self.cos * self.sin).abs() > 0.001
+    }
+
     /// Halbe Kantenlängen des Schiffsrumpfs in x und z.
     fn hull_half(&self) -> (f32, f32) {
         let (c, s) = (self.cos.abs(), self.sin.abs());
@@ -498,7 +503,7 @@ impl Deck {
         if !self.active {
             return -1.0;
         }
-        if self.bow > 0.0 {
+        if self.slanted() {
             let (u, v) = self.local(x, z);
             // Am Bug zählt die breitere hintere Kante des Grundrisses.
             return (self.half_len + half - u.abs()).min(self.half_width_at(u - half) + half - v.abs());
@@ -520,8 +525,8 @@ impl Deck {
         if before > SKIN {
             return old;
         }
-        if self.bow > 0.0 {
-            // Schräge Bordwand am Bug: die Stelle an der Wand halbierend suchen, je Aufruf bewegt sich nur eine Achse.
+        if self.slanted() {
+            // Schräge Bordwand: die Stelle an der Wand halbierend suchen, je Aufruf bewegt sich nur eine Achse.
             let (mut lo, mut hi) = (0.0f32, 1.0f32);
             for _ in 0..24 {
                 let t = (lo + hi) / 2.0;
@@ -1219,11 +1224,12 @@ impl Level {
                     };
                     let goal = if hq.is_some() { 0 } else { num(2)? as usize };
                     let (x, z, turn) = (num(3)?, num(4)?, num(5)?);
-                    if goal >= l.objectives.len() || turn.rem_euclid(90.0) != 0.0 {
-                        return Err(format!("Zeile {}: locker vor seinem obj oder schräg", n + 1));
+                    if goal >= l.objectives.len() {
+                        return Err(format!("Zeile {}: locker vor seinem obj", n + 1));
                     }
                     let (w, d, h) = LOCKER_SIZE;
-                    let (w, d) = if turn.rem_euclid(180.0) == 0.0 { (w, d) } else { (d, w) };
+                    // Schräg steht er nur an Bord eines schrägen Schiffs; sein Quader bleibt achsparallel.
+                    let (w, d) = if turn.to_radians().sin().abs() < 0.7 { (w, d) } else { (d, w) };
                     let floor = if p.len() > 6 { Some(num(6)?) } else { None };
                     if let Some(y) = floor {
                         solids.push(Block { min: v3(x - w / 2.0, y, z - d / 2.0), max: v3(x + w / 2.0, y + h, z + d / 2.0), overhead: false, vault: false });

@@ -494,6 +494,11 @@ static func weapon(parent: Node3D, cls: int, at: Vector3, first_person := false,
 		# Direkt vor dem Auge immer das volle Netz, nie die vereinfachte Fernstufe.
 		for part: GeometryInstance3D in g.find_children("*", "GeometryInstance3D", true, false):
 			part.lod_bias = 100.0
+	else:
+		# In fremden Händen wirft nur die Waffe selbst Schatten, die kleinen Anbauteile gehen darin unter.
+		for part: GeometryInstance3D in g.find_children("*", "GeometryInstance3D", true, false):
+			if part.name.ends_with("_Standard"):
+				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return g
 
 
