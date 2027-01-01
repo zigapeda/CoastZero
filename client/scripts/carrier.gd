@@ -53,7 +53,7 @@ static func build(l: float, w: float, tower: Array, guns: Array, pads: Array, fl
 			M.rod(b, Vector3(s * hull_w(z, -1.9, l, w), -1.9, z), Vector3(s * (w - 0.15), -0.42, z), 0.09, "steel")
 		for z in range(int(-l) + 16, int(l) - 6, 3):
 			if not ladders.any(func(at: float) -> bool: return absf(at - z) < 0.8):
-				C.porthole(b, Vector3(s * hull_w(z, -1.4, l, w), -1.4, z), Vector3(s, 0, 0), 0.2)
+				C.hull_porthole(b, wide, s, -1.4, z, 0.2)
 		for i in int(l / 4.0):
 			var z := -l + 5.0 + i * 8.0
 			if not guns.any(func(p: Vector2) -> bool: return signf(p.x) == s and absf(p.y - z) < 2.8):
@@ -108,8 +108,8 @@ static func _tower(b: Node3D, parts: Array, flag: String) -> void:
 		var z := c.y - half.y + 1.6 + i * 1.85
 		for s: float in [-1.0, 1.0]:
 			if s != deck or not doors.any(func(at: float) -> bool: return absf(at - z) < 1.0):
-				C.porthole(b, Vector3(c.x + s * half.x, 1.7, z), Vector3(s, 0, 0), 0.2)
-			C.porthole(b, Vector3(c.x + s * (half.x - 0.1), mid + 1.6, z), Vector3(s, 0, 0), 0.2)
+				C.house_porthole(b, c, half, Vector3(c.x, 1.7, z), Vector3(s, 0, 0), 0.2)
+			C.house_porthole(b, c, half - Vector2(0.1, 0.2), Vector3(c.x, mid + 1.6, z), Vector3(s, 0, 0), 0.2)
 	for z in doors:
 		M.box(b, Vector3(0.06, 2.0, 1.0), Vector3(c.x + deck * half.x, 1.02, z), "iron")
 	_edge(b, c, half - Vector2(0.2, 0.4), top + 0.1)

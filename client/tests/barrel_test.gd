@@ -30,7 +30,9 @@ func _measure(label: String, barrel: Array, whole: bool) -> void:
 
 
 func _run() -> void:
-	for kind in 9:
+	for n in 18:
+		var kind := n % 9
+		Models.Surfaces.refine(n > 8, n > 8)  # erst die Modelle aus dem Spielcode, dann die aus Blender
 		var car := Models.vehicle(kind)
 		root.add_child(car)
 		for turn in 2:

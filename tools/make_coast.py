@@ -19,6 +19,7 @@ XMIN, XMAX, ZMIN, ZMAX = -240, 240, -552, 300
 A, B, C = (0, 9), (-40, -187), (0, -383)
 BASE_Z = -341          # um so viel liegt die rote Basis weiter hinten als auf der alten, kleinen Küste
 CARRIER = (-66, 200)   # Mitte des Trägers: quer zur Küste, Bug nach Westen
+SX, SZ = 43, 228       # Mitte des Kreuzers: auch quer, damit beide Türme zum Strand schießen, Bug wie der Träger nach Westen
 # Halle der roten Basis hinter dem Hauptgebäude: Mitte, Breite, Tiefe, Tore. Ihre Rückwand liegt in der Flucht der Basismauer.
 HALL = (0, -196 + BASE_Z, 28, 16, {"s": [0], "w": [2], "o": [2]})
 
@@ -353,7 +354,7 @@ def bale_stack(x, z):
 
 lines.append("# Träger und Begleitschiff: Deckflächen und Rümpfe sind Teil der Kartenkollision.")
 CX, CZ = CARRIER
-lines += [f"deck {CX} {CZ} 96 28 0 2.8 carrier", "deck 43 228 58 16 90 2.8 warship"]
+lines += [f"deck {CX} {CZ} 96 28 0 2.8 carrier", f"deck {SX} {SZ} 58 16 180 2.8 warship"]
 # Der Turm steht an der Bordkante zur Küste: Dahinter steigt man geschützt ein. Die Landebahn (z ab CZ - 6) bleibt frei.
 for part in carrier_tower(CX + 4, CZ - 9.9):
     box(*part)
@@ -363,9 +364,9 @@ for part in carrier_tower(CX + 4, CZ - 9.9):
 # Ende: Dort kommt man vom Einstieg gedeckt hin, und die Fahrt zum Strand ist frei.
 vehicle(BOAT, CX - 50.4, CZ + 11, 0, 18, art="fwd reservevehicle")
 vehicle(BOAT, CX + 50.4, CZ + 11, 0, art="fwd vehicle")
-vehicle(BOAT, 32.6, 234, 0, art="fwd vehicle")
+vehicle(BOAT, SX, SZ + 11, -90, art="fwd vehicle")      # am Kreuzer an der Seeseite, gleich neben dem Einstieg
 vehicle(TANK, 27, 114, 0, art="fwd vehicle")
-vehicle(CRUISER, 43, 228, -180)
+vehicle(CRUISER, SX, SZ, 90)
 vehicle(HELI, CX + 38, CZ + 4, 90, 22, art="fwd reservevehicle")
 vehicle(PLANE, CX + 24, CZ + 7, 90, 25, art="fwd reservevehicle")
 for x in (-7, 7):
@@ -614,7 +615,7 @@ def person(*line, x, z, tail=()):
 # Die Plätze gehen der Reihe nach an die Spieler: je zwei auf den Träger, einer aufs Kriegsschiff.
 # Auf dem Träger liegen sie hinter der Mitte des Turms, Blick zum näheren Boot.
 carrier = [(CX + dx, CZ - 3.5, 90 if dx < 5 else -90) for dx in (6, 2, 10, 0, 8, 4)]
-for i, (x, z, yaw) in enumerate([(41.5, 233, 90), (44.5, 233, 90), (43, 236, 90)]):      # hinter dem Brückenhaus
+for i, (x, z, yaw) in enumerate([(SX + dx, SZ + 6, 180) for dx in (3, 0, 6)]):      # Seeseite des Brückenhauses
     for own in carrier[i * 2:i * 2 + 2]:
         put("spawn 0", *own)
     put("spawn 0", x, z, yaw, "Kriegsschiff")

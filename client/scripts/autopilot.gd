@@ -40,6 +40,7 @@ var _sampling := false
 var _frames: PackedFloat32Array = []
 var _draws := 0
 ## LP nach der Verwundung, danach der jeweils letzte Stand; 0 = nicht verwundet
+var _fell_at := Vector2.ZERO
 var _hurt_hp := 0
 ## Erster Anstieg der LP seit der Verwundung
 var _healed_to := 0
@@ -80,13 +81,13 @@ func _ready() -> void:
 				["phase", 1], ["restart"],
 			]
 		"heal_medic":
-			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["heal"], ["idle", 3.0]]
+			_steps = [["join", 2], ["board", 0], ["crew", 2], ["land"], ["walk", 8.0, 55.0], ["heal"], ["idle", 3.0]]
 		"heal_rifle":
-			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 2.0, 13.0], ["walk", 8.0, 55.0], ["be_healed"]]
+			_steps = [["join", 2], ["board", 0, 1], ["land"], ["get_hurt", 2.0, 13.0], ["walk", 8.0, 55.0], ["be_healed"]]
 		"revive_medic":
-			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 4.0, 34.0], ["revive"], ["idle", 2.0]]
+			_steps = [["join", 2], ["board", 0], ["crew", 2], ["land"], ["walk", 4.0, 34.0], ["revive"], ["idle", 2.0]]
 		"revive_down":
-			_steps = [["join", 2], ["board", 0], ["land"], ["fall", 2.0, 13.0], ["be_revived"], ["idle", 1.0]]
+			_steps = [["join", 2], ["board", 0, 1], ["land"], ["fall", 2.0, 13.0], ["be_revived"], ["idle", 1.0]]
 		"defeat":
 			_steps = [["join", 1], ["board", 0], ["land"], ["walk", 10.0, 24.0], ["phase", 2], ["shot", "09_niederlage"], ["restart"]]
 		"flusstal":
@@ -791,12 +792,7 @@ func _run_step(step: Array) -> bool:
 				_hurt_hp = me.hp
 				_check(true, "von Bots getroffen: LP %d" % me.hp)
 				return true
-			# Steht dort niemand mehr, dem Gegner entgegen.
-			_data.there = _data.get("there", false) or _walk_to(Vector2(step[1], step[2]), 1.0)
-			if _data.there:
-				var foes: Array = _game.latest.entities.values().filter(func(e: Dictionary) -> bool: return e.foe and e.alive)
-				if not foes.is_empty():
-					_walk_to(Vector2(foes[0].pos.x, foes[0].pos.z), 6.0)
+			_seek_fire(Vector2(step[1], step[2]))
 			return false
 		"heal":
 			# Warten, bis der verwundete Mitspieler nah genug ist, dann heilen.
@@ -823,14 +819,15 @@ func _run_step(step: Array) -> bool:
 		"fall":
 			if not me.alive:
 				_check(me.down > 0.0 and not _game.deploying(), "liegt am Boden, noch %.0f s Zeit" % me.down)
+				_fell_at = Vector2(me.pos.x, me.pos.z)
 				return true
-			_walk_to(Vector2(step[1], step[2]), 1.0)
+			_seek_fire(Vector2(step[1], step[2]))
 			return false
 		"be_revived":
 			if me.alive:
-				_check(me.hp > 0 and Vector2(me.pos.x, me.pos.z).distance_to(Vector2(2.0, 18.0)) < 16.0, "am Ort des Ausfalls wiederbelebt, LP %d" % me.hp)
+				_check(me.hp > 0 and Vector2(me.pos.x, me.pos.z).distance_to(_fell_at) < 3.0, "am Ort des Ausfalls wiederbelebt, LP %d" % me.hp)
 				return true
-			if _t > 19.0:
+			if _t > 24.0:  # 20 s am Boden, während jemand hilft, steht die Zeit
 				_fail("nicht rechtzeitig wiederbelebt")
 				return true
 			return false
@@ -842,13 +839,17 @@ func _run_step(step: Array) -> bool:
 				_check(true, "Mitspieler wiederbelebt")
 				_check(_game._called.is_empty(), "danach endet der Ruf")
 				return true
+			if p.alive and me.alive:
+				_walk_to(Vector2(p.pos.x, p.pos.z), 14.0)  # in der Nähe bleiben, die Zeit am Boden ist knapp
+				if me.hp < 60 and me.ability <= 0.0:
+					_game.press("ability")
 			if p.alive or not me.alive:
 				return false
 			if not _data.has("went"):
 				_check(not _game._called.is_empty(), "der Gefallene ruft den Sanitäter")
 			_data.went = true
-			# Der Weg führt durchs Feuer des Panzers.
-			if me.hp < 60 and me.ability <= 0.0:
+			# Der Weg führt durchs Feuer. Beim Gefallenen nicht mehr heilen: Das belegt die Hände.
+			if me.hp < 60 and me.ability <= 0.0 and Vector2(p.pos.x - me.pos.x, p.pos.z - me.pos.z).length() > 6.0:
 				_game.press("ability")
 			var bot := _nearest_bot(40.0)
 			if bot >= 0:
@@ -868,6 +869,15 @@ func _run_step(step: Array) -> bool:
 			return false
 	_fail("unbekannter Schritt " + kind)
 	return true
+
+
+## An einen Ort und, wenn dort niemand schießt, dem Gegner entgegen.
+func _seek_fire(at: Vector2) -> void:
+	_data.there = _data.get("there", false) or _walk_to(at, 1.0)
+	if _data.there:
+		var foes: Array = _game.latest.entities.values().filter(func(e: Dictionary) -> bool: return e.foe and e.alive)
+		if not foes.is_empty():
+			_walk_to(Vector2(foes[0].pos.x, foes[0].pos.z), 6.0)
 
 
 ## Zum Ziel vorrücken, sichtbare Bots bekämpfen, bis das Ziel eingenommen ist.
