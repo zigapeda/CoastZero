@@ -32,6 +32,8 @@ static func of_vehicle(car: Node3D, kind: int, heavy: bool, turn: int, from: Vec
 			return [body, Vector3(2.1 * side, Fighter.gull_y(2.1), -1.4)]
 	if kind == 8 and seat > 0:
 		return [body.get_node("Flak%d/Gun" % seat), AA_TIPS[turn % 2]]
+	if kind == 9:
+		return [body.get_node("Door%d/Gun" % (seat + 1)), TIPS[7][0]]
 	var tower := body.get_node("Turret") as Node3D
 	if kind == 8:
 		var aft := body.get_node("Turret2") as Node3D

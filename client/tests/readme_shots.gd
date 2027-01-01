@@ -17,6 +17,7 @@ const CRUISERS := {"coast": [[43.0, 228.0, 180.0]], "insel": [[142.46, 215.29, -
 const FOOT := Models.SoldierRig.Mode.FOOT
 const SWIM := Models.SoldierRig.Mode.SWIM
 const CHUTE := Models.SoldierRig.Mode.CHUTE
+const FALL := Models.SoldierRig.Mode.FALL
 const PRONE := Models.SoldierRig.Mode.PRONE
 const PORTRAIT := Vector2i(600, 750)
 
@@ -52,6 +53,11 @@ const SCENES := {
 		"soldiers": [[0, 11, 53.5, 80, {"roof": 8.0, "speed": 6.0}], [2, 13.5, 56, 80, {"roof": 8.0, "speed": 6.0, "phase": 7}]]},
 	"map-dschungel": {"map": "dschungel", "from": Vector3(27, 4.2, 66), "to": Vector3(23, -3.5, 20), "soldiers": [
 		[0, 26, 50, 0, {"speed": 6.0}], [2, 23, 53, 0, {"speed": 6.0, "phase": 7}], [3, 29, 54, 0, {"crouch": true}], [1, 31, 52, 10, {"crouch": true}]]},
+	"map-bunker": {"map": "bunker", "from": Vector3(38, 56, 78), "to": Vector3(-12, 14, -40), "vehicles": [
+		[Game.TRANSPORT, 2, 6, 65, {"y": 50.0, "roll": 9.0, "crew": [0, 1, 2, 3, 4, 5], "guns": [0.0, 0.5]}]], "soldiers": [
+		[0, 22, 38, -10, {"y": 40.0, "mode": FALL}], [2, 28, 48, 10, {"y": 45.0, "mode": FALL}], [3, 14, 24, 0, {"y": 24.0, "mode": CHUTE}], [0, 24, 18, 20, {"y": 20.0, "mode": CHUTE}]]},
+	"transportflugzeug": {"map": "bunker", "from": Vector3(-17, 76, -9), "to": Vector3(-1, 69.5, 6), "vehicles": [
+		[Game.TRANSPORT, 0, 6, 10, {"y": 68.0, "roll": 9.0, "crew": [0, 1, 2, 3, 4, 5, 6, 7], "guns": [0.25, -0.2]}]]},
 	"panzer": {"map": "flusstal", "from": Vector3(-1.5, 2.4, 150.5), "to": Vector3(-9.5, 1.3, 145), "vehicles": [[TANK, -9, 145, -80, {"turret": -14.0, "gun": 3.0}], [TANK, -24, 144, -90, {}]],
 		"soldiers": [[0, -14, 148.5, -90, {"speed": 5.0}], [3, -17, 149, -90, {"speed": 5.0, "phase": 7}]]},
 	"landungsboot": {"map": "coast", "from": Vector3(13, 3.2, 141), "to": Vector3(4, 0.8, 152), "vehicles": [
@@ -183,9 +189,15 @@ func _vehicle(stage: Node3D, level: LevelData, v: Array) -> void:
 		gunner.position = Vector3(sin(aim) * back, 0.0 if v[0] == Game.MG else 0.37, cos(aim) * back)
 		gunner.rotation.y = aim
 	for seat: int in opts.get("crew", []):
-		var stands: bool = v[0] == BOAT and seat < 2
-		var driver: bool = seat in [0, Game.gunner_seat(v[0])]
+		var door: bool = Game.door_gun(v[0], seat)
+		var stands: bool = v[0] == BOAT and seat < 2 or door
+		var driver: bool = seat in [0, Game.gunner_seat(v[0])] or door
 		var aim := 0.0 if driver else (PI / 2 if seat % 2 == (0 if v[0] == BOAT else 1) else -PI / 2)
+		if door:
+			aim = PI / 2 + opts.get("guns", [0.0, 0.0])[seat]
+			Game.Transport.aim(car, seat, Vector2(aim, -0.5), func(turn: float) -> float: return turn)
+		elif v[0] == Game.TRANSPORT:  # Springer blicken zur anderen Wand
+			aim = -PI / 2 if seat % 2 == 0 else PI / 2
 		var man := Models.soldier(opts.get("enemy", false), seat % 4, false, 0, not driver, 0, level.camo())
 		car.add_child(man)
 		man.transform = Transform3D(Basis(Vector3.UP, aim), Game.seat_place(v[0], seat, aim))
@@ -252,8 +264,12 @@ func _card(port: SubViewport, view: LevelView) -> void:
 			sheet.draw_arc(p, r, 0, TAU, 64, Color.WHITE, 4.0, true)
 			_label(sheet, p + Vector2(0, 13), level.labels[i], 38)
 			_label(sheet, p + Vector2(0, r + 32), o.name, 30)
-		_base(sheet, to_sheet.call(level.base_center()), sides[0], Color("2f7fd0"))
-		_base(sheet, to_sheet.call(back.base_center()), sides[1], Color("d08a2f")))
+		for base: Array in [[level.base_center(), sides[0], Color("2f7fd0")], [back.base_center(), sides[1], Color("d08a2f")]]:
+			var p: Vector2 = to_sheet.call(base[0])
+			for o: Dictionary in level.objectives:  # Basis unter einem Ziel (Bunker): darunter zeichnen
+				if p.distance_to(to_sheet.call(Vector2(o.x, o.z))) < 40.0:
+					p.y += 88.0
+			_base(sheet, p, base[1], base[2]))
 	await _settle()
 
 

@@ -1,4 +1,4 @@
-# Protokoll (Version 33)
+# Protokoll (Version 34)
 
 UDP, Standardport 47800, little-endian, höchstens 1400 Byte je Datagramm.
 Quellen: `server/src/proto.rs`, `server/src/sim/snapshot.rs`, `client/scripts/net.gd`.
@@ -88,6 +88,10 @@ Art 8 ist der Kreuzer. Er liegt immer waagerecht: Sein Nickfeld trägt die Rohre
 Rollfeld den hinteren Turm, halbiert und relativ zur Gegenrichtung des vorderen (`(t2 − t1 − π) / 2`).
 Seine Position ist die Mitte des Kriegsschiffdecks, das mit ihm fährt; der Client verschiebt das Deck
 auf die neueste Lage und nimmt die eigene Figur an Deck in der Vorhersage mit.
+Art 9 ist das Transportflugzeug (`server/src/sim/transport.rs`). Es fliegt seine Bahn allein, nimmt keinen Schaden und ist
+für die Angreifer ein Einstiegspunkt wie ein Lager; Platz 0 und 1 sind die Türgeschütze, 2 bis 7 Springer.
+Das Fallschirm-Flag heißt „im Sprung“: Offen ist der Schirm erst ab 24 m über Boden, Dach oder Wasser, darüber fällt die Figur
+frei. Server und Client rechnen das getrennt mit derselben Regel, eine eigene Meldung gibt es nicht.
 
 **Vertrauen:** Für ein LAN unter Bekannten gedacht. Der Server begrenzt Bewegung, Kadenz, Kommandorate
 und Rückspulzeit; es gibt keine Verschlüsselung. Nicht ins Internet freigeben.

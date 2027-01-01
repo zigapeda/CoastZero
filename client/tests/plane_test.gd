@@ -45,7 +45,7 @@ func _livery(level: LevelData) -> void:
 		game.latest.done = (1 << goal) if ours else 0
 		game.latest.theirs = 0 if ours else (1 << goal)
 		game.latest.entities = {7: {"foe": false}, 200: {"foe": true}}
-		return game.plane_livery(id, {"driver": driver, "pos": at, "alive": alive}, painted)
+		return game.plane_livery(id, {"type": 3, "driver": driver, "pos": at, "alive": alive}, painted)
 	_check(see.call(true, 0, ground, true, "enemy") == "ally", "leer am Boden: Farbe des neuen Besitzers (wir)")
 	_check(see.call(false, 0, ground, true, "ally") == "enemy", "leer am Boden: Farbe des neuen Besitzers (Gegner)")
 	_check(see.call(false, 7, sky, true, "ally") == "ally", "eigener Pilot in der Luft: bleibt blau, wenn der Stützpunkt fällt")

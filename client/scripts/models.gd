@@ -714,8 +714,32 @@ static func ship_ladder(parent: Node3D, at: Vector3, turn: float) -> void:
 		box(ladder, Vector3(0.66, 0.06, 0.07), Vector3(0, -0.15 - i * 0.3, 0.1), "yellow")
 
 
-## `livery`: "ally", "enemy" oder "neutral" (Anstrich der Flugzeuge).
-static func vehicle(kind: int, livery := "ally") -> Node3D:
+## Schweres MG mit Wassermantel und Gurt an seinem Drehpunkt `mount`; das Rohr hebt sich als "Gun".
+static func heavy_gun(mount: Node3D) -> void:
+	for side in [-1.0, 1.0]:
+		box(mount, Vector3(0.03, 0.22, 0.14), Vector3(0.11 * side, -0.08, 0), "olive")
+	# Patronengurt: hängt rechts aus dem Gehäuse zur Kiste hinunter
+	for i in 15:
+		var f := i / 14.0
+		var at := Vector3(0.13 + 0.16 * sin(f * PI * 0.8), -0.02 - f * 0.86, -0.04 - 0.05 * f)
+		box(mount, Vector3(0.022, 0.048, 0.15), at, "burlap")
+		box(mount, Vector3(0.034, 0.026, 0.2), at, "brass")
+	var mg := pivot(mount, Vector3.ZERO, "Gun")
+	box(mg, Vector3(0.15, 0.2, 0.56), Vector3(0, -0.01, 0.1), "dark")
+	box(mg, Vector3(0.17, 0.05, 0.34), Vector3(0, 0.1, 0.06), "iron")
+	box(mg, Vector3(0.24, 0.07, 0.13), Vector3(0.02, 0.05, -0.04), "iron")
+	for part: Array in [[0.085, 0.72, -0.54, "iron"], [0.096, 0.05, -0.2, "dark"], [0.096, 0.05, -0.88, "dark"], [0.036, 0.16, -0.97, "dark"], [0.058, 0.05, -1.04, "dark"]]:
+		cylinder(mg, part[0], part[1], Vector3(0, 0, part[2]), part[3], 14).rotation.x = PI / 2.0
+	box(mg, Vector3(0.012, 0.07, 0.012), Vector3(0, 0.12, -0.86), "dark")
+	box(mg, Vector3(0.07, 0.09, 0.012), Vector3(0, 0.165, 0.2), "dark")
+	for side in [-1.0, 1.0]:
+		cylinder(mg, 0.022, 0.15, Vector3(0.07 * side, -0.01, 0.46), "wood", 8)
+		box(mg, Vector3(0.03, 0.02, 0.1), Vector3(0.07 * side, 0.07, 0.42), "dark")
+		box(mg, Vector3(0.03, 0.02, 0.1), Vector3(0.07 * side, -0.09, 0.42), "dark")
+
+
+## `livery`: "ally", "enemy" oder "neutral" (Anstrich der Flugzeuge); `night` schaltet das Kabinenlicht an.
+static func vehicle(kind: int, livery := "ally", night := false) -> Node3D:
 	if kind == 0:
 		return load("res://scripts/boat.gd").build()
 	if kind == 1:
@@ -726,6 +750,8 @@ static func vehicle(kind: int, livery := "ally") -> Node3D:
 		return load("res://scripts/fighter.gd").build(livery)
 	if kind == 8:
 		return load("res://scripts/cruiser.gd").build()
+	if kind == 9:
+		return load("res://scripts/transport.gd").build(livery, night)
 	var root := Node3D.new()
 	var body := pivot(root, Vector3.ZERO, "Body")
 	match kind:
@@ -742,26 +768,7 @@ static func vehicle(kind: int, livery := "ally") -> Node3D:
 			box(body, Vector3(0.55, 0.05, 0.27), Vector3(0.78, 0.3, 0.05), "slab")
 			box(body, Vector3(0.14, 0.03, 0.03), Vector3(0.78, 0.34, 0.05), "dark")
 			var mount := pivot(body, Vector3(0, 1.25, 0), "Turret")
-			for side in [-1.0, 1.0]:
-				box(mount, Vector3(0.03, 0.22, 0.14), Vector3(0.11 * side, -0.08, 0), "olive")
-			# Patronengurt: hängt rechts aus dem Gehäuse zur Kiste hinunter
-			for i in 15:
-				var f := i / 14.0
-				var at := Vector3(0.13 + 0.16 * sin(f * PI * 0.8), -0.02 - f * 0.86, -0.04 - 0.05 * f)
-				box(mount, Vector3(0.022, 0.048, 0.15), at, "burlap")
-				box(mount, Vector3(0.034, 0.026, 0.2), at, "brass")
-			var mg := pivot(mount, Vector3.ZERO, "Gun")
-			box(mg, Vector3(0.15, 0.2, 0.56), Vector3(0, -0.01, 0.1), "dark")
-			box(mg, Vector3(0.17, 0.05, 0.34), Vector3(0, 0.1, 0.06), "iron")
-			box(mg, Vector3(0.24, 0.07, 0.13), Vector3(0.02, 0.05, -0.04), "iron")
-			for part: Array in [[0.085, 0.72, -0.54, "iron"], [0.096, 0.05, -0.2, "dark"], [0.096, 0.05, -0.88, "dark"], [0.036, 0.16, -0.97, "dark"], [0.058, 0.05, -1.04, "dark"]]:
-				cylinder(mg, part[0], part[1], Vector3(0, 0, part[2]), part[3], 14).rotation.x = PI / 2.0
-			box(mg, Vector3(0.012, 0.07, 0.012), Vector3(0, 0.12, -0.86), "dark")
-			box(mg, Vector3(0.07, 0.09, 0.012), Vector3(0, 0.165, 0.2), "dark")
-			for side in [-1.0, 1.0]:
-				cylinder(mg, 0.022, 0.15, Vector3(0.07 * side, -0.01, 0.46), "wood", 8)
-				box(mg, Vector3(0.03, 0.02, 0.1), Vector3(0.07 * side, 0.07, 0.42), "dark")
-				box(mg, Vector3(0.03, 0.02, 0.1), Vector3(0.07 * side, -0.09, 0.42), "dark")
+			heavy_gun(mount)
 		4:  # Feldflak auf Kreuzlafette
 			load("res://scripts/deck_gun.gd").build_field(body)
 	bake(body, ["Turret"], true)

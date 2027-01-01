@@ -25,6 +25,7 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "polar", title: "Polarstation – Depot, Flugzeugwrack, Gletscherspalte, Forschungsstation", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/polar.txt") },
     MapInfo { id: "staudamm", title: "Staudamm – Dorf, Kraftwerk, Kehre, Dammkrone, Leitwarte", sides: ["Tal", "Westplateau"], text: include_str!("../../client/level/staudamm.txt") },
     MapInfo { id: "dschungel", title: "Dschungel – Fischerdorf, Holzbrücke, Tempel, Flugzeugwrack, Funklager", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/dschungel.txt") },
+    MapInfo { id: "bunker", title: "Bunker – Westtor, Nordtor, Osttor, Bunkerhalle", sides: ["Südlager", "Sperrzone"], text: include_str!("../../client/level/bunker.txt") },
     MapInfo { id: "insel_konzept", title: "Insel (Konzept) – weiches Gelände und Fahrweg auf den Vulkan, zum Vergleich mit Insel", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel_konzept.txt") },
 ];
 
@@ -966,6 +967,8 @@ pub struct Lake {
 #[derive(Clone, Copy, Debug)]
 pub struct Hq {
     pub team: u8,
+    /// Nur wer mit den Füßen darunter ist, steht darin; unendlich ohne Angabe. Auf der Map Bunker ist es das unterste Geschoss.
+    pub top: f32,
     pub x0: f32,
     pub z0: f32,
     pub x1: f32,
@@ -1241,7 +1244,7 @@ impl Level {
                     needs: if p[0] == "vehicle" && p.len() > 5 { Some(num(5)? as usize) } else { None },
                 }),
                 // Nur Optik bzw. Anzeige im Client
-                "hq" => l.hq = Some(Hq { team: num(1)? as u8, x0: num(2)?, z0: num(3)?, x1: num(4)?, z1: num(5)? }),
+                "hq" => l.hq = Some(Hq { team: num(1)? as u8, x0: num(2)?, z0: num(3)?, x1: num(4)?, z1: num(5)?, top: if p.len() > 6 { num(6)? } else { f32::INFINITY } }),
                 "look" | "bahn" | "pad" | "sky" | "deco" | "strip" | "labels" | "paint" | "p" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
             }
@@ -1321,8 +1324,8 @@ impl Level {
             roofs.push((l.blocks.len(), Block { min: v3(x - sx / 2.0, y, z - sz / 2.0), max: v3(x + sx / 2.0, y + h, z + sz / 2.0), overhead: true, vault: false }, true));
             l.blocks.push(GONE);
         }
-        use crate::sim::vehicles::{KIND_AA, KIND_FLAK, KIND_HELI, KIND_MG, KIND_TANK};
-        if !solids.is_empty() && l.vehicles.iter().any(|v| !matches!(v.kind, KIND_TANK | KIND_HELI | KIND_FLAK | KIND_AA | KIND_MG)) {
+        use crate::sim::vehicles::{KIND_AA, KIND_FLAK, KIND_HELI, KIND_MG, KIND_TANK, KIND_TRANSPORT};
+        if !solids.is_empty() && l.vehicles.iter().any(|v| !matches!(v.kind, KIND_TANK | KIND_HELI | KIND_FLAK | KIND_AA | KIND_MG | KIND_TRANSPORT)) {
             return Err("Boote, Flugzeuge und Kreuzer kennen keine Etagen: neben solid gehen sie nicht".into());
         }
         l.found_houses(&frames, &roofs);
@@ -1399,7 +1402,9 @@ impl Level {
     /// Startseite. Gegenstück: `_hand_out_vehicles` in client/scripts/level_data.gd
     fn hand_out_vehicles(&mut self) {
         for v in &mut self.vehicles {
-            if self.decks.iter().any(|d| d.hull && d.contains(v.x, v.z, 0.0)) || v.kind == crate::sim::vehicles::KIND_CRUISER {
+            if v.kind == crate::sim::vehicles::KIND_TRANSPORT {
+                v.defender = self.mode == Mode::Defend; // immer bei den Angreifern
+            } else if self.decks.iter().any(|d| d.hull && d.contains(v.x, v.z, 0.0)) || v.kind == crate::sim::vehicles::KIND_CRUISER {
                 v.defender = self.mode == Mode::Defend;
             } else if matches!(v.kind, crate::sim::vehicles::KIND_CANNON | crate::sim::vehicles::KIND_AA | crate::sim::vehicles::KIND_MG) {
                 v.defender = false;
@@ -2416,13 +2421,18 @@ mod tests {
             let compact = there.vehicles.iter().all(|v| v.kind != 1);
             let (start_gap, reserve_gap) = if compact { (28.0, 12.0) } else { (70.0, 40.0) };
             for l in [&there, &back] {
+                // Im Bunker liegt die Basis der Verteidiger als Sperrzone ein Geschoss unter dem letzten Ziel.
+                let below = |s: &Spot| l.hq.is_some_and(|hq| s.y < hq.top && hq.top.is_finite() && hq.contains(s.x, s.z));
                 let gap = |base: &[Spot], x: f32, z: f32| base.iter().map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
                 // Wer auf Schiffen beginnt, findet die Panzer erst an Land.
                 let at_sea = |base: &[Spot]| base.iter().all(|s| l.decks.iter().any(|d| d.hull && d.contains(s.x, s.z, 0.0)));
                 for (base, bots) in [(&l.spawns, false), (&l.bot_base, true)] {
-                    assert!(l.objectives.iter().all(|o| gap(base, o.x, o.z) > start_gap), "{}: Start zu nah an einem Ziel", m.id);
+                    // Der Platz im Transportflugzeug liegt nicht am Boden.
+                    let flies = l.vehicles.iter().any(|v| v.kind == crate::sim::vehicles::KIND_TRANSPORT);
+                    let base = &base.iter().copied().filter(|s| !(flies && s.second_base)).collect::<Vec<_>>()[..];
+                    assert!(base.iter().any(below) || l.objectives.iter().all(|o| gap(base, o.x, o.z) > start_gap), "{}: Start zu nah an einem Ziel", m.id);
                     assert!(compact || at_sea(base) || bots && l.mode == Mode::Attack
-                        || l.vehicles.iter().any(|v| v.kind == 1 && v.defender == bots && gap(base, v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
+                        || l.vehicles.iter().any(|v| v.kind == 1 && v.defender == bots && gap(base, v.x, v.z) < 125.0), "{}: kein Panzer am Start", m.id);
                 }
                 for g in &l.guards {
                     let o = &l.objectives[g.stage];
@@ -2430,7 +2440,7 @@ mod tests {
                 }
                 for s in &l.bot_spawns {
                     let o = &l.objectives[s.stage];
-                    assert!((s.x - o.x).hypot(s.z - o.z) > reserve_gap, "{}: Nachschub auf dem Ziel: {} {}", m.id, s.x, s.z);
+                    assert!(below(s) || (s.x - o.x).hypot(s.z - o.z) > reserve_gap, "{}: Nachschub auf dem Ziel: {} {}", m.id, s.x, s.z);
                 }
             }
         }

@@ -199,9 +199,9 @@ impl World {
         w.u8(me.class as u8);
         // Restzeit bis zum nächsten Schuss, für die Anzeige.
         let wait = match me.vehicle {
+            Some((v, seat)) if vehicles::deck_flak(self.vehicles[v].kind, seat).is_some() => self.vehicles[v].flak[vehicles::deck_flak(self.vehicles[v].kind, seat).unwrap()].cooldown,
             Some((v, seat)) if seat == vehicles::gunner_seat(self.vehicles[v].kind) => self.vehicles[v].cooldown,
-            Some((v, seat)) if vehicles::deck_flak(self.vehicles[v].kind, seat).is_some() => self.vehicles[v].flak[seat - 1].cooldown,
-            _ => me.cooldown,
+                        _ => me.cooldown,
         };
         w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
 

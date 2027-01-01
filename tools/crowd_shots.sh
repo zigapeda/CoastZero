@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 command -v cargo >/dev/null 2>&1 || PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
 GODOT="${GODOT:-$PWD/.tools/godot/Godot.app/Contents/MacOS/Godot}"
 OUT="$PWD/build/crowd"
-[ $# -gt 0 ] || set -- coast flusstal flugplatz silo stadt insel hafen oelfeld polar staudamm dschungel
+[ $# -gt 0 ] || set -- coast flusstal flugplatz silo stadt insel hafen oelfeld polar staudamm dschungel bunker
 mkdir -p "$OUT/data"
 cargo build --release --manifest-path server/Cargo.toml --example crowd
 for map in "$@"; do echo "$map:64"; echo "$map:16"; done |

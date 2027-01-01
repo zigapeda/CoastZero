@@ -4,7 +4,7 @@ extends RefCounted
 const GUNS: Array[String] = ["rifle", "sniper", "smg", "carbine"]
 const CLASSES: Array[String] = ["rifleman", "target", "cross", "wrench"]
 const GADGETS := [["grenade", "ammo"], ["mine", "sensor"], ["defib", "smoke"], ["torch", "rocket"]]
-const VEHICLES: Array[String] = ["boat", "tank", "heli", "plane", "flak", "cannon", "flak", "mg", "boat"]
+const VEHICLES: Array[String] = ["boat", "tank", "heli", "plane", "flak", "cannon", "flak", "mg", "boat", "plane"]
 
 const SHAPES := {
 	"rifle": [32, 12, [[0, 4, 7, 5], [7, 3, 13, 4], [20, 4, 12, 2], [9, 7, 3, 5], [14, 7, 4, 5], [10, 0, 6, 2], [27, 2, 1, 2]]],

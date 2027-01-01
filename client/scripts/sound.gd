@@ -28,7 +28,7 @@ const QUIET_PITCH := {"rifle": 1.0, "sniper": 0.88, "smg": 1.12, "carbine": 1.05
 ## So weit hört man einen Schuss mit Schalldämpfer.
 const QUIET_REACH := 35.0
 ## Je Fahrzeugtyp: Schleife, Tempo für die volle Drehzahl, Tonhöhe im Stand und bei vollem Tempo.
-const ENGINES := [["boat", 9.0, 0.75, 1.1], ["tank", 9.0, 0.7, 1.15], ["heli", 25.0, 0.92, 1.08], ["plane", 50.0, 0.85, 1.1]]
+const ENGINES := {0: ["boat", 9.0, 0.75, 1.1], 1: ["tank", 9.0, 0.7, 1.15], 2: ["heli", 25.0, 0.92, 1.08], 3: ["plane", 50.0, 0.85, 1.1], 9: ["plane", 30.0, 0.6, 0.72]}
 const VOICES := 32
 var _clips := {}
 var _loops := {}

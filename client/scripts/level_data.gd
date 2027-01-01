@@ -7,11 +7,12 @@ const DIR := "res://level"
 const DEFAULT := "coast"
 ## Anzeigenamen; Reihenfolge wie MAPS im Server.
 const TITLES := {"coast": "Küste", "flusstal": "Flusstal", "flugplatz": "Flugplatz", "silo": "Letztes Signal", "stadt": "Stadt", "insel": "Insel",
-	"hafen": "Hafen", "oelfeld": "Ölfeld", "polar": "Polarstation", "staudamm": "Staudamm", "dschungel": "Dschungel", "insel_konzept": "Insel (Konzept)"}
+	"hafen": "Hafen", "oelfeld": "Ölfeld", "polar": "Polarstation", "staudamm": "Staudamm", "dschungel": "Dschungel", "bunker": "Bunker", "insel_konzept": "Insel (Konzept)"}
 ## Startseiten von Team 1, vorwärts und in Gegenrichtung; wie `sides` im Server.
 const SIDES := {"coast": ["Flugzeugträger", "Festland"], "flusstal": ["Südwestbasis", "Nordostbasis"], "flugplatz": ["Südwestbasis", "Nordostbasis"],
 	"silo": ["Westkehre", "Silokammer"], "stadt": ["Stützpunkt Süd", "Stützpunkt Nord"], "insel": ["Flugzeugträger", "Nordplateau"],
 	"hafen": ["Landseite", "Hafenamt"], "oelfeld": ["Südlager", "Nordlager"], "polar": ["Südlager", "Nordlager"], "staudamm": ["Tal", "Westplateau"], "dschungel": ["Südwestbasis", "Nordostbasis"],
+	"bunker": ["Südlager", "Sperrzone"],
 	"insel_konzept": ["Flugzeugträger", "Nordplateau"]}
 ## Spielmodi aus Sicht einer Seite, Reihenfolge wie `level::Mode` im Server.
 enum Mode { ATTACK, DEFEND, BATTLE }
@@ -71,6 +72,8 @@ const HELD_SLACK := 0.05
 const BOW_SHARE := 0.3
 ## Fahrzeugart Kreuzer (KIND_CRUISER im Server)
 const CRUISER := 8
+## Transportflugzeug (KIND_TRANSPORT im Server)
+const TRANSPORT := 9
 
 const BTN_FWD := 1
 const BTN_BACK := 2
@@ -185,7 +188,7 @@ var objectives: Array[Dictionary] = []
 var lockers: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
 var strips: Array[Dictionary] = []
-## Gesperrtes Hauptquartier (Zeile "hq"): team, x0, z0, x1, z1; leer, wenn die Map keins hat.
+## Gesperrtes Hauptquartier (Zeile "hq"): team, x0, z0, x1, z1 und top, unter dem es gilt; leer, wenn die Map keins hat.
 var hq: Dictionary = {}
 
 
@@ -199,8 +202,9 @@ func hq_area() -> Rect2:
 	return Rect2(hq.x0, hq.z0, hq.x1 - hq.x0, hq.z1 - hq.z0).abs()
 
 
-func in_hq(x: float, z: float) -> bool:
-	return not hq.is_empty() and x >= minf(hq.x0, hq.x1) and x <= maxf(hq.x0, hq.x1) and z >= minf(hq.z0, hq.z1) and z <= maxf(hq.z0, hq.z1)
+## `feet` ist die Höhe der Füße: Die Sperrzone des Bunkers reicht nur bis unter die Halle.
+func in_hq(x: float, z: float, feet: float) -> bool:
+	return not hq.is_empty() and feet < hq.top and x >= minf(hq.x0, hq.x1) and x <= maxf(hq.x0, hq.x1) and z >= minf(hq.z0, hq.z1) and z <= maxf(hq.z0, hq.z1)
 var hash_value := 0
 ## Dateiname ohne Endung
 var id := ""
@@ -262,7 +266,7 @@ static func side_title(map: String, from_back: bool) -> String:
 
 
 ## Maps mit Lampen, auf denen es eine Nacht gibt (NIGHT_MAPS in server/src/rotation.rs).
-const NIGHT_MAPS: Array[String] = ["flugplatz"]
+const NIGHT_MAPS: Array[String] = ["flugplatz", "bunker"]
 
 
 ## Wetter wie `Weather` in server/src/rotation.rs. RANDOM gibt es nur in der Reihenfolge, gespielt wird eines der anderen.
@@ -344,7 +348,8 @@ func parse(text: String) -> void:
 				continue
 		match p[0]:
 			"hq":
-				hq = {"team": p[1].to_int(), "x0": p[2].to_float(), "z0": p[3].to_float(), "x1": p[4].to_float(), "z1": p[5].to_float()}
+				hq = {"team": p[1].to_int(), "x0": p[2].to_float(), "z0": p[3].to_float(), "x1": p[4].to_float(), "z1": p[5].to_float(),
+					"top": p[6].to_float() if p.size() > 6 else INF}
 			"bounds":
 				xmin = p[1].to_float()
 				xmax = p[2].to_float()
@@ -659,7 +664,7 @@ func push_from_vehicles(vehicles: Array, pos: Vector2, feet: float) -> Array:
 ## Startseite. Gegenstück: `hand_out_vehicles` in server/src/level.rs
 func _hand_out_vehicles() -> void:
 	for home in vehicle_homes:
-		if home.type == CRUISER or decks.any(func(d: Dictionary) -> bool: return d.hull and _on_deck(d, home.x, home.z)):
+		if home.type in [CRUISER, TRANSPORT] or decks.any(func(d: Dictionary) -> bool: return d.hull and _on_deck(d, home.x, home.z)):
 			home.foe = not sections.is_empty() and reversed
 		elif home.type in FIXED_GUNS:
 			home.foe = false

@@ -144,6 +144,8 @@ const LAMP_RADIUS := 14.0
 const SMOKES: Array[String] = ["cloud", "smoke", "haze", "dust", "blast", "spray", "soot"]
 ## Kantenlänge der Geländekacheln bei Nacht: Je Netz wirken höchstens acht Lampen.
 const NIGHT_TILE := 40.0
+## Ebene des Geländes: Die Lampen unter Tage lassen es aus und nehmen denen darüber so keinen der acht Plätze weg.
+const GROUND_LAYER := 1 << 2
 const NIGHT_GLOW := Color("5f7aa8")
 const NIGHT_AMBIENT := 0.17
 ## Dichte des Dunstes: Bei Nebel verschwindet eine Figur nach etwa 80 m, passend zu FOG_SIGHT in server/src/sim/night.rs.
@@ -944,7 +946,7 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 		TILE:
 			_batch.box(size, c, "tile")
 		STEP:
-			_batch.box(size, c, "slab")
+			_indoors().box(size, c, "slab")
 		TOOTH:
 			Models.frustum(scenery, Vector3(size.x * 1.15, size.y, size.z * 1.15), 0.55, c, "block")
 		HEDGEHOG:
@@ -978,7 +980,7 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 			pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(pool)
 		POST:
-			_batch.box(size, c, "wood")
+			_indoors().box(size, c, "wood")
 		SHIP_HULL:  # unter der Wasserlinie rot, darüber dunkel mit hellem Streifen
 			var sea := clampf(1.0, lo.y, hi.y)
 			if sea > lo.y:
@@ -1021,8 +1023,9 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 				var light := OmniLight3D.new()
 				light.position = c - Vector3(0, 0.6, 0)
 				light.light_color = Color("ffe9c4")
-				light.light_energy = 2.4
+				light.light_energy = 5.0 if level.night else 2.4  # nachts fehlt das Umgebungslicht
 				light.omni_range = 13.0
+				light.light_cull_mask &= ~GROUND_LAYER
 				light.distance_fade_enabled = true
 				light.distance_fade_begin = 45.0
 				light.distance_fade_length = 15.0
@@ -1081,6 +1084,11 @@ func _ship_cargo(lo: Vector3, hi: Vector3, tint: int) -> void:
 
 
 ## Quader an den Rändern der Bunkerstücke zerteilt zeichnen.
+## Stufen und Kisten: Nachts brauchen auch sie kleine Netze, sonst reichen die acht Lampen je Netz nicht bis zu ihnen.
+func _indoors() -> Models.Batch:
+	return _bunker if level.night else _batch
+
+
 func _bunker_box(lo: Vector3, hi: Vector3, color: String) -> void:
 	var x := lo.x
 	while x < hi.x:
@@ -1381,6 +1389,7 @@ func _grid_terrain() -> void:
 		mesh.surface_set_material(0, mat)
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
+		mi.layers = GROUND_LAYER
 		add_child(mi)
 	_craters(mat, extent)
 

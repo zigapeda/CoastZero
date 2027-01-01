@@ -16,13 +16,14 @@ use coastzero_server::sim::{Config, MAX_DIFFICULTY, MAX_SOLDIERS, MIN_PLAYERS};
 const HELP: &str = "Coast Zero – LAN-Server
 
   --map LISTE        Mapreihenfolge, durch Komma getrennt: coast, flusstal, flugplatz,
-                     silo, stadt, insel, hafen, oelfeld, polar, staudamm, dschungel,
+                     silo, stadt, insel, hafen, oelfeld, polar, staudamm, dschungel, bunker,
                      insel_konzept
                      (ohne Angabe fragt der Server im Terminal nach, sonst coast).
                      Zusätze je Map, mit Doppelpunkt angehängt:
                        front | back  Startseite von Team 1 (Standard front)
                        both | once   danach auch die andere Seite (Standard) oder nicht
-                     Küste, Insel, Hafen, Staudamm und Silo: front: Team 1 greift an, back: es verteidigt.
+                     Küste, Insel, Hafen, Staudamm, Silo und Bunker: front: Team 1 greift an,
+                     back: es verteidigt.
                      Alle anderen sind Gefechte, dort beginnen beide Seiten ohne Ziele.
                      Beispiel: --map coast:back,flusstal:once,flugplatz:back:once
   --port N           UDP-Port (Standard 47800)
