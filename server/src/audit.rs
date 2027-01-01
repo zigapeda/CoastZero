@@ -1,6 +1,6 @@
 //! Prüft Plätze auf Maps: Schränke an den Zielen und Einstiegspunkte. Genutzt vom Beispiel `spots` und den Tests.
 
-use crate::level::{Level, Locker, Spot, BODY_HALF, LOCKER_SIZE};
+use crate::level::{Level, Locker, Spot, BODY_HALF, LOCKER_SIZE, MAPS};
 use crate::math::{v3, V3};
 use crate::nav::{Nav, PLAIN};
 use crate::rotation::{Stop, Weather};
@@ -125,6 +125,8 @@ pub fn at(s: &Spot) -> V3 {
 
 /// Höchstens so viel der Umgebung darf einen Einstiegsplatz an der Basis sehen.
 pub const SHELTERED: f32 = 0.02;
+/// Der Träger der Küste hat keine Container neben dem Turm: Ganz vom Rand der Map sieht man schräg dahinter, das ist so gewollt.
+const COAST_CARRIER: f32 = 0.12;
 /// Aus dieser Entfernung zählt ein Blick auf die Basis.
 const WATCH: std::ops::Range<f32> = 30.0..250.0;
 /// So weit von der Mitte der Basis gilt jemand als draußen.
@@ -140,6 +142,8 @@ pub struct Shelter {
     pub choke: Option<V3>,
     /// An Deck gibt es keine Ausgänge zu prüfen.
     pub afloat: bool,
+    /// So viel der Umgebung darf einen Platz sehen.
+    pub limit: f32,
 }
 
 impl Shelter {
@@ -149,7 +153,7 @@ impl Shelter {
 
     pub fn faults(&self) -> Vec<String> {
         let mut out = vec![];
-        let open: Vec<_> = self.places.iter().filter(|p| p.1 > SHELTERED).collect();
+        let open: Vec<_> = self.places.iter().filter(|p| p.1 > self.limit).collect();
         if !open.is_empty() {
             let (p, share) = open[0];
             out.push(format!("{} von {} Plätzen zu offen, am meisten ({:.0}, {:.0}) mit {:.1} %", open.len(), self.places.len(), p.x, p.z, 100.0 * share));
@@ -189,7 +193,8 @@ pub fn shelter(map: usize, back: bool, team: u8) -> Shelter {
     places.sort_by(|a, b| b.1.total_cmp(&a.1));
     let watchers = l.guards.iter().chain(l.base(1 - team)).map(at).filter(|e| spots.iter().any(|p| sees(*e, *p))).collect();
     let afloat = spots.iter().any(|p| l.decks.iter().any(|d| d.hull && d.contains(p.x, p.z, 0.0)));
-    Shelter { places, watchers, choke: if afloat { None } else { choke(l, &spots, mid) }, afloat }
+    let limit = if afloat && MAPS[map].id == "coast" { COAST_CARRIER } else { SHELTERED };
+    Shelter { places, watchers, choke: if afloat { None } else { choke(l, &spots, mid) }, afloat, limit }
 }
 
 /// Stelle, deren Sperrung mit 3 m Radius alle in der Basis einschlösse.

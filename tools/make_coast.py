@@ -24,7 +24,7 @@ HALL = (0, -196 + BASE_Z, 28, 16, {"s": [0], "w": [2], "o": [2]})
 
 # Materialien der Quader wie in tools/mapkit.py; CLIP ist unsichtbar und gehört zu einem gezeichneten `prop`
 WOOD, HOUSE, SANDBAG, ROCK, TREE, TENT, WALL, BARRACK, TRUCK, FENCE, HEDGEHOG, WIRE, CLIP = 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 34, 35
-CONT_BLUE, CONT_GREEN, CONTAINER = 20, 21, 32
+CONT_BLUE, CONTAINER = 20, 32
 BOAT, TANK, HELI, PLANE, FLAK, CANNON, AA, MG, CRUISER = range(9)
 RUBBLE, WRECK = 6, 12  # Bauteile für `deco`
 
@@ -354,12 +354,9 @@ def bale_stack(x, z):
 lines.append("# Träger und Begleitschiff: Deckflächen und Rümpfe sind Teil der Kartenkollision.")
 CX, CZ = CARRIER
 lines += [f"deck {CX} {CZ} 96 28 0 2.8 carrier", "deck 43 228 58 16 90 2.8 warship"]
-# Der Turm steht an der Bordkante zur Küste: Dahinter steigt man geschützt ein. Die Landebahn (z ab CZ - 6) bleibt frei,
-# je ein Militärcontainer an beiden Enden des Turms nimmt die schräge Sicht dahinter.
+# Der Turm steht an der Bordkante zur Küste: Dahinter steigt man geschützt ein. Die Landebahn (z ab CZ - 6) bleibt frei.
 for part in carrier_tower(CX + 4, CZ - 9.9):
     box(*part)
-for x in (CX - 11.5, CX + 20):
-    box(x, CZ - 3, 2.6, 8, 2.7, CONT_GREEN)
 # Das Kriegsschiff ist ein Kreuzer: Seine Aufbauten zeichnet und prüft das Spiel selbst, er fährt mit seinem Deck.
 # "fwd" gilt nur beim Angriff vom Meer, "rev" nur beim Angriff vom Festland.
 # Die Boote liegen knapp neben der Bordwand und vom Deck aus in Reichweite, am Träger vor Bug und Heck am seeseitigen

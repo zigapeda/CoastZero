@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Erzeugt client/level/hafen.txt nach docs/konzepte/map-hafen/.   Aufruf: python tools/make_hafen.py [Vorschau.png]"""
 from mapkit import *
-from schutz import panels, screen
+from schutz import hall, lamps
 
 m = Map("hafen", "Hafen", 168, 144, 3.0, 61, bump=0.12, sections="1 2 2 3 4", sky="a9c3d0 0.0026")
 KAI = -60
-SLAB_LOOK = 1         # Betonplatten wie in der Stadt; ein `box` aus CONCRETE bekäme Sehschlitze und Brüstung eines Bunkers
 m.level((-150, KAI, 168, 110), 3.0, 10)
 m.level((-168, 112, -134, 144), 3.0, 5)        # Startbereich der Landseite
 # Hafenbecken im Norden, im Westen ein flacher Strand, über den Schwimmer wieder an Land kommen
@@ -264,30 +263,16 @@ m.box(-150, 84, 9, 7, 3, TENT); m.box(-98, 126, 9, 7, 3, TENT)
 m.tower(-138, 98, 0)
 m.box(159, 60, 9, 24, 5, BARRACK); m.box(160, 16, 9, 12, 5, CONCRETE)
 m.prop("mast", 160, 30, 1); m.prop("mast", -154, 60, 0)
-# Startbereiche: Höfe aus Betonplatten wie in der Stadt, oben offen (x0, z0, x1, z1, Höhe, Tormitten im Norden, Süden, Osten).
-# Die Tore liegen in den vom Gegner abgewandten Ecken: Wer schräg an der Blende vorbeisieht, blickt nur auf die Wand dahinter.
-# Die Platten sind so hoch, dass auch von Lagerhalle, Türmen und Baracken niemand hineinsieht; die Westwand des Hafenamts schließt die
-# Hafenmauer.
-YARDS = [((-166.5, 119, -141, 143), 4.0, dict(n=-160, o=136)), ((150, -50, 167, -20), 5.0, dict(n=160, s=160))]
-GATES = []
-def slabs(parts):
-    for x, z, w, d, h, _ in parts:
-        x0, x1, z0, z1 = (round(v * 8) / 8 for v in (x - w / 2, x + w / 2, z - d / 2, z + d / 2))
-        m.solid(x0, 2.75, z0, x1, 3 + h, z1, SLAB_LOOK)
-for (x0, z0, x1, z1), high, doors in YARDS:
-    GATES.append([])
-    for side, a, b in [("n", (x0, z0), (x1, z0)), ("s", (x0, z1), (x1, z1)), ("w", (x0, z0), (x0, z1)), ("o", (x1, z0), (x1, z1))]:
-        k = 0 if side in "ns" else 1         # Achse, entlang der die Wand läuft
-        ends = [a]
-        if side in doors:
-            gate = (doors[side], a[1]) if k == 0 else (a[0], doors[side])
-            GATES[-1].append(gate)
-            ends += [tuple(c + d * (i == k) for i, c in enumerate(gate)) for d in (-2, 2)]
-            out = 0.5 if side in "so" else -0.5     # Der Gang beginnt an der Außenseite der Wand.
-            slabs(screen(gate[0] + out * k, gate[1] + out * (1 - k), side, high))
-        ends.append(b)
-        for u, v in zip(ends[::2], ends[1::2]):
-            slabs(panels(u, v, high))
+# Startbereiche: Hallen mit Dach gegen die Hubschrauber (Mitte, Breite, Tiefe, Tore ab Hallenmitte; tools/schutz.py). Die Tore liegen
+# in den vom Gegner abgewandten Ecken: Wer schräg an der Blende vorbeisieht, blickt nur auf die Wand dahinter. Die Westwand des
+# Hafenamts schließt die Hafenmauer.
+HALLS = [(-153.75, 131, 25.5, 24, dict(n=[-6.25], o=[5])), (158.5, -35, 17.5, 31, dict(n=[1.5], s=[1.5]))]
+STARTS = []
+for spec in HALLS:
+    walls, _, starts = hall(*spec)
+    for part in walls:
+        m.box(*part)
+    STARTS.append(starts)
 # Etwas Ausrüstung am Rand
 for x, z, w, d, h in [(-164.5, 141, 2, 2, 1.3), (-162.2, 141.2, 1.6, 1.6, 1.3), (-143, 121, 2, 2, 2.2), (-143, 123.3, 1.6, 1.6, 1.3), (152, -48, 2, 2, 1.3), (152, -22, 2, 2, 2.2), (154.2, -21.8, 1.6, 1.6, 1.3)]:
     m.box(x, z, w, d, h, WOOD)
@@ -308,11 +293,9 @@ m.goal("E", "Frachterbrücke", -75, -81, 10, [(28.5, -67.5, DECK), (-10, -92, HO
     (-72.5, -79.5, CABIN), (-79.5, -88.5, CABIN), (-68.5, -95.5, DECK), (-92, -80, DECK),
     (-57.5, -85.25, DECK), (-58.5, -68, DECK), (-60.5, -81, HOLD), (-75, -81, HOLD)])
 m.place((-150, 127), (158.5, -33))
-# In den Höfen stehen die Startplätze im Raster statt auf der Spirale, abseits der Tore.
-m.spawns[0] = [(x, z) for z in (126, 133) for x in (-160, -155, -150, -145)]
-m.rev_spawns = [(x, z) for z in (-43, -37.5, -32, -26.5) for x in (154, 159)]
+m.spawns[0], m.rev_spawns = STARTS
 m.taken += [(x, z, 3) for x, z in m.spawns[0] + m.rev_spawns]
-FREE = [(-168, 111, -134, 144), (-168, 90, -161, 112), (-140, 86, -120, 126)]        # Hof, Gang an der Baracke, Ausfahrt der Panzer
+FREE = [(-168, 111, -134, 144), (-168, 90, -161, 112), (-140, 86, -120, 126)]        # Halle, Gang an der Baracke, Ausfahrt der Panzer
 grass = lambda x, z: not (-122 < x < 152 and z < 106) and rect_gap(x, z, (-14, 100, 2, 144)) > 3 and not (z > 44 and z < 58 and x < -110) and all(rect_gap(x, z, r) > 1 for r in FREE)
 m.trees(TREE, 60, (-166, 60, -124, 142), ok=grass)
 m.trees(TREE, 70, (-110, 108, 166, 142), ok=grass)
@@ -343,15 +326,25 @@ m.paint_pad(-72, 122); m.paint_pad(128, 124)
 for nest_at in [(-98, 44, 90), (-16, 14, 90), (110, 44, 90), (18, -46, 180)]:
     m.mg(*nest_at)
 m.write()
-# Sperrzonen samt Baracken, Blenden und Gängen; beim Einstieg blickt jeder zum nächsten Tor seines Hofs.
+def to_gate(spot, spec):
+    """Blick vom Startplatz zum nächsten Tor der Halle."""
+    x, z, w, d, doors = spec
+    gates = [(x + u, z + (-d if s == "n" else d) / 2) if s in "ns" else (x + (-w if s == "w" else w) / 2, z + u) for s in doors for u in doors[s]]
+    return yaw(spot, min(gates, key=lambda g: math.dist(g, spot)))
+
+
+# Dächer, Leuchten und Sperrzonen (samt Baracken, Blenden und Gängen) erst jetzt, damit die Kulisse bleibt, wo sie war.
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "hafen.txt")
 with open(path, encoding="utf-8") as f:
     lines = f.read().splitlines()
 for n, t in enumerate(lines):
-    for start, gates in (("spawn 0 ", GATES[0]), ("rev spawn 4 ", GATES[1])):
+    for start, spec in zip(("spawn 0 ", f"rev spawn {len(m.goals) - 1} "), HALLS):
         if t.startswith(start):
             at = tuple(map(float, t[len(start):].split()[:2]))
-            lines[n] = f"{start}{num(at[0])} {num(at[1])} {yaw(at, min(gates, key=lambda g: math.dist(g, at)))}"
+            lines[n] = f"{start}{num(at[0])} {num(at[1])} {to_gate(at, spec)}"
+lines.append("# Dächer und Leuchten der Hallen")
+for spec in HALLS:
+    lines += ["roof " + " ".join(map(num, r)) for r in hall(*spec)[1]] + [lamps(*spec[:4])]
 lines.append("# hq team x0 z0 x1 z1: Sperrzonen; in der Gegenrichtung tauschen die Teams die Basen")
 for way, swap in (("fwd", 0), ("rev", 1)):
     lines += [f"{way} hq {team ^ swap} {area}" for team, area in enumerate(("-168 89 -111 144", "138 -60 168 -8"))]
