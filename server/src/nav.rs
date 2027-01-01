@@ -1,5 +1,5 @@
-//! 2-m-Gitter mit vorberechnetem Distanzfeld je Wachposten. Maps mit Etagen bekommen
-//! stattdessen ein 1-m-Gitter, in dem jede Zelle mehrere Böden übereinander haben kann.
+//! 2-m-Gitter mit vorberechnetem Distanzfeld je Wachposten. Maps mit Etagen bekommen stattdessen ein Gitter,
+//! in dem jede Zelle mehrere Böden übereinander haben kann: 1 m fein, auf großen Maps (`WIDE`) auch 2 m.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
@@ -9,6 +9,8 @@ use crate::math::{v3, V3};
 
 const CELL: f32 = 2.0;
 const UNREACHED: u32 = u32::MAX;
+/// Ab dieser Fläche (m²) hat auch das Wegenetz über Etagen 2-m-Zellen: Türen und Treppen sind dort breit gebaut.
+const WIDE: f32 = 200_000.0;
 /// Höher ist kein begehbarer Hang zwischen zwei Zellen, sondern die Kante einer Brücke.
 const LEDGE: f32 = 2.5;
 
@@ -61,6 +63,8 @@ pub const PLAIN: u32 = 4;
 
 /// Wegenetz über Etagen: Knoten sind Standplätze, Kanten sind mit der Fußbewegung geprüft.
 struct Floors {
+    /// Kantenlänge einer Zelle
+    cell: f32,
     w: i32,
     h: i32,
     xmin: f32,
@@ -74,10 +78,11 @@ struct Floors {
 
 impl Floors {
     fn build(l: &Level) -> Floors {
-        let (w, h) = ((l.xmax - l.xmin) as i32, (l.zmax - l.zmin) as i32);
-        let mut f = Floors { w, h, xmin: l.xmin, zmin: l.zmin, nodes: vec![], cells: vec![vec![]; (w * h) as usize], edges: vec![] };
+        let cell = if (l.xmax - l.xmin) * (l.zmax - l.zmin) > WIDE { CELL } else { 1.0 };
+        let (w, h) = (((l.xmax - l.xmin) / cell) as i32, ((l.zmax - l.zmin) / cell) as i32);
+        let mut f = Floors { cell, w, h, xmin: l.xmin, zmin: l.zmin, nodes: vec![], cells: vec![vec![]; (w * h) as usize], edges: vec![] };
         for c in 0..(w * h) {
-            let (x, z) = (l.xmin + (c % w) as f32 + 0.5, l.zmin + (c / w) as f32 + 0.5);
+            let (x, z) = f.middle(c);
             for y in l.floors_at(x, z) {
                 f.cells[c as usize].push(f.nodes.len() as u32);
                 f.nodes.push(v3(x, y, z));
@@ -110,13 +115,22 @@ impl Floors {
         }
     }
 
+    fn middle(&self, c: i32) -> (f32, f32) {
+        (self.xmin + ((c % self.w) as f32 + 0.5) * self.cell, self.zmin + ((c / self.w) as f32 + 0.5) * self.cell)
+    }
+
+    /// Spalte und Zeile der Zelle, in der (x, z) liegt.
+    fn index(&self, x: f32, z: f32) -> (i32, i32) {
+        (((x - self.xmin) / self.cell).floor() as i32, ((z - self.zmin) / self.cell).floor() as i32)
+    }
+
     fn cell(&self, cx: i32, cz: i32) -> Option<usize> {
         (cx >= 0 && cz >= 0 && cx < self.w && cz < self.h).then(|| (cz * self.w + cx) as usize)
     }
 
     /// Nächster Standplatz auf derselben Etage, notfalls in einer Nachbarzelle.
     fn nearest(&self, p: V3) -> Option<usize> {
-        let (cx, cz) = ((p.x - self.xmin).floor() as i32, (p.z - self.zmin).floor() as i32);
+        let (cx, cz) = self.index(p.x, p.z);
         let dist = |k: &u32| {
             let d = self.nodes[*k as usize].sub(p);
             d.len_xz() + d.y.abs() * 3.0
@@ -133,15 +147,14 @@ impl Floors {
     fn open(&mut self, l: &Level, gone: &[Block]) -> (Vec<usize>, bool) {
         let mut area: Vec<i32> = vec![];
         for b in gone {
-            let (x0, x1) = ((b.min.x - self.xmin - 1.0).floor() as i32, (b.max.x - self.xmin + 1.0).floor() as i32);
-            let (z0, z1) = ((b.min.z - self.zmin - 1.0).floor() as i32, (b.max.z - self.zmin + 1.0).floor() as i32);
+            let ((x0, z0), (x1, z1)) = (self.index(b.min.x - 1.0, b.min.z - 1.0), self.index(b.max.x + 1.0, b.max.z + 1.0));
             area.extend((z0..=z1).flat_map(|z| (x0..=x1).map(move |x| (x, z))).filter_map(|(x, z)| self.cell(x, z)).map(|c| c as i32));
         }
         area.sort_unstable();
         area.dedup();
         let mut lost = false;
         for &c in &area {
-            let (x, z) = (self.xmin + (c % self.w) as f32 + 0.5, self.zmin + (c / self.w) as f32 + 0.5);
+            let (x, z) = self.middle(c);
             let floors = l.floors_at(x, z);
             for n in self.cells[c as usize].clone() {
                 if !floors.iter().any(|y| (y - self.nodes[n as usize].y).abs() < 0.01) {
@@ -195,13 +208,17 @@ impl Floors {
         let Some(here) = self.nearest(p) else { return p };
         // Erst auf den eigenen Standplatz, dann weiter: so schneidet niemand Türrahmen.
         let at = self.nodes[here];
-        if at.sub(p).len_xz() > 0.75 {
+        if at.sub(p).len_xz() > 0.75 * self.cell {
             return at;
         }
         let best = self.edges[here].iter().map(|e| e.0 as usize).filter(|n| field[*n] < field[here]).min_by_key(|n| field[*n]);
         best.map_or(at, |n| self.nodes[n])
     }
 }
+
+/// An Deck eines schräg liegenden Trägers halten Bots so viel Abstand zur Kante: Die Zellen liegen dort als Treppe an der Bordwand,
+/// und der Weg von einer zur nächsten führte sonst über Bord.
+const EDGE: f32 = 1.0;
 
 /// Wohin Bots für ein Fahrzeug gehen: zu ihm selbst, für ein Boot neben einem Schiff an die Deckkante davor.
 fn berth(l: &Level, v: &crate::level::VehicleSpot) -> Option<V3> {
@@ -216,7 +233,7 @@ fn berth(l: &Level, v: &crate::level::VehicleSpot) -> Option<V3> {
     let cells = (-4..=4).flat_map(|a| (-4..=4).map(move |b| (a as f32, b as f32))).map(|(a, b)| {
         (l.xmin + (((v.x - l.xmin) / CELL).floor() + a + 0.5) * CELL, l.zmin + (((v.z - l.zmin) / CELL).floor() + b + 0.5) * CELL)
     });
-    cells.filter(|(x, z)| l.decks.iter().any(|d| d.hull && d.contains(*x, *z, -0.1)) && !l.overlaps_block(*x, *z, 0.6))
+    cells.filter(|(x, z)| l.decks.iter().any(|d| d.hull && d.contains(*x, *z, if d.bow == 0.0 && d.slanted() { -EDGE } else { -0.1 })) && !l.overlaps_block(*x, *z, 0.6))
         .min_by(|a, b| (a.0 - v.x).hypot(a.1 - v.z).total_cmp(&(b.0 - v.x).hypot(b.1 - v.z)))
         .map(|(x, z)| v3(x, l.height(x, z), z))
 }
@@ -248,6 +265,7 @@ impl Nav {
             .map(|c| {
                 let (x, z) = nav.center(c);
                 l.too_deep(x, z) || l.steep_cell(x, z) || l.overlaps_block(x, z, 0.6) || l.near_vault(x, z, 1.0)
+                    || l.decks.iter().any(|d| d.hull && d.bow == 0.0 && d.slanted() && d.contains(x, z, 0.0) && !d.contains(x, z, -EDGE))
             })
             .collect();
         for g in &l.guards {
@@ -531,7 +549,7 @@ impl Nav {
     }
 
     fn metres(&self, d: u32) -> f32 {
-        d as f32 / 10.0 * if self.floors.is_some() { 1.0 } else { CELL }
+        d as f32 / 10.0 * self.floors.as_ref().map_or(CELL, |f| f.cell)
     }
 
     /// Alle Knoten mit ihrem Fußweg zum Posten `field` in Metern, sofern er in `range` liegt.
@@ -546,7 +564,7 @@ impl Nav {
             d.len_xz() <= r && d.y.abs() < 2.5
         };
         if let Some(f) = &self.floors {
-            let (cx, cz, k) = ((p.x - f.xmin) as i32, (p.z - f.zmin) as i32, r.ceil() as i32);
+            let ((cx, cz), k) = (f.index(p.x, p.z), (r / f.cell).ceil() as i32);
             return (-k..=k).flat_map(|dz| (-k..=k).map(move |dx| (dx, dz))).filter_map(|(dx, dz)| f.cell(cx + dx, cz + dz))
                 .flat_map(|c| f.cells[c].iter().map(|n| *n as usize)).filter(near).collect();
         }
@@ -642,7 +660,8 @@ impl Nav {
     /// Führt von hier ein Weg weiter? In Fensteröffnungen etwa kann man stehen, aber kein Bot käme weg.
     pub fn has_node(&self, p: V3) -> bool {
         self.floors.as_ref().is_none_or(|f| {
-            let cell = f.cell((p.x - f.xmin).floor() as i32, (p.z - f.zmin).floor() as i32);
+            let (cx, cz) = f.index(p.x, p.z);
+            let cell = f.cell(cx, cz);
             cell.is_some_and(|c| f.cells[c].iter().any(|n| (f.nodes[*n as usize].y - p.y).abs() < STEP_UP))
         })
     }
@@ -716,7 +735,7 @@ impl Nav {
     pub fn distance(&self, field: usize, p: V3) -> Option<f32> {
         let f = &self.fields[field];
         if let Some(floors) = &self.floors {
-            return floors.nearest(p).map(|n| f[n]).filter(|d| *d != UNREACHED).map(|d| d as f32 / 10.0);
+            return floors.nearest(p).map(|n| f[n]).filter(|d| *d != UNREACHED).map(|d| self.metres(d));
         }
         // Direkt neben Deckung zählt die Nachbarzelle.
         let here = self.cell(p.x, p.z);

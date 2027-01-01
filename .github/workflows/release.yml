@@ -14,7 +14,12 @@ defaults:
     shell: bash
 
 jobs:
+  # Drei Runner teilen sich die Tests, tools/test_shard.sh verteilt sie nach CPU-Zeit.
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -41,7 +46,7 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.tested.outputs.skip != 'true'
-        run: cargo test --locked --manifest-path server/Cargo.toml
+        run: tools/test_shard.sh ${{ matrix.part }} 3
       - name: Validate release tag
         if: startsWith(github.ref, 'refs/tags/')
         run: |

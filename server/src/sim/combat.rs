@@ -44,6 +44,7 @@ impl Damage {
 pub fn pierce(damage: Damage, kind: u8) -> f32 {
     use vehicles::*;
     match (damage, kind) {
+        (_, KIND_TRANSPORT) => 0.0,
         (Damage::Shell, _) => 1.0,
         // Rund 60 Treffer: etwa fünf Sekunden genaues Feuer, ähnlich wie bei der Flak.
         (Damage::Wing, KIND_PLANE) => 3.0,

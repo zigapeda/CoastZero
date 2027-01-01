@@ -19,6 +19,7 @@ var _index := 0
 var _t := 0.0
 var _data := {}
 var _cool := 0.0
+var _fired := false
 ## Beschossener Bot, seine LP und die Zeit ohne Treffer; ignorierte Bots mit Ablaufzeit.
 var _foe := -1
 var _foe_hp := 0
@@ -148,7 +149,7 @@ func _ready() -> void:
 				["assault", 3], ["shot", "44_raketenschacht"], ["phase", 1], ["restart"]]
 		"siloback":
 			_steps = [["join", 1], ["level", "silo", true], ["shot", "80_verteidigung"], ["phase", 1], ["shot", "81_gehalten"], ["restart"]]
-		"hafenback", "staudammback":
+		"hafenback", "staudammback", "bunkerback":
 			# Verteidigen gegen Dummys: Bis zum Ende der Zeit kommt niemand.
 			_steps = [["join", 1], ["level", scenario.trim_suffix("back"), true], ["shot", "90_%s_start" % scenario], ["phase", 1], ["restart"]]
 		"verlust":
@@ -170,6 +171,14 @@ func _ready() -> void:
 						_steps.append(["climb"] + at)
 				_steps.append_array([["assault", k], ["shot", "9%d_%s" % [k + 1, scenario]]])
 			_steps.append_array([["phase", 1], ["restart"]])
+		"bunker":
+			# Einstieg im kreisenden Flugzeug, ein Feuerstoß aus der Tür, Absprung; dann die drei Tore und durch den Westeingang in die Halle
+			_steps = [["join", 1], ["level", "bunker", false], ["airborne"], ["shot", "90_flugzeug"], ["seat", 0], ["shot", "91_tuergeschuetz"],
+				["drive", {"buttons": FIRE, "secs": 2.0, "min_alt": 60.0, "min_move": 40.0, "name": "Türgeschütz feuert"}], ["fired", true], ["leave"], ["glide"], ["airborne"], ["leave"], ["glide", true],
+				["assault", 0], ["shot", "92_westtor"], ["assault", 1], ["shot", "93_nordtor"], ["assault", 2], ["shot", "94_osttor"], ["walk", -54.0, -50.0]]
+			for at: Array in [[-49.0, -50.0, 20.0], [-36.0, -50.0, 14.0], [-36.0, -45.0, 14.0], [-40.0, -42.0, 14.0], [-40.0, -32.0, 14.0], [-32.0, -32.0, 14.0], [-32.0, -43.5, 8.5], [-19.0, -44.0, 8.5], [-9.0, -44.5, 8.5], [-9.0, -48.0, 8.5]]:
+				_steps.append(["climb"] + at)
+			_steps.append_array([["assault", 3], ["shot", "95_bunkerhalle"], ["phase", 1], ["restart"]])
 		"frei":
 			# Im Gefecht sind alle Ziele offen: kreuz und quer statt A bis E
 			_steps = [["join", 1], ["assault", 2], ["shot", "30_frei"], ["assault", 0], ["assault", 1], ["assault", 4], ["assault", 3], ["phase", 1], ["restart"]]
@@ -646,10 +655,19 @@ func _run_step(step: Array) -> bool:
 				_data.top = me.pos.y
 				_data.start = me.pos
 				_data.fixes = _game.stats.corrections
-				_check(_game.gliding(), "Fallschirm offen in %.0f m" % me.pos.y)
+				_check(_game.gliding(), "Abgesprungen in %.0f m" % me.pos.y)
 			_data.buttons = FWD
+			if step.size() > 1 and _t > 1.0 and not _data.has("pulled"):  # Schirm von Hand öffnen
+				_data.pulled = true
+				_game.press("use")
+			if _data.has("pulled") and _t > 1.6 and not _data.has("early"):
+				_data.early = true
+				_check(_game.gliding() and not _game.diving() and _game.drop_height(me.pos) > Game.CHUTE_OPEN, "Schirm früh geöffnet, %.0f m über dem Boden" % _game.drop_height(me.pos))
 			if _game.gliding():
-				if _t > 0.8 and not _data.has("photo"):
+				if _game.diving() and _t > 0.8 and not _data.has("dive"):
+					_data.dive = true
+					_screenshot("60_freier_fall")
+				if not _game.diving() and _t > 0.8 and not _data.has("photo"):
 					_data.photo = true
 					_game.pitch = 1.0
 					_screenshot("61_fallschirm")
@@ -657,6 +675,9 @@ func _run_step(step: Array) -> bool:
 			_check(me.alive and _game.stats.corrections == _data.fixes and _data.start.distance_to(me.pos) > 5.0, "Gelandet nach %.1f s, Korrekturen %d" % [_t, _game.stats.corrections - int(_data.fixes)])
 			return true
 		"drive":
+			# Zwischen zwei Schüssen eines Geschützes ist das Flag kurz aus: über die ganze Fahrt merken.
+			_fired = (_fired and _data.has("driven")) or _game.latest.entities.get(_game.my_id, {}).get("firing", false)
+			_data.driven = true
 			return _move_vehicle_done(step[1])
 		"crew":
 			if _game.my_vehicle().get("crew", 0) < int(step[1]):
@@ -680,8 +701,7 @@ func _run_step(step: Array) -> bool:
 			_check(down > 0, "%d Baum umgefahren" % down)
 			return true
 		"fired":
-			var fired: bool = _game.latest.entities[_game.my_id].firing
-			_check(fired == step[1], "eigene Waffe %s" % ("feuert" if fired else "schweigt"))
+			_check(_fired == step[1], "eigene Waffe %s" % ("feuert" if _fired else "schweigt"))
 			return true
 		"inside":
 			_game.inside = step[1]
@@ -735,6 +755,30 @@ func _run_step(step: Array) -> bool:
 				_game.overview = true
 				_game.picked_class = (me.cls + 1) % 4
 				_game.redeploy()
+			return false
+		"airborne":
+			# Wie "base", aber über den Einstiegspunkt, der mit dem Transportflugzeug fliegt
+			_data.spawn = Game.SECOND_BASE
+			if me.alive and me.in_vehicle and _game.my_vehicle().get("type", -1) == Game.TRANSPORT:
+				var mark: Vector3 = _game.spawn_points()[0].pos
+				_check(me.seat >= Game.TRANSPORT_CABIN and mark.distance_to(_game.my_vehicle().pos) < 1.0, "im Flugzeug eingestiegen, Platz %d in %.0f m" % [me.seat + 1, me.pos.y])
+				_game.overview = false
+				return true
+			if me.alive and not _data.has("asked"):
+				_data.asked = true
+				_game.overview = true
+				_game.picked_class = (me.cls + 1) % 4
+				_game.redeploy()
+			return false
+		"seat":
+			if me.in_vehicle and me.seat == int(step[1]):
+				if _t < 0.5:
+					return false
+				_check(_game.door_gun(_game.my_vehicle().type, me.seat) == _game.inside_view(), "Platz %d eingenommen" % (me.seat + 1))
+				return true
+			if _cool <= 0.0:
+				_game._choose_seat(int(step[1]))
+				_cool = 0.5
 			return false
 		"phase":
 			if _game.latest.phase == int(step[1]):

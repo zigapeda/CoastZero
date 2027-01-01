@@ -2,7 +2,7 @@
 
 **Ab 16 Jahren** · Gewalt, Kriegsthematik (Einstufung durch Anbieter)
 
-Coast Zero ist ein LAN-Egoshooter im Prototypstadium. Erkämpft euch als Team die Ziele auf elf Karten, vom Flugzeugträger vor der Küste bis zum Tempel im Dschungel. Auf einem Server ist Platz für bis zu 64, und Bots füllen auf, was frei ist. Ihr könnt [gemeinsam gegen Bots oder in zwei Teams](#teams-und-bots) gegeneinander spielen, auch allein.
+Coast Zero ist ein LAN-Egoshooter im Prototypstadium. Erkämpft euch als Team die Ziele auf zwölf Karten, vom Flugzeugträger vor der Küste bis zum Tempel im Dschungel. Auf einem Server ist Platz für bis zu 64, und Bots füllen auf, was frei ist. Ihr könnt [gemeinsam gegen Bots oder in zwei Teams](#teams-und-bots) gegeneinander spielen, auch allein.
 
 ![Jäger im Anflug auf den Strand, links der Flugzeugträger](docs/screenshots/kueste-anflug.png)
 
@@ -40,7 +40,7 @@ Jede Map lässt sich von beiden Seiten spielen. Auf den Karten ist die erste Sta
 
 ### Modi
 
-**Angriff und Verteidigung** (Küste, Insel, Letztes Signal, Hafen, Staudamm): Von der ersten Startseite aus greift ihr an, von der zweiten verteidigt ihr. Den Verteidigern gehören anfangs alle Ziele. Sie sind in Abschnitte geteilt: In einem Abschnitt ist die Reihenfolge frei, der nächste öffnet sich, wenn alle seine Ziele gefallen sind. Im laufenden Abschnitt lässt sich ein Ziel zurückerobern, ein gefallener Abschnitt ist endgültig.
+**Angriff und Verteidigung** (Küste, Insel, Letztes Signal, Hafen, Staudamm, Bunker): Von der ersten Startseite aus greift ihr an, von der zweiten verteidigt ihr. Den Verteidigern gehören anfangs alle Ziele. Sie sind in Abschnitte geteilt: In einem Abschnitt ist die Reihenfolge frei, der nächste öffnet sich, wenn alle seine Ziele gefallen sind. Im laufenden Abschnitt lässt sich ein Ziel zurückerobern, ein gefallener Abschnitt ist endgültig.
 
 - **Angreifer** gewinnen, wenn alle Abschnitte gefallen sind. Sie verlieren, wenn die Zeit um ist oder wenn der Nachschub aufgebraucht ist und keiner mehr steht. Jeder Abschnitt bringt neuen Nachschub, aber keine neue Zeit.
 - **Verteidiger** haben unbegrenzt Nachschub, egal ob Menschen oder Bots. Sie gewinnen, wenn die Zeit um ist oder der letzte Angreifer ohne Nachschub fällt.
@@ -96,7 +96,7 @@ Ein Fluss teilt das Tal. Drei Brücken führen hinüber, die mittlere ist selbst
 
 ### Flugplatz
 
-Offenes Gelände rund um Startbahn und Hangars. Wer das Rollfeld hält, darf die Jäger fliegen. Diese Map gibt es auch **bei Nacht**: Nur die Ziele, Basen und Hangars sind beleuchtet, dazu habt ihr Taschenlampen und Leuchtraketen. Bots sehen im Dunkeln schlechter, bemerken aber Licht und Mündungsfeuer.
+Offenes Gelände rund um Startbahn und Hangars. Wer das Rollfeld hält, darf die Jäger fliegen. Diese Map gibt es wie den Bunker auch **bei Nacht**: Nur die Ziele, Basen und Hangars sind beleuchtet, dazu habt ihr Taschenlampen und Leuchtraketen. Bots sehen im Dunkeln schlechter, bemerken aber Licht und Mündungsfeuer.
 
 <table>
 <tr>
@@ -229,6 +229,21 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 **Gefecht ab:** Südwestbasis oder Nordostbasis<br>
 **Gerät:** Panzer, Hubschrauber, Flak, MG
 
+### Bunker
+
+Eine Militärbasis mit drei Toren, darunter ein offener Bunker auf drei Ebenen. Die Angreifer kommen aus dem Süden oder springen mit dem Fallschirm aus dem Transportflugzeug ab, das über der Basis kreist. Der Bunker ist von Anfang an offen, einnehmen lässt er sich erst nach den Toren. Seine unterste Ebene ist Sperrzone: Dort startet die Verteidigung und erreicht von da beide Ebenen darüber. Diese Map gibt es auch **bei Nacht**.
+
+<table>
+<tr>
+<td width="64%"><img src="docs/screenshots/map-bunker.jpg" alt="Fallschirmjäger über der Militärbasis"></td>
+<td width="36%"><img src="docs/screenshots/karte-bunker.jpg" alt="Übersichtskarte Bunker mit allen Zielen"></td>
+</tr>
+</table>
+
+**Abschnitte:** Westtor, Nordtor, Osttor → Bunkerhalle<br>
+**Angriff ab:** Südlager oder Transportflugzeug · **Verteidigung ab:** Sperrzone im Bunker<br>
+**Gerät:** Panzer, Hubschrauber, Flak, MG, Transportflugzeug
+
 ## Fahrzeuge
 
 <table>
@@ -242,7 +257,11 @@ Dichter Wald nimmt die Sicht. Holzbrücken führen über den Fluss, in der Mitte
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Ein Volltreffer zerstört jeden Panzer. Die Zielkarte (rechte Maustaste) lenkt Granaten auch hinter Hügel und Häuser; je weiter weg, desto mehr streuen sie. Die gegnerische Basis ist gesperrt. Nur Menschen können ihn steuern.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/fallschirm.jpg" alt="Drei Soldaten am Fallschirm über dem Flugplatz"><br><b>Fallschirm</b><br>Wer in der Luft aussteigt, landet am Schirm und lenkt mit WASD.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/fallschirm.jpg" alt="Drei Soldaten am Fallschirm über dem Flugplatz"><br><b>Fallschirm</b><br>Wer in der Luft aussteigt, landet am Schirm und lenkt mit WASD. Er öffnet sich erst kurz über dem Boden, bis dahin fallt ihr frei und seid schwer zu treffen. Mit E öffnet ihr ihn schon früher.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/transportflugzeug.jpg" alt="Transportflugzeug mit zwei Bordschützen über der Militärbasis"><br><b>Transportflugzeug</b><br>Nur auf der Map Bunker. Es kreist von selbst über der Basis, ist unzerstörbar und dient den Angreifern als zweiter Einstiegspunkt. Zwei Leute feuern aus den Türgeschützen, bis zu sechs springen aus der Kabine ab. Wer am Geschütz steht, ist von unten zu treffen.</td>
+<td width="50%"></td>
 </tr>
 </table>
 
@@ -342,7 +361,7 @@ Lade unter [Releases](https://github.com/zigapeda/CoastZero/releases) das passen
 
 Unter Windows in PowerShell führst du denselben Befehl mit `.\coastzero-server.exe` aus. Ohne `--map` fragt der Server im Terminal nach der Kartenrotation. Mit **Strg+C** beendest du ihn.
 
-- **Karten.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. `night` spielt bei Nacht, bisher nur auf dem Flugplatz: `flugplatz:night`. `fog` bringt Nebel, `rain` Regen, auf jeder Karte und auch bei Nacht: `insel:fog`, `flugplatz:night:rain`. `random` würfelt das Wetter bei jedem Start der Karte neu aus. Standard ist `front:both` bei Tag und klarem Wetter. Auf Karten mit Angriff und Verteidigung heißt `front` angreifen und `back` verteidigen.
+- **Karten.** `--map` erwartet Karten-IDs mit Komma getrennt. `front` und `back` wählen die Startseite. `once` spielt eine Richtung, `both` beide. `night` spielt bei Nacht, bisher auf Flugplatz und Bunker: `flugplatz:night`, `bunker:night`. `fog` bringt Nebel, `rain` Regen, auf jeder Karte und auch bei Nacht: `insel:fog`, `flugplatz:night:rain`. `random` würfelt das Wetter bei jedem Start der Karte neu aus. Standard ist `front:both` bei Tag und klarem Wetter. Auf Karten mit Angriff und Verteidigung heißt `front` angreifen und `back` verteidigen.
 - **Nachschub und Zeit.** Beides gilt für den ganzen Server, nicht je Karte. `--supply` ist der Nachschub der Angreifer je Kopf (Standard 5), gerechnet mit der Hälfte aller Kämpfer beider Teams, mindestens mit 6. `--time` ist das Zeitlimit je Runde in Minuten (Standard 15).
 - **Fehlerberichte.** Was Spieler mit F12 melden, landet als ZIP im Ordner `bugreports` im Startverzeichnis des Servers, höchstens 100 Dateien. Nach 30 Tagen löscht der laufende Server sie. `--bug-reports` wählt einen anderen Ordner. Wer selbst hostet, findet sie im Datenordner des Spiels unter `bugreports`. Im Projekt zeigt `tools/bugreport.sh DATEI.zip` zu jedem Schuss, was ihn aufhielt, und `tools/bugreport.sh --play DATEI.zip` spielt die Szene ab.
 - **Datenschutz.** Der Server verarbeitet IP-Adressen und Spielernamen im Arbeitsspeicher und gibt sie nicht aus. Betreibst du ihn öffentlich, bist du dafür verantwortlich und brauchst in der Regel eine eigene Datenschutzerklärung. Mit `--privacy datenschutz.txt` zeigt der Client sie vor dem Beitritt. Die Datei ist reiner Text in UTF-8, höchstens 32 KiB. Änderungen gelten nach einem Neustart des Servers.

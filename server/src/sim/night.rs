@@ -33,6 +33,10 @@ impl World {
 
     /// Liegt die Stelle im Licht einer Lampe oder Leuchtrakete?
     pub(super) fn lit(&self, at: V3) -> bool {
+        // Im Bunker brennt immer Licht, und die Lampen auf dem Hof darüber reichen nicht hinunter.
+        if self.level.underground(at.x, at.z) && at.y < self.level.surface(at.x, at.z, BODY_HALF) - 2.0 {
+            return true;
+        }
         // Eine Hangarlampe geht mit dem eingestürzten Dach aus.
         let broken = |x: f32, z: f32| self.level.houses.iter().any(|h| h.fallen && x > h.roof.min.x && x < h.roof.max.x && z > h.roof.min.z && z < h.roof.max.z);
         self.level.lamps.iter().any(|(x, z)| (x - at.x).hypot(z - at.z) < LAMP_RADIUS && !broken(*x, *z))

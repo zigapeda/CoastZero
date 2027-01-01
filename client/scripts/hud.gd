@@ -384,7 +384,9 @@ func paint(c: Control) -> void:
 	_revive_hint(c, size, me)
 	_battle_area(c, size, me)
 	if game.gliding():
-		_prompt(c, Vector2(mid.x, size.y * 0.7), Bindings.moves(), "Fallschirm lenken", Color(0.7, 0.9, 1.0))
+		_prompt(c, Vector2(mid.x, size.y * 0.7), Bindings.moves(), "Freier Fall lenken – der Schirm öffnet sich von selbst (%.0f m)" % game.drop_height(game.predicted_position()) if game.diving() else "Fallschirm lenken", Color(0.7, 0.9, 1.0))
+		if game.diving():
+			_prompt(c, Vector2(mid.x, size.y * 0.76), Bindings.label("use"), "Fallschirm jetzt öffnen", Color(0.7, 0.9, 1.0))
 	var pickup := game.weapon_in_reach() if game.vehicle_in_reach() < 0 else -1
 	var locker := game.locker_in_reach()
 	if me.work in [1, 2]:
@@ -483,7 +485,7 @@ func _result_text(s: Dictionary) -> String:
 
 
 func _crosshair(c: Control, mid: Vector2, me: Dictionary) -> void:
-	if not me.alive or game.scoped or game.swimming():
+	if not me.alive or game.scoped or game.swimming() or game.rides_ego() and not game.seat_armed():
 		return
 	var outside: bool = me.in_vehicle and not game.rides_ego()
 	var opacity := 1.0 if outside else 1.0 - smoothstep(0.0, 0.8, game.ads_blend)
@@ -637,6 +639,8 @@ const SEAT_PLANS := {
 		[Vector2(0, -14), Vector2(-9, 11), Vector2(9, 11)]],
 	2: [[Vector2(-9, -32), Vector2(9, -32), Vector2(17, -20), Vector2(17, 10), Vector2(8, 20), Vector2(3, 24), Vector2(3, 47), Vector2(-3, 47), Vector2(-3, 24), Vector2(-8, 20), Vector2(-17, 10), Vector2(-17, -20)],
 		[Vector2(0, -18), Vector2(-14, 2), Vector2(14, 2)]],
+	9: [[Vector2(0, -50), Vector2(7, -44), Vector2(9, -34), Vector2(9, -16), Vector2(46, -13), Vector2(46, -5), Vector2(9, -1), Vector2(9, 26), Vector2(5, 38), Vector2(18, 41), Vector2(18, 48), Vector2(-18, 48), Vector2(-18, 41), Vector2(-5, 38), Vector2(-9, 26), Vector2(-9, -1), Vector2(-46, -5), Vector2(-46, -13), Vector2(-9, -16), Vector2(-9, -34), Vector2(-7, -44)],
+		[Vector2(-17, -27), Vector2(-17, 24), Vector2(-9, -12), Vector2(9, -12), Vector2(-9, 5), Vector2(9, 5), Vector2(-9, 22), Vector2(9, 22)]],
 	8: [[Vector2(0, -46), Vector2(10, -29), Vector2(18, -18), Vector2(18, 36), Vector2(12, 44), Vector2(-12, 44), Vector2(-18, 36), Vector2(-18, -18), Vector2(-10, -29)],
 		[Vector2(0, 9), Vector2(-9, -8), Vector2(9, -8)]],
 }
@@ -967,7 +971,7 @@ func _status(c: Control, size: Vector2, me: Dictionary) -> void:
 			y = _loadout(c, Vector2(right, y), me)
 			_weapon(c, Vector2(right, y), me)
 		return
-	if game.rides_ego():
+	if game.rides_armed():
 		y = _loadout(c, Vector2(right, y), me)
 		y = _weapon(c, Vector2(right, y), me)
 	_vehicle(c, Vector2(right, y), size, me, v)
@@ -1089,6 +1093,7 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 			"%s fliegen · %s steigen · %s sinken · %s abspringen" % [Bindings.moves(), Bindings.label("up"), Bindings.label("down"), leave],
 			"%s Gas (startet selbst) · Maus %s · ohne %s sinkt es · %s Bombe · %s abspringen" % [Bindings.label("forward"), "zurück steigt, vor sinkt" if Game.Settings.invert_plane else "vor steigt, zurück sinkt", Bindings.label("forward"), aim, leave],
 			"Maus richten · %s halten feuert · %s aussteigen" % [fire, leave]][v.type] if v.type <= 4 else \
+			"Maus zielen · %s halten feuert · %s abspringen" % [fire, leave] if v.type == Game.TRANSPORT else \
 			"%s Fahrt · %s Ruder · %s feuern · %s Zielkarte · %s verlassen" % [drive, turn, fire, aim, leave]
 		if v.type == 3:
 			# Am Boden und im Tiefflug über Land zählt anderes als hoch in der Luft.
@@ -1100,17 +1105,21 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 				help = "Landen: %s loslassen, flach aufsetzen, %s bremst · %s durchstarten · %s abspringen" % [Bindings.label("forward"), Bindings.label("back"), Bindings.label("forward"), leave]
 		if me.seat != 0:
 			help = "Geschützt im Panzer – %s aussteigen" % leave if v.type == 1 else "%s schießen · %s zielen · %s nachladen · %s Waffe · %s aussteigen" % [fire, aim, Bindings.label("reload"), Bindings.pair("slot1", "slot2"), leave] if game.rides_ego() else "Maus zielen · %s schießen · %s aussteigen" % [fire, leave]
-			if Game.deck_flak(v.type, me.seat):
+			if v.type == Game.TRANSPORT:
+				help = "%s abspringen, der Schirm öffnet sich erst kurz vor dem Boden · %s ans Türgeschütz" % [leave, Bindings.pair("seat1", "seat2")] if me.seat >= Game.TRANSPORT_CABIN else "Maus zielen · %s halten feuert · %s abspringen" % [fire, leave]
+			elif Game.deck_flak(v.type, me.seat):
 				help = "Maus zielen · %s halten feuert · %s Steuer · %s verlassen" % [fire, Bindings.label("seat1"), leave]
 			seat = "Bordschütze" if me.seat == Game.gunner_seat(v.type) else "Mitfahrer"
 		elif v.type != 4:
 			seat = "Pilot" if v.type in [2, 3] else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
-		if not game.rides_ego():
+		if not game.rides_ego() and v.type != Game.TRANSPORT:
 			help += " · " + sight
 	var y := _strip(c, at, help, Color(0.88, 0.88, 0.88))
 	var facts := PackedStringArray()
 	if Game.deck_flak(v.type, me.seat):
-		facts.append("außerhalb des Schussfelds" if game.off_arc() else "Flak feuerbereit")
+		facts.append("außerhalb des Schussfelds" if game.off_arc() else "Geschütz feuerbereit" if v.type == Game.TRANSPORT else "Flak feuerbereit")
+	elif v.type == Game.TRANSPORT:
+		facts.append("Absprung aus %.0f m" % (v.pos.y - maxf(0.0, game.level.surface(v.pos.x, v.pos.z))))
 	elif v.type == Game.CRUISER:
 		facts.append("lädt nach %.0f s" % me.cooldown if me.cooldown > 0.05 else "Türme feuerbereit")
 	elif v.type in [2, 3]:
@@ -1127,8 +1136,11 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 	if seats == 0:  # sonst zeigt die Sitzliste den eigenen Platz
 		_text(c, rect.position + Vector2(252, 26), seat, 15, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	var tone := GOOD if v.hp > 50 else Color(1.0, 0.75, 0.25) if v.hp > 25 else THEIRS
-	_bar(c, Rect2(rect.position + Vector2(10, 42), Vector2(190, 9)), v.hp / 100.0, tone)
-	_text(c, rect.position + Vector2(252, 52), "%d %%" % v.hp, 17, tone, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	if v.type == Game.TRANSPORT:
+		_text(c, rect.position + Vector2(10, 51), "unverwundbar", 15, GOOD)
+	else:
+		_bar(c, Rect2(rect.position + Vector2(10, 42), Vector2(190, 9)), v.hp / 100.0, tone)
+		_text(c, rect.position + Vector2(252, 52), "%d %%" % v.hp, 17, tone, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	var line := rect.position.y + 72.0
 	if not facts.is_empty():
 		_text(c, Vector2(rect.position.x + 10.0, line), "  ·  ".join(facts), 15)
@@ -1136,7 +1148,9 @@ func _vehicle(c: Control, at: Vector2, size: Vector2, me: Dictionary, v: Diction
 	for k in seats:
 		var owner := game.seat_owner(k)
 		var role := "Mitfahrer"
-		if k == 0:
+		if v.type == Game.TRANSPORT:
+			role = ["Türgeschütz vorn", "Türgeschütz hinten"][k] if k < Game.TRANSPORT_CABIN else "Springer"
+		elif k == 0:
 			role = "Pilot" if v.type == 2 else "Kapitän" if v.type == Game.CRUISER else "Fahrer"
 		elif v.type == Game.CRUISER:
 			role = "Flak backbord" if k == 1 else "Flak steuerbord"
@@ -1183,7 +1197,7 @@ func _battle_area(c: Control, size: Vector2, me: Dictionary) -> void:
 	if not me.alive or outside <= 0.0:
 		return
 	var pos: Vector3 = game.my_vehicle().get("pos", game.predicted_position()) if me.in_vehicle else game.predicted_position()
-	var in_hq: bool = game.level.in_enemy_hq(pos.x, pos.z)
+	var in_hq: bool = game.level.in_enemy_hq(pos)
 	var left := maxf(0.0, OUTSIDE_SECS - outside)
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 8.0)
 	c.draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.05, 0.0, 0.10 + 0.08 * pulse))
@@ -1457,7 +1471,7 @@ func _repair_bars(c: Control) -> void:
 	for id: int in game.latest.vehicles:
 		var v: Dictionary = game.latest.vehicles[id]
 		var at := game.vehicle_position(id)
-		if not v.alive or at == Vector3.INF or at.distance_to(game.camera.position) > 80.0:
+		if not v.alive or v.type == Game.TRANSPORT or at == Vector3.INF or at.distance_to(game.camera.position) > 80.0:
 			continue
 		var p := _screen(c, at + Vector3(0, 3.4, 0))
 		if p == Vector2.INF:

@@ -122,9 +122,11 @@ impl World {
             let off = wrap_angle(yaw_pitch_to(eye, p).0 - s.yaw).abs() / HALF_VIEW;
             if fighting == Some(foe) { Some(1.0) } else { (off <= 1.0).then(|| 1.0 - 0.6 * off * off) }
         };
+        // Ans Flugzeug kommen nur Kugeln durch die offenen Türen.
+        let bullets = s.vehicle.is_none_or(|(k, _)| matches!(self.vehicles[k].kind, vehicles::KIND_MG | KIND_HELI | KIND_PLANE));
         let mut found = vec![];
         for o in &self.soldiers {
-            if o.team == s.team || !o.alive || self.aboard(o) || self.sheltered(o) {
+            if o.team == s.team || !o.alive || self.aboard(o) && !(bullets && self.door_gunner(o)) || self.sheltered(o) {
                 continue;
             }
             let (foe, p) = (Foe::Soldier(o.id), o.chest());
@@ -148,7 +150,7 @@ impl World {
             found.push(Sight { foe, rate, rank: d });
         }
         for (k, v) in self.vehicles.iter().enumerate() {
-            if !v.alive || !v.occupied() || self.vehicle_team(k) != Some(enemy_of(s.team)) {
+            if !v.alive || !v.occupied() || v.kind == vehicles::KIND_TRANSPORT || self.vehicle_team(k) != Some(enemy_of(s.team)) {
                 continue;
             }
             let (foe, p) = (Foe::Vehicle(k), v.aim_point());
@@ -223,7 +225,7 @@ impl World {
         let shot = foes().filter(|o| o.fired_t < 0.25).map(|o| (o.pos.sub(s.pos).len(), o.pos, if o.fired_quiet { HEAR_QUIET } else { loud }))
             .filter(|(d, _, range)| d <= range).map(|(d, at, _)| (d, at)).min_by(near);
         let engine = || self.vehicles.iter().enumerate()
-            .filter(|(k, v)| v.alive && !fixed_gun(v.kind) && self.vehicle_team(*k) == Some(enemy_of(s.team)))
+            .filter(|(k, v)| v.alive && !fixed_gun(v.kind) && v.kind != vehicles::KIND_TRANSPORT && self.vehicle_team(*k) == Some(enemy_of(s.team)))
             .map(|(_, v)| (v.pos.sub(s.pos).len(), v.pos, if matches!(v.kind, KIND_HELI | KIND_PLANE) { HEAR_AIRCRAFT } else { HEAR_ENGINE }))
             .filter(|(d, _, range)| d <= range).map(|(d, at, _)| (d, at)).min_by(near);
         let Some((d, at)) = shot.or_else(engine) else { return };

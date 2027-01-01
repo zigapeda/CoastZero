@@ -1,0 +1,7 @@
+# Bunker: je zwei Schränke am Start. Zeilenformat: siehe tools/lockers.py
+# Südlager: an der Nordwand der Baracke
+locker ammo hq0 -5 306.6 0
+locker med hq0 -2 306.6 0
+# Startraum der Verteidiger, unterstes Geschoss: an der Südwand
+locker ammo hq1 14 -30.3 0 3
+locker med hq1 18 -30.3 0 3

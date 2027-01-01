@@ -17,6 +17,8 @@ pub const KIND_AA: u8 = 6;
 pub const KIND_MG: u8 = 7;
 /// Kreuzer: fährt mit seinem begehbaren Deck (`deck … warship`), zwei Geschütztürme zielen gemeinsam aufs Fadenkreuz.
 pub const KIND_CRUISER: u8 = 8;
+/// Transportflugzeug der Angreifer: fliegt seine Runde von selbst und nimmt keinen Schaden, siehe `transport`.
+pub const KIND_TRANSPORT: u8 = 9;
 
 /// Maße und Fahrwerte des Kreuzers; alle Kreuzer sind gleich groß (58 × 16 m), wie die Aufbauten im Client.
 pub const CRUISER_HALF_LEN: f32 = 29.0;
@@ -97,7 +99,7 @@ pub fn deck_angle(yaw: f32) -> f32 {
 
 /// Im Panzer sitzt man geschützt, in Boot, Hubschrauber und Flugzeug offen und treffbar.
 pub fn open_crew(kind: u8) -> bool {
-    matches!(kind, KIND_BOAT | KIND_HELI | KIND_PLANE)
+    matches!(kind, KIND_BOAT | KIND_HELI | KIND_PLANE | KIND_TRANSPORT)
 }
 
 /// Dieser Sitz bedient die Bordwaffe. Im Boot ist es der zweite Mann, sonst der Fahrer.
@@ -105,14 +107,18 @@ pub fn gunner_seat(kind: u8) -> usize {
     if kind == KIND_BOAT { 1 } else { 0 }
 }
 
-/// Welche Bordflak des Kreuzers dieser Sitz bedient.
+/// Welche Bordflak des Kreuzers oder welches Türgeschütz des Transportflugzeugs dieser Sitz bedient.
 pub fn deck_flak(kind: u8, seat: usize) -> Option<usize> {
-    (kind == KIND_CRUISER).then(|| seat.checked_sub(1)).flatten()
+    match kind {
+        KIND_CRUISER => seat.checked_sub(1),
+        KIND_TRANSPORT => (seat < transport::CABIN).then_some(seat),
+        _ => None,
+    }
 }
 
-/// Wer steht, sitzt nicht: Bootsführer und Bordschütze.
+/// Wer steht, sitzt nicht: Bootsführer und Bordschützen.
 fn standing_seat(kind: u8, seat: usize) -> bool {
-    !open_crew(kind) || kind == KIND_BOAT && seat < 2
+    !open_crew(kind) || matches!(kind, KIND_BOAT | KIND_TRANSPORT) && seat < 2
 }
 
 /// Drehpunkt des Buggeschützes im Boot; der Schütze steht dahinter und geht beim Schwenken mit.
@@ -210,6 +216,7 @@ pub fn spec(kind: u8) -> Spec {
         KIND_MG => Spec { hp: 300.0, seats: 1, radius: 0.6, height: 1.3, interval: 0.1, damage: 17.0 },
         KIND_FLAK => Spec { hp: 500.0, seats: 1, radius: 1.4, height: 1.8, interval: 0.2, damage: 30.0 },
         KIND_CRUISER => Spec { hp: 4000.0, seats: 3, radius: 2.5, height: 8.5, interval: CRUISER_RELOAD, damage: CRUISER_SHELL },
+        KIND_TRANSPORT => Spec { hp: 1000.0, seats: 8, radius: 3.0, height: 3.4, interval: CRUISER_AA_INTERVAL, damage: CRUISER_AA_DAMAGE },
         _ => Spec { hp: 700.0, seats: 1, radius: 2.4, height: 2.9, interval: 0.09, damage: 16.0 },
     }
 }
@@ -282,7 +289,23 @@ fn hull_parts(kind: u8) -> &'static [(V3, V3)] {
         (v3(-0.65, 0.95, -0.2), v3(0.65, 2.1, 1.4)),
         (v3(-0.45, 1.2, 1.4), v3(0.45, 2.3, 3.8)),
     ];
+    // Kabinenboden, Dach, rechte Wand, linke Wand mit zwei Türen (unten eine Brüstung), Nase, Heck, Tragflächen
+    const TRANSPORT: [(V3, V3); 12] = [
+        (v3(-1.6, 0.0, -9.0), v3(1.6, 0.45, 9.0)),
+        (v3(-1.6, 3.0, -9.0), v3(1.6, 3.4, 9.0)),
+        (v3(1.45, 0.4, -9.0), v3(1.65, 3.0, 9.0)),
+        (v3(-1.65, 0.4, -9.0), v3(-1.45, 3.0, -4.6)),
+        (v3(-1.65, 0.4, -2.4), v3(-1.45, 3.0, 2.9)),
+        (v3(-1.65, 0.4, 5.1), v3(-1.45, 3.0, 9.0)),
+        (v3(-1.65, 0.4, -4.6), v3(-1.45, 1.1, -2.4)),
+        (v3(-1.65, 0.4, 2.9), v3(-1.45, 1.1, 5.1)),
+        (v3(-1.3, 0.3, -11.6), v3(1.3, 3.1, -9.0)),
+        (v3(-0.8, 1.0, 9.0), v3(0.8, 3.1, 14.0)),
+        (v3(-14.5, 3.0, -2.6), v3(14.5, 3.35, 0.8)),
+        (v3(-5.0, 2.6, 11.8), v3(5.0, 2.85, 13.8)),
+    ];
     match kind {
+        KIND_TRANSPORT => &TRANSPORT,
         KIND_BOAT => &BOAT,
         KIND_HELI => &HELI,
         KIND_PLANE => &PLANE,
@@ -386,6 +409,8 @@ pub struct Vehicle {
     /// Rohrerhöhung des hinteren Kreuzerturms (`gun_pitch` gilt für den vorderen).
     pub gun_pitch2: f32,
     pub throttle: f32,
+    /// Transportflugzeug: Stelle auf seiner Bahn (Bogenmaß)
+    pub lap: f32,
     pub target: V3,
     /// Kreuzer: Bogenschuss statt flacher Bahn
     pub lob: bool,
@@ -424,6 +449,7 @@ impl Vehicle {
         let y = match deck {
             Some(n) => level.decks[n].y,
             None if home.kind == KIND_BOAT => level.boat_height(home.x, home.z),
+            None if home.kind == KIND_TRANSPORT => transport::ALTITUDE,
             None => home.floor.unwrap_or(level.height(home.x, home.z)) + if home.kind == KIND_FLAK { FLAK_BASE } else { 0.0 },
         };
         Vehicle {
@@ -459,6 +485,7 @@ impl Vehicle {
             turret2_yaw: home.yaw + std::f32::consts::PI,
             gun_pitch2: 0.0,
             throttle: 0.0,
+            lap: 0.0,
             target: v3(home.x, y, home.z),
             lob: false,
             ferry: Default::default(),
@@ -567,6 +594,9 @@ impl Vehicle {
             let tops = crate::level::footprint_parts(KIND_CRUISER).iter().map(|&[cx, cz, hx, hz, y0, y1]| (v3(cx - hx, y0, cz - hz), v3(cx + hx, y1, cz + hz)));
             return std::iter::once(straight).chain(steps).chain(tops).filter_map(|(min, max)| ray_aabb(o, d, min, max)).min_by(f32::total_cmp);
         }
+        if self.kind == KIND_TRANSPORT {
+            return self.hull_hit(origin, dir);
+        }
         if self.kind == KIND_PLANE {
             let (o, d) = (self.to_local(origin.sub(self.pos)), self.to_local(dir));
             return PLANE_PARTS.iter().filter_map(|(min, max)| ray_aabb(o, d, *min, *max)).min_by(f32::total_cmp);
@@ -628,9 +658,17 @@ impl Vehicle {
     }
 
     /// Richtung der Bordflak `n` gegenüber dem Schiff: dem Blick ihres Schützen nach, begrenzt auf ihre Seite.
+    /// Die Türgeschütze des Transportflugzeugs stehen beide links.
     fn flak_turn(&self, n: usize) -> f32 {
-        let abeam = std::f32::consts::FRAC_PI_2 * if n == 0 { 1.0 } else { -1.0 };
-        abeam + wrap_angle(self.flak[n].yaw - self.yaw - abeam).clamp(-CRUISER_AA_ARC, CRUISER_AA_ARC)
+        let door = self.kind == KIND_TRANSPORT;
+        let abeam = std::f32::consts::FRAC_PI_2 * if n == 0 || door { 1.0 } else { -1.0 };
+        let arc = if door { transport::DOOR_ARC } else { CRUISER_AA_ARC };
+        abeam + wrap_angle(self.flak[n].yaw - self.yaw - abeam).clamp(-arc, arc)
+    }
+
+    /// Drehpunkt eines Türgeschützes in der Welt.
+    pub(super) fn door_pivot(&self, n: usize) -> V3 {
+        self.pos.add(self.to_world(transport::DOORS[n].add(v3(0.0, transport::DOOR_GUN_Y, 0.0))))
     }
 
     /// Mündung der Bordwaffe.
@@ -676,6 +714,12 @@ impl Vehicle {
                 let (n, aim) = (seat - 1, self.flak_turn(seat - 1));
                 CRUISER_AA[n].add(v3(aim.sin() * CRUISER_AA_BACK, 0.0, aim.cos() * CRUISER_AA_BACK))
             }
+            (KIND_TRANSPORT, 0 | 1) => {
+                let aim = self.flak_turn(seat);
+                transport::DOORS[seat].add(v3(aim.sin() * transport::DOOR_BACK, 0.0, aim.cos() * transport::DOOR_BACK))
+            }
+            // Springer auf den Bänken links und rechts, zwischen den Türen
+            (KIND_TRANSPORT, _) => v3(if seat % 2 == 0 { -0.95 } else { 0.95 }, 0.75, -1.2 + 1.3 * (seat / 2 - 1) as f32),
             // Der Kommandant steht geschützt im Brückenhaus.
             (KIND_CRUISER, _) => v3(0.0, 4.6, 1.98),
             _ => v3(0.0, 1.2, 0.0),
@@ -838,7 +882,7 @@ impl World {
     }
 
     /// Nach dem Platznehmen: Steuerung zurücksetzen und Haltung einnehmen.
-    fn settle(&mut self, i: usize, k: usize, seat: usize) {
+    pub(super) fn settle(&mut self, i: usize, k: usize, seat: usize) {
         let v = &mut self.vehicles[k];
         v.release(seat);
         if seat == gunner_seat(v.kind) {
@@ -925,7 +969,7 @@ impl World {
             .vehicles
             .iter()
             .enumerate()
-            .filter(|(k, v)| v.alive && (v.pos.y - pos.y).abs() < reach_height(v.kind)
+            .filter(|(k, v)| v.alive && v.kind != KIND_TRANSPORT && (v.pos.y - pos.y).abs() < reach_height(v.kind)
                 && self.vehicle_team(*k).is_none_or(|team| team == self.soldiers[i].team))
             .map(|(k, v)| (v.reach_from(pos), k))
             .filter(|(d, _)| *d <= ENTER_REACH)
@@ -941,6 +985,7 @@ impl World {
         // Kreuzer steuern nur Menschen.
         if s.vehicle.is_some() || !v.alive || (v.pos.y - pos.y).abs() >= reach_height(v.kind)
             || v.reach_from(pos) > reach
+            || v.kind == KIND_TRANSPORT
             || (v.kind == KIND_CRUISER && s.bot.is_some())
             || self.vehicle_team(k).is_some_and(|team| team != s.team)
         {
@@ -1002,7 +1047,7 @@ impl World {
 
     /// Absprungstelle in der Luft: möglichst senkrecht unter dem Fahrzeug, nicht über Gebäuden oder Fels.
     /// Bots können nicht schwimmen und brauchen festen Boden.
-    fn jump_spot(&self, k: usize, bot: bool) -> Option<V3> {
+    pub(super) fn jump_spot(&self, k: usize, bot: bool) -> Option<V3> {
         if !self.airborne(k) {
             return None;
         }
@@ -1031,12 +1076,13 @@ impl World {
         self.put_down(i, v3(at.x, if high { at.y } else { floor }, at.z), high);
     }
 
-    /// Setzt den Ausgestiegenen ab; in der Luft öffnet sich der Fallschirm.
+    /// Setzt den Ausgestiegenen ab; in der Luft beginnt ein Sprung mit dem Fallschirm.
     pub(super) fn put_down(&mut self, i: usize, at: V3, chute: bool) {
         let s = &mut self.soldiers[i];
         s.pos = at;
         s.vy = 0.0;
         s.chute = chute;
+        s.canopy = false;
         s.history = [at; HISTORY];
     }
 
@@ -1116,7 +1162,7 @@ impl World {
 
     pub fn damage_vehicle(&mut self, k: usize, dmg: f32) {
         let v = &mut self.vehicles[k];
-        if !v.alive || dmg <= 0.0 {
+        if !v.alive || dmg <= 0.0 || v.kind == KIND_TRANSPORT {
             return;
         }
         v.hp -= dmg;
@@ -1281,6 +1327,10 @@ impl World {
                         self.reset_vehicle(k);
                     }
                 }
+                continue;
+            }
+            if self.vehicles[k].kind == KIND_TRANSPORT {
+                self.step_transport(k);
                 continue;
             }
             self.vehicles[k].cooldown -= DT;
@@ -1548,14 +1598,15 @@ impl World {
         }
     }
 
-    /// Bordflak: feuert, solange die Taste gehalten wird und der Schütze in ihr Schussfeld zielt.
-    fn fire_deck_flak(&mut self, k: usize, n: usize) {
+    /// Bordflak und Türgeschütz: feuert, solange die Taste gehalten wird und der Schütze in ihr Schussfeld zielt.
+    pub(super) fn fire_deck_flak(&mut self, k: usize, n: usize) {
         let v = &mut self.vehicles[k];
         let gun = &mut v.flak[n];
         gun.cooldown -= DT;
         let wanted = gun.held || gun.request > 0.0;
         gun.request = (gun.request - DT).max(0.0);
-        let Some(gunner) = v.seats[n + 1] else { return };
+        let door = v.kind == KIND_TRANSPORT;
+        let Some(gunner) = v.seats[if door { n } else { n + 1 }] else { return };
         let gun = v.flak[n];
         let yaw = v.yaw + v.flak_turn(n);
         if !wanted || gun.cooldown > 0.0 || wrap_angle(gun.yaw - yaw).abs() > 0.001 {
@@ -1565,10 +1616,11 @@ impl World {
         let v = &mut self.vehicles[k];
         v.flak[n].cooldown = CRUISER_AA_INTERVAL + gun.cooldown.max(-DT);
         v.flak[n].request = 0.0;
-        let origin = v.flat_world(CRUISER_AA[n].add(v3(0.0, CRUISER_AA_GUN_Y, 0.0)));
-        let pitch = gun.pitch.clamp(CRUISER_AA_PITCH.0, CRUISER_AA_PITCH.1);
+        let origin = if door { v.door_pivot(n) } else { v.flat_world(CRUISER_AA[n].add(v3(0.0, CRUISER_AA_GUN_Y, 0.0))) };
+        let lift = if door { transport::DOOR_PITCH } else { CRUISER_AA_PITCH };
+        let pitch = gun.pitch.clamp(lift.0, lift.1);
         let dir = dir_from(yaw + self.rng.range(-GUN_SPREAD, GUN_SPREAD), pitch + self.rng.range(-GUN_SPREAD, GUN_SPREAD));
-        let shot = Shot { shooter: gunner, team: self.soldiers[i].team, origin, dir, range: 200.0, damage: CRUISER_AA_DAMAGE * FLAK_VS_SOLDIER, rewind: 0.0, vehicle_damage: CRUISER_AA_DAMAGE, kind: Damage::Flak };
+        let shot = Shot { shooter: gunner, team: self.soldiers[i].team, origin, dir, range: if door { 240.0 } else { 200.0 }, damage: CRUISER_AA_DAMAGE * FLAK_VS_SOLDIER, rewind: 0.0, vehicle_damage: CRUISER_AA_DAMAGE, kind: Damage::Flak };
         self.fire_past(shot, SHOT_FLAK, Some(k));
         (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
     }

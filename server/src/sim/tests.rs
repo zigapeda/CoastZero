@@ -2,6 +2,7 @@ use super::*;
 use crate::level::Mode;
 use crate::proto::MAX_PACKET;
 
+mod bunker;
 mod ferry;
 mod goals;
 mod lockers;
@@ -857,7 +858,7 @@ fn ordered_mode_offers_the_base_and_captured_objectives() {
         let ids = |w: &World| w.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>();
         let bases = match map {
             "coast" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
-            "insel" | "insel_konzept" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
+            "insel" | "insel_konzept" | "bunker" => vec![SPAWN_BASE, SPAWN_SECOND_BASE],
             _ => vec![SPAWN_BASE],
         };
         assert_eq!(ids(&w), bases);
@@ -1712,13 +1713,13 @@ fn lying_down_is_flat_slow_and_steady() {
 fn every_map_can_be_won_and_every_objective_adds_a_spawn() {
     for (map, back) in [("coast", false), ("coast", true), ("flusstal", false), ("flusstal", true), ("flugplatz", false), ("flugplatz", true), ("silo", false), ("silo", true), ("stadt", false), ("stadt", true), ("insel", false), ("insel", true),
         ("hafen", false), ("hafen", true), ("oelfeld", false), ("oelfeld", true), ("polar", false), ("polar", true),
-        ("staudamm", false), ("staudamm", true), ("dschungel", false), ("dschungel", true)] {
+        ("staudamm", false), ("staudamm", true), ("dschungel", false), ("dschungel", true), ("bunker", false), ("bunker", true)] {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, back), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let n = w.level.objectives.len();
-        assert_eq!(n, match map { "coast" | "stadt" => 3, "flugplatz" | "polar" | "silo" => 4, _ => 5 });
+        assert_eq!(n, match map { "coast" | "stadt" => 3, "flugplatz" | "polar" | "silo" | "bunker" => 4, _ => 5 });
         // Die Insel bietet vorwärts Träger und Kreuzer an.
-        let bases = if (map, back) == ("insel", false) || (map, back) == ("coast", false) { 2 } else { 1 };
+        let bases = if (map, back) == ("insel", false) || (map, back) == ("coast", false) || (map, back) == ("bunker", false) { 2 } else { 1 };
         if w.round.mode == Mode::Defend {
             assert_eq!(w.rally_groups(TEAM_PLAYERS).len(), n + 1, "{map}: Verteidiger haben alle Ziele");
             continue;
@@ -4079,6 +4080,13 @@ fn island_planes_take_off_from_the_airfield_the_hangar_and_the_carrier() {
     }
 }
 
+/// Platz auf dem Träger der Insel, der schräg liegt: `u` Meter zum Heck, `v` zur Seeseite, auf Deckhöhe.
+fn aboard(w: &World, u: f32, v: f32) -> V3 {
+    let d = w.level.decks.iter().find(|d| d.hull && d.bow == 0.0).expect("Träger");
+    let (x, z) = d.world(u, v);
+    v3(x, d.y, z)
+}
+
 #[test]
 fn planes_land_with_the_brake_and_take_off_again() {
     // Von jedem Startplatz unter freiem Himmel (Träger, Graspiste): starten, 30 m vor dem Platz wieder anfliegen, aufsetzen.
@@ -4101,8 +4109,8 @@ fn planes_land_with_the_brake_and_take_off_again() {
             assert!(w.vehicles[k].occupied());
             let floor = home_height(&w, k);
             (w.vehicles[k].pos.y, w.vehicles[k].speed) = (floor + 2.0, 24.0);
-            if home.x == 99.0 {
-                w.vehicles[k].pos = v3(127.0, floor + 2.0, 287.8); // der vordere auf dem Träger: auf der Bahn, am Turm vorbei
+            if v3(home.x, floor, home.z).sub(aboard(&w, -13.0, -3.0)).len() < 0.1 {
+                w.vehicles[k].pos = aboard(&w, 15.0, 7.8).add(v3(0.0, 2.0, 0.0)); // der vordere auf dem Träger: auf der Bahn, am Turm vorbei
             }
             let from = w.vehicles[k].pos;
             (p.cmd.pitch, p.cmd.buttons) = (-0.15, gas);
@@ -4162,17 +4170,18 @@ fn a_reversing_plane_stops_at_the_carrier_tower() {
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
     assert!(w.vehicles[9].occupied());
-    // Bug vom Turm (Wand bei z = 272,9) weg, also rückwärts darauf zu.
-    let floor = home_height(&w, 9);
-    (w.vehicles[9].pos, w.vehicles[9].yaw, w.vehicles[9].speed) = (v3(125.0, floor, 281.0), std::f32::consts::PI, 0.0);
+    // Bug vom Turm (Wand bei v = -7,1) weg, also rückwärts darauf zu.
+    let across = aboard(&w, 0.0, 1.0).sub(aboard(&w, 0.0, 0.0));
+    let out = |w: &World| { let p = w.vehicles[9].pos.sub(aboard(w, 0.0, 0.0)); p.x * across.x + p.z * across.z };
+    (w.vehicles[9].pos, w.vehicles[9].yaw, w.vehicles[9].speed) = (aboard(&w, 13.0, 1.0), (-across.x).atan2(-across.z), 0.0);
     p.cmd.buttons = BTN_BACK;
     p.run(&mut w, 240);
     let v = &w.vehicles[9];
-    assert!(v.alive && v.pos.z > 275.0 && v.pos.z < 279.5, "{:?}", v.pos);
-    let stop = v.pos.z;
+    let stop = out(&w);
+    assert!(v.alive && stop > -5.0 && stop < -0.5, "{stop} bei {:?}", v.pos);
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 20);
-    assert!(w.vehicles[9].pos.z > stop + 1.0, "kommt wieder weg: {:?}", w.vehicles[9].pos);
+    assert!(out(&w) > stop + 1.0, "kommt wieder weg: {:?}", w.vehicles[9].pos);
 }
 
 #[test]
@@ -4189,26 +4198,28 @@ fn planes_stay_down_after_a_fast_landing_and_never_roll_on_water() {
         (p.cmd.yaw, p.cmd.pitch) = (yaw, 0.0);
         (w, p)
     };
-    let deck = { let w = world(Config { rotation: on("insel", false), ..quiet() }); home_height(&w, 9) };
-    let west = std::f32::consts::FRAC_PI_2;
+    let (ship, bow) = { let w = world(Config { rotation: on("insel", false), ..quiet() }); let yaw = w.vehicles[9].home.yaw; (w, yaw) };
+    let deck = home_height(&ship, 9);
     // Schnell aufgesetzt, W und S losgelassen: bleibt unten.
-    let (mut w, mut p) = start(v3(127.0, deck, 287.8), west, 33.0);
+    let (mut w, mut p) = start(aboard(&ship, 15.0, 7.8), bow, 33.0);
     p.run(&mut w, 30);
     assert!(w.vehicles[9].alive && (w.vehicles[9].pos.y - deck).abs() < 0.01, "{:?}", w.vehicles[9].pos);
     // Rückwärts über die Bugkante: kein Satz nach vorn, es fällt ins Wasser.
-    let (mut w, mut p) = start(v3(65.0, deck, 280.0), -west, 0.0);
+    let (mut w, mut p) = start(aboard(&ship, -47.0, 0.0), bow + std::f32::consts::PI, 0.0);
     p.cmd.buttons = BTN_BACK;
-    let mut x = w.vehicles[9].pos.x;
+    // Abstand zur Schiffsmitte längs, zum Bug hin
+    let forward = |w: &World| { let (p, d) = (w.vehicles[9].pos.sub(aboard(w, 0.0, 0.0)), dir_from(bow, 0.0)); p.x * d.x + p.z * d.z };
+    let mut x = forward(&w);
     for _ in 0..120 {
         p.run(&mut w, 1);
-        let v = &w.vehicles[9];
-        if !v.alive {
+        if !w.vehicles[9].alive {
             break;
         }
-        assert!(v.pos.x - x < 0.15, "Satz nach vorn: {} m", v.pos.x - x);
-        x = v.pos.x;
+        let now = forward(&w);
+        assert!(x - now < 0.15, "Satz nach vorn: {} m", x - now);
+        x = now;
     }
-    assert!(!w.vehicles[9].alive && x < 64.0, "im Wasser: x {x}");
+    assert!(!w.vehicles[9].alive && x > 48.0, "im Wasser: {x} m vor der Schiffsmitte");
     // Über die Wasserlinie gerollt: versinkt, statt auf dem Meer zu fahren.
     let (mut w, mut p) = start(v3(20.0, 0.0, 300.0), 0.0, 5.0);
     assert!(w.level.height(20.0, 300.0) < -0.6);
@@ -5050,7 +5061,7 @@ fn a_bot_pilot_takes_off_and_bombs_the_attackers_ships() {
     }
 }
 
-const MAP_IDS: [&str; 11] = ["coast", "flusstal", "flugplatz", "silo", "stadt", "insel", "hafen", "oelfeld", "polar", "staudamm", "dschungel"];
+const MAP_IDS: [&str; 12] = ["coast", "flusstal", "flugplatz", "silo", "stadt", "insel", "hafen", "oelfeld", "polar", "staudamm", "dschungel", "bunker"];
 
 #[test]
 fn nobody_walks_into_fixed_guns_but_everybody_can_man_them() {
@@ -5286,9 +5297,9 @@ fn a_fighter_is_hit_on_its_wings_and_loses_them_on_a_wall() {
     assert!(!w.vehicles[k].alive, "Flügel bleibt hängen: {:?}", w.vehicles[k].pos);
 }
 
-#[test]
-fn no_trunk_slips_between_the_probes_of_a_fighters_wing() {
-    for step in 0..=94 {
+/// Alle 95 Abstände über die Spannweite, auf vier Tests verteilt: Jeder nimmt ab `first` jeden vierten.
+fn trunks_across_a_fighters_wing(first: usize) {
+    for step in (first..=94).step_by(4) {
         let across = step as f32 * 0.1 - 4.7;
         let mut w = world(quiet());
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
@@ -5299,6 +5310,26 @@ fn no_trunk_slips_between_the_probes_of_a_fighters_wing() {
         p.run(&mut w, 60);
         assert!(!w.vehicles[k].alive, "Stamm bei {across:.1} m: {:?}", w.vehicles[k].pos);
     }
+}
+
+#[test]
+fn no_trunk_slips_between_the_probes_of_a_fighters_wing_1() {
+    trunks_across_a_fighters_wing(0);
+}
+
+#[test]
+fn no_trunk_slips_between_the_probes_of_a_fighters_wing_2() {
+    trunks_across_a_fighters_wing(1);
+}
+
+#[test]
+fn no_trunk_slips_between_the_probes_of_a_fighters_wing_3() {
+    trunks_across_a_fighters_wing(2);
+}
+
+#[test]
+fn no_trunk_slips_between_the_probes_of_a_fighters_wing_4() {
+    trunks_across_a_fighters_wing(3);
 }
 
 #[test]
@@ -5760,7 +5791,8 @@ fn helicopters_and_tanks_have_room_at_their_pads() {
             for (n, v) in l.vehicles.iter().enumerate().filter(|(_, v)| matches!(v.kind, vehicles::KIND_HELI | vehicles::KIND_TANK)) {
                 let half = if v.kind == vehicles::KIND_HELI { 2.05 } else { 2.0 };
                 let floor = l.height(v.x, v.z);
-                if l.blocks.iter().any(|b| b.max.y > floor + 0.3 && v.x + half > b.min.x && v.x - half < b.max.x && v.z + half > b.min.z && v.z - half < b.max.z) {
+                // Ein Hallendach hoch darüber stört nicht.
+                if l.blocks.iter().any(|b| b.max.y > floor + 0.3 && b.min.y < floor + 6.0 && v.x + half > b.min.x && v.x - half < b.max.x && v.z + half > b.min.z && v.z - half < b.max.z) {
                     bad.push(format!("{} {reversed}: Art {} bei {} {} steht in einem Hindernis", info.id, v.kind, v.x, v.z));
                 }
                 for o in l.vehicles.iter().skip(n + 1) {
@@ -6097,7 +6129,7 @@ fn towers_and_hangars_can_be_blown_up() {
         assert!(w.level.walls.iter().all(|x| !x.felled), "{}: neue Runde", m.id);
     }
     println!("Türme und Hangars: {seen:?}");
-    assert_eq!(seen[1..], [4, 3]);
+    assert_eq!(seen[1..], [6, 3]);
     assert!(seen[0] >= 20, "{seen:?}");
 }
 

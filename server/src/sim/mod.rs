@@ -14,6 +14,7 @@ pub mod routes;
 mod senses;
 pub mod snapshot;
 pub mod tactics;
+pub mod transport;
 pub mod vehicles;
 pub mod work;
 
@@ -85,6 +86,13 @@ const STANCE_SEAT_SHIFT: u8 = 4;
 pub const CLICK_BUFFER: f32 = 0.3;
 /// Sinkgeschwindigkeit am Fallschirm; Gegenstück: CHUTE_SINK in client/scripts/game.gd
 pub const CHUTE_SINK: f32 = 6.0;
+/// Erst so nah über dem Boden geht der Schirm auf, darüber fällt der Springer frei und ist ein schlechtes Ziel.
+/// Gegenstücke: CHUTE_OPEN und die drei folgenden in client/scripts/game.gd
+pub const CHUTE_OPEN: f32 = 24.0;
+const CHUTE_BRAKE: f32 = 60.0;
+const DIVE_MAX: f32 = 38.0;
+/// Im freien Fall lenkt er so viel schneller als zu Fuß.
+const DIVE_PACE: f32 = 2.4;
 /// So lange liegt ein Gefallener und kann wiederbelebt werden.
 pub const DOWN_SECS: f32 = 20.0;
 /// Wartezeit bis zum Wiedereinstieg, sobald der Ausfall bestätigt oder die Liegezeit um ist.
@@ -236,6 +244,8 @@ pub struct Soldier {
     pub vy: f32,
     /// Hängt am Fallschirm, bis Boden oder Wasser erreicht sind.
     pub chute: bool,
+    /// In diesem Sprung den Schirm von Hand geöffnet, schon über CHUTE_OPEN.
+    pub canopy: bool,
     pub crouching: bool,
     pub prone: bool,
     pub hp: f32,
@@ -317,10 +327,17 @@ impl Soldier {
         }
     }
 
-    /// Ein Schritt am Fallschirm: lenkbar im Gehtempo, bis Boden oder Wasser erreicht sind.
+    /// Im freien Fall, weil der Schirm weder von Hand noch von selbst offen ist?
+    fn diving(&self, level: &Level) -> bool {
+        let ground = level.floor_at(self.pos.x, self.pos.z, self.pos.y).max(level.water(self.pos.x, self.pos.z));
+        self.chute && !self.canopy && self.pos.y - ground > CHUTE_OPEN
+    }
+
+    /// Ein Schritt am Fallschirm bis zu Boden oder Wasser: hoch oben im freien Fall, unten am offenen Schirm im Gehtempo.
     fn glide(&mut self, level: &Level, boats: &[Footprint], buttons: u8, scoped: bool) {
-        let vy = self.vy.max(GRAVITY * DT - CHUTE_SINK);
-        (self.pos, self.vy) = level.step_foot(self.pos, vy, self.yaw, buttons & !BTN_SPRINT, DT, if scoped { SCOPE_PACE } else { 1.0 }, false);
+        let dives = self.diving(level);
+        let vy = if dives { self.vy.max(GRAVITY * DT - DIVE_MAX) } else { (self.vy + CHUTE_BRAKE * DT).min(GRAVITY * DT - CHUTE_SINK).max(self.vy) };
+        (self.pos, self.vy) = level.step_foot(self.pos, vy, self.yaw, buttons & !BTN_SPRINT, DT, if scoped { SCOPE_PACE } else if dives { DIVE_PACE } else { 1.0 }, false);
         self.pos = level.push_from_vehicles(boats, self.pos);
         self.chute = self.vy != 0.0;
     }
@@ -611,6 +628,7 @@ impl World {
             buttons: 0,
             vy: 0.0,
             chute: false,
+            canopy: false,
             crouching: false,
             prone: false,
             hp: 100.0,
@@ -848,7 +866,7 @@ impl World {
         for i in 0..self.soldiers.len() {
             let s = &self.soldiers[i];
             let low = s.pos.y < self.level.height(s.pos.x, s.pos.z).max(0.0) + HQ_CEILING;
-            let inside = s.alive && low && self.level.hqs.iter().any(|hq| s.team != hq.team && hq.contains(s.pos.x, s.pos.z));
+            let inside = s.alive && low && self.level.hqs.iter().any(|hq| s.team != hq.team && hq.encloses(s.pos));
             let s = &mut self.soldiers[i];
             s.hq_t = if inside { s.hq_t + DT } else { 0.0 };
             if s.hq_t >= vehicles::OUTSIDE_SECS - DT / 2.0 {  // aufsummiertes DT liegt nach 240 Ticks knapp unter 8 s
@@ -950,7 +968,9 @@ impl World {
         if let Some(seat) = (cmd.stance >> STANCE_SEAT_SHIFT).checked_sub(1) {
             self.change_seat(i, seat as usize);
         }
-        if use_ && !self.use_locker(i) && !self.pick_up_weapon(i) {
+        if use_ && self.soldiers[i].diving(&self.level) {
+            self.soldiers[i].canopy = true;
+        } else if use_ && !self.use_locker(i) && !self.pick_up_weapon(i) {
             self.toggle_vehicle(i);
         }
         if self.soldiers[i].vehicle.is_none() {
@@ -984,7 +1004,7 @@ impl World {
                     self.soldiers[i].yaw = self.vehicles[v].yaw; // Die Maus gibt hier keine Blickrichtung an.
                 }
             }
-            Some((v, _)) if self.vehicles[v].kind == vehicles::KIND_TANK => {}
+            Some((v, _)) if matches!(self.vehicles[v].kind, vehicles::KIND_TANK | vehicles::KIND_TRANSPORT) => {}
             _ if swimming => {}
             _ if gadget => self.use_gadget(i, shot),
             _ => self.fire_personal(i, shot, cmd.view_tick),
@@ -1095,6 +1115,9 @@ impl World {
         s.equip();
         s.ability_cd = 0.0;
         s.history = [s.pos; HISTORY];
+        if let Some(k) = self.transport().filter(|_| spot.second_base) {
+            self.ride_transport(i, k);
+        }
     }
 
     /// Freie Stelle für einen Einstieg: möglichst dort, wohin kein Gegner in der Nähe sieht, sonst an einem Platz, der

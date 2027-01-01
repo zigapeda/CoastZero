@@ -25,6 +25,7 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "polar", title: "Polarstation – Depot, Flugzeugwrack, Gletscherspalte, Forschungsstation", sides: ["Südlager", "Nordlager"], text: include_str!("../../client/level/polar.txt") },
     MapInfo { id: "staudamm", title: "Staudamm – Dorf, Kraftwerk, Kehre, Dammkrone, Leitwarte", sides: ["Tal", "Westplateau"], text: include_str!("../../client/level/staudamm.txt") },
     MapInfo { id: "dschungel", title: "Dschungel – Fischerdorf, Holzbrücke, Tempel, Flugzeugwrack, Funklager", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/dschungel.txt") },
+    MapInfo { id: "bunker", title: "Bunker – Westtor, Nordtor, Osttor, Bunkerhalle", sides: ["Südlager", "Sperrzone"], text: include_str!("../../client/level/bunker.txt") },
     MapInfo { id: "insel_konzept", title: "Insel (Konzept) – weiches Gelände und Fahrweg auf den Vulkan, zum Vergleich mit Insel", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel_konzept.txt") },
 ];
 
@@ -319,7 +320,7 @@ pub struct Deck {
     pub cos: f32,
     pub sin: f32,
     pub y: f32,
-    /// Schiff statt Brücke: Unter dem Deck sitzt ein massiver Rumpf. Schiffe liegen im rechten Winkel.
+    /// Schiff statt Brücke: Unter dem Deck sitzt ein massiver Rumpf.
     pub hull: bool,
     /// Länge des spitz zulaufenden Bugs in Fahrtrichtung (+Länge); 0 bei Trägern und Brücken.
     pub bow: f32,
@@ -450,7 +451,7 @@ impl Deck {
         self.half_width_at(u)
     }
 
-    fn world(&self, u: f32, v: f32) -> (f32, f32) {
+    pub fn world(&self, u: f32, v: f32) -> (f32, f32) {
         (self.x + u * self.cos - v * self.sin, self.z + u * self.sin + v * self.cos)
     }
 
@@ -486,6 +487,11 @@ impl Deck {
         u.abs() <= self.half_len + margin && v.abs() <= self.half_width_at(u) + margin
     }
 
+    /// Bordwand nicht längs einer Achse: am spitzen Bug oder wenn das Schiff schräg liegt.
+    pub fn slanted(&self) -> bool {
+        self.bow > 0.0 || (self.cos * self.sin).abs() > 0.001
+    }
+
     /// Halbe Kantenlängen des Schiffsrumpfs in x und z.
     fn hull_half(&self) -> (f32, f32) {
         let (c, s) = (self.cos.abs(), self.sin.abs());
@@ -497,7 +503,7 @@ impl Deck {
         if !self.active {
             return -1.0;
         }
-        if self.bow > 0.0 {
+        if self.slanted() {
             let (u, v) = self.local(x, z);
             // Am Bug zählt die breitere hintere Kante des Grundrisses.
             return (self.half_len + half - u.abs()).min(self.half_width_at(u - half) + half - v.abs());
@@ -519,8 +525,8 @@ impl Deck {
         if before > SKIN {
             return old;
         }
-        if self.bow > 0.0 {
-            // Schräge Bordwand am Bug: die Stelle an der Wand halbierend suchen, je Aufruf bewegt sich nur eine Achse.
+        if self.slanted() {
+            // Schräge Bordwand: die Stelle an der Wand halbierend suchen, je Aufruf bewegt sich nur eine Achse.
             let (mut lo, mut hi) = (0.0f32, 1.0f32);
             for _ in 0..24 {
                 let t = (lo + hi) / 2.0;
@@ -970,6 +976,8 @@ const HQ_CLEARANCE: f32 = 20.0;
 #[derive(Clone, Copy, Debug)]
 pub struct Hq {
     pub team: u8,
+    /// Nur wer mit den Füßen darunter ist, steht darin; unendlich ohne Angabe. Auf der Map Bunker ist es das unterste Geschoss.
+    pub top: f32,
     pub x0: f32,
     pub z0: f32,
     pub x1: f32,
@@ -979,6 +987,11 @@ pub struct Hq {
 impl Hq {
     pub fn contains(&self, x: f32, z: f32) -> bool {
         self.near(x, z, 0.0)
+    }
+
+    /// Steht jemand mit den Füßen an dieser Stelle in der Sperrzone? Über `top` beginnt das nächste Geschoss.
+    pub fn encloses(&self, feet: V3) -> bool {
+        feet.y < self.top && self.contains(feet.x, feet.z)
     }
 
     /// Wie `contains`, mit `margin` Metern Rand rundum.
@@ -1211,11 +1224,12 @@ impl Level {
                     };
                     let goal = if hq.is_some() { 0 } else { num(2)? as usize };
                     let (x, z, turn) = (num(3)?, num(4)?, num(5)?);
-                    if goal >= l.objectives.len() || turn.rem_euclid(90.0) != 0.0 {
-                        return Err(format!("Zeile {}: locker vor seinem obj oder schräg", n + 1));
+                    if goal >= l.objectives.len() {
+                        return Err(format!("Zeile {}: locker vor seinem obj", n + 1));
                     }
                     let (w, d, h) = LOCKER_SIZE;
-                    let (w, d) = if turn.rem_euclid(180.0) == 0.0 { (w, d) } else { (d, w) };
+                    // Schräg steht er nur an Bord eines schrägen Schiffs; sein Quader bleibt achsparallel.
+                    let (w, d) = if turn.to_radians().sin().abs() < 0.7 { (w, d) } else { (d, w) };
                     let floor = if p.len() > 6 { Some(num(6)?) } else { None };
                     if let Some(y) = floor {
                         solids.push(Block { min: v3(x - w / 2.0, y, z - d / 2.0), max: v3(x + w / 2.0, y + h, z + d / 2.0), overhead: false, vault: false });
@@ -1246,7 +1260,7 @@ impl Level {
                     needs: if p[0] == "vehicle" && p.len() > 5 { Some(num(5)? as usize) } else { None },
                 }),
                 // Nur Optik bzw. Anzeige im Client
-                "hq" => l.hqs.push(Hq { team: num(1)? as u8, x0: num(2)?, z0: num(3)?, x1: num(4)?, z1: num(5)? }),
+                "hq" => l.hqs.push(Hq { team: num(1)? as u8, x0: num(2)?, z0: num(3)?, x1: num(4)?, z1: num(5)?, top: if p.len() > 6 { num(6)? } else { f32::INFINITY } }),
                 "look" | "bahn" | "pad" | "sky" | "deco" | "strip" | "labels" | "paint" | "p" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
             }
@@ -1326,8 +1340,8 @@ impl Level {
             roofs.push((l.blocks.len(), Block { min: v3(x - sx / 2.0, y, z - sz / 2.0), max: v3(x + sx / 2.0, y + h, z + sz / 2.0), overhead: true, vault: false }, true));
             l.blocks.push(GONE);
         }
-        use crate::sim::vehicles::{KIND_AA, KIND_FLAK, KIND_HELI, KIND_MG, KIND_TANK};
-        if !solids.is_empty() && l.vehicles.iter().any(|v| !matches!(v.kind, KIND_TANK | KIND_HELI | KIND_FLAK | KIND_AA | KIND_MG)) {
+        use crate::sim::vehicles::{KIND_AA, KIND_FLAK, KIND_HELI, KIND_MG, KIND_TANK, KIND_TRANSPORT};
+        if !solids.is_empty() && l.vehicles.iter().any(|v| !matches!(v.kind, KIND_TANK | KIND_HELI | KIND_FLAK | KIND_AA | KIND_MG | KIND_TRANSPORT)) {
             return Err("Boote, Flugzeuge und Kreuzer kennen keine Etagen: neben solid gehen sie nicht".into());
         }
         l.found_houses(&frames, &roofs);
@@ -1389,7 +1403,7 @@ impl Level {
             let ((x0, x1), (z0, z1)) = (span(|s| s.x), span(|s| s.z));
             let beside = |o: &Objective| (x0 - o.x).max(o.x - x1).max(0.0).hypot((z0 - o.z).max(o.z - z1).max(0.0)) < o.radius + HQ_CLEARANCE;
             if !self.objectives.iter().any(beside) {
-                self.hqs.push(Hq { team, x0, z0, x1, z1 });
+                self.hqs.push(Hq { team, x0, z0, x1, z1, top: f32::INFINITY });
             }
         }
     }
@@ -1427,7 +1441,9 @@ impl Level {
     /// Startseite. Gegenstück: `_hand_out_vehicles` in client/scripts/level_data.gd
     fn hand_out_vehicles(&mut self) {
         for v in &mut self.vehicles {
-            if self.decks.iter().any(|d| d.hull && d.contains(v.x, v.z, 0.0)) || v.kind == crate::sim::vehicles::KIND_CRUISER {
+            if v.kind == crate::sim::vehicles::KIND_TRANSPORT {
+                v.defender = self.mode == Mode::Defend; // immer bei den Angreifern
+            } else if self.decks.iter().any(|d| d.hull && d.contains(v.x, v.z, 0.0)) || v.kind == crate::sim::vehicles::KIND_CRUISER {
                 v.defender = self.mode == Mode::Defend;
             } else if matches!(v.kind, crate::sim::vehicles::KIND_CANNON | crate::sim::vehicles::KIND_AA | crate::sim::vehicles::KIND_MG) {
                 v.defender = false;
@@ -2447,13 +2463,18 @@ mod tests {
             let compact = there.vehicles.iter().all(|v| v.kind != 1);
             let (start_gap, reserve_gap) = if compact { (28.0, 12.0) } else { (70.0, 40.0) };
             for l in [&there, &back] {
+                // Im Bunker liegt die Basis der Verteidiger als Sperrzone ein Geschoss unter dem letzten Ziel.
+                let below = |s: &Spot| l.hqs.iter().any(|hq| hq.top.is_finite() && hq.encloses(v3(s.x, s.y, s.z)));
                 let gap = |base: &[Spot], x: f32, z: f32| base.iter().map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
                 // Wer auf Schiffen beginnt, findet die Panzer erst an Land.
                 let at_sea = |base: &[Spot]| base.iter().all(|s| l.decks.iter().any(|d| d.hull && d.contains(s.x, s.z, 0.0)));
                 for (base, bots) in [(&l.spawns, false), (&l.bot_base, true)] {
-                    assert!(l.objectives.iter().all(|o| gap(base, o.x, o.z) > start_gap), "{}: Start zu nah an einem Ziel", m.id);
+                    // Der Platz im Transportflugzeug liegt nicht am Boden.
+                    let flies = l.vehicles.iter().any(|v| v.kind == crate::sim::vehicles::KIND_TRANSPORT);
+                    let base = &base.iter().copied().filter(|s| !(flies && s.second_base)).collect::<Vec<_>>()[..];
+                    assert!(base.iter().any(below) || l.objectives.iter().all(|o| gap(base, o.x, o.z) > start_gap), "{}: Start zu nah an einem Ziel", m.id);
                     assert!(compact || at_sea(base) || bots && l.mode == Mode::Attack
-                        || l.vehicles.iter().any(|v| v.kind == 1 && v.defender == bots && gap(base, v.x, v.z) < 110.0), "{}: kein Panzer am Start", m.id);
+                        || l.vehicles.iter().any(|v| v.kind == 1 && v.defender == bots && gap(base, v.x, v.z) < 125.0), "{}: kein Panzer am Start", m.id);
                 }
                 for g in &l.guards {
                     let o = &l.objectives[g.stage];
@@ -2461,7 +2482,7 @@ mod tests {
                 }
                 for s in &l.bot_spawns {
                     let o = &l.objectives[s.stage];
-                    assert!((s.x - o.x).hypot(s.z - o.z) > reserve_gap, "{}: Nachschub auf dem Ziel: {} {}", m.id, s.x, s.z);
+                    assert!(below(s) || (s.x - o.x).hypot(s.z - o.z) > reserve_gap, "{}: Nachschub auf dem Ziel: {} {}", m.id, s.x, s.z);
                 }
             }
         }

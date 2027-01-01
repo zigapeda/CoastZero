@@ -15,7 +15,7 @@ const APRON: [f32; 4] = [0.75, 1.1, 1.6, 2.1];
 
 /// Mitte und Ecken des Grundrisses, etwas eingerückt.
 fn corners(l: &Locker) -> [(f32, f32); 5] {
-    let across = l.yaw.sin().abs() > 0.5;
+    let across = l.yaw.sin().abs() >= 0.7;
     let (w, d) = if across { (LOCKER_SIZE.1, LOCKER_SIZE.0) } else { (LOCKER_SIZE.0, LOCKER_SIZE.1) };
     let (w, d) = (w / 2.0 - 0.03, d / 2.0 - 0.03);
     [(0.0, 0.0), (-w, -d), (w, -d), (-w, d), (w, d)].map(|(x, z)| (l.pos.x + x, l.pos.z + z))
@@ -188,7 +188,7 @@ pub fn shelter(map: usize, back: bool, team: u8) -> Shelter {
     let sees = |from: V3, p: V3| l.line_of_sight(from.add(v3(0.0, 1.6, 0.0)), p.add(v3(0.0, 1.2, 0.0)));
     let zone = l.hqs.iter().find(|h| h.team == team);
     let eyes: Vec<V3> = (0..nav.nodes()).map(|n| nav.place(n))
-        .filter(|p| WATCH.contains(&p.sub(mid).len_xz()) && !zone.is_some_and(|h| h.contains(p.x, p.z)))
+        .filter(|p| WATCH.contains(&p.sub(mid).len_xz()) && !zone.is_some_and(|h| h.encloses(*p)))
         .filter(|p| (0..l.objectives.len()).any(|f| nav.reachable(f, *p))).collect();
     let eyes: Vec<V3> = eyes.iter().copied().step_by(eyes.len().div_ceil(1500).max(1)).collect();
     let mut places: Vec<(V3, f32)> = spots.iter().map(|p| (*p, eyes.iter().filter(|e| sees(**e, *p)).count() as f32 / eyes.len().max(1) as f32)).collect();
