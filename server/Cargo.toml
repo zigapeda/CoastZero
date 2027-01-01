@@ -7,6 +7,11 @@ publish = false
 
 [dependencies]
 
+# Gilt auch für `cargo test`: Die Simulationstests laufen optimiert um ein Vielfaches schneller,
+# der Neubau nach einer Änderung dauert dafür nur etwa 5 Sekunden länger.
+[profile.dev]
+opt-level = 3
+
 [profile.release]
 lto = true
 codegen-units = 1
