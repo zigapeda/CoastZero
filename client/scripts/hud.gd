@@ -170,6 +170,7 @@ func _ready() -> void:
 	_loadouts.add_child(page)
 	page.add_child(MenuStyle.heading("Klassen anpassen"))
 	_loadout_menu = Game.LoadoutMenu.new()
+	_loadout_menu.custom_minimum_size.y = 525  # hier ist mehr Platz für das Bild der Waffe
 	page.add_child(_loadout_menu)
 	add_child(_menu)
 	_admin = preload("res://scripts/admin_menu.gd").new(game)
@@ -1358,10 +1359,10 @@ func pick_loadout(at: Vector2) -> void:
 				get_tree().call_group(Game.LoadoutMenu.GROUP, "refresh")
 
 
-## Knopf neben der Teamwahl auf beiden Karten.
+## Knopf unter der Teamwahl auf beiden Karten, damit er nicht in die Map ragt.
 func loadout_button(size: Vector2) -> Rect2:
 	var team := team_button(size)
-	return Rect2(team.position + Vector2(team.size.x + 10.0, 0), team.size)
+	return Rect2(team.position + Vector2(0, team.size.y + 10.0), team.size)
 
 
 func class_rect(size: Vector2, k: int) -> Rect2:

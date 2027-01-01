@@ -29,7 +29,7 @@ var _turn := 0.6
 
 func _ready() -> void:
 	add_to_group(GROUP)
-	add_theme_constant_override("separation", 10)
+	add_theme_constant_override("separation", 6)
 	var top := HBoxContainer.new()
 	add_child(top)
 	for k in Game.CLASS_NAMES.size():
@@ -62,15 +62,15 @@ func _ready() -> void:
 	left.size_flags_horizontal = SIZE_EXPAND_FILL
 	columns.add_child(left)
 	left.add_child(_build_view())
-	_plain_text(_facts, 128)
-	left.add_child(_facts)
 	var right := VBoxContainer.new()
 	right.custom_minimum_size.x = 370
-	right.add_theme_constant_override("separation", 3)
+	right.add_theme_constant_override("separation", 0)
 	columns.add_child(right)
 	for place in Kit.PLACES.size():
+		# Die Waffe steht unter ihrem Bild, die Anbauteile daneben: So passt die Seite auch in 720 Zeilen.
+		var side := left if place == Kit.MODEL else right
 		var line := HBoxContainer.new()
-		right.add_child(line)
+		side.add_child(line)
 		var caption := Label.new()
 		caption.text = Kit.PLACES[place][3]
 		caption.custom_minimum_size.x = 92
@@ -81,9 +81,11 @@ func _ready() -> void:
 		line.add_child(choice)
 		_choices.append(choice)
 		var note := RichTextLabel.new()
-		_plain_text(note, 38)
-		right.add_child(note)
+		_plain_text(note, 36)
+		side.add_child(note)
 		_notes.append(note)
+	_plain_text(_facts, 128)
+	left.add_child(_facts)
 	var hint := Label.new()
 	hint.text = "Gilt ab dem nächsten Einstieg. Auf der Karte (M) wählst du ein Loadout und steigst neu ein."
 	hint.add_theme_font_size_override("font_size", 14)
@@ -112,7 +114,7 @@ func _plain_text(label: RichTextLabel, height: float) -> void:
 func _build_view() -> SubViewportContainer:
 	var frame := SubViewportContainer.new()
 	frame.stretch = true
-	frame.custom_minimum_size = Vector2(300, 200)
+	frame.custom_minimum_size = Vector2(300, 140)
 	frame.size_flags_vertical = SIZE_EXPAND_FILL
 	frame.tooltip_text = "Mit der Maus ziehen dreht die Waffe."
 	frame.gui_input.connect(func(event: InputEvent) -> void:
@@ -137,7 +139,7 @@ func _build_view() -> SubViewportContainer:
 	air.environment.ambient_light_color = Color.WHITE
 	air.environment.ambient_light_energy = 0.7
 	_view.add_child(air)
-	_camera.fov = 24.0
+	_camera.fov = 17.0
 	_camera.near = 0.01
 	_view.add_child(_camera)
 	return frame
