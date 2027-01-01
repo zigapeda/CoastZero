@@ -460,22 +460,23 @@ for px, py in [(300, 330), (480, 260), (240, 420), (550, 410), (360, 470), (175,
         box(px + rnd.uniform(-6, 6), py + rnd.uniform(-6, 6), s, s * rnd.uniform(0.7, 1.2), rnd.uniform(0.9, 2.2), ROCK)
 
 # Kriegsschiffe vor den Stränden (Deck mit Rumpf, wie auf der Küste)
-# Kreuzer sind alle 58 × 16 m. Bug nach Westen, der Träger liegt um 23° schräg dazu; geradeaus kommen beide an seiner Landseite vorbei.
-SHIPS = [(470, 600, 58, 16, 180), (552, 629, 58, 16, 180)]
+# Alle Schiffe liegen parallel zur Küste, mit dem Bug nach Westen und leicht aufs Meer hinaus. Kreuzer sind 58 × 16 m;
+# geradeaus kommen beide an der Landseite des Trägers vorbei.
+TURN = -23
+SHIPS = [(470, 600, 58, 16, 180 + TURN), (552, 629, 58, 16, 180 + TURN)]
 
 
 # Die Kriegsschiffe sind Kreuzer (Fahrzeug 8): Aufbauten zeichnet und prüft das Spiel selbst, sie fahren mit ihrem Deck.
-# Weiter draußen liegt der Flugzeugträger (Weltkoordinaten, Länge, Breite, Winkel), parallel zur Küste und mit dem Bug leicht
-# von ihr weg. Gedreht und so weit draußen deckt der Turm die Startplätze auch gegen den Vulkan. Er ist mit den Kreuzern das HQ der Blauen,
+# Weiter draußen liegt der Flugzeugträger (Weltkoordinaten, Länge, Breite, Winkel), parallel zu den Kreuzern. Gedreht und so weit draußen deckt der Turm die Startplätze auch gegen den Vulkan. Er ist mit den Kreuzern das HQ der Blauen,
 # das niemand einnehmen kann. Die Blauen beginnen nur auf den Schiffen und landen mit Booten und Jägern.
-CARRIER = (150.0, 340.0, 96, 28, -23)
-CX, CZ, _, _, TURN = CARRIER
+CARRIER = (150.0, 340.0, 96, 28, TURN)
+CX, CZ = CARRIER[:2]
 
 
-def aboard(u, v, *more):
-    """Platz auf dem Träger: u Meter zum Heck, v zur Seeseite; eine Blickrichtung dreht mit."""
+def aboard(u, v, *more, ship=(CX, CZ)):
+    """Platz auf einem Schiff (sonst dem Träger): u Meter zum Heck, v zur Seeseite; eine Blickrichtung dreht mit."""
     c, s = math.cos(math.radians(TURN)), math.sin(math.radians(TURN))
-    return (CX + u * c - v * s, CZ + u * s + v * c, *((a - TURN + 180) % 360 - 180 for a in more))
+    return (ship[0] + u * c - v * s, ship[1] + u * s + v * c, *((a - TURN + 180) % 360 - 180 for a in more))
 
 
 for part in carrier_tower(CX + 10, CZ - 9.9):      # Turm an der Landseite
@@ -488,13 +489,13 @@ CARRIER_PLANES = [aboard(40, 7.8, 90), aboard(-13, -3, 90)]
 # Flak am Bug und am Heck auf der Turmseite: neben den Startbahnen beider Jäger, Rohre in Ruhe längs nach außen.
 CARRIER_FLAK = [aboard(45, -11.8, -90), aboard(-43, -11.8, 90)]
 # An Deck der Kreuzer: vor dem vorderen und hinter dem hinteren Turm, frei von Brücke und Schornstein.
-CRUISER_SPOTS = [(W(px, py)[0] + du, W(px, py)[1] + dv) for px, py, *_ in SHIPS for du, dv in [(-13.5, -4.5), (13.5, 4.5)]]
+CRUISER_SPOTS = [aboard(u, v, ship=W(px, py)) for px, py, *_ in SHIPS for u, v in [(-13.5, -4.5), (13.5, 4.5)]]
 # Vier Landungsboote am Träger, damit man auch an Land kommt, wenn die Jäger unterwegs sind: zwei vor Bug und Heck am
 # seeseitigen Ende, wohin man hinter dem Turm gedeckt kommt, und zwei längsseits an der Landseite neben dem Turm.
 CARRIER_BOATS = [aboard(-50.4, 11, 0), aboard(50.4, 11, 0)] + [aboard(u, -CARRIER[3] / 2 - 2.4, 90) for u in (-38, 38)]
 # Je ein Landungsboot längsseits an der Landseite jedes Kreuzers, mittschiffs am Liegeplatz. Mit 3 m Abstand
 # bleibt es knapp außerhalb des Liegeplatzes (Bootsradius 2,4 m), sonst erschiene ein versenkter Kreuzer nicht wieder.
-CRUISER_BOATS = [(W(px, py)[0], W(px, py)[1] - width / 2 - 3.0, -90) for px, py, _, width, _ in SHIPS]
+CRUISER_BOATS = [aboard(0, -width / 2 - 3.0, -90, ship=W(px, py)) for px, py, _, width, _ in SHIPS]
 
 # ------------------------------------------------------------------ Ziele, Sammelpunkte, Posten
 OBJ = [("A", 108, 628, 13, "Vulkangipfel"), ("B", 275, 474, 15, "Flugfeld Süd"), ("C", 500, 300, 14, "Motoyama"),
