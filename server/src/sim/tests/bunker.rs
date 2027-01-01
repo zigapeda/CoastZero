@@ -84,6 +84,31 @@ fn paratroopers_ride_along_and_open_their_chute_late() {
     assert!(me.alive && me.hp == 100.0 && me.vy == 0.0);
 }
 
+/// Im freien Fall öffnet die Taste zum Aussteigen den Schirm sofort; der Druck, mit dem man abspringt, zählt noch nicht.
+#[test]
+fn pressing_use_in_free_fall_opens_the_chute_early() {
+    let mut w = world(Config { rotation: on("bunker", false), ..quiet() });
+    let mut p = deploy(&mut w, SPAWN_SECOND_BASE);
+    p.run(&mut w, 45);
+    press_use(&mut w, &mut p);
+    p.run(&mut w, 20);
+    assert!(p.me(&w).chute && !p.me(&w).canopy && -p.me(&w).vy > CHUTE_SINK + 3.0, "erst im freien Fall");
+    press_use(&mut w, &mut p);
+    p.run(&mut w, 20);
+    let high = p.me(&w).pos.y - w.level.height(p.me(&w).pos.x, p.me(&w).pos.z);
+    assert!(p.me(&w).canopy && -p.me(&w).vy <= CHUTE_SINK + 0.01 && high > CHUTE_OPEN + 20.0, "{high} m");
+    // Noch ein Druck schließt ihn nicht wieder.
+    press_use(&mut w, &mut p);
+    let mut ticks = 0;
+    while p.me(&w).chute {
+        assert!(-p.me(&w).vy <= CHUTE_SINK + 0.01);
+        p.run(&mut w, 1);
+        ticks += 1;
+        assert!(ticks < 30 * 30);
+    }
+    assert!(ticks > 30 * 5 && p.me(&w).alive && p.me(&w).hp == 100.0);
+}
+
 #[test]
 fn a_full_transport_drops_everybody_else_at_once() {
     let mut w = world(Config { rotation: on("bunker", false), ..quiet() });

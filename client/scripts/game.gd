@@ -315,6 +315,9 @@ const DIVE_PACE := 2.4
 ## Im Flugzeug lenkt die Maus nur grob vor und ist deshalb träger.
 const PLANE_MOUSE := 0.45
 var _chute := false
+## Schirm in diesem Sprung von Hand geöffnet, mit der Taste zum Ein- und Aussteigen
+var _canopy := false
+var _last_use := -1
 ## Offene Fallschirme je Figur
 var _chutes := {}
 var _swim_arms: Array[Node3D] = []
@@ -584,9 +587,9 @@ func drop_height(at: Vector3) -> float:
 	return at.y - maxf(level.floor_at(at.x, at.z, at.y), level.water(at.x, at.z))
 
 
-## Fällt frei, weil es bis zum Öffnen des Schirms noch zu hoch ist.
+## Fällt frei, weil der Schirm weder von Hand noch von selbst offen ist.
 func diving() -> bool:
-	return gliding() and drop_height(predicted_position()) > CHUTE_OPEN
+	return gliding() and not _canopy and drop_height(predicted_position()) > CHUTE_OPEN
 
 
 ## Nimmt der Gegner dieses Ziel von uns gerade ein?
@@ -1360,6 +1363,7 @@ func _reconcile() -> void:
 	_feet = server_pos.y
 	_vy = me.vy
 	_chute = me.chute
+	_canopy = me.canopy
 	if predicting:
 		for k in _pending.size():
 			_decks_ahead(k)
@@ -1413,7 +1417,10 @@ func _predict_step(pos: Vector2, cmd: Dictionary) -> Vector2:
 	var locked: bool = aiming and cmd.slot == 0 and not swims and gun_effect().heavy
 	var prone: bool = (cmd.stance & PRONE) != 0 and (cmd.stance & JUMP) == 0 and not _chute and _vy == 0.0 and _feet > level.water(pos.x, pos.y) + PRONE_MIN
 	var crouching: bool = (cmd.stance & CROUCH) != 0 and not swims and not _chute and not prone
-	var dives := _chute and drop_height(Vector3(pos.x, _feet, pos.y)) > CHUTE_OPEN
+	var dives := _chute and not _canopy and drop_height(Vector3(pos.x, _feet, pos.y)) > CHUTE_OPEN
+	if dives and cmd.pulls:
+		_canopy = true
+		dives = false
 	if _chute:
 		buttons &= ~LevelData.BTN_SPRINT
 		_vy = maxf(_vy, LevelData.GRAVITY * DT - DIVE_MAX) if dives else maxf(minf(_vy + CHUTE_BRAKE * DT, LevelData.GRAVITY * DT - CHUTE_SINK), _vy)
@@ -1971,6 +1978,8 @@ func seek_replay(to: float) -> void:
 
 ## Rechnet ein Kommando in der Vorhersage mit.
 func _run_command(cmd: Dictionary) -> void:
+	cmd.pulls = _last_use >= 0 and cmd.use != _last_use
+	_last_use = cmd.use
 	_pending.append(cmd)
 	while _pending.size() > 60:
 		_pending.pop_front()
@@ -2112,9 +2121,9 @@ func _update_soldiers(delta: float) -> void:
 		if not b.alive or gunner or ride != null or moved.length() > 30.0:
 			moved = Vector3.ZERO
 		if node.visible:
-			var mode := Models.SoldierRig.Mode.FALL if b.chute and b.alive and not b.seated and drop_height(pos) > CHUTE_OPEN else Models.SoldierRig.Mode.LEDGE if ride != null and on_ledge(kind, b.seat) else Models.SoldierRig.Mode.SIT if ride != null and b.crouching else Models.SoldierRig.Mode.SWIM if swims else (Models.SoldierRig.Mode.CHUTE if b.chute and b.alive else Models.SoldierRig.Mode.PRONE if lies else Models.SoldierRig.Mode.FOOT)
+			var mode := Models.SoldierRig.Mode.FALL if b.chute and b.alive and not b.seated and not _opened(b, pos) else Models.SoldierRig.Mode.LEDGE if ride != null and on_ledge(kind, b.seat) else Models.SoldierRig.Mode.SIT if ride != null and b.crouching else Models.SoldierRig.Mode.SWIM if swims else (Models.SoldierRig.Mode.CHUTE if b.chute and b.alive else Models.SoldierRig.Mode.PRONE if lies else Models.SoldierRig.Mode.FOOT)
 			body.animate(delta, node.basis.inverse() * moved, b.crouching and b.alive, mode)
-		_show_chute(id, b.chute and not b.seated and drop_height(pos) <= CHUTE_OPEN, b.foe, pos, node.rotation.y)
+		_show_chute(id, b.chute and not b.seated and _opened(b, pos), b.foe, pos, node.rotation.y)
 	for id: int in _soldiers.keys():
 		if not newer.entities.has(id):
 			_soldiers[id].node.queue_free()
@@ -2135,6 +2144,11 @@ func _open_ride(s: Dictionary, e: Dictionary) -> Node3D:
 	if not e.seated or not e.alive or not s.vehicles.has(e.vehicle) or not open_crew(s.vehicles[e.vehicle].type, e.seat):
 		return null
 	return _vehicles.get(e.vehicle)
+
+
+## Hängt dieser Springer schon am offenen Schirm?
+func _opened(b: Dictionary, at: Vector3) -> bool:
+	return b.get("canopy", false) or drop_height(at) <= CHUTE_OPEN
 
 
 func _show_chute(id: int, open: bool, enemy: bool, at: Vector3, heading: float) -> void:
@@ -3242,7 +3256,7 @@ func weapon_in_reach() -> int:
 
 
 func vehicle_in_reach() -> int:
-	if not alive() or me.in_vehicle:
+	if not alive() or me.in_vehicle or diving():  # Im freien Fall öffnet die Taste den Schirm.
 		return -1
 	var best := -1
 	var nearest := INF

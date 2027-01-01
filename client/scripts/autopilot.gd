@@ -174,7 +174,7 @@ func _ready() -> void:
 		"bunker":
 			# Einstieg im kreisenden Flugzeug, ein Feuerstoß aus der Tür, Absprung; dann die drei Tore und durch den Westeingang in die Halle
 			_steps = [["join", 1], ["level", "bunker", false], ["airborne"], ["shot", "90_flugzeug"], ["seat", 0], ["shot", "91_tuergeschuetz"],
-				["drive", {"buttons": FIRE, "secs": 2.0, "min_alt": 60.0, "min_move": 40.0, "name": "Türgeschütz feuert"}], ["fired", true], ["leave"], ["glide"],
+				["drive", {"buttons": FIRE, "secs": 2.0, "min_alt": 60.0, "min_move": 40.0, "name": "Türgeschütz feuert"}], ["fired", true], ["leave"], ["glide"], ["airborne"], ["leave"], ["glide", true],
 				["assault", 0], ["shot", "92_westtor"], ["assault", 1], ["shot", "93_nordtor"], ["assault", 2], ["shot", "94_osttor"], ["walk", -54.0, -50.0]]
 			for at: Array in [[-49.0, -50.0, 20.0], [-36.0, -50.0, 14.0], [-36.0, -45.0, 14.0], [-40.0, -42.0, 14.0], [-40.0, -32.0, 14.0], [-32.0, -32.0, 14.0], [-32.0, -43.5, 8.5], [-19.0, -44.0, 8.5], [-9.0, -44.5, 8.5], [-9.0, -48.0, 8.5]]:
 				_steps.append(["climb"] + at)
@@ -657,6 +657,12 @@ func _run_step(step: Array) -> bool:
 				_data.fixes = _game.stats.corrections
 				_check(_game.gliding(), "Abgesprungen in %.0f m" % me.pos.y)
 			_data.buttons = FWD
+			if step.size() > 1 and _t > 1.0 and not _data.has("pulled"):  # Schirm von Hand öffnen
+				_data.pulled = true
+				_game.press("use")
+			if _data.has("pulled") and _t > 1.6 and not _data.has("early"):
+				_data.early = true
+				_check(_game.gliding() and not _game.diving() and _game.drop_height(me.pos) > Game.CHUTE_OPEN, "Schirm früh geöffnet, %.0f m über dem Boden" % _game.drop_height(me.pos))
 			if _game.gliding():
 				if _game.diving() and _t > 0.8 and not _data.has("dive"):
 					_data.dive = true

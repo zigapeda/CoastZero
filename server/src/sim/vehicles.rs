@@ -1050,12 +1050,13 @@ impl World {
         self.put_down(i, v3(at.x, if high { at.y } else { floor }, at.z), high);
     }
 
-    /// Setzt den Ausgestiegenen ab; in der Luft öffnet sich der Fallschirm.
+    /// Setzt den Ausgestiegenen ab; in der Luft beginnt ein Sprung mit dem Fallschirm.
     pub(super) fn put_down(&mut self, i: usize, at: V3, chute: bool) {
         let s = &mut self.soldiers[i];
         s.pos = at;
         s.vy = 0.0;
         s.chute = chute;
+        s.canopy = false;
         s.history = [at; HISTORY];
     }
 

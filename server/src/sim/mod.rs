@@ -244,6 +244,8 @@ pub struct Soldier {
     pub vy: f32,
     /// Hängt am Fallschirm, bis Boden oder Wasser erreicht sind.
     pub chute: bool,
+    /// In diesem Sprung den Schirm von Hand geöffnet, schon über CHUTE_OPEN.
+    pub canopy: bool,
     pub crouching: bool,
     pub prone: bool,
     pub hp: f32,
@@ -325,10 +327,15 @@ impl Soldier {
         }
     }
 
+    /// Im freien Fall, weil der Schirm weder von Hand noch von selbst offen ist?
+    fn diving(&self, level: &Level) -> bool {
+        let ground = level.floor_at(self.pos.x, self.pos.z, self.pos.y).max(level.water(self.pos.x, self.pos.z));
+        self.chute && !self.canopy && self.pos.y - ground > CHUTE_OPEN
+    }
+
     /// Ein Schritt am Fallschirm bis zu Boden oder Wasser: hoch oben im freien Fall, unten am offenen Schirm im Gehtempo.
     fn glide(&mut self, level: &Level, boats: &[Footprint], buttons: u8, scoped: bool) {
-        let ground = level.floor_at(self.pos.x, self.pos.z, self.pos.y).max(level.water(self.pos.x, self.pos.z));
-        let dives = self.pos.y - ground > CHUTE_OPEN;
+        let dives = self.diving(level);
         let vy = if dives { self.vy.max(GRAVITY * DT - DIVE_MAX) } else { (self.vy + CHUTE_BRAKE * DT).min(GRAVITY * DT - CHUTE_SINK).max(self.vy) };
         (self.pos, self.vy) = level.step_foot(self.pos, vy, self.yaw, buttons & !BTN_SPRINT, DT, if scoped { SCOPE_PACE } else if dives { DIVE_PACE } else { 1.0 }, false);
         self.pos = level.push_from_vehicles(boats, self.pos);
@@ -621,6 +628,7 @@ impl World {
             buttons: 0,
             vy: 0.0,
             chute: false,
+            canopy: false,
             crouching: false,
             prone: false,
             hp: 100.0,
@@ -960,7 +968,9 @@ impl World {
         if let Some(seat) = (cmd.stance >> STANCE_SEAT_SHIFT).checked_sub(1) {
             self.change_seat(i, seat as usize);
         }
-        if use_ && !self.use_locker(i) && !self.pick_up_weapon(i) {
+        if use_ && self.soldiers[i].diving(&self.level) {
+            self.soldiers[i].canopy = true;
+        } else if use_ && !self.use_locker(i) && !self.pick_up_weapon(i) {
             self.toggle_vehicle(i);
         }
         if self.soldiers[i].vehicle.is_none() {

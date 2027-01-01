@@ -257,7 +257,7 @@ Eine Militärbasis mit drei Toren, darunter ein offener Bunker auf drei Ebenen. 
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Ein Volltreffer zerstört jeden Panzer. Die Zielkarte (rechte Maustaste) lenkt Granaten auch hinter Hügel und Häuser; je weiter weg, desto mehr streuen sie. Die gegnerische Basis ist gesperrt. Nur Menschen können ihn steuern.</td>
-<td width="50%" valign="top"><img src="docs/screenshots/fallschirm.jpg" alt="Drei Soldaten am Fallschirm über dem Flugplatz"><br><b>Fallschirm</b><br>Wer in der Luft aussteigt, landet am Schirm und lenkt mit WASD. Er öffnet sich erst kurz über dem Boden, bis dahin fallt ihr frei und seid schwer zu treffen.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/fallschirm.jpg" alt="Drei Soldaten am Fallschirm über dem Flugplatz"><br><b>Fallschirm</b><br>Wer in der Luft aussteigt, landet am Schirm und lenkt mit WASD. Er öffnet sich erst kurz über dem Boden, bis dahin fallt ihr frei und seid schwer zu treffen. Mit E öffnet ihr ihn schon früher.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/transportflugzeug.jpg" alt="Transportflugzeug mit zwei Bordschützen über der Militärbasis"><br><b>Transportflugzeug</b><br>Nur auf der Map Bunker. Es kreist von selbst über der Basis, ist unzerstörbar und dient den Angreifern als zweiter Einstiegspunkt. Zwei Leute feuern aus den Türgeschützen, bis zu sechs springen aus der Kabine ab. Wer am Geschütz steht, ist von unten zu treffen.</td>

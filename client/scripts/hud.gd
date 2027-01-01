@@ -384,6 +384,8 @@ func paint(c: Control) -> void:
 	_battle_area(c, size, me)
 	if game.gliding():
 		_prompt(c, Vector2(mid.x, size.y * 0.7), Bindings.moves(), "Freier Fall lenken – der Schirm öffnet sich von selbst (%.0f m)" % game.drop_height(game.predicted_position()) if game.diving() else "Fallschirm lenken", Color(0.7, 0.9, 1.0))
+		if game.diving():
+			_prompt(c, Vector2(mid.x, size.y * 0.76), Bindings.label("use"), "Fallschirm jetzt öffnen", Color(0.7, 0.9, 1.0))
 	var pickup := game.weapon_in_reach() if game.vehicle_in_reach() < 0 else -1
 	var locker := game.locker_in_reach()
 	if me.work in [1, 2]:
