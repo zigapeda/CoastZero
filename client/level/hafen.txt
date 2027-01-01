@@ -88,19 +88,19 @@ r 31 30 30 29 29 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 
 r 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30
 r 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30
 r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30
-r 29 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30
-r 29 29 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30
-r 28 29 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 30 30 30 30 30 30 30 30 30 29 29 29 29 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 30 30 30 30 30 30 30 30 30 30 30 30 29 29 29 29 29 29 29 29
-r 28 28 28 29 29 29 30 30 30 30 30 31 31 31 31 31 31 30 30 30 30 30 31 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 30 30 30 31 31 31 31 31 31 31 30 30 30 30 30 29 29 29 29 29 29 29 30 30 30 30 31 31 31 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 31 30 30 29 29 29 30 30 30 30 30 30 30 29 29 29 29 28 28 28 28
-r 28 28 28 28 29 29 29 30 30 30 31 31 31 31 31 31 31 30 30 30 30 31 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 31 30 30 31 31 31 31 31 31 30 30 30 30 30 29 29 29 29 29 29 29 30 30 30 31 31 31 31 30 30 29 29 29 30 30 30 31 31 31 31 32 32 32 31 30 29 28 28 28 29 29 30 30 30 30 30 30 29 29 29 28 28 28 28
-r 28 28 28 28 28 29 29 30 30 30 31 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 29 29 29 29 29 30 31 31 32 32 32 31 31 30 30 30 30 31 31 31 31 31 31 30 30 30 30 29 29 29 29 29 30 30 30 30 31 31 31 30 30 29 29 29 29 30 30 31 31 31 31 31 32 32 31 30 29 28 28 27 28 28 29 30 30 31 31 30 30 30 29 29 29 28 28 28
-r 28 28 28 28 28 29 29 29 30 30 31 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 30 30 30 30 30 30 30 29 29 29 28 28 28 28 29 30 31 31 32 32 32 31 30 30 30 30 30 30 30 31 31 31 31 31 31 31 30 30 30 29 29 29 30 30 30 30 31 31 30 30 30 29 29 29 29 30 30 31 31 31 31 31 31 31 31 30 29 28 27 27 27 28 28 29 30 31 31 31 31 30 30 29 29 29 29 28
-r 29 29 28 28 28 28 29 29 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 31 30 30 30 30 29 29 29 28 28 28 27 27 28 28 29 31 32 32 32 32 31 30 30 29 29 30 30 30 31 31 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 31 30 30 30 29 29 29 30 30 30 30 30 30 30 30 31 31 30 30 28 27 27 26 27 27 28 29 30 31 31 31 31 30 30 29 29 29 29 29
-r 29 29 29 29 28 28 28 29 29 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 31 31 31 31 30 30 30 29 28 28 27 27 27 27 27 28 29 30 31 32 32 32 31 30 29 29 29 29 30 30 30 31 31 31 31 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 29 29 29 29 30 30 30 29 28 27 26 26 27 27 28 29 30 31 31 31 31 30 30 29 29 29 29 29
-r 30 30 30 29 29 29 28 29 29 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 32 32 32 32 32 31 31 30 30 29 28 27 27 26 26 27 27 28 29 30 31 32 32 31 31 30 29 29 29 29 30 30 31 31 31 31 31 31 31 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 30 31 31 30 30 29 29 28 28 28 29 29 29 29 28 27 26 26 27 28 29 30 30 31 31 31 31 30 29 29 29 29 30 30
-r 31 31 31 30 29 29 29 29 29 29 30 30 30 30 30 30 30 30 30 30 30 31 31 32 32 32 32 32 32 32 31 31 30 29 28 27 26 26 27 27 28 28 29 30 31 32 32 31 31 30 29 29 29 29 30 30 31 31 31 32 32 32 31 31 31 31 31 31 31 30 30 30 30 30 31 31 31 31 31 31 32 32 31 30 29 28 28 27 28 28 29 29 28 28 27 26 26 27 28 29 30 31 31 31 31 31 30 29 29 29 29 30 30
-r 31 31 31 31 30 29 29 29 29 29 30 30 30 30 30 30 30 30 30 30 31 31 32 32 32 32 32 32 32 32 31 31 30 28 27 27 26 27 27 28 28 29 30 31 31 32 32 31 31 30 29 29 29 29 30 30 31 31 32 32 32 32 31 31 31 31 31 31 31 30 30 30 30 31 31 31 31 31 32 32 32 32 32 30 29 28 27 27 28 28 28 28 28 28 27 27 27 27 28 29 30 31 31 31 31 31 30 30 29 29 30 30 31
-r 31 31 31 31 30 30 29 29 29 29 29 30 30 30 30 30 30 30 30 30 31 31 32 32 32 32 32 32 32 32 31 31 29 28 27 27 27 27 27 28 29 29 30 31 32 32 32 31 31 30 30 29 29 29 30 30 31 31 32 32 32 32 31 31 31 31 31 31 30 30 30 30 30 31 31 31 32 32 32 33 33 33 32 31 29 28 28 28 28 28 28 28 28 28 27 27 27 28 29 29 30 31 31 32 32 31 31 30 30 30 30 31 31
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 30 30 30 30 30 30 30 30 30 29 29 29 29 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 30 30 30 30 30 30 30 30 30 30 30 30 29 29 29 29 29 29 29 29
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 30 30 30 30 30 31 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 30 30 30 31 31 31 31 31 31 31 30 30 30 30 30 29 29 29 29 29 29 29 30 30 30 30 31 31 31 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 31 30 30 29 29 29 30 30 30 30 30 30 30 29 29 29 29 28 28 28 28
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 30 30 30 30 31 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 31 30 30 31 31 31 31 31 31 30 30 30 30 30 29 29 29 29 29 29 29 30 30 30 31 31 31 31 30 30 29 29 29 30 30 30 31 31 31 31 32 32 32 31 30 29 28 28 28 29 29 30 30 30 30 30 30 29 29 29 28 28 28 28
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 29 29 29 29 29 30 31 31 32 32 32 31 31 30 30 30 30 31 31 31 31 31 31 30 30 30 30 29 29 29 29 29 30 30 30 30 31 31 31 30 30 29 29 29 29 30 30 31 31 31 31 31 32 32 31 30 29 28 28 27 28 28 29 30 30 31 31 30 30 30 29 29 29 28 28 28
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 30 30 30 30 30 30 30 29 29 29 28 28 28 28 29 30 31 31 32 32 32 31 30 30 30 30 30 30 30 31 31 31 31 31 31 31 30 30 30 29 29 29 30 30 30 30 31 31 30 30 30 29 29 29 29 30 30 31 31 31 31 31 31 31 31 30 29 28 27 27 27 28 28 29 30 31 31 31 31 30 30 29 29 29 29 28
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 31 30 30 30 30 29 29 29 28 28 28 27 27 28 28 29 31 32 32 32 32 31 30 30 29 29 30 30 30 31 31 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 31 30 30 30 29 29 29 30 30 30 30 30 30 30 30 31 31 30 30 28 27 27 26 27 27 28 29 30 31 31 31 31 30 30 29 29 29 29 29
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 31 31 31 31 31 31 30 30 30 29 28 28 27 27 27 27 27 28 29 30 31 32 32 32 31 30 29 29 29 29 30 30 30 31 31 31 31 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 29 29 29 29 30 30 30 29 28 27 26 26 27 27 28 29 30 31 31 31 31 30 30 29 29 29 29 29
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 31 32 32 32 32 32 31 31 30 30 29 28 27 27 26 26 27 27 28 29 30 31 32 32 31 31 30 29 29 29 29 30 30 31 31 31 31 31 31 31 31 31 31 31 31 31 30 30 30 30 30 30 30 30 30 30 30 31 31 30 30 29 29 28 28 28 29 29 29 29 28 27 26 26 27 28 29 30 30 31 31 31 31 30 29 29 29 29 30 30
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 32 32 32 32 32 32 32 31 31 30 29 28 27 26 26 27 27 28 28 29 30 31 32 32 31 31 30 29 29 29 29 30 30 31 31 31 32 32 32 31 31 31 31 31 31 31 30 30 30 30 30 31 31 31 31 31 31 32 32 31 30 29 28 28 27 28 28 29 29 28 28 27 26 26 27 28 29 30 31 31 31 31 31 30 29 29 29 29 30 30
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 32 32 32 32 32 32 32 32 31 31 30 28 27 27 26 27 27 28 28 29 30 31 31 32 32 31 31 30 29 29 29 29 30 30 31 31 32 32 32 32 31 31 31 31 31 31 31 30 30 30 30 31 31 31 31 31 32 32 32 32 32 30 29 28 27 27 28 28 28 28 28 28 27 27 27 27 28 29 30 31 31 31 31 31 30 30 29 29 30 30 31
+r 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 31 31 32 32 32 32 32 32 32 32 31 31 29 28 27 27 27 27 27 28 29 29 30 31 32 32 32 31 31 30 30 29 29 29 30 30 31 31 32 32 32 32 31 31 31 31 31 31 30 30 30 30 30 31 31 31 32 32 32 33 33 33 32 31 29 28 28 28 28 28 28 28 28 28 27 27 27 28 29 29 30 31 31 32 32 31 31 30 30 30 30 31 31
 # paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)
 paint 1.5 224 192
 p sssssssssssssssssssssssssssccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
@@ -258,42 +258,42 @@ p hhggggghggggggghgghdddddgggghgggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
 p hggggggggghghgggggddddddhhggggghkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccg
 p gghggggggggghgghggddddddggggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkcccccccccccc
 p ghhggggghggggghgggdddddgggggghggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccc
-p ggggghgghgggggggggdddddhgggghhggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccg
-p hggggggggghggggggddddddhggggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccc
-p ghhggghggghgggggghdddddggggghgghkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccg
-p ggggghggghggghggghdddddghhgghgggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccch
-p gggggggggghghhhhgddddddgghgggghgkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkcccccccccch
-p ghggggghgggggggggddddddhggggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccc
-p gggghghhghgggghggdddddhgghhgggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkcccccccccccg
-p hghgghgggggggdgggdddddggggggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccc
-p hgggggghggggggggddddddhhhgggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccg
-p ggggggggggghddhdgdddddhhdgggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccggcccgchc
-p hhggggghgdggdddhdddddddgdgdgghgggggggggghggghhggggggggggggggggghggggghgggggggghgggggghhhghghgggghhhggghkkkkkkkkkkggggghggggggggggggggggggggghhggghggggggggggghhghgggggghggghggggggggghggggghggggggghgggghhgggggghggghgggggghhggh
-p hggggggdgddgdddddddddddddhhgggghhgggggggggggggggggggghggghggggggghggggggggghggggggggghgggggggggggggggggkkkkkkkkkkhgggggggggggggghgggggggggggghggggggggggggggggggggggghggggggggggggghggggggghgggggggggghggggggghgggggggggggghgggg
-p ggggggdhhddhdddddddddddhhddhdgggggghgghghgggggggghgggggggggghggggggggghghgggghgggggggghgghhhgggggghggggkkkkkkkkkkgggggggggggggggggghhggghggghggggghgggggggghggggggghghgggggggghggggggggggggghgghggggggghghhghgghgggggggggghhgggg
-p gggggdgddhddddddddddddddhddhgggghhhggggggggggggggggggghgggggggggggggggggggggghghggggghhggggghgggggghgggkkkkkkkkkkggggghghgggggghgggggggggggggghggggggggggggghggggggghgggggggggghghghggggghggggggggggggggghggggggggggghggghhggggg
-p ghgghgggdddddddddddddddddddddgggggggggghggggggggggggghggggghggggggggghhgggghhggggghgggghgggggggghghghggkkkkkkkkkkhgggggggghggggggggggggggghgghhhgggggggghggggggggggggghgghggggghgggggggggghhhgggghhgggggggggghhhgggggggggggghggg
-p gggggddddddddddddddddddddddhdghghghggggggghghhgggghggggghggggggggghggghhghggghgggggggggggggggghggggggggkkkkkkkkkkggggghggggghggggghghggghggggggghggghggggggghggggghggghgggghgghggggggggghgggggggghggghgggghghghggggggghgggghgggg
-p gggghdgddddddddddddddddddddddddggggghgggghhgggghggggggggghgghgyyyygggghhghggggggggggggghgghghggghgghgggkkkkkkkkkkgghgggghgggggggggghgggghgggggggggggghgggggghhgghhhgggggggghhgggggggggggggggggggggghggghgggggghgggggggghgggggghg
-p ggggdddddddddddddddddddddddddggdggggghgggghggggggggggghgggggyyaaaayygggghghhhgggggghgghgghghggghgggggggkkkkkkkkkkggghgghggghgggggggghgghggghghggggggggggggggggggggggggghggggggggggggghggghghggghgghgyyygggggggggggggghhgggghhggg
-p gggdhhddddddddddddddddddddddddggggggghgghggghgggggggggghgggyaaaaaaaayggggggggggggggggggghgggghgggggggggkkkkkkkkkkhhggghhggghgghggghgggggggghggggggghggggggggghgggghgggggggggghgggghgggghgggggggghgyyaaayygggggggggghggghggghgggh
+p ggggghgghggggggddddddddhgggghhggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccg
+p hggggggggghgdddddddddddhggggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccc
+p ghhggghggghdddddghdddddggggghgghkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccg
+p ggggghggdddddhggghdddddghhgghgggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccch
+p ggggggddddhghhhhgddddddgghgggghgkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkcccccccccch
+p ghggdddhgggggggggddddddhggggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccc
+p gggdddhhghgggghggdddddhgghhgggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkcccccccccccg
+p hghddhgggggggdgggddddddgggggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccc
+p hgddggghggggggggdddddddhhgggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccccccccccg
+p ggddggggggghddhdgddddddhdgggggggkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkccggcccgchc
+p hhddggghgdggdddhdddddddgdgdgghgggggggggghggghhggggggggggggggggghggggghgggggggghgggggghhhghghgggghhhggghkkkkkkkkkkggggghggggggggggggggggggggghhggghggggggggggghhghgggggghggghggggggggghggggghggggggghgggghhgggggghggghgggggghhggh
+p hddggggdgddgdddddddddddddhhgggghhgggggggggggggggggggghggghggggggghggggggggghggggggggghgggggggggggggggggkkkkkkkkkkhgggggggggggggghgggggggggggghggggggggggggggggggggggghggggggggggggghggggggghgggggggggghggggggghgggggggggggghgggg
+p gddgggdhhddhddddddddddddhddhdgggggghgghghgggggggghgggggggggghggggggggghghgggghgggggggghgghhhgggggghggggkkkkkkkkkkgggggggggggggggggghhggghggghggggghgggggggghggggggghghgggggggghggggggggggggghgghggggggghghhghgghgggggggggghhgggg
+p gddggdgddhddddddddddddddhddhgggghhhggggggggggggggggggghgggggggggggggggggggggghghggggghhggggghgggggghgggkkkkkkkkkkggggghghgggggghgggggggggggggghggggggggggggghggggggghgggggggggghghghggggghggggggggggggggghggggggggggghggghhggggg
+p gddghgggdddddddddddddddddddddgggggggggghggggggggggggghggggghggggggggghhgggghhggggghgggghgggggggghghghggkkkkkkkkkkhgggggggghggggggggggggggghgghhhgggggggghggggggggggggghgghggggghgggggggggghhhgggghhgggggggggghhhgggggggggggghggg
+p gddggddddddddddddddddddddddhdghghghggggggghghhgggghggggghggggggggghggghhghggghgggggggggggggggghggggggggkkkkkkkkkkggggghggggghggggghghggghggggggghggghggggggghggggghggghgggghgghggggggggghgggggggghggghgggghghghggggggghgggghgggg
+p gddghdgddddddddddddddddddddddddggggghgggghhgggghggggggggghgghgyyyygggghhghggggggggggggghgghghggghgghgggkkkkkkkkkkgghgggghgggggggggghgggghgggggggggggghgggggghhgghhhgggggggghhgggggggggggggggggggggghggghgggggghgggggggghgggggghg
+p gddddddddddddddddddddddddddddggdggggghgggghggggggggggghgggggyyaaaayygggghghhhgggggghgghgghghggghgggggggkkkkkkkkkkggghgghggghgggggggghgghggghghggggggggggggggggggggggggghggggggggggggghggghghggghgghgyyygggggggggggggghhgggghhggg
+p gggdddddddddddddddddddddddddddggggggghgghggghgggggggggghgggyaaaaaaaayggggggggggggggggggghgggghgggggggggkkkkkkkkkkhhggghhggghgghggghgggggggghggggggghggggggggghgggghgggggggggghgggghgggghgggggggghgyyaaayygggggggggghggghggghgggh
 p gggddddddddddddddddddddddddddddggggggggggghggggghgggggggggyaaaaaaaaaaygggggggghggggggggghggggggggggggggkkkkkkkkkkggghhgggghghgggghhgggggghhggghgggghggghghggggggggggggggghggggggggggghgggggggggggyaaaaaaayggggggggggghghgggggggg
-p hghdhhddddddddddddddddddddddddddghgghghgggggghghggggggghhgyaaawaawaaaygghggggghghhhghggghghgggggggghgghkkkkkkkkkkgggggghghhgghggghggggghghgggggghggggghhgggggggghgghggghggggghgggggggggghgggggggyaaaaaaaaayghghggggghghggggggggg
-p hgggddddddddddddddddddddddddddhggggghggghghggggggggghggghhyaaawaawaaayggggggggggggggggggggggggghgggghggkkkkkkkkkkghggghghgghhgggggghghgghghggghhgggggggggggghggggggggggghgghghgghhgggghgghgggggyaaawaaawaaygghgghgggghgggghggggg
-p gghhhddddddddddddddddddddddddggggggggggggghgggggggggghhgggyaaawwwwaaayggggggghgggggggggggggghhgggggggggkkkkkkkkkkggggggghgggggghggggggghghggggggghggghghghghghgggggggghggghhghghgggggghhghggghgyaaawaaawaaaygghgggghgggggggggggg
-p ghhhdddddddddddddddddddddddddhdhghhgghgghhhgghgggggggghgggyaaawaawaaayggghghghghgggggggggggghgggghgggggkkkkkkkkkkgggghggggggggghhgggggghggghggggghgggggggggghhhghggggggggggghgggghghgggggggggggyaaawwwwwaaayggggggggggghghhggghh
-p ggghdddddddddddddddddddddddddddghgggggghghgggghgggggggggghyaaawaawaaaygggggggggggggghggggggggghggggggghkkkkkkkkkkgghhgggghgggghggggghggggghghghggghgghhgggghgggghggggghgggggghggggggggggggggghgyaaawaaawaaayggghhgghggggggghgggg
-p gggdddddddddddddddddddddddddddgdgggghgggggggghggghghghghgggyaaaaaaaaygghggggggghggggghhggggghhgggggggggkkkkkkkkkkhhgggggghhggggggghgghgggggggggghggggghgggghhgghghgggggghhgggghhhggggghggghggghyaaawaaawaaygggggggggghhggghggggg
-p ghgghdddddddddddddddddddddddddghggghgggggggggggggggggggggghyyaaaaaayyghggggggghhhhghgggggggggghghggggggkkkkkkkkkkhhggggghghggggggghhgggggggggggghggggggggggggghggggghgggggggghghggghgghggggggghgyaaaaaaaaaygggggggggghhhgggggggg
-p gggggdddddddddddddddddddddddhdddgggggghggggggggghggghgghhhggyyyaayyygggghghghghhghgggggghgggggggggghgggkkkkkkkkkkhgghggggghgggghhghgggggggggggggghghggggggghgggghgggggggggggggghggggggghgghhggghyyaaaaaaayggggggggggggggghgggggg
-p gggggddhdddddddddddddddddddddddggghgggggggghggggggggghghhggggggyyghgghgggggggggggghgghgghggggghghhgggggkkkkkkkkkkhgggggggggggggghggggggggghghhgggggggggggggggghgggghhghggghggggghggggggggggggggghyyaaaaaygggggggggghghggggggghgg
-p gggggddgdddddddddddddddddddhdgggghhggggggggggghgggggggggggghgghghggghggggggghgghggggghgggghhggggghgggghkkkkkkkkkkghgggghgggggggggghgghhghgggggghggggggggggghgggggghghgggggghgggggggggggghggggggggggyyyyyhggggggggggggggggggghhgg
-p gghgggdhddddddddddddddddddggddggggghhhhhggggggggggghhggggghggggggghgggghgggggggggggghggggghgghgggggggggkkkkkkkkkkgghgghgghgggggghgggghggggghggggggggghgghghghggghggggggghhghghggggggggggggghgggggghhggggggggggggggggggghghgggggg
-p gggghghhhdddddddddddddddddhdggggghggghghghhggghghghgggghghgggggggggggghghgggggggggggggggggggggghggghhggkkkkkkkkkkgghggggggggghggggggggggggggggggghggggggggggggggggghgggghhhggghghghgghghggggggghggggghhggggggggggggghgggggghhhgg
-p ggggghggggdhddddddddddddghdgggggggggggghgggghgggggghggggghggggghggggghghggggggggggggghggggggggggggghgghkkkkkkkkkkggggghghgggggggggggggggghgghgghhhggggghgggghhggghggggggggggggggggghggghghgggggggggggggggggggggggggghggggghggggg
-p ghghgggggdgddddddddddhdgddggggghgggggggghhgggghggggggghggghghhghggggghhgghgghhgggggggghgghgggggggghggggkkkkkkkkkkgggggggggggggghhhhhgggggggggghgggggghgghghggggggggggghgghggghghgggghgggggggggggggggggggggghggggggghghggghghgggg
-p ghggggghgdgddddhgdhggdggdghgghggggggghggggggggggghgggghhhgghgghhggghggggggggggggghhhgghhggggggggghgggggkkkkkkkkkkgghggggggggggggggggghgghhhhgggghgggggggggggggggggghggggggghhhggggggggggghgggggggghggggggghgggggggggggghhggggggg
-p ggggggghgggdgdddgdgghhdhhghggggghghhgggghhhggggghgggggghgggghggggggggggggggggghghghhhggghggggghghgghhggkkkkkkkkkkggggggghggggghhgggghhgggggggggghgghggggghgggggggggghhhggggggghggggggggghhgghgggggghgggggggghghhgghhgggghggggggg
+p hccccdccccccccccccddddddddddddddghgghghgggggghghggggggghhgyaaawaawaaaygghggggghghhhghggghghgggggggghgghkkkkkkkkkkgggggghghhgghggghggggghghgggggghggggghhgggggggghgghggghggggghgggggggggghgggggggyaaaaaaaaayghghggggghghggggggggg
+p hccccdccccccccccccddddddddddddhggggghggghghggggggggghggghhyaaawaawaaayggggggggggggggggggggggggghgggghggkkkkkkkkkkghggghghgghhgggggghghgghghggghhgggggggggggghggggggggggghgghghgghhgggghgghgggggyaaawaaawaaygghgghgggghgggghggggg
+p gcccccccccccccccccdddddddddddggggggggggggghgggggggggghhgggyaaawwwwaaayggggggghgggggggggggggghhgggggggggkkkkkkkkkkggggggghgggggghggggggghghggggggghggghghghghghgggggggghggghhghghgggggghhghggghgyaaawaaawaaaygghgggghgggggggggggg
+p gcccccccccccccccccdddddddddddhdhghhgghgghhhgghgggggggghgggyaaawaawaaayggghghghghgggggggggggghgggghgggggkkkkkkkkkkgggghggggggggghhgggggghggghggggghgggggggggghhhghggggggggggghgggghghgggggggggggyaaawwwwwaaayggggggggggghghhggghh
+p gcccccccccccccccccdddddddddddddghgggggghghgggghgggggggggghyaaawaawaaaygggggggggggggghggggggggghggggggghkkkkkkkkkkgghhgggghgggghggggghggggghghghggghgghhgggghgggghggggghgggggghggggggggggggggghgyaaawaaawaaayggghhgghggggggghgggg
+p gcccccccccccccccccddddddddddddgdgggghgggggggghggghghghghgggyaaaaaaaaygghggggggghggggghhggggghhgggggggggkkkkkkkkkkhhgggggghhggggggghgghgggggggggghggggghgggghhgghghgggggghhgggghhhggggghggghggghyaaawaaawaaygggggggggghhggghggggg
+p gcccccccccccccccccddddddddddddghggghgggggggggggggggggggggghyyaaaaaayyghggggggghhhhghgggggggggghghggggggkkkkkkkkkkhhggggghghggggggghhgggggggggggghggggggggggggghggggghgggggggghghggghgghggggggghgyaaaaaaaaaygggggggggghhhgggggggg
+p gcccccccccccccccccddddddddddhdddgggggghggggggggghggghgghhhggyyyaayyygggghghghghhghgggggghgggggggggghgggkkkkkkkkkkhgghggggghgggghhghgggggggggggggghghggggggghgggghgggggggggggggghggggggghgghhggghyyaaaaaaayggggggggggggggghgggggg
+p gcccccccccccccccccdddddddddddddggghgggggggghggggggggghghhggggggyyghgghgggggggggggghgghgghggggghghhgggggkkkkkkkkkkhgggggggggggggghggggggggghghhgggggggggggggggghgggghhghggghggggghggggggggggggggghyyaaaaaygggggggggghghggggggghgg
+p gcccccccccccccccccdddddddddhdgggghhggggggggggghgggggggggggghgghghggghggggggghgghggggghgggghhggggghgggghkkkkkkkkkkghgggghgggggggggghgghhghgggggghggggggggggghgggggghghgggggghgggggggggggghggggggggggyyyyyhggggggggggggggggggghhgg
+p gccccccccccccccccdddddddddggddggggghhhhhggggggggggghhggggghggggggghgggghgggggggggggghggggghgghgggggggggkkkkkkkkkkgghgghgghgggggghgggghggggghggggggggghgghghghggghggggggghhghghggggggggggggghgggggghhggggggggggggggggggghghgggggg
+p gccccccccccccccccdddddddddhdggggghggghghghhggghghghgggghghgggggggggggghghgggggggggggggggggggggghggghhggkkkkkkkkkkgghggggggggghggggggggggggggggggghggggggggggggggggghgggghhhggghghghgghghggggggghggggghhggggggggggggghgggggghhhgg
+p gcccccccccccccccccddddddghdgggggggggggghgggghgggggghggggghggggghggggghghggggggggggggghggggggggggggghgghkkkkkkkkkkggggghghgggggggggggggggghgghgghhhggggghgggghhggghggggggggggggggggghggghghgggggggggggggggggggggggggghggggghggggg
+p gcccccccccccccccccdddhdgddggggghgggggggghhgggghggggggghggghghhghggggghhgghgghhgggggggghgghgggggggghggggkkkkkkkkkkgggggggggggggghhhhhgggggggggghgggggghgghghggggggggggghgghggghghgggghgggggggggggggggggggggghggggggghghggghghgggg
+p gccccccccccccccccchggdggdghgghggggggghggggggggggghgggghhhgghgghhggghggggggggggggghhhgghhggggggggghgggggkkkkkkkkkkgghggggggggggggggggghgghhhhgggghgggggggggggggggggghggggggghhhggggggggggghgggggggghggggggghgggggggggggghhggggggg
+p gcccccccccccccccccgghhdhhghggggghghhgggghhhggggghgggggghgggghggggggggggggggggghghghhhggghggggghghgghhggkkkkkkkkkkggggggghggggghhgggghhgggggggggghgghggggghgggggggggghhhggggggghggggggggghhgghgggggghgggggggghghhgghhgggghggggggg
 p gggggggggghghggddhgdhdggghgggggghgghgggggghgghggggggggggggghhggggggghgghgggggghggggggggggggghggggghggghkkkkkkkkkkggggggggggggggggggggggggghggggggggggggggggggggghgghhggghggggghgghghhghggggggggggghhgggghghgghhghgghgggggggggggh
 # deck x z länge breite winkel oberkante [art]
 deck -86 -64.5 20 3 0 6 hidden
@@ -335,7 +335,7 @@ box 150 92.25 1.2 23.5 2.8 7
 box 150 68.75 1.2 23.5 2.8 7
 box 150 45.25 1.2 23.5 2.8 7
 box 150 21.75 1.2 23.5 2.8 7
-box 150 -32 1.2 28 2.8 7
+box 150 -16 1.2 8 2.8 7
 # Begehbar gemacht mit tools/rooms.py: Wände mit Türen, darüber das Dach
 box -112.25 31.25 2.5 0.5 4 2
 box -107.75 31.25 2.5 0.5 4 2
@@ -529,23 +529,48 @@ box 154.75 60 0.5 23 5 8
 box 163.25 60 0.5 23 5 8
 roof 159 60 9.6 24.6 0.4 11 5
 box 160 16 9 12 5 0
+box -164.25 119.5 4.5 1 4.5 7
+box -149.5 119.5 17 1 4.5 7
+box -163.75 115 2.5 1 3 7
+box -161.25 115 2.5 1 3.25 7
+box -158.75 115 2.5 1 3 7
+box -156.25 115 2.5 1 3.25 7
+box -153.75 142.5 25.5 1 4.5 7
+box -166 131 1 22 4.5 7
+box -141.5 127 1 14 4.5 7
+box -141.5 140 1 4 4.5 7
+box -137 132.25 1 2.5 3 7
+box -137 134.75 1 2.5 3.25 7
+box -137 137.25 1 2.5 3 7
+box -137 139.75 1 2.5 3.25 7
+box 153.88 -50 8.25 1 4.5 7
+box 164.62 -50 5.25 1 4.5 7
+box 156.25 -54.5 2.5 1 3 7
+box 158.75 -54.5 2.5 1 3.25 7
+box 161.25 -54.5 2.5 1 3 7
+box 163.75 -54.5 2.5 1 3.25 7
+box 153.88 -20 8.25 1 4.5 7
+box 164.62 -20 5.25 1 4.5 7
+box 156.25 -15.5 2.5 1 3 7
+box 158.75 -15.5 2.5 1 3.25 7
+box 161.25 -15.5 2.5 1 3 7
+box 163.75 -15.5 2.5 1 3.25 7
+box 150.25 -35 1 29 4.5 7
+box 166.75 -35 1 29 4.5 7
+box -164.5 141 2 2 1.3 1
+box -162.2 141.2 1.6 1.6 1.3 1
+box -143 121 2 2 2.2 1
+box -143 123.3 1.6 1.6 1.3 1
+box 152 -48 2 2 1.3 1
+box 152 -22 2 2 2.2 1
+box 154.2 -21.8 1.6 1.6 1.3 1
 box 74 -44 1.8 1.8 1 0
 box -86 88 1.8 1.8 1 0
-box -164 132.3 0.9 0.9 6 5
-box -134.2 88.1 0.9 0.9 6 5
 box -156.7 70.2 0.9 0.9 6 5
-box -145 140.3 0.9 0.9 6 5
-box -124.1 99.6 0.9 0.9 6 5
-box -128.3 112.1 0.9 0.9 6 5
-box -158.7 117.7 0.9 0.9 6 5
 box -164.9 68.5 0.9 0.9 6 5
-box -133.3 79.3 0.9 0.9 6 5
-box -164.8 96.1 0.9 0.9 6 5
-box -132.1 121.7 0.9 0.9 6 5
-box -150.4 122.8 0.9 0.9 6 5
-box -160.7 139.9 0.9 0.9 6 5
-box -133.3 106.3 0.9 0.9 6 5
-box -152.6 97 0.9 0.9 6 5
+box -131.9 84.2 0.9 0.9 6 5
+box -153.1 94.8 0.9 0.9 6 5
+box -139.8 68.5 0.9 0.9 6 5
 box -148.3 66.6 0.9 0.9 6 5
 box -142.3 81.7 0.9 0.9 6 5
 box -26.2 125.1 0.9 0.9 6 5
@@ -1506,30 +1531,30 @@ obj 2 102 50 12 Lagerhalle
 obj 3 6 -46 13 Krankai
 obj 4 -75 -81 10 Frachterbrücke
 objfloor 4 12.5
-spawn 0 -145 126 -32
-spawn 0 -152.41 131.87 -34
-spawn 0 -144.96 114.16 -37
-spawn 0 -141.86 131.39 -29
-spawn 0 -156.47 124.15 -39
-spawn 0 -142.77 123.95 -32
-spawn 0 -148.39 134.88 -31
-spawn 0 -151.64 115.14 -40
+spawn 0 -162.07 126.83 -15
+spawn 0 -156.52 126.83 24
+spawn 0 -150.98 126.83 49
+spawn 0 -145.43 126.83 -154
+spawn 0 -162.07 135.17 -7
+spawn 0 -156.52 135.17 -93
+spawn 0 -150.98 135.17 -95
+spawn 0 -145.43 135.17 -101
 botspawn 0 -60 90
 botspawn 0 -80 -36
-guard 0 -83.6 88 120
+guard 0 -83.6 88 122
 guard 0 -95 51 144
-guard 0 -111.56 63.42 150
-guard 0 -95.84 26.33 152
+guard 0 -111.56 63.42 148
+guard 0 -95.84 26.33 151
 guard 0 -89.12 62.58 137
-guard 0 -119.93 47.12 160
-guard 0 -90.7 46.35 144
-guard 0 -103.03 69.73 141
-guard 0 -109.75 28.38 158
+guard 0 -119.93 47.12 158
+guard 0 -90.7 46.35 143
+guard 0 -103.03 69.73 140
+guard 0 -109.75 28.38 157
 guard 0 -83.07 56.45 137
-guard 0 -119.33 59.81 156
-guard 0 -93.34 41.04 147
+guard 0 -119.33 59.81 154
+guard 0 -93.34 41.04 146
 guard 0 -91.91 70.41 134
-rev botspawn 0 -149.29 91.87
+rev botspawn 0 -144 91
 rev botspawn 0 -140 30
 spawn 1 -94 51 -62
 spawn 1 -97.02 39.79 -70
@@ -1628,20 +1653,20 @@ guard 4 -60.5 -81 -118 1
 guard 4 -75 -81 -114 1
 rev botspawn 4 -34.26 -40.1
 rev botspawn 4 -2 -36
-rev spawn 4 160 -34 79
-rev spawn 4 152.59 -28.13 77
-rev spawn 4 160.04 -45.84 81
-rev spawn 4 163.14 -28.61 78
-rev spawn 4 162.23 -36.05 79
-rev spawn 4 156.61 -25.12 76
-rev spawn 4 153.36 -44.86 81
-rev spawn 4 161.12 -38.53 80
+rev spawn 4 155.46 -45.11 -40
+rev spawn 4 155.46 -38.37 -21
+rev spawn 4 155.46 -31.63 -159
+rev spawn 4 155.46 -24.89 -140
+rev spawn 4 161.54 -45.11 16
+rev spawn 4 161.54 -38.37 7
+rev spawn 4 161.54 -31.63 173
+rev spawn 4 161.54 -24.89 164
 # vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]
 botvehicle 7 -64 -95 -90 6.0
-fwd vehicle 1 -138 62 -90
-fwd vehicle 1 -146 50 -90
+fwd vehicle 1 -133 113 0
+fwd vehicle 1 -125 113 0
 fwd vehicle 2 -72 122 0
-rev vehicle 1 140 -30 90
+rev vehicle 1 156 -3 90
 vehicle 2 128 124 0
 fwd botvehicle 1 60 90 90
 vehicle 4 74 -44 0
@@ -1653,8 +1678,8 @@ botvehicle 7 19 -45 180
 # Kulisse aus tools/clutter.py: Felsgruppen und Kistenstapel
 box -128.68 73.8 1.2 1.2 1.1 1
 box -127.43 73.8 1.2 1.2 1.1 1
-box -136.7 108.84 1.2 1.2 1.1 1
-box -135.45 108.84 1.2 1.2 2.2 1
+box -155.35 97.7 1.2 1.2 1.1 1
+box -154.1 97.7 1.2 1.2 2.2 1
 box -59.41 137.83 2.06 1.6 1.53 4
 box -58.02 137.69 1.2 0.96 1.72 4
 box 72.17 124.49 2.25 2.14 1.33 4
@@ -1664,62 +1689,52 @@ box -97.78 111.03 1.68 1.53 0.88 4
 box -96.21 111.34 1.4 1.42 1.12 4
 # Ende der Kulisse aus tools/clutter.py
 # prop bush x z größe (nur Optik, kein Hindernis)
-prop bush -159.71 70.65 3
-prop bush -129.14 80.93 3
-prop bush -163.68 98.69 0
-prop bush 76.54 124.71 0
-prop bush 44.23 124.75 1
-prop bush 45.64 130.05 1
-prop bush 102.99 112.79 1
-prop bush 107.62 115.84 3
-prop bush 40.37 134.01 1
-prop bush 34.79 133.6 1
-prop bush -24.59 138.33 0
-prop bush 141.67 126.05 3
-prop bush 22.04 132.4 3
-prop bush 18.98 124.17 3
-prop bush -41.9 117.81 2
-prop bush 10.61 109.98 3
-prop bush 133.68 136.25 1
-prop bush 159.58 132.45 3
-prop bush -104.63 111.05 0
-prop bush -46.02 106.51 2
-prop bush 54.63 133.65 3
-prop bush -27.64 113.32 2
-prop bush -21 109.73 0
-prop bush 133.84 109.65 2
-prop bush -82.14 137.8 1
-prop bush -85 138.13 1
-prop bush 110.63 120.55 3
-prop bush 109.11 123.04 1
-prop bush 7.93 126.86 3
-prop bush 7.5 131.27 0
-prop bush 106.46 114.35 1
-prop bush -32.31 138.3 3
-prop bush 69.51 139.86 0
-prop bush 164.88 131.21 3
-prop bush 64.22 121.53 2
-prop bush -134.52 -27.4 3
-prop bush -157.31 -9.21 2
-prop bush -162.24 -5.22 1
-prop bush -133.26 9.4 1
-prop bush -128.98 13.82 0
-prop bush -156.52 -3.02 0
-prop bush -151.58 5.2 3
-prop bush -136.4 -10.71 3
-prop bush -155.35 12.91 2
-prop bush -162.46 10.07 3
-prop bush -157.57 28.77 0
-prop bush -131.67 -5.85 3
-prop bush -128.75 -5.66 0
-prop bush -162.53 -23.89 2
-prop bush -128.94 -14.61 1
-prop bush -164.32 -43.22 3
-prop bush 75.2 139.49 2
-prop bush -131.48 17.86 0
+prop bush -162.02 70.81 3
+prop bush -152.27 97.37 3
+prop bush -25.36 121.79 0
+prop bush -29.56 126.66 3
+prop bush 151.09 119.65 2
+prop bush 148.84 122.94 2
+prop bush 46.93 132.18 0
+prop bush 40.75 136.06 2
+prop bush 38.71 137.59 1
+prop bush 23.77 131.33 1
+prop bush -46.72 119.31 2
+prop bush 17.91 107.73 3
+prop bush 136.46 135.7 0
+prop bush 119.01 136.23 0
+prop bush 14.67 118.55 3
+prop bush 109.84 139.9 3
+prop bush 106.78 131.67 3
+prop bush -59.34 114.04 3
+prop bush -56.96 121.51 3
+prop bush -47.52 140.15 1
+prop bush 130.68 106.65 3
+prop bush 22.01 110.95 3
+prop bush 67.14 119.91 3
+prop bush 64.55 121.66 3
+prop bush -133.22 -22.78 0
+prop bush -135.33 -25.37 1
+prop bush -161.37 -6.35 3
+prop bush -162.89 -3.86 1
+prop bush -129.01 19.43 2
+prop bush -127.1 31.91 0
+prop bush -150.91 -0.6 3
+prop bush -143.39 -10.54 0
+prop bush -150.02 32.81 3
+prop bush -137.38 22.03 2
+prop bush -133.22 -10.9 3
+prop bush -149.21 35.69 2
+prop bush -154.14 39.68 1
+prop bush -161.66 -25.03 2
+prop bush 150.69 107 0
+prop bush -112.47 116.76 3
+prop bush 125.26 108.11 3
+prop bush -151.44 75.61 1
+prop bush 20.83 126.79 0
 prop bush 70.06 106.03 0
-prop bush -148.34 34.16 0
-prop bush 73.94 135.86 1
+prop bush 83.79 125.79 0
+prop bush -104.89 121.59 0
 prop bush 118.36 110.03 2
 prop bush 71.67 129.09 0
 prop bush 89.83 107.57 2
@@ -1730,12 +1745,8 @@ prop bush 98 128.12 3
 prop bush -158.44 7.8 1
 prop bush 115.81 112.45 3
 prop bush -161.63 35.66 1
-prop bush -156.05 94.66 2
-prop bush -160.66 7.08 0
-prop bush 48.49 114.61 1
-prop bush -123.46 78.49 3
-prop bush -159.8 85.38 0
-# locker ammo|med ziel x z türrichtung [etage]: Schrank am Ziel, aus tools/lockers/
+prop bush -144.04 -47.11 1
+# locker ammo|med ziel|hq0|hq1 x z türrichtung [etage]: Schrank am Ziel, aus tools/lockers/
 locker ammo 0 -105.5 43.5 270 3.00
 locker med 0 -105.5 45.25 270 3.00
 locker ammo 1 -11.25 15.5 180 3.00
@@ -1746,3 +1757,13 @@ locker ammo 3 4.5 -37.1 0 3.00
 locker med 3 5.6 -36 270 3.00
 locker ammo 4 -83.25 -79 270 12.50
 locker med 4 -83.25 -83 270 12.50
+# Dächer und Leuchten der Hallen
+roof -153.75 131 26.7 25.2 0.6 11 4.5
+prop lamps -153.75 131 45
+roof 158.5 -35 18.7 32.2 0.6 11 4.5
+prop lampsz 158.5 -35 45
+# hq team x0 z0 x1 z1: Sperrzonen; in der Gegenrichtung tauschen die Teams die Basen
+fwd hq 0 -168 89 -111 144
+fwd hq 1 138 -60 168 -8
+rev hq 1 -168 89 -111 144
+rev hq 0 138 -60 168 -8

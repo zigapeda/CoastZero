@@ -89,6 +89,8 @@ pub const CHUTE_SINK: f32 = 6.0;
 pub const DOWN_SECS: f32 = 20.0;
 /// Wartezeit bis zum Wiedereinstieg, sobald der Ausfall bestätigt oder die Liegezeit um ist.
 pub const RESPAWN_SECS: f32 = 6.0;
+/// So nah müssen Gegner sein, damit ihr Blick beim Einstieg zählt.
+const SPAWN_WATCH: f32 = 100.0;
 /// So lange nach dem Einstieg gilt eine neue Klasse sofort.
 const FRESH_TICKS: u32 = TICK_RATE / 2;
 /// `Cmd::spawn`: 1 = Basis, 2 = zweite Basis, falls die Map eine hat, danach
@@ -843,11 +845,10 @@ impl World {
     /// Wer ins gegnerische Hauptquartier geht oder fährt, hat OUTSIDE_SECS Zeit umzukehren, wie ein Flugzeug
     /// außerhalb des Kampfgebiets. Was hoch darüber fliegt, zählt nicht.
     fn step_hq(&mut self) {
-        let Some(hq) = self.level.hq else { return };
         for i in 0..self.soldiers.len() {
             let s = &self.soldiers[i];
             let low = s.pos.y < self.level.height(s.pos.x, s.pos.z).max(0.0) + HQ_CEILING;
-            let inside = s.alive && s.team != hq.team && low && hq.contains(s.pos.x, s.pos.z);
+            let inside = s.alive && low && self.level.hqs.iter().any(|hq| s.team != hq.team && hq.contains(s.pos.x, s.pos.z));
             let s = &mut self.soldiers[i];
             s.hq_t = if inside { s.hq_t + DT } else { 0.0 };
             if s.hq_t >= vehicles::OUTSIDE_SECS - DT / 2.0 {  // aufsummiertes DT liegt nach 240 Ticks knapp unter 8 s
@@ -1066,14 +1067,19 @@ impl World {
             aboard = self.level.base(self.soldiers[i].team).iter().copied().filter(|p| !self.on_ship(*p)).collect();
         }
         let spots = if aboard.is_empty() { spots } else { aboard };
-        let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];
+        let (spot, at) = if self.soldiers[i].human.is_some() {
+            self.free_spot(i, &spots)
+        } else {
+            let spot = spots[(self.soldiers[i].id as usize - 1) % spots.len()];
+            (spot, v3(spot.x, spot.y, spot.z))
+        };
         let s = &mut self.soldiers[i];
         let want = s.human.as_ref().map(|h| Class::from_u8(h.wanted_class)).unwrap_or(s.class);
         s.class = want;
         if let Some(h) = &mut s.human {
             h.fresh = false;
         }
-        s.pos = v3(spot.x, spot.y, spot.z);
+        s.pos = at;
         s.vy = 0.0;
         s.chute = false;
         s.crouching = false;
@@ -1089,6 +1095,36 @@ impl World {
         s.equip();
         s.ability_cd = 0.0;
         s.history = [s.pos; HISTORY];
+    }
+
+    /// Freie Stelle für einen Einstieg: möglichst dort, wohin kein Gegner in der Nähe sieht, sonst an einem Platz, der
+    /// noch frei ist, sonst daneben. So passen auch 64 Leute gleichzeitig an eine Basis.
+    fn free_spot(&self, i: usize, spots: &[Spot]) -> (Spot, V3) {
+        let me = &self.soldiers[i];
+        let first = (me.id as usize - 1) % spots.len();
+        let turned = || (0..spots.len()).map(|k| spots[(first + k) % spots.len()]);
+        let feet = |spot: Spot, (x, z): (f32, f32)| v3(x, self.level.floor_at(x, z, spot.y), z);
+        let taken = |x: f32, z: f32| self.soldiers.iter().any(|s| s.id != me.id && s.alive && (s.pos.x - x).hypot(s.pos.z - z) <= 0.9);
+        let foes: Vec<V3> = self.soldiers.iter().filter(|s| s.alive && s.team != me.team).map(|s| s.head()).collect();
+        let hidden = |at: V3| {
+            let chest = at.add(v3(0.0, 1.1, 0.0));
+            foes.iter().all(|eye| eye.sub(chest).len() > SPAWN_WATCH || !self.level.line_of_sight(*eye, chest))
+        };
+        let mut open = None;
+        for spot in turned() {
+            for (x, z) in self.rooms(spot, 2).filter(|(x, z)| !taken(*x, *z)) {
+                let at = feet(spot, (x, z));
+                if hidden(at) {
+                    return (spot, at);
+                }
+                // Lieber genau auf einem geprüften Platz als daneben.
+                if open.is_none() || (x, z) == (spot.x, spot.z) && open.is_some_and(|(s, a): (Spot, V3)| (a.x, a.z) != (s.x, s.z)) {
+                    open = Some((spot, at));
+                }
+            }
+        }
+        open.or_else(|| turned().find_map(|spot| self.rooms(spot, 6).find(|(x, z)| !taken(*x, *z)).map(|p| (spot, feet(spot, p)))))
+            .unwrap_or((spots[first], v3(spots[first].x, spots[first].y, spots[first].z)))
     }
 
     /// Teamheilung beginnen; sie wirkt nach WORK_SECS.

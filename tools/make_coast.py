@@ -13,13 +13,19 @@ import clutter
 import lockers
 import rooms
 from emplace import nest
+from schutz import carrier_tower, hall, lamps
 
 XMIN, XMAX, ZMIN, ZMAX = -240, 240, -552, 300
 A, B, C = (0, 9), (-40, -187), (0, -383)
 BASE_Z = -341          # um so viel liegt die rote Basis weiter hinten als auf der alten, kleinen Küste
+CARRIER = (-66, 200)   # Mitte des Trägers: quer zur Küste, Bug nach Westen
+SX, SZ = 43, 228       # Mitte des Kreuzers: auch quer, damit beide Türme zum Strand schießen, Bug wie der Träger nach Westen
+# Halle der roten Basis hinter dem Hauptgebäude: Mitte, Breite, Tiefe, Tore. Ihre Rückwand liegt in der Flucht der Basismauer.
+HALL = (0, -196 + BASE_Z, 28, 16, {"s": [0], "w": [2], "o": [2]})
 
 # Materialien der Quader wie in tools/mapkit.py; CLIP ist unsichtbar und gehört zu einem gezeichneten `prop`
 WOOD, HOUSE, SANDBAG, ROCK, TREE, TENT, WALL, BARRACK, TRUCK, FENCE, HEDGEHOG, WIRE, CLIP = 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 34, 35
+CONT_BLUE, CONTAINER = 20, 32
 BOAT, TANK, HELI, PLANE, FLAK, CANNON, AA, MG, CRUISER = range(9)
 RUBBLE, WRECK = 6, 12  # Bauteile für `deco`
 
@@ -152,6 +158,8 @@ def hinterland(x, z):
     # Ebene Bauplätze: Bauernhof, Funklager, rote Basis
     for cx, cz, hx, hz, level, soft in [(-40, -187, 27, 18, 7, 14), (7, -384, 36, 19, 2.6, 14), (0, -500, 50, 28, 7, 14)]:
         y += (level - y) * (1 - smooth(0, soft, rect(x, z, cx, cz, hx, hz)))
+    if z < -500:         # Hof mit der Halle hinter dem Hauptgebäude
+        y += (7 - y) * (1 - smooth(0, 8, rect(x, z, 0, -535, 50, 13)))
     y -= sum(1.5 * (1 - smooth(r * 0.2, r, math.hypot(x - cx, z - cz))) for cx, cz, r in HOLES)
     edge = beach_height(x, BACK)
     y = edge + (y - edge) * smooth(BACK, -45, z)
@@ -202,7 +210,7 @@ def paint(x, z):
             return "l"
         if d < 5 + noise * 0.5:
             return "s"
-        if rect(x, z, 0, -500, 38, 26) < 0:
+        if rect(x, z, 0, -500, 38, 26) < 0 or rect(x, z, 0, -532, 22 + noise, 9) < 0:
             return "a"
         if road_distance(x, z) < 3.4 + noise * 0.4:
             return "d"
@@ -345,27 +353,30 @@ def bale_stack(x, z):
 
 
 lines.append("# Träger und Begleitschiff: Deckflächen und Rümpfe sind Teil der Kartenkollision.")
-lines += ["deck -32 234 96 28 90 2.8 carrier", "deck 43 228 58 16 90 2.8 warship"]
-box(-22, 241, 5, 15, 5.2, BARRACK)
-box(-22, 241, 2, 3, 10.5, WALL)
+CX, CZ = CARRIER
+lines += [f"deck {CX} {CZ} 96 28 0 2.8 carrier", f"deck {SX} {SZ} 58 16 180 2.8 warship"]
+# Der Turm steht an der Bordkante zur Küste: Dahinter steigt man geschützt ein. Die Landebahn (z ab CZ - 6) bleibt frei.
+for part in carrier_tower(CX + 4, CZ - 9.9):
+    box(*part)
 # Das Kriegsschiff ist ein Kreuzer: Seine Aufbauten zeichnet und prüft das Spiel selbst, er fährt mit seinem Deck.
 # "fwd" gilt nur beim Angriff vom Meer, "rev" nur beim Angriff vom Festland.
-# Die Boote liegen längsseits, knapp neben der Bordwand und vom Deck aus in Reichweite.
-vehicle(BOAT, -48.4, 211, 0, 18, art="fwd reservevehicle")
-vehicle(BOAT, -15.6, 211, 0, art="fwd vehicle")
-vehicle(BOAT, 32.6, 234, 0, art="fwd vehicle")
+# Die Boote liegen knapp neben der Bordwand und vom Deck aus in Reichweite, am Träger vor Bug und Heck am seeseitigen
+# Ende: Dort kommt man vom Einstieg gedeckt hin, und die Fahrt zum Strand ist frei.
+vehicle(BOAT, CX - 50.4, CZ + 11, 0, 18, art="fwd reservevehicle")
+vehicle(BOAT, CX + 50.4, CZ + 11, 0, art="fwd vehicle")
+vehicle(BOAT, SX, SZ + 11, -90, art="fwd vehicle")      # am Kreuzer an der Seeseite, gleich neben dem Einstieg
 vehicle(TANK, 27, 114, 0, art="fwd vehicle")
-vehicle(CRUISER, 43, 228, -180)
-vehicle(HELI, -24, 261, 0, 22, art="fwd reservevehicle")
-vehicle(PLANE, -34, 270, 0, 25, art="fwd reservevehicle")
+vehicle(CRUISER, SX, SZ, 90)
+vehicle(HELI, CX + 38, CZ + 4, 90, 22, art="fwd reservevehicle")
+vehicle(PLANE, CX + 24, CZ + 7, 90, 25, art="fwd reservevehicle")
 for x in (-7, 7):
     vehicle(TANK, x, -130 + BASE_Z, 180, art="rev vehicle")
 vehicle(HELI, 17, -160 + BASE_Z, 180, 22, art="rev reservevehicle")
 vehicle(PLANE, 0, -118 + BASE_Z, 180, 25, art="rev reservevehicle")
-vehicle(CANNON, -23, 194, 0)
-vehicle(AA, -42, 272, 180)
-# Flak auch am Bug des Trägers, neben der Startbahn. Der Kreuzer hat eigene Türme und Bordflak.
-vehicle(AA, -43, 194, 0)
+vehicle(CANNON, CX - 35, CZ - 9.5, 0)
+# Flak an Bug und Heck des Trägers, neben der Startbahn. Der Kreuzer hat eigene Türme und Bordflak.
+vehicle(AA, CX - 43, CZ - 11.5, 90)
+vehicle(AA, CX + 44.5, CZ - 11.5, -90)
 vehicle(TANK, -40, 6, 180, art="fwd botvehicle")
 vehicle(HELI, 38, -4, 180, art="fwd botvehicle")
 vehicle(HELI, 52, 100, 0, art="rev botvehicle")
@@ -584,8 +595,7 @@ for x in (-33, 33):
     box(x, -153 + BASE_Z, 17, 12, 5.5, BARRACK)
     box(x, -134 + BASE_Z, 19, 1.6, 2.8, WALL)
     box(x * 1.48, -158 + BASE_Z, 1.6, 49, 3.2, WALL)
-box(0, -174 + BASE_Z, 28, 12, 6, BARRACK)
-box(0, -185 + BASE_Z, 98, 1.6, 3.2, WALL)
+box(0, -174 + BASE_Z, 28, 12, 6, BARRACK)      # dahinter der Hof, siehe unten
 for x in (-17, 17):
     for dx in (-1.6, 1.6):
         for dz in (-1.6, 1.6):
@@ -603,8 +613,9 @@ def person(*line, x, z, tail=()):
 
 
 # Die Plätze gehen der Reihe nach an die Spieler: je zwei auf den Träger, einer aufs Kriegsschiff.
-carrier = [(-43, 213, 90), (-40, 207, 90), (-21, 210, -90), (-24, 205, -90), (-40, 219, 90), (-23, 220, -90)]
-for i, (x, z, yaw) in enumerate([(37, 220, 90), (41, 218, 90), (37, 242, 90)]):
+# Auf dem Träger liegen sie hinter der Mitte des Turms, Blick zum näheren Boot.
+carrier = [(CX + dx, CZ - 3.5, 90 if dx < 5 else -90) for dx in (6, 2, 10, 0, 8, 4)]
+for i, (x, z, yaw) in enumerate([(SX + dx, SZ + 6, 180) for dx in (3, 0, 6)]):      # Seeseite des Brückenhauses
     for own in carrier[i * 2:i * 2 + 2]:
         put("spawn 0", *own)
     put("spawn 0", x, z, yaw, "Kriegsschiff")
@@ -622,8 +633,6 @@ for stage, posts in enumerate(GUARDS):
     for x, z in [((-70, -165), (-24, -163), (16, -160)), ((-22, -290), (-2, -290), (14, -296)), ((-12, -484), (0, -484), (12, -484))][stage]:
         person("botspawn", stage, x=x, z=z)
 lines.append("# Gegenrichtung: Angriff aus der roten Basis, Nachschub der Verteidiger von der Seeseite.")
-for x, z in [(-10, -150), (0, -150), (10, -150), (-5, -156), (5, -156), (0, -144), (-10, -144), (10, -144)]:
-    person("rev spawn 2", x=x, z=z + BASE_Z, tail=(180,))
 for goal, spots in enumerate([[(-24, 126), (0.5, 130), (28, 126)], [(-52, -92), (4, -90), (52, -95)], [(-46, -262), (-8, -252), (34, -262)]]):
     for x, z in spots:
         person("rev botspawn", goal, x=x, z=z)
@@ -661,6 +670,21 @@ for _ in range(9000):
         if trees == 680:
             break
 
+lines.append("# Rückseite der roten Basis: Die Mauer schließt beiderseits an die Halle an, an den Seiten bleibt je ein Tor.")
+
+
+def in_yard(line):
+    p = line.split()
+    return p[:1] == ["box"] and p[6] == str(TREE) and rect(float(p[1]), float(p[2]), 0, -534, 50, 12) < 0
+
+
+lines = [line for line in lines if not in_yard(line)]      # erst jetzt gerodet, damit der Wald ringsum bleibt
+for side in (-1, 1):
+    box(side * 31.82, -203.2 + BASE_Z, 35.64, 1.6, 3.2, WALL)
+    box(side * 48.84, -196.2 + BASE_Z, 1.6, 12.4, 3.2, WALL)
+# Gesperrt ist die ganze Basis bis zum Kartenrand samt den Seitentoren.
+lines += ["fwd hq 1 -67 -552 67 -469", "rev hq 0 -67 -552 67 -469"]
+
 path = pathlib.Path(__file__).resolve().parent.parent / "client" / "level" / "coast.txt"
 path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 # Begehbare Gebäude, Kulisse, Büsche und Schränke wie auf den anderen Karten
@@ -689,3 +713,33 @@ kept = [line for line in text.splitlines() if not in_the_way(line)]
 print(f"{len(text.splitlines()) - len(kept)} Hindernisse aus den Schussfeldern genommen")
 text = "\n".join(kept) + "\n"
 path.write_text(text, encoding="utf-8", newline="\n")
+
+# Die Halle kommt erst nach Kulisse und Büschen, sonst verschöbe sie deren Zufallsfolge auf der ganzen Karte.
+def yard(x, z):
+    """Boden um die Halle: Beton bis hinter die Blenden, dazu ein Weg durch beide Seitentore; sonst None."""
+    if rect(x, z, 0, -537, 22, 12) < 0:       # auch hinter der Rückwand, sonst wüchse von dort Gras herein
+        return "a"
+    return "d" if rect(x, z, 0, -527, 54, 3) < 0.4 * math.sin(x * 0.9) and rect(x, z, 0, -500, 38, 26) >= 0 else None
+
+
+kept, z = [], ZMIN + 1
+for line in text.splitlines():
+    if line.startswith("p "):
+        line = "p " + "".join(yard(XMIN + 1 + 2 * i, z) or code for i, code in enumerate(line[2:]))
+        z += 2
+    if not (line.startswith("prop bush") and yard(*map(float, line.split()[2:4]))):
+        kept.append(line)
+text = "\n".join(kept) + "\n"
+walls, roofs, starts = hall(*HALL)
+hx, hz, hw, hd, doors = HALL
+gates = [(hx + u, hz + hd / 2) if side == "s" else (hx + (hw if side == "o" else -hw) / 2, hz + u) for side, mids in doors.items() for u in mids]
+lines = ["# Halle der roten Basis: Hier steigt man geschützt ein, vor jedem Tor steht eine Blende (tools/schutz.py)."]
+for part in walls:
+    put("box", *part)
+for part in roofs:
+    put("roof", *part)
+lines.append(lamps(hx, hz, hw, hd))
+for x, z in starts:                    # Blick zum nächsten Tor
+    gx, gz = min(gates, key=lambda g: math.dist(g, (x, z)))
+    put("rev spawn 2", x, z, round(math.degrees(math.atan2(x - gx, z - gz))))
+path.write_text(text + "\n".join(lines) + "\n", encoding="utf-8", newline="\n")

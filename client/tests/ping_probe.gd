@@ -42,7 +42,7 @@ func _run() -> void:
 
 
 func _caller() -> void:
-	game.yaw = 0.0
+	game.yaw = PI  # zur See, auf der Landseite steht die Brücke des Trägers
 	game.pitch = 0.6
 	await _wait(0.2)
 	_key(KEY_T, true)

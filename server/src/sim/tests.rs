@@ -431,9 +431,11 @@ fn bots_do_not_stand_inside_each_other() {
 fn players_at_the_landing_point_are_left_alone_until_they_shoot() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    // Nahe den Startplätzen, aber mit freiem Blick übers Deck
+    p.place(&mut w, -58.0, 203.0);
     let at = p.me(&w).pos;
-    let bot = add_bot_at(&mut w, at.x, at.z - 18.0);
-    w.soldiers[bot].yaw = std::f32::consts::PI;
+    let bot = add_bot_at(&mut w, at.x - 18.0, at.z);
+    w.soldiers[bot].yaw = -std::f32::consts::FRAC_PI_2;
     p.run(&mut w, 60);
     assert_eq!(w.soldiers[bot].bot.as_ref().unwrap().foe, None);
     p.cmd.shot += 1;
@@ -818,9 +820,9 @@ fn coast_attackers_start_on_both_ships_and_can_choose_one() {
 fn the_warship_has_its_own_boat_to_the_beach() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    p.place(&mut w, 37.0, 220.0);
-    // Zu Fuß an die Deckkante, dann ins Boot daneben einsteigen und nach Norden fahren.
-    for (x, z) in [(37.0, 234.0), (35.6, 234.0)] {
+    p.place(&mut w, 43.0, 234.0);
+    // Zu Fuß an die Deckkante, dann ins Boot daneben einsteigen und um das Heck zum Strand fahren.
+    for (x, z) in [(43.0, 235.4)] {
         for _ in 0..30 * 5 {
             let at = p.me(&w).pos;
             if (at.x - x).hypot(at.z - z) < 0.4 {
@@ -835,7 +837,13 @@ fn the_warship_has_its_own_boat_to_the_beach() {
     p.cmd.use_ += 1;
     p.run(&mut w, 2);
     let (k, seat) = p.me(&w).vehicle.expect("kein Boot neben dem Schiff");
-    assert_eq!((w.vehicles[k].kind, w.vehicles[k].home.x, seat), (vehicles::KIND_BOAT, 32.6, 0));
+    assert_eq!((w.vehicles[k].kind, w.vehicles[k].home.x, seat), (vehicles::KIND_BOAT, 43.0, 0));
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 30 * 5);
+    p.cmd.buttons = BTN_FWD | BTN_LEFT;
+    while w.vehicles[k].yaw.sin().abs() > 0.1 && w.tick < 30 * 60 {
+        p.run(&mut w, 1);
+    }
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 30 * 25);
     assert!(w.vehicles[k].pos.z < 145.0, "{:?}", w.vehicles[k].pos);
@@ -1004,7 +1012,7 @@ fn boats_collide_with_ships_and_each_other() {
         assert!(!w.boats(Some(k)).iter().any(|b| b.overlaps(&boat)), "im anderen Boot: {:?} {}", v.pos, v.yaw);
     };
     for steer in [0, BTN_LEFT, BTN_RIGHT] {
-        for (x, z, yaw) in [(-56.0, 230.0, -1.57), (-32.0, 176.0, 3.14), (-8.0, 211.0, 1.57), (-15.6, 223.0, 0.0), (26.0, 234.0, -1.0), (-48.4, 235.0, 0.0)] {
+        for (x, z, yaw) in [(-56.0, 230.0, -1.57), (-32.0, 176.0, 3.14), (-8.0, 211.0, 1.57), (-15.6, 223.0, 0.0), (6.0, 234.0, -1.0), (-48.4, 235.0, 0.0)] {
             (w.vehicles[k].pos, w.vehicles[k].yaw, w.vehicles[k].speed) = (v3(x, 0.0, z), yaw, 0.0);
             p.cmd.buttons = BTN_FWD | steer;
             for _ in 0..120 {
@@ -1670,6 +1678,8 @@ fn lying_down_is_flat_slow_and_steady() {
     use super::combat::{Damage, Shot, HEAD_FACTOR};
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    // Weg vom Turm, in dessen Schatten man einsteigt
+    p.place(&mut w, -50.0, 208.0);
     let start = p.me(&w).pos;
     let walk = start.z - w.level.move_infantry(start.x, start.z, start.y, 0.0, BTN_FWD, DT).1;
     p.cmd.buttons = BTN_FWD | BTN_SPRINT;
@@ -4054,8 +4064,8 @@ fn planes_land_with_the_brake_and_take_off_again() {
             assert!(w.vehicles[k].occupied());
             let floor = home_height(&w, k);
             (w.vehicles[k].pos.y, w.vehicles[k].speed) = (floor + 2.0, 24.0);
-            if home.x == 102.0 {
-                w.vehicles[k].pos = v3(127.0, floor + 2.0, 280.0); // der vordere auf dem Träger: Deckmitte, am Turm vorbei
+            if home.x == 99.0 {
+                w.vehicles[k].pos = v3(127.0, floor + 2.0, 287.8); // der vordere auf dem Träger: auf der Bahn, am Turm vorbei
             }
             let from = w.vehicles[k].pos;
             (p.cmd.pitch, p.cmd.buttons) = (-0.15, gas);
@@ -4115,16 +4125,17 @@ fn a_reversing_plane_stops_at_the_carrier_tower() {
     p.cmd.use_ += 1;
     p.run(&mut w, 1);
     assert!(w.vehicles[9].occupied());
-    // Bug vom Turm (Wand bei z = 287,5) weg, also rückwärts darauf zu.
+    // Bug vom Turm (Wand bei z = 272,9) weg, also rückwärts darauf zu.
     let floor = home_height(&w, 9);
-    (w.vehicles[9].pos, w.vehicles[9].yaw, w.vehicles[9].speed) = (v3(125.0, floor, 279.0), 0.0, 0.0);
+    (w.vehicles[9].pos, w.vehicles[9].yaw, w.vehicles[9].speed) = (v3(125.0, floor, 281.0), std::f32::consts::PI, 0.0);
     p.cmd.buttons = BTN_BACK;
     p.run(&mut w, 240);
     let v = &w.vehicles[9];
-    assert!(v.alive && v.pos.z > 281.0 && v.pos.z < 285.0, "{:?}", v.pos);
+    assert!(v.alive && v.pos.z > 275.0 && v.pos.z < 279.5, "{:?}", v.pos);
+    let stop = v.pos.z;
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 20);
-    assert!(w.vehicles[9].pos.z < v3(0.0, 0.0, 284.0).z - 1.0, "kommt wieder weg: {:?}", w.vehicles[9].pos);
+    assert!(w.vehicles[9].pos.z > stop + 1.0, "kommt wieder weg: {:?}", w.vehicles[9].pos);
 }
 
 #[test]
@@ -4144,7 +4155,7 @@ fn planes_stay_down_after_a_fast_landing_and_never_roll_on_water() {
     let deck = { let w = world(Config { rotation: on("insel", false), ..quiet() }); home_height(&w, 9) };
     let west = std::f32::consts::FRAC_PI_2;
     // Schnell aufgesetzt, W und S losgelassen: bleibt unten.
-    let (mut w, mut p) = start(v3(127.0, deck, 280.0), west, 33.0);
+    let (mut w, mut p) = start(v3(127.0, deck, 287.8), west, 33.0);
     p.run(&mut w, 30);
     assert!(w.vehicles[9].alive && (w.vehicles[9].pos.y - deck).abs() < 0.01, "{:?}", w.vehicles[9].pos);
     // Rückwärts über die Bugkante: kein Satz nach vorn, es fällt ins Wasser.
@@ -5221,9 +5232,9 @@ fn a_floating_boat_wreck_blocks_other_boats_until_it_has_sunk() {
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let k = board(&mut w, &mut p, vehicles::KIND_BOAT);
     let other = w.vehicles.iter().enumerate().position(|(n, v)| n != k && v.kind == vehicles::KIND_BOAT && v.alive).unwrap();
-    w.vehicles[other].pos = v3(-90.0, 0.0, 180.0);
+    w.vehicles[other].pos = v3(90.0, 0.0, 180.0);
     w.destroy_vehicle(other);
-    (w.vehicles[k].pos, w.vehicles[k].yaw) = (v3(-90.0, 0.0, 188.5), 0.0);
+    (w.vehicles[k].pos, w.vehicles[k].yaw) = (v3(90.0, 0.0, 188.5), 0.0);
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 45);
     assert!(w.vehicles[k].pos.z > 187.0, "fährt durchs Wrack: {:?}", w.vehicles[k].pos);
@@ -5860,7 +5871,7 @@ fn cruiser_shells_bring_houses_down_within_a_few_hits() {
     for map in ["coast", "insel"] {
         let mut w = world(Config { rotation: on(map, false), ..quiet() });
         // Hier zählt nur, was die Häuser aushalten: auch die im sonst gesperrten HQ.
-        w.level.hq = None;
+        w.level.hqs.clear();
         let me = Pilot::join(&mut w, "K", Class::Rifle);
         let ship = cruiser(&w);
         let mut kinds = std::collections::HashMap::new();
@@ -6349,6 +6360,7 @@ fn a_shell_explodes_once_even_when_it_makes_weapons_drop() {
 #[test]
 fn a_collapsing_house_leaves_passing_shells_in_the_air() {
     let mut w = world(quiet());
+    w.level.hqs.clear(); // Das Haus steht in der Basis der Verteidiger.
     let k = cruiser(&w);
     let me = Pilot::join(&mut w, "K", Class::Rifle);
     let roof = w.level.houses[0].roof;
@@ -6369,7 +6381,7 @@ fn a_collapsing_house_leaves_passing_shells_in_the_air() {
 #[test]
 fn the_cruiser_cannot_shell_the_enemy_hq() {
     let mut w = world(Config { rotation: on("insel", false), ..quiet() });
-    let hq = w.level.hq.unwrap();
+    let hq = w.level.hqs[0];
     let k = cruiser(&w);
     let mut captain = Pilot::join(&mut w, "K", Class::Rifle);
     let helm = w.vehicles[k].flat_world(vehicles::CRUISER_HELM);
@@ -6432,7 +6444,7 @@ fn the_cruiser_cannot_shell_the_enemy_hq() {
 fn whoever_enters_the_enemy_island_hq_has_eight_seconds_to_leave() {
     for back in [false, true] {
         let mut w = world(Config { rotation: on("insel", back), ..quiet() });
-        let hq = w.level.hq.expect("die Insel hat ein Land-HQ");
+        let hq = w.level.hqs[0];
         assert_eq!(hq.team, if back { TEAM_PLAYERS } else { TEAM_BOTS });
         let (x, z) = ((hq.x0 + hq.x1) / 2.0, (hq.z0 + hq.z1) / 2.0);
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
@@ -6812,6 +6824,7 @@ fn every_weapon_hurts_every_empty_enemy_vehicle() {
     use vehicles::*;
     for map in ["coast", "flugplatz", "insel"] {
         let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        w.level.hqs.clear(); // In gesperrten Basen verpuffen Schiffsgranaten, manche Panzer stehen darin.
         let p = Pilot::join(&mut w, "A", Class::Engineer);
         let i = p.i(&w);
         for k in 0..w.vehicles.len() {
@@ -6944,6 +6957,7 @@ fn planes_bomb_from_high_above() {
 fn naval_shells_wreck_any_vehicle_but_a_cruiser() {
     for map in ["coast", "flugplatz", "insel"] {
         let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        w.level.hqs.clear(); // In gesperrten Basen verpuffen Schiffsgranaten, manche Panzer stehen darin.
         let p = Pilot::join(&mut w, "A", Class::Rifle);
         for k in 0..w.vehicles.len() {
             if !w.vehicles[k].alive {

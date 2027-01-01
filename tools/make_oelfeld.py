@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Erzeugt client/level/oelfeld.txt nach docs/konzepte/map-oelfeld/.   Aufruf: python tools/make_oelfeld.py [Vorschau.png]"""
 from mapkit import *
+from schutz import hall, lamps, panels
 
 m = Map("oelfeld", "Ölfeld", 180, 180, 6.0, 77, bump=0.7, sky="cfd0c4 0.0028")
 # Dünenkämme: lange schräge Wellen, außerhalb der Orte höher
@@ -16,7 +17,19 @@ ROADS = [curve([(-30, 175), (-12, 130), (0, 98), (0, 60), (0, 10), (-2, -50), (-
          curve([(-6, 66), (-60, 58), (-100, 34), (-115, -4)]), curve([(4, 66), (60, 62), (104, 34), (115, -8)]),
          curve([(-115, -20), (-70, -70), (-12, -80)]), curve([(115, -40), (70, -80), (50, -120), (80, -150)])]
 ROAD = dist(m.X, m.Z, ROADS[0])
+# Wege von den Hallentoren hinaus; im Lager ersetzen sie die alte Straße
+EXITS = [curve([(-30, 163), (-30, 157), (-25, 150), (-16, 141), (-12, 128)]), curve([(-60, 163), (-60, 156), (-54, 150), (-38, 149), (-24, 149)]),
+         curve([(-32, 171), (-26, 168), (-24, 160), (-23, 148)]),
+         curve([(65, -160), (65, -153), (60, -144), (54, -132), (50, -120)]), curve([(92, -151), (87, -147), (74, -144), (59, -142)]),
+         curve([(80, -169.5), (69, -169.5), (61, -166), (59, -155), (59, -143)])]
 m.H = np.where((ROAD < 14) & (np.abs(m.Z - 98) < 34), m.H * smooth(5, 14, ROAD) + (1 - smooth(5, 14, ROAD)) * np.interp(np.abs(m.Z - 98), [6, 30], [2.6, 6.2]), m.H)
+
+# Startlager: je eine Halle (Mitte, Breite, Tiefe, Tore) auf ebenem Grund. Die Tore zeigen zu Baracken, Gebäuden und Kartenrand.
+HALLS = [(-45, 163, 26, 16, {"w": [0], "o": [0], "s": [0]}), (80, -160, 26, 15, {"w": [0], "o": [0], "n": [0]})]
+GANG = 5               # Platz ringsum für Gang und Blenden
+APRONS = [(x - w / 2 - GANG, z - d / 2 - GANG, x + w / 2 + GANG, z + d / 2 + GANG) for x, z, w, d, _ in HALLS]
+HQS = [(-94, 146, 6, 180), (42, -180, 130, -142)]      # Sperrzonen
+m.level((-66, 149, -14, 180), 5.8, 12); m.level((47, -162, 56, -148), 5.8, 14); m.level((58, -180, 120, -146), 5.8, 9)
 
 # A: Wadi mit Furt
 for x, z, along in [(-9, 78, True), (9, 78, True), (-16, 98, False), (15, 101, False), (-34, 84, True), (34, 92, True), (0, 88, True)]:
@@ -79,37 +92,76 @@ m.box(12, -128, 6, 1.4, 1.2, PIPE)
 # Stützpunkte
 for p in [(-82, 154), (-76, 172)]:
     m.box(*p, 18, 10, 5, BARRACK)
-m.box(6, 164, 9, 7, 3, TENT); m.box(14, 152, 9, 7, 3, TENT); m.tower(-58, 142, 0)
+m.box(16, 166, 9, 7, 3, TENT); m.box(20, 153, 9, 7, 3, TENT); m.tower(-58, 142, 0)
 m.wall((-84, 136), (-50, 132), 1.2, SANDBAG); m.wall((2, 138), (28, 142), 1.2, SANDBAG)
-m.box(104, -166, 20, 12, 6, CONCRETE); m.box(64, -170, 12, 8, 5, CONCRETE); m.prop("mast", 86, -172, 1); m.tower(56, -148, 1)
+m.box(116, -166, 20, 12, 6, CONCRETE); m.box(51, -155, 8, 12, 6, CONCRETE); m.prop("mast", 102, -175, 1); m.tower(48, -139, 1)
+yards = []
+for spec in HALLS:
+    walls, _, yard = hall(*spec)
+    for part in walls:
+        m.box(*part)
+    yards.append(yard)
+for part in panels((-28, 155.5), (-28, 158)):      # längere Blende vor dem Osttor, sonst sähe man von der Raffinerie schräg hinein
+    m.box(*part)
 
-m.vehicle(TANKV, -34, 148, 0, "fwd"); m.vehicle(TANKV, -48, 150, 0, "fwd"); m.vehicle(TANKV, -6, 148, 0, "fwd"); m.vehicle(HELI, 46, 160, 0, "fwd")
-m.vehicle(TANKV, 72, -150, 180, "rev"); m.vehicle(TANKV, 94, -148, 180, "rev"); m.vehicle(HELI, 130, -150, 180, "rev")
-m.vehicle(TANKV, 24, -92, 180, "fwd", "botvehicle"); m.vehicle(HELI, 130, -150, 180, "fwd", "botvehicle")
+m.vehicle(TANKV, -18, 166, 0, "fwd"); m.vehicle(TANKV, -9, 166, 0, "fwd"); m.vehicle(TANKV, 0, 166, 0, "fwd"); m.vehicle(HELI, 46, 160, 0, "fwd")
+m.vehicle(TANKV, 106, -151, 180, "rev"); m.vehicle(TANKV, 115, -151, 180, "rev"); m.vehicle(HELI, 146, -150, 180, "rev")
+m.vehicle(TANKV, 24, -92, 180, "fwd", "botvehicle"); m.vehicle(HELI, 146, -150, 180, "fwd", "botvehicle")
 m.vehicle(TANKV, -20, 120, 0, "rev", "botvehicle"); m.vehicle(HELI, 46, 160, 0, "rev", "botvehicle")
 m.flak(100, -14, 3); m.flak(-18, -114, 4); m.flak(-96, -36, 1)
-m.settle((-44, 172))
+m.settle(HALLS[0][:2])
 m.goal("A", "Wadi", 0, 98, 13, [(-50, 50), (50, 48)], [(-26, 134), (24, 136)])
 m.goal("B", "Pumpenfeld", -115, -9, 13, [(-60, -60), (-120, -70)], [(-90, 70), (-40, 62)])
 m.goal("C", "Karawanserei", 0, 10, 14, [(4, -52), (54, 4)], [(-60, 20), (-14, 66)])
 m.goal("D", "Raffinerie", 115, -20, 14, [(70, -84), (130, -84)], [(60, 40), (100, 50)])
 m.goal("E", "Bohrturm", 0, -128, 12, [(50, -150), (-50, -150)], [(-40, -70), (40, -70)])
-m.place((-44, 172), (82, -160))
-clear = lambda x, z: min(dist(x, z, r) for r in ROADS) > 7 and dist(x, z, WADI) > 13
+m.place((-46, 165), HALLS[1][:2])
+m.spawns[0], m.rev_spawns = yards
+clear = lambda x, z: min(dist(x, z, r) for r in ROADS + EXITS) > 7 and dist(x, z, WADI) > 13 and min(rect_gap(x, z, r) for r in APRONS) > 2
 for a in [(-28, -4, 28, 24), (-60, 50, 60, 80), (-170, 40, -90, 74), (90, 60, 170, 80), (-80, -60, -40, 40), (40, -60, 78, 50), (-60, 118, 80, 134)]:
     m.trees(PALM, 9, a, 6, ok=clear)
 m.trees(PALM, 40, (-176, -176, 176, 176), 9, ok=clear)
 
 m.paint_base("u", "v", "v", 0.34)
 m.paint_line(WADI, 13, "r", 4); m.paint_line(WADI, 7, "l", 3)
+camps = np.logical_or.reduce([rect_gap(m.PX, m.PZ, r) < 0 for r in HQS])
 for r in ROADS:
-    m.paint_line(r, 4.2, "d")
+    m.paint_line(r, 4.2, "d", where=~camps)
+for r in EXITS:
+    m.paint_line(r, 3.4, "d", 2.4)
+for r in APRONS:
+    m.paint_rect(r, "c", 0.8)
 m.paint_rect((-30, -20, 30, 40), "s", 1); m.paint_rect((84, -52, 152, 14), "c", 3)
 for x, z in [(-128, -24), (-102, -24), (-128, 6), (-102, 8)]:
     m.paint_disc(x, z, 8, "q", 5)
 m.paint_disc(0, -134, 20, "e", 8); m.paint_disc(118, -30, 5, "q", 4); m.paint_disc(0, -136, 7, "q", 4)
-m.paint_pad(46, 160); m.paint_pad(130, -150)
+m.paint_pad(46, 160); m.paint_pad(146, -150)
 # MG-Nest an jedem Ziel (Wunschort, Blickrichtung dorthin, woher der Angriff vorwärts kommt)
 for nest_at in [(2, 90, 180), (-108, 0, 180), (0, 0, 180), (106, -14, 90), (0, -118, 180)]:
     m.mg(*nest_at)
 m.write()
+
+
+def to_gate(spot, spec):
+    """Blick vom Startplatz zum nächsten Tor der Halle."""
+    x, z, w, d, doors = spec
+    gates = [(x + u, z + (-d if s == "n" else d) / 2) if s in "ns" else (x + (-w if s == "w" else w) / 2, z + u) for s in doors for u in doors[s]]
+    return yaw(spot, min(gates, key=lambda g: math.dist(g, spot)))
+
+
+# Dächer und Leuchten erst jetzt, damit die Kulisse auf der übrigen Karte bleibt, wo sie war.
+path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "client", "level", "oelfeld.txt")
+with open(path, encoding="utf-8") as f:
+    lines = f.read().splitlines()
+for i, t in enumerate(lines):
+    for line, spec in zip(("spawn 0 ", f"rev spawn {len(m.goals) - 1} "), HALLS):
+        if t.startswith(line):
+            x, z = map(float, t.split()[-3:-1])
+            lines[i] = f"{line}{num(x)} {num(z)} {to_gate((x, z), spec)}"
+lines.append("# Dächer und Leuchten der Hallen, Sperrzonen der Startlager")
+for spec in HALLS:
+    lines += ["roof " + " ".join(map(num, r)) for r in hall(*spec)[1]] + [lamps(*spec[:4])]
+# In der Gegenrichtung tauschen die Teams die Basen.
+lines += [f"{way} hq {team ^ swap} " + " ".join(map(num, area)) for way, swap in (("fwd", 0), ("rev", 1)) for team, area in enumerate(HQS)]
+with open(path, "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join(lines) + "\n")

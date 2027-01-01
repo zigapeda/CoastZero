@@ -54,9 +54,8 @@ func _check_plane_mouse(pull_back: InputEventMouseMotion) -> void:
 
 ## Beim Schießen im Laufen beginnt die eigene Leuchtspur in jedem Bild an der Mündung.
 func _check_tracer() -> void:
-	# Längs übers Deck und wieder zurück, sonst fällt man vom Träger.
+	# In Blickrichtung des Startplatzes längs übers Deck und wieder zurück, sonst läuft man gegen den Turm oder fällt vom Träger.
 	var heading: float = game.yaw
-	game.yaw = 0.0
 	_key(KEY_W, true)
 	await _wait(0.3)
 	_button(MOUSE_BUTTON_LEFT, true)
@@ -296,7 +295,7 @@ func _board_landing_boat() -> bool:
 	var berth: Vector3 = game.latest.vehicles[boat].pos
 	_key(KEY_W, true)
 	var waited := 0.0
-	while game.vehicle_in_reach() != boat and waited < 8.0:
+	while game.vehicle_in_reach() != boat and waited < 16.0:  # bis zu 50 m übers Deck
 		var to_berth: Vector3 = berth - game.me.pos
 		game.yaw = atan2(-to_berth.x, -to_berth.z)
 		await _wait(0.1)

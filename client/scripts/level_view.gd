@@ -316,6 +316,19 @@ func _lamp(at: Node3D, head: Vector3, wide: float) -> void:
 	at.add_child(light)
 
 
+## Licht einer Deckenleuchte, Tag und Nacht; aus der Ferne spart es sich die Grafikkarte.
+func _ceiling_light(at: Node3D, where: Vector3, energy := 2.4) -> void:
+	var light := OmniLight3D.new()
+	light.position = where
+	light.light_color = Color("ffe9c4")
+	light.light_energy = energy
+	light.omni_range = 13.0
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 45.0
+	light.distance_fade_length = 15.0
+	at.add_child(light)
+
+
 ## Wellenhöhe an einer Stelle, 0 an Land.
 func swell(at: Vector3) -> float:
 	return 0.0 if water == null else water.lift(at.x, at.z)
@@ -1018,15 +1031,7 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 		LAMP:
 			Models.box(scenery, size, c, "white", true)
 			if size.y < 0.2:  # Deckenleuchte; Bildschirme leuchten nur selbst
-				var light := OmniLight3D.new()
-				light.position = c - Vector3(0, 0.6, 0)
-				light.light_color = Color("ffe9c4")
-				light.light_energy = 2.4
-				light.omni_range = 13.0
-				light.distance_fade_enabled = true
-				light.distance_fade_begin = 45.0
-				light.distance_fade_length = 15.0
-				add_child(light)
+				_ceiling_light(self, c - Vector3(0, 0.6, 0))
 		NEST:
 			_nest(Vector3(c.x, lo.y, c.z), deg_to_rad(look.side.to_float()))
 		_:
@@ -1580,10 +1585,12 @@ func _carrier(d: Dictionary) -> void:
 	var spot := func(x: float, z: float) -> Vector2:
 		var at: Vector2 = level._in_ship(d, Vector2(x, z))
 		return Vector2(-at.y, at.x)
-	var tower := Vector2(10, 0)
+	var tower := []
 	for b in level.blocks:
-		if _on_carrier(b) == d and b.max.x - b.min.x + b.max.z - b.min.z > 10.0:
-			tower = spot.call((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0)
+		if _on_carrier(b) == d:
+			var half: Vector2 = (spot.call(b.max.x, b.max.z) - spot.call(b.min.x, b.min.z)).abs() / 2.0
+			tower.append({"at": spot.call((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0), "half": half, "top": b.max.y - d.y})
+	tower.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.half.y > q.half.y)
 	var guns := []
 	var pads := []
 	for v in level.vehicle_homes:
@@ -1715,9 +1722,11 @@ func _props(scenery: Node3D) -> void:
 				for i in 6:
 					var pole := Models.box(at, Vector3(0.2, 1.6, 0.2), Vector3(0, 1.9 + i * 1.5, -7.3 + i * 0.45), "white" if i % 2 == 0 else "cont_red")
 					pole.rotation.x = 0.29
-			"lamps":  # Leuchten unter dem Hallendach; statt der Seite steht hier die Wandhöhe in Dezimetern
-				for dx: float in [-10.0, 0.0, 10.0]:
+			"lamps", "lampsz":  # Leuchten unter dem Hallendach, z: längs Nord-Süd; statt der Seite steht hier die Wandhöhe in Dezimetern
+				at.rotation.y = PI / 2 if p.kind == "lampsz" else 0.0
+				for dx: float in [-8.0, 0.0, 8.0]:
 					Models.box(at, Vector3(3.0, 0.12, 0.5), Vector3(dx, p.team / 10.0 - 0.1, 0), "white", true)
+					_ceiling_light(at, Vector3(dx, p.team / 10.0 - 0.7, 0), 4.0)
 			"crane":
 				_crane(at)
 			"pumpjack":

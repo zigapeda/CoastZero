@@ -47,6 +47,9 @@ func _run() -> void:
 	await _wait(2.0)
 	var cls: int = game.me.cls
 	_check(game.connected and game.alive(), "verbunden als " + Game.CLASS_NAMES[cls])
+	if cls == 3:  # Panzerfaust und Panzer brauchen Platz: durchs Nordtor aus der Halle von Flusstal, um die Blende herum ins Freie
+		for at: Vector2 in [Vector2(-88, 168), Vector2(-88, 162.2), Vector2(-76, 162.2), Vector2(-76, 154)]:
+			await _walk(at)
 	game.pitch = 0.0
 	await _shot("k%d_1" % cls)
 
@@ -148,7 +151,7 @@ func _switch_class(cls: int) -> void:
 func _use(k: int) -> void:
 	var before: int = game.me.charges[k]
 	var name_: String = Game.GADGET_NAMES[game.me.cls][k]
-	game.pitch = 0.1
+	game.pitch = 0.6 if name_ == "Panzerfaust" else 0.1  # über den Wall vor den Startplätzen
 	await _click()
 	_check(game.me.charges[k] == before - 1, "%s verbraucht ein Stück" % name_)
 	_check(not game.latest.devices.is_empty() and not game._devices.is_empty(), "%s ist in der Welt zu sehen" % name_)

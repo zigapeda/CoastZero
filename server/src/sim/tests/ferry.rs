@@ -20,8 +20,8 @@ fn on_deck(w: &World, at: V3) -> bool {
 /// Stellt den Spieler an die Deckkante neben dem Boot.
 fn beside(w: &mut World, p: &mut Pilot, k: usize) {
     let at = w.vehicles[k].pos;
-    let side = if on_deck(w, v3(at.x + 3.5, 2.8, at.z)) { 3.5 } else { -3.5 };
-    p.place(w, at.x + side, at.z);
+    let (x, z) = [(3.5, 0.0), (-3.5, 0.0), (0.0, 3.5), (0.0, -3.5)].into_iter().find(|(x, z)| on_deck(w, v3(at.x + x, 2.8, at.z + z))).expect("kein Deck neben dem Boot");
+    p.place(w, at.x + x, at.z + z);
 }
 
 fn bots(w: &World, team: u8) -> Vec<usize> {
@@ -111,7 +111,7 @@ fn a_player_can_join_a_waiting_boat_and_lands_with_the_bots() {
 fn bots_ride_along_when_a_player_takes_the_helm() {
     // Zu welchem Boot sie gehen, zeigt ein erster Durchgang; im zweiten sitzt dort schon ein Spieler.
     let (mut trial, mut q, _) = assault("coast", false, 6, PRACTICE);
-    let k = (0..30).find_map(|_| {
+    let k = (0..30 * 20).find_map(|_| {
         q.run(&mut trial, 1);
         trial.vehicles.iter().position(|v| v.kind == vehicles::KIND_BOAT && v.occupied())
     }).unwrap();

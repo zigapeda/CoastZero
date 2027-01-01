@@ -1786,7 +1786,7 @@ impl World {
 
     /// Träfe eine Schiffsgranate dieses Teams hier das gegnerische HQ, auch nur mit Splittern?
     fn hq_closed(&self, team: u8, at: V3) -> bool {
-        self.level.hq.is_some_and(|hq| hq.team != team && hq.near(at.x, at.z, CRUISER_SPLASH))
+        self.level.hqs.iter().any(|hq| hq.team != team && hq.near(at.x, at.z, CRUISER_SPLASH))
     }
 
     /// Wo eine Granate des Kreuzers `ship` einschlägt, nach denselben Regeln wie `step_shell`. Rechnet in Schritten von drei Takten.
