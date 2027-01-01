@@ -125,8 +125,10 @@ pub fn at(s: &Spot) -> V3 {
 
 /// Höchstens so viel der Umgebung darf einen Einstiegsplatz an der Basis sehen.
 pub const SHELTERED: f32 = 0.02;
-/// Der Träger der Küste hat keine Container neben dem Turm: Ganz vom Rand der Map sieht man schräg dahinter, das ist so gewollt.
-const COAST_CARRIER: f32 = 0.12;
+/// Auf den Trägern vor Küste und Insel stehen keine Container neben dem Turm: Vom Rand der Map und vom Vulkan sieht man
+/// schräg dahinter, das ist so gewollt. Gegner zählen dort deshalb nur innerhalb von `WATCH`.
+const OPEN_CARRIERS: [&str; 3] = ["coast", "insel", "insel_konzept"];
+const OPEN_CARRIER: f32 = 0.12;
 /// Aus dieser Entfernung zählt ein Blick auf die Basis.
 const WATCH: std::ops::Range<f32> = 30.0..250.0;
 /// So weit von der Mitte der Basis gilt jemand als draußen.
@@ -191,9 +193,12 @@ pub fn shelter(map: usize, back: bool, team: u8) -> Shelter {
     let eyes: Vec<V3> = eyes.iter().copied().step_by(eyes.len().div_ceil(1500).max(1)).collect();
     let mut places: Vec<(V3, f32)> = spots.iter().map(|p| (*p, eyes.iter().filter(|e| sees(**e, *p)).count() as f32 / eyes.len().max(1) as f32)).collect();
     places.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let watchers = l.guards.iter().chain(l.base(1 - team)).map(at).filter(|e| spots.iter().any(|p| sees(*e, *p))).collect();
     let afloat = spots.iter().any(|p| l.decks.iter().any(|d| d.hull && d.contains(p.x, p.z, 0.0)));
-    let limit = if afloat && MAPS[map].id == "coast" { COAST_CARRIER } else { SHELTERED };
+    let open = afloat && OPEN_CARRIERS.contains(&MAPS[map].id);
+    let limit = if open { OPEN_CARRIER } else { SHELTERED };
+    let watchers = l.guards.iter().chain(l.base(1 - team)).map(at)
+        .filter(|e| !open || e.sub(mid).len_xz() < WATCH.end)
+        .filter(|e| spots.iter().any(|p| sees(*e, *p))).collect();
     Shelter { places, watchers, choke: if afloat { None } else { choke(l, &spots, mid) }, afloat, limit }
 }
 

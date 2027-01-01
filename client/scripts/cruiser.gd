@@ -37,11 +37,12 @@ static func rail(p: Node3D, points: Array, gaps: Array, h := 0.95) -> void:
 		M.rod(p, a, a + Vector3.UP * h, 0.03, "steel")
 		M.rod(p, b, b + Vector3.UP * h, 0.03, "steel")
 
+const HOUSE_SIDES := 28
 ## Aufbau mit gerundeten Ecken: Mitte, halbe Maße, Höhe von/bis.
 
 static func house(p: Node3D, c: Vector2, half: Vector2, y0: float, y1: float, color: String, slope := 0.0, power := 7.0) -> void:
 	var n := Node3D.new(); p.add_child(n); n.position = Vector3(c.x, 0, c.y)
-	T.dome(n, [[y0, half.x, half.y, half.y], [y1 - 0.12, half.x - slope, half.y - slope, half.y - slope], [y1, half.x - slope - 0.12, half.y - slope - 0.12, half.y - slope - 0.12]], power, color, 28)
+	T.dome(n, [[y0, half.x, half.y, half.y], [y1 - 0.12, half.x - slope, half.y - slope, half.y - slope], [y1, half.x - slope - 0.12, half.y - slope - 0.12, half.y - slope - 0.12]], power, color, HOUSE_SIDES)
 
 
 static func porthole(p: Node3D, at: Vector3, out: Vector3, r := 0.17) -> void:
@@ -49,6 +50,37 @@ static func porthole(p: Node3D, at: Vector3, out: Vector3, r := 0.17) -> void:
 	ring.quaternion = Quaternion(Vector3.UP, out)
 	var g := M.cylinder(p, r, 0.08, at + out * 0.01, "glass", 10)
 	g.quaternion = Quaternion(Vector3.UP, out)
+
+
+## Stelle auf der gezeichneten Wand eines `house` (Mitte, halbe Maße, Form), von `at` aus in Richtung `out` gesehen: [Ort, Richtung der Wand].
+## Die Wände sind leicht gewölbt und aus ebenen Stücken; `r` hält so viel Abstand von den Kanten dazwischen, wie das Stück hergibt.
+static func on_wall(c: Vector2, half: Vector2, at: Vector3, out: Vector3, r: float, power := 7.0) -> Array:
+	var way := Vector2(out.x, out.z)
+	var from := Vector2(at.x, at.z) - c
+	from -= way * from.dot(way)
+	for i in HOUSE_SIDES:
+		var a := T._round(TAU * i / HOUSE_SIDES, power) * half
+		var b := T._round(TAU * (i + 1) / HOUSE_SIDES, power) * half
+		var hit: Variant = Geometry2D.segment_intersects_segment(from, from + way * 100.0, a, b)
+		if hit != null:
+			var long := a.distance_to(b)
+			var p := a + (b - a) / long * clampf(a.distance_to(hit), minf(r, long / 2.0), maxf(long - r, long / 2.0))
+			var normal := (b - a).orthogonal().normalized()
+			normal *= signf(normal.dot(way))
+			return [Vector3(c.x + p.x, at.y, c.y + p.y), Vector3(normal.x, 0, normal.y)]
+	return [at, out]
+
+
+static func house_porthole(p: Node3D, c: Vector2, half: Vector2, at: Vector3, out: Vector3, r: float) -> void:
+	var place := on_wall(c, half, at, out, r * 1.35)
+	porthole(p, place[0], place[1], r)
+
+
+## Bullauge auf der Bordwand; wide(z, y) = halbe Breite wie bei `band`, `s` = Seite.
+static func hull_porthole(p: Node3D, wide: Callable, s: float, y: float, z: float, r := 0.17) -> void:
+	var along: float = (wide.call(z + 0.3, y) - wide.call(z - 0.3, y)) / 0.6
+	var up: float = (wide.call(z, y + 0.3) - wide.call(z, y - 0.3)) / 0.6
+	porthole(p, Vector3(s * wide.call(z, y), y, z), Vector3(s, -up, -along).normalized(), r)
 
 ## Bordflak: feste Wanne im Rumpf, darauf das drehbare Geschütz mit "Gun" (Rohre nach -z).
 
@@ -153,7 +185,7 @@ static func build() -> Node3D:
 		# Scheuerleiste, Bullaugen, Anker mit Klüse
 		for z in range(-11, 27, 1):
 			if z % 3 == 0:
-				porthole(b, Vector3(s * (cruiser_w(z, -1.15) + 0.0), -1.15, z), Vector3(s, 0, 0))
+				hull_porthole(b, cruiser_w, s, -1.15, z)
 		for i in zs.size() - 1:
 			M.rod(b, Vector3(s * (cruiser_w(zs[i], -0.32) + 0.02), -0.32, zs[i] + rake(zs[i], -0.32)), Vector3(s * (cruiser_w(zs[i + 1], -0.32) + 0.02), -0.32, zs[i + 1] + rake(zs[i + 1], -0.32)), 0.07, "iron")
 		var az := -24.0
@@ -192,11 +224,12 @@ static func build() -> Node3D:
 	house(b, Vector2(0, 1.98), Vector2(2.6, 1.7), 6.72, 6.86, "iron", 0.0, 5.0)
 	for s: float in [-1.0, 1.0]:
 		for z in 4:
-			porthole(b, Vector3(s * 4.0, 1.5, -0.6 + z * 2.6), Vector3(s, 0, 0), 0.2)
-			porthole(b, Vector3(s * 3.8, 3.6, 0.0 + z * 2.4), Vector3(s, 0, 0), 0.17)
-		M.box(b, Vector3(0.06, 1.9, 0.9), Vector3(s * 4.0, 1.0, 8.2), "iron")
+			house_porthole(b, Vector2(0, 3.48), Vector2(4.0, 5.8), Vector3(0, 1.5, -0.6 + z * 2.6), Vector3(s, 0, 0), 0.2)
+			house_porthole(b, Vector2(0, 3.6), Vector2(3.8, 5.6), Vector3(0, 3.6, z * 2.4), Vector3(s, 0, 0), 0.17)
+		var door := on_wall(Vector2(0, 3.48), Vector2(4.0, 5.8), Vector3(0, 1.0, 8.2), Vector3(s, 0, 0), 0.45)
+		M.box(b, Vector3(0.9, 1.9, 0.06), door[0], "iron").rotation.y = atan2(door[1].x, door[1].z)
 		for f in 3:
-			porthole(b, Vector3(s * (0.8 + f * 1.05), 1.55, -2.32), Vector3(0, 0, -1), 0.2)
+			house_porthole(b, Vector2(0, 3.48), Vector2(4.0, 5.8), Vector3(s * (0.8 + f * 1.05), 1.55, 0), Vector3(0, 0, -1), 0.2)
 		# Scheinwerfer
 		M.cylinder(b, 0.08, 0.5, Vector3(s * 2.0, 7.0, 3.1), "iron", 10)
 		T.tube(b, 0.32, 0.26, 2.8, 3.3, Vector3(s * 2.0, 7.4, 0), "steel", 18)

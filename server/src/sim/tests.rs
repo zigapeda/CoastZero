@@ -820,9 +820,9 @@ fn coast_attackers_start_on_both_ships_and_can_choose_one() {
 fn the_warship_has_its_own_boat_to_the_beach() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    p.place(&mut w, 37.0, 220.0);
-    // Zu Fuß an die Deckkante, dann ins Boot daneben einsteigen und nach Norden fahren.
-    for (x, z) in [(37.0, 234.0), (35.6, 234.0)] {
+    p.place(&mut w, 43.0, 234.0);
+    // Zu Fuß an die Deckkante, dann ins Boot daneben einsteigen und um das Heck zum Strand fahren.
+    for (x, z) in [(43.0, 235.4)] {
         for _ in 0..30 * 5 {
             let at = p.me(&w).pos;
             if (at.x - x).hypot(at.z - z) < 0.4 {
@@ -837,7 +837,13 @@ fn the_warship_has_its_own_boat_to_the_beach() {
     p.cmd.use_ += 1;
     p.run(&mut w, 2);
     let (k, seat) = p.me(&w).vehicle.expect("kein Boot neben dem Schiff");
-    assert_eq!((w.vehicles[k].kind, w.vehicles[k].home.x, seat), (vehicles::KIND_BOAT, 32.6, 0));
+    assert_eq!((w.vehicles[k].kind, w.vehicles[k].home.x, seat), (vehicles::KIND_BOAT, 43.0, 0));
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 30 * 5);
+    p.cmd.buttons = BTN_FWD | BTN_LEFT;
+    while w.vehicles[k].yaw.sin().abs() > 0.1 && w.tick < 30 * 60 {
+        p.run(&mut w, 1);
+    }
     p.cmd.buttons = BTN_FWD;
     p.run(&mut w, 30 * 25);
     assert!(w.vehicles[k].pos.z < 145.0, "{:?}", w.vehicles[k].pos);
@@ -1006,7 +1012,7 @@ fn boats_collide_with_ships_and_each_other() {
         assert!(!w.boats(Some(k)).iter().any(|b| b.overlaps(&boat)), "im anderen Boot: {:?} {}", v.pos, v.yaw);
     };
     for steer in [0, BTN_LEFT, BTN_RIGHT] {
-        for (x, z, yaw) in [(-56.0, 230.0, -1.57), (-32.0, 176.0, 3.14), (-8.0, 211.0, 1.57), (-15.6, 223.0, 0.0), (26.0, 234.0, -1.0), (-48.4, 235.0, 0.0)] {
+        for (x, z, yaw) in [(-56.0, 230.0, -1.57), (-32.0, 176.0, 3.14), (-8.0, 211.0, 1.57), (-15.6, 223.0, 0.0), (6.0, 234.0, -1.0), (-48.4, 235.0, 0.0)] {
             (w.vehicles[k].pos, w.vehicles[k].yaw, w.vehicles[k].speed) = (v3(x, 0.0, z), yaw, 0.0);
             p.cmd.buttons = BTN_FWD | steer;
             for _ in 0..120 {
