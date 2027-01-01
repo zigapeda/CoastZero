@@ -11,6 +11,7 @@ const TRAVEL := {
 	"maschinenpistole_mp40": 0.06, "karabiner_m1": 0.05, "karabiner_xm177": 0.02, "pistole": 0.042,
 }
 const BOLT_HEIGHT := 0.0075  # Achse, um die sich der Kammerstängel dreht
+const BOLT_HEIGHT_MODERN := 0.0095  # AXIS in tools/split_bolt.py
 const BOLT_TURN := 1.15
 const BOLT_WAIT := 0.22  # so lange nach dem Schuss greift die Hand zum Kammerstängel
 const BOLT_SECS := 0.62
@@ -21,6 +22,7 @@ const ROUND := preload("res://models/waffen/patrone.glb")
 const STRIP := preload("res://models/waffen/ladestreifen.glb")
 const ROUNDS := 5
 const ROUND_GAP := 0.0122
+const STRIP_AT := 0.018  # so weit außen sitzt der angesetzte Ladestreifen
 const CHAMBER := Vector3(0.003, 0.006, -0.072)
 const CHAMBER_TILT := -0.95  # Richtung, aus der geladen wird, um den Lauf gedreht
 const SLIDE_SECS := 0.09
@@ -54,8 +56,8 @@ static func _trip(t: float, from: float, top: float, back: float, to: float) -> 
 	return smoothstep(from, top, t) - smoothstep(back, to, t)
 
 
-## `reload` = Restzeit vom Server, `ammo` = Schuss im Magazin, `interval` = Sekunden je Schuss, `speed` = Tempo zu Fuß, `calm` = 1 beim Zielen.
-func update(gun: Node3D, delta: float, cls: int, slot: int, kit: int, reload: float, ammo: int, interval: float, speed: float, calm: float) -> void:
+## `reload` = Restzeit vom Server, `ammo` = Schuss im Magazin, `interval` = Sekunden je Schuss, `speed` = Tempo zu Fuß, `calm` = 1 beim Zielen, `spare` = Ersatzmunition.
+func update(gun: Node3D, delta: float, cls: int, slot: int, kit: int, reload: float, ammo: int, interval: float, speed: float, calm: float, spare := 255) -> void:
 	if _shot_slot != slot:  # Der letzte Schuss kam aus der anderen Waffe.
 		_since = 99.0
 	if reload <= 0.0:
@@ -113,12 +115,12 @@ func update(gun: Node3D, delta: float, cls: int, slot: int, kit: int, reload: fl
 			pull = 1.0 - _ease(loading, 0.84, 0.88)
 	var bolt := body.find_child("Verschluss", true, false) as Node3D
 	if bolt != null:
-		var axis := Vector3(0, BOLT_HEIGHT, 0)
+		var axis := Vector3(0, BOLT_HEIGHT_MODERN if model == "scharfschuetzengewehr" else BOLT_HEIGHT, 0)
 		var spin := Basis(Vector3.BACK, turn * BOLT_TURN)
 		bolt.transform = Transform3D(spin, axis - spin * axis + Vector3(0, 0, pull * TRAVEL.get(model, 0.0)))
 
 	if from_top:
-		_feed(body, loading, FROM_TOP[model])
+		_feed(body, loading, FROM_TOP[model], clampi(mini(ROUNDS - ammo, spare), 1, ROUNDS))
 		return
 	# Magazin: altes fällt heraus, neues wird von unten eingeschoben.
 	var magazine := plain_mag
@@ -133,7 +135,8 @@ func update(gun: Node3D, delta: float, cls: int, slot: int, kit: int, reload: fl
 
 
 ## Patronen von oben in die offene Kammer: am Ladestreifen angesetzt und hineingedrückt oder eine nach der anderen.
-static func _feed(body: Node3D, loading: float, strip: bool) -> void:
+## `count` = so viele fehlen im Magazin.
+static func _feed(body: Node3D, loading: float, strip: bool, count: int) -> void:
 	var hand := body.find_child("Laden", false, false) as Node3D
 	if loading <= 0.0:
 		if hand != null:
@@ -153,16 +156,17 @@ static func _feed(body: Node3D, loading: float, strip: bool) -> void:
 			part.lod_bias = 100.0
 	hand.visible = true
 	var near := 0.2 * (1.0 - _ease(loading, 0.22, 0.36))
-	var pushed := _ease(loading, 0.4, 0.6) * ROUNDS * ROUND_GAP
+	var pushed := _ease(loading, 0.4, 0.6) * (count * ROUND_GAP + STRIP_AT)
+	var beat := 0.525 / count
 	for k in ROUNDS:
 		var one := hand.get_child(k) as Node3D
-		var from := 0.24 + k * 0.105
-		var high := 0.018 + near + k * ROUND_GAP - pushed if strip else 0.17 * (1.0 - _ease(loading, from, from + 0.1))
+		var from := 0.24 + k * beat
+		var high := STRIP_AT + near + k * ROUND_GAP - pushed if strip else 0.17 * (1.0 - _ease(loading, from, from + minf(beat * 0.95, 0.2)))
 		one.position = Vector3(0, maxf(high, 0.0), 0)
-		one.visible = high > 0.001 and loading > (0.22 if strip else from)
+		one.visible = k < count and high > 0.001 and loading > (0.22 if strip else from)
 	if strip:  # Der leere Streifen fliegt nach rechts oben weg.
 		var off := _ease(loading, 0.63, 0.76)
 		var clip := hand.get_child(ROUNDS) as Node3D
-		clip.position = Vector3(0.05 * off, 0.018 + near + 0.3 * off, 0.04 * off)
+		clip.position = Vector3(0.05 * off, STRIP_AT + near + 0.3 * off, 0.04 * off)
 		clip.rotation = Vector3(0, 0, -1.4 * off)
 		clip.visible = loading > 0.22 and off < 0.99

@@ -2943,7 +2943,7 @@ func _hold_gun() -> float:
 	gun.position = Models.gun_position(ads_blend, _recoil)
 	if gun.visible:
 		var walking := (_pred - _prev_pred).length() / DT if me.alive and not me.in_vehicle else 0.0
-		motion.update(gun, get_process_delta_time(), me.gun if slot == 0 else me.cls, slot, me.kit, me.reload, me.ammo, _gun_interval(), walking, ads_blend)
+		motion.update(gun, get_process_delta_time(), me.gun if slot == 0 else me.cls, slot, me.kit, me.reload, me.ammo, _gun_interval(), walking, ads_blend, me.reserve)
 	return gun_effect().fov if scoped else lerpf(Settings.fov, Settings.aimed_fov(), ads_blend)
 
 
