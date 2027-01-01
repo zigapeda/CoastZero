@@ -29,7 +29,7 @@ static func of_vehicle(car: Node3D, kind: int, heavy: bool, turn: int, from: Vec
 			return [body, Heli.MUZZLE]
 		3:
 			var side := -1.0 if turn % 2 == 0 else 1.0
-			return [body, Vector3(2.1 * side, Fighter.gull_y(2.1), -1.4)]
+			return [body, Vector3(2.1 * side, Fighter.gull_y(2.1), -1.1)]
 	if kind == 8 and seat > 0:
 		return [body.get_node("Flak%d/Gun" % seat), AA_TIPS[turn % 2]]
 	if kind == 9:

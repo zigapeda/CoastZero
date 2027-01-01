@@ -10,7 +10,7 @@ const NEAR := 45.0
 const FAR := 500.0
 const LOOK_LOW := -0.6
 const LOOK_HIGH := 0.3
-const TURRETS: Array[float] = [-16.0, 18.56]
+const TURRETS: Array[float] = [-16.0, 20.2]
 const GUN_Y := 1.3
 const ARC := 2.6
 const PITCH_LOW := -0.05
@@ -123,7 +123,7 @@ func _edge(level: LevelData, free: Vector3, shut: Vector3) -> Vector3:
 func _track(level: LevelData, from: Vector3, rest: float, tower: float) -> Dictionary:
 	var aim := naval_aim(from, target, lob)
 	var reach: bool = absf(wrapf(aim[0] - rest, -PI, PI)) <= ARC and aim[1] >= PITCH_LOW - 0.05 and aim[1] <= LIFT + 0.05
-	var out := {"reach": reach, "ready": reach and absf(wrapf(aim[0] - tower, -PI, PI)) < 0.05, "at": target, "spread": 0.0, "blocked": false, "secs": 0.0}
+	var out := {"reach": reach, "ready": reach and absf(wrapf(aim[0] - tower, -PI, PI)) < 0.05 and absf(wrapf(tower - rest, -PI, PI)) <= ARC + 0.001, "at": target, "spread": 0.0, "blocked": false, "secs": 0.0}
 	if not reach:
 		return out
 	aim[1] = clampf(aim[1], PITCH_LOW, LIFT)

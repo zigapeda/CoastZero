@@ -356,6 +356,12 @@ for (const x of [-18, 17]) {
 }
 wall('x', -17, 17, -109, -108, [[-12, -9, 3], [9, 12, 3]], MID, F - 1);
 for (const x of [-13, 11.5]) for (const z of [-106, -114]) solid(x, PIT, z, x + 1.5, MID - 1, z + 1.5, BUNKER);
+// Darunter trennt dieselbe Wand die Silokammer vom Schacht. Beide Tore liegen außen, dahinter schließt eine Blende
+// die Lücke zwischen Pfeiler und Seitenwand: Wer in der Kammer beginnt, ist vom Schacht aus nicht zu sehen.
+wall('x', -17, 17, -109, -108, [[-16.5, -12.5, 4], [12.5, 16.5, 4]], PIT, MID - 1);
+for (const [x0, x1] of [[-17, -13], [13, 17]]) solid(x0, PIT, -113.5, x1, MID - 1, -113, BUNKER);
+// Licht über dem Durchgang zeigt aus der Kammer den Weg.
+for (const x of [-10, 10]) deco(x - 1.5, MID - 1.25, -111.25, x + 1.5, MID - 1.125, -110.75, LAMP);
 // Tanks, Pumpen und Schaltschränke als Deckung
 for (const [x0, z0, x1, z1, h] of [[-13, -91, -11, -88, 1.25], [11, -94, 13, -91, 1.25], [-27, -92, -23, -88, 3], [-26, -114, -22, -112, 1.25], [23, -92, 27, -88, 3], [25, -112, 29, -110, 1.25],
     [-3, -105, 3, -104, 1.25], [-6, -118, -2, -115, 2.5], [2, -118, 6, -115, 2.5]]) solid(x0, MID, z0, x1, MID + h, z1, PLATE);
@@ -411,7 +417,8 @@ for (let i = 0; i < 900; i++) {
 }
 
 lines.push('# Ziele');
-for (const [x, z] of [[-36, 65], [-40, 61], [-32, 61], [-36, 58]]) lines.push(`spawn 0 ${x} ${z} 90`);
+// Nicht weiter südlich: Ab z 67 sieht man vom Bunkerdach über die Felsschulter.
+for (const [x, z] of [[-36, 62], [-40, 58], [-32, 62], [-36, 58], [-40, 62], [-32, 58], [-28, 60.5], [-28, 57.5]]) lines.push(`spawn 0 ${x} ${z} 90`);
 // Ziel, Posten [x, z, Blick, Höhe], Nachschub
 const stages = [
     ['Ostkehre', 61, 25, 10, [[57, 31, 90], [52, 26, 90], [64, 20, 90], [60, 16, 90]], [[-44, 9], [-41, 11]]],

@@ -14,6 +14,7 @@ import bushes
 import clutter
 import lockers
 import rooms
+import schutz
 from emplace import nest
 
 HALF = 320
@@ -21,6 +22,7 @@ CELL = 2.5                 # Höhenraster; die Bunkermauern sind genau so dick u
 WEST, EAST, NORTH, SOUTH = -130, 130, -150, 50          # Mauern der Basis
 A, B, C, D = (-130, -50), (0, -150), (130, -50), (0, -50)
 CAMP = (0, 285)
+SHELTER = (0, 284, 36, 26, {"n": [-9, 9], "s": [0]})       # Mitte, Breite, Tiefe und Tore der Halle im Südlager
 BX, BZ0, BZ1 = 50, -85, -15                             # Bunker: halbe Breite, Nord- und Südkante
 YARD, F1, F2, F3 = 20, 14, 8.5, 3                       # Hof, Galerie, Halle, Sperrzone
 IX, IZ0, IZ1 = BX - CELL, BZ0 + CELL, BZ1 - CELL        # Innenmaße
@@ -117,6 +119,8 @@ def paint(x, z):
         return "e" if patch > 1.1 else "g" if abs(x) > 116 or z > 40 or z < -140 else "t" if patch < -0.9 else "o"
     if road_distance(x, z) < 3.6:
         return "a" if outside(x, z, WEST, NORTH, EAST, SOUTH) < 30 else "e"
+    if abs(x - SHELTER[0]) < SHELTER[2] / 2 + 4 and abs(z - SHELTER[1]) < SHELTER[3] / 2 + 4:
+        return "c"
     if outside(x, z, -50, 264, 50, 308) == 0:
         return "e" if patch > -0.4 else "g"
     if math.hypot(x - 64, z - 285) < 9:
@@ -500,7 +504,17 @@ vehicle(AA, -72, -80, 90, art="botvehicle")
 vehicle(AA, 100, -2, 180, art="botvehicle")
 vehicle(AA, 26, -134, 0, art="botvehicle")
 
-lines.append("# Südlager")
+lines.append("# Südlager: eine Betonhalle als geschützter Startbereich wie auf den anderen Maps, mit Platz für 63")
+shelter, roofs, _ = schutz.hall(*SHELTER)
+front = SHELTER[1] - SHELTER[3] / 2 - schutz.GAP - schutz.THICK / 2
+for side in (-1, 1):       # Blenden der Nordtore nach außen verlängert: Sonst sieht man flach an ihnen vorbei durchs Tor
+    shelter += schutz.panels((side * 14, front), (side * 21.5, front))
+for part in shelter:
+    raw(*part)
+for roof in roofs:
+    put("roof", *roof)
+for side in (-6.5, 6.5):       # zwei Reihen: Eine allein reicht in der tiefen Halle nicht bis an die Wände
+    lines.append(schutz.lamps(SHELTER[0], SHELTER[1] + side, *SHELTER[2:4]))
 for x in (-36, 36):
     for z in (272, 282, 292, 302):
         raw(x, z, 8, 5.5, 2.3, TENT)
@@ -566,7 +580,8 @@ put("prop satdish", -33, -71, 1, YARD + 1)
 # ------------------------------------------------------------------ Ziele, Startplätze, Posten
 lines += ["sections 1 1 1 2", f"obj 0 {A[0]} {A[1]} 15 Westtor", f"obj 1 {B[0]} {B[1]} 15 Nordtor", f"obj 2 {C[0]} {C[1]} 15 Osttor", f"obj 3 {D[0]} {D[1]} 13 Bunkerhalle", f"objfloor 3 {F2}",
           "# Die Sperrzone reicht nur bis unter die Hallenebene (letzter Wert: Höhe)",
-          f"fwd hq 1 {-IX} {IZ0} {IX} {IZ1} 6", f"rev hq 0 {-IX} {IZ0} {IX} {IZ1} 6"]
+          f"fwd hq 1 {-IX} {IZ0} {IX} {IZ1} 6", f"rev hq 0 {-IX} {IZ0} {IX} {IZ1} 6",
+          "fwd hq 0 -50 262 50 318", "rev hq 1 -50 262 50 318"]
 people = []
 
 
@@ -575,7 +590,7 @@ def person(*line, x, z, tail=()):
     put(*line, x, z, *tail)
 
 
-order = sorted(((x, z) for x in range(-16, 17, 4) for z in range(272, 297, 4)), key=lambda p: (p[1], abs(p[0])))
+order = sorted(((x * 3.5, 278 + z * 2.5) for x in range(-4, 5) for z in range(7)), key=lambda p: (p[1], abs(p[0])))
 for x, z in order:                           # 63 Plätze, damit auch 1 gegen 63 passt
     person("spawn 0", x=x, z=z, tail=(0,))
 put("spawn 0", 0, -170, 90, "Flugzeug")

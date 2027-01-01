@@ -40,6 +40,7 @@ const CRATER_REACH := 2.25
 const TankWreck := preload("res://scripts/tank_wreck.gd")
 const Tank := preload("res://scripts/tank.gd")
 const Greenery := preload("res://scripts/greenery.gd")
+const Kulisse := preload("res://scripts/kulisse.gd")
 const Farm := preload("res://scripts/farm.gd")
 
 var level: LevelData
@@ -54,6 +55,8 @@ var _scars := RandomNumberGenerator.new()
 var _hedgehogs: Array[Transform3D] = []
 var _sacks: Array[Transform3D] = []
 var _wires: Array[Transform3D] = []
+## Modelle aus Blender, die oft vorkommen: [Modell, Netz] -> Lagen (Kulisse.scatter)
+var _spots := {}
 
 
 ## Kommt während `build` immer wieder, damit der Aufbau großer Maps die Verbindung nicht abreißen lässt.
@@ -62,7 +65,7 @@ signal building
 
 func build(data: LevelData) -> void:
 	level = data
-	Models.Surfaces.refine(level.fine_look)
+	Models.Surfaces.refine(level.fine_look, level.blender_look)
 	_environment()
 	clouds.puffy = level.fine_look
 	add_child(clouds)
@@ -79,6 +82,10 @@ func build(data: LevelData) -> void:
 		_terrain()
 	_blocks(scenery)
 	for l in level.lockers:
+		if level.blender_look:
+			_put("schrank_verband" if l.medical else "schrank_munition", Transform3D(Basis(Vector3.UP, l.yaw), l.pos))
+			_locker_lamps.append(Locker.lamp(self, l.pos))
+			continue
 		if level.fine_look:
 			Locker.build(scenery, l.pos, l.yaw, l.medical)
 			_locker_lamps.append(Locker.lamp(self, l.pos))
@@ -109,9 +116,13 @@ func build(data: LevelData) -> void:
 	_place_sacks()
 	_lay_bags()
 	_plant_shrubs()
+	Kulisse.scatter(self, _spots)
 	# Hunderte unbewegte Quader werden zu einem Mesh.
 	building.emit()
-	Models.bake(scenery, [], true)
+	if level.night:
+		_bake_tiles(scenery)
+	else:
+		Models.bake(scenery, [], true)
 	building.emit()
 	for top: Node3D in _tops.values():
 		Models.bake(top, [], true)
@@ -318,6 +329,20 @@ func _lamp(at: Node3D, head: Vector3, wide: float) -> void:
 	at.add_child(light)
 
 
+## Licht einer Deckenleuchte, Tag und Nacht; aus der Ferne spart es sich die Grafikkarte.
+func _ceiling_light(at: Node3D, where: Vector3, energy := 2.4) -> OmniLight3D:
+	var light := OmniLight3D.new()
+	light.position = where
+	light.light_color = Color("ffe9c4")
+	light.light_energy = energy
+	light.omni_range = 13.0
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 45.0
+	light.distance_fade_length = 15.0
+	at.add_child(light)
+	return light
+
+
 ## Wellenhöhe an einer Stelle, 0 an Land.
 func swell(at: Vector3) -> float:
 	return 0.0 if water == null else water.lift(at.x, at.z)
@@ -478,6 +503,22 @@ func _roof_of(p: Dictionary) -> int:
 			if w.frame and level.blocks[w.index].has("hollow") and absf((w.min.x + w.max.x) / 2.0 - p.x) < 0.1 and absf((w.min.z + w.max.z) / 2.0 - p.z) < 0.1:
 				return n
 	return -1
+
+
+## Wie Models.bake, aber ein Netz je Kachel: Auf eines wirken höchstens 32 Lampen, in einem für die ganze Map blieben Hallen dunkel.
+func _bake_tiles(scenery: Node3D) -> void:
+	var tiles := {}
+	for part: Node in scenery.get_children():
+		if not part is Node3D:
+			continue
+		var at: Vector3 = part.position
+		var key := Vector2i(floori(at.x / NIGHT_TILE), floori(at.z / NIGHT_TILE))
+		if not tiles.has(key):
+			tiles[key] = Node3D.new()
+			scenery.add_child(tiles[key])
+		part.reparent(tiles[key], false)
+	for tile: Node3D in tiles.values():
+		Models.bake(tile, [], true)
 
 
 ## Kachel, in der herausreißbare Wandstücke zu einem Netz verbunden sind.
@@ -1020,16 +1061,8 @@ func _solid(scenery: Node3D, index: int, lo: Vector3, hi: Vector3, look: Diction
 		LAMP:
 			Models.box(scenery, size, c, "white", true)
 			if size.y < 0.2:  # Deckenleuchte; Bildschirme leuchten nur selbst
-				var light := OmniLight3D.new()
-				light.position = c - Vector3(0, 0.6, 0)
-				light.light_color = Color("ffe9c4")
-				light.light_energy = 5.0 if level.night else 2.4  # nachts fehlt das Umgebungslicht
-				light.omni_range = 13.0
-				light.light_cull_mask &= ~GROUND_LAYER
-				light.distance_fade_enabled = true
-				light.distance_fade_begin = 45.0
-				light.distance_fade_length = 15.0
-				add_child(light)
+				# Nachts fehlt das Umgebungslicht
+				_ceiling_light(self, c - Vector3(0, 0.6, 0), 5.0 if level.night else 2.4).light_cull_mask &= ~GROUND_LAYER
 		NEST:
 			_nest(Vector3(c.x, lo.y, c.z), deg_to_rad(look.side.to_float()))
 		_:
@@ -1142,6 +1175,10 @@ func _barbed_wire(parent: Node3D) -> void:
 
 ## Alle Igel sind gleich: ein Mesh, an jeder Stelle gedreht gezeichnet. Jeder dritte trägt Draht.
 func _place_hedgehogs() -> void:
+	if level.blender_look:
+		for at in _hedgehogs:
+			_put("igel", at)
+		return
 	if _hedgehogs.is_empty():
 		return
 	var wired: Array[Transform3D] = []
@@ -1589,10 +1626,12 @@ func _carrier(d: Dictionary) -> void:
 	var spot := func(x: float, z: float) -> Vector2:
 		var at: Vector2 = level._in_ship(d, Vector2(x, z))
 		return Vector2(-at.y, at.x)
-	var tower := Vector2(10, 0)
+	var tower := []
 	for b in level.blocks:
-		if _on_carrier(b) == d and b.max.x - b.min.x + b.max.z - b.min.z > 10.0:
-			tower = spot.call((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0)
+		if _on_carrier(b) == d:
+			var half: Vector2 = (spot.call(b.max.x, b.max.z) - spot.call(b.min.x, b.min.z)).abs() / 2.0
+			tower.append({"at": spot.call((b.min.x + b.max.x) / 2.0, (b.min.z + b.max.z) / 2.0), "half": half, "top": b.max.y - d.y})
+	tower.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p.half.y > q.half.y)
 	var guns := []
 	var pads := []
 	for v in level.vehicle_homes:
@@ -1601,7 +1640,12 @@ func _carrier(d: Dictionary) -> void:
 				guns.append(spot.call(v.x, v.z))
 			elif v.type == 2:
 				pads.append(spot.call(v.x, v.z))
-	var ship: Node3D = preload("res://scripts/carrier.gd").build(d.half_len, d.half_width, tower, guns, pads, "flag_theirs" if level.from_back else "flag_ours")
+	var flag := "flag_theirs" if level.from_back else "flag_ours"
+	var ship: Node3D
+	if level.blender_look:
+		ship = preload("res://scripts/blender_models.gd").carrier(flag)
+	else:
+		ship = preload("res://scripts/carrier.gd").build(d.half_len, d.half_width, tower, guns, pads, flag)
 	ship.position = Vector3(d.x, d.y, d.z)
 	ship.rotation.y = PI / 2.0 - d.angle  # Bug am Ende -x, dorthin starten die Jäger
 	add_child(ship)
@@ -1634,6 +1678,14 @@ func _ship(root: Node3D, length: float, width: float, bow: float) -> void:
 		Models.box(root, Vector3(17, 0.75, 0.17), Vector3(0, 0.37, side * (width / 2 - 0.3)), "steel")
 
 
+## Bauten, die mit `look fein blender` aus Blender kommen
+const BUILT := {"tower": "wachturm", "mast": "funkmast", "control": "kontrollturm", "hangar": "hangar"}
+
+
+func _put(model: String, at: Transform3D, part := "Netz") -> void:
+	_spots.get_or_add([model, part], []).append(at)
+
+
 func _props(scenery: Node3D) -> void:
 	for p in level.props:
 		# Auf Bauteilen, etwa einem Bunkerdach, steht die Höhe in der Map.
@@ -1649,11 +1701,23 @@ func _props(scenery: Node3D) -> void:
 		if p.kind in Farm.KINDS:
 			Farm.build(p.kind, at, p.team, 0.0 if is_nan(p.y) else p.y, level)
 			continue
+		if level.blender_look and BUILT.has(p.kind):
+			at.add_child(Kulisse.model(BUILT[p.kind], flag if p.kind == "tower" else ""))
+			if p.kind == "hangar":
+				_hang_lights(at)
+				if level.night:
+					_lamp(at, Vector3(0, 9.0, 0), 4.0)
+			continue
 		match p.kind:
 			"bush":  # Busch aus Blätterblöcken, `team` ist die Größe (0-3); kein Hindernis
 				var r: float = 1.1 + p.team * 0.35
 				var turn: float = fmod(p.x * 7.3 + p.z * 3.1, TAU)
 				at.rotation.y = turn
+				if level.blender_look:
+					var spot := Transform3D(Basis(Vector3.UP, turn) * Basis.from_scale(Vector3.ONE * r / Greenery.BUSH), at.position)
+					for part: String in ["Holz", "Kern", "Blatt"]:
+						_put("busch_%d" % posmod(int(turn * 10.0), Greenery.VARIANTS), spot, part)
+					continue
 				for k in 3 + p.team % 2:  # Triebe aus dem Boden, im Laub sichtbar
 					var a: float = k * TAU / (3 + p.team % 2) + turn
 					_branch(at, Vector3(0, 0, 0), Vector3(cos(a) * r * 0.5, r * 0.62, sin(a) * r * 0.4), 0.12)  # endet im unteren Block
@@ -1724,9 +1788,11 @@ func _props(scenery: Node3D) -> void:
 				for i in 6:
 					var pole := Models.box(at, Vector3(0.2, 1.6, 0.2), Vector3(0, 1.9 + i * 1.5, -7.3 + i * 0.45), "white" if i % 2 == 0 else "cont_red")
 					pole.rotation.x = 0.29
-			"lamps":  # Leuchten unter dem Hallendach; statt der Seite steht hier die Wandhöhe in Dezimetern
-				for dx: float in [-10.0, 0.0, 10.0]:
-					Models.box(at, Vector3(3.0, 0.12, 0.5), Vector3(dx, p.team / 10.0 - 0.1, 0), "white", true)
+			"lamps", "lampsz":  # Leuchten unter dem Hallendach, z: längs Nord-Süd; statt der Seite steht hier die Wandhöhe in Dezimetern
+				at.rotation.y = PI / 2 if p.kind == "lampsz" else 0.0
+				for dx: float in [-8.0, 0.0, 8.0]:
+					_tube_light(at, Vector3(dx, p.team / 10.0 - 0.1, 0), Vector3(3.0, 0.12, 0.5))
+					_ceiling_light(at, Vector3(dx, p.team / 10.0 - 0.7, 0), 4.0)
 			"crane":
 				_crane(at)
 			"pumpjack":
@@ -2168,10 +2234,30 @@ func _hangar_roof(at: Node3D) -> void:
 					Models.box(hall, Vector3(5.7, 0.14, 1.2), Vector3(px + 4.5, wy, side * 21.5), "iron")
 				for k in 5:
 					Models.box(hall, Vector3(0.1, 1.3, 1.16), Vector3(px + 1.75 + k * 1.375, 6.6, side * 21.5), "iron")
-		for lx: float in [-12.0, 0.0, 12.0]:
-			Models.box(at, Vector3(4.0, 0.15, 0.5), Vector3(lx, 10.4, side * 8.0), "white", true)
+	_hang_lights(at)
 	Models.bake(hall, [], true)
 	Models.bake(skin, [], true)
+
+
+func _hang_lights(at: Node3D) -> void:
+	for side: float in [-1.0, 1.0]:
+		for lx: float in [-12.0, 0.0, 12.0]:
+			_tube_light(at, Vector3(lx, 10.4, side * 8.0), Vector3(4.0, 0.15, 0.5))
+
+
+## Leuchte unter einem Hallendach, längs der x-Achse; aus Blender kommt ein Blechschirm mit zwei Röhren.
+func _tube_light(at: Node3D, where: Vector3, size: Vector3) -> void:
+	if not level.blender_look:
+		Models.box(at, size, where, "white", true)
+		return
+	var shade := Kulisse.part("hallenleuchte")
+	shade.position = where
+	shade.scale.x = size.x / 3.0
+	at.add_child(shade)
+	for side: float in [-0.12, 0.12]:
+		var tube := Models.cylinder(at, 0.035, size.x * 0.92, where + Vector3(0, 0.05, side), "white", 10)
+		tube.rotation.z = PI / 2.0
+		tube.material_override = Models.material("white", true)
 
 
 ## Offene Fläche aus Reihen gleich vieler Punkte, ohne die Enden einer Reihe zu verbinden.
@@ -2397,6 +2483,14 @@ func _bunker_roof(parent: Node3D, lo: Vector3, hi: Vector3) -> void:
 func _roof_pipes(parent: Node3D, lo: Vector3, hi: Vector3, gaps: Array[Rect2]) -> void:
 	var c := (lo + hi) / 2.0
 	var size := hi - lo
+	if level.blender_look:
+		for spot: Array in [["luefter", -size.x * 0.27, size.z * 0.2], ["luefter", size.x * 0.27, -size.z * 0.2], ["periskop", 0.0, size.z * 0.3]]:
+			var at := Vector3(c.x + spot[1], hi.y, c.z + spot[2])
+			if not _over_gap(gaps, at.x, at.z):
+				var pipe := Kulisse.part(spot[0])
+				pipe.position = at
+				parent.add_child(pipe)
+		return
 	for side: float in [-1.0, 1.0]:
 		var at := Vector3(c.x + side * size.x * 0.27, hi.y, c.z - side * size.z * 0.2)
 		if _over_gap(gaps, at.x, at.z):
@@ -2423,10 +2517,15 @@ func _fine_block(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3
 	if mat == 0:  # Der Block, auf dem eine Flak steht: runder Betonsockel in gleicher Höhe
 		for home in level.vehicle_homes:
 			if home.type == 4 and Vector2(home.x - c.x, home.z - c.z).length() < 0.6:
+				if level.blender_look:
+					_put("flaksockel", Transform3D(Basis.IDENTITY, Vector3(c.x, hi.y, c.z)))
+					return true
 				Models.cylinder(scenery, 1.24, size.y, c, "concrete", 32)
 				Models.cylinder(scenery, 1.29, 0.12, Vector3(c.x, hi.y - 0.1, c.z), "iron", 32)
 				Models.cylinder(scenery, 1.5, 0.5, Vector3(c.x, floor_y, c.z), "slab", 32)
 				return true
+	if level.blender_look and _modelled_block(mat, index, lo, hi):
+		return true
 	match mat:
 		12:
 			_detail(scenery, CONT_RED, index, lo, hi)
@@ -2483,6 +2582,46 @@ func _fine_block(scenery: Node3D, mat: int, index: int, lo: Vector3, hi: Vector3
 	return true
 
 
+## Quader, für die es ein Modell aus Blender gibt, auf ihre Maße gebracht; false, wenn es keins gibt.
+func _modelled_block(mat: int, index: int, lo: Vector3, hi: Vector3) -> bool:
+	var size := hi - lo
+	var c := (lo + hi) / 2.0
+	var floor_y := level.height(c.x, c.z)
+	var lengthwise := size.x >= size.z
+	var along := Basis(Vector3.UP, 0.0 if lengthwise else PI / 2.0)
+	var reach := maxf(size.x, size.z)
+	match mat:
+		12:  # zwei Container nebeneinander
+			var fit := along * Basis.from_scale(Vector3(reach / 14.0, (hi.y - floor_y) / 3.0, minf(size.x, size.z) / 5.0))
+			for side: float in [-1.0, 1.0]:
+				_put("container_rot" if side < 0.0 else "container_blau", Transform3D(fit, Vector3(c.x, floor_y, c.z) + fit * Vector3(0, 0, side * 1.26)))
+		4:  # Fels: vier Formen, in Vierteldrehungen, damit er den Quader füllt
+			var quarter := index % 4
+			var fit := size if quarter % 2 == 0 else Vector3(size.z, size.y, size.x)
+			_put("fels_%d" % (index / 4 % 4), Transform3D(Basis(Vector3.UP, quarter * PI / 2.0) * Basis.from_scale(fit), c))
+		1:  # Kisten, bei doppelter Höhe zwei übereinander
+			if minf(size.x, size.z) < 0.8:
+				return false
+			var big := size.x > 1.6
+			var own := Vector3(2.0, 1.3, 2.0) if big else Vector3(1.2, 1.0, 1.2)
+			var stack := maxi(1, roundi(size.y / own.y))
+			for k in stack:
+				var turn := Basis(Vector3.UP, (index + k) % 4 * PI / 2.0)
+				_put("kiste_gross" if big else "kiste", Transform3D(turn * Basis.from_scale(Vector3(size.x / own.x, size.y / stack / own.y, size.z / own.z)), Vector3(c.x, lo.y + k * size.y / stack, c.z)))
+		6:
+			_put("zelt", Transform3D(Basis.from_scale(Vector3(size.x / 11.0, (hi.y - floor_y) / 3.0, size.z / 8.0)), Vector3(c.x, floor_y, c.z)))
+		FENCE:
+			_put("zaun", Transform3D(along * Basis.from_scale(Vector3(reach / 4.0, 1.0, 1.0)), Vector3(c.x, hi.y - 2.2, c.z)))
+		TRUCK:  # Fahrtrichtung je nach Ort wie in _detail
+			var flip := fposmod(c.x * 13.0 + c.z * 7.0, 2.0) < 1.0
+			var truck := Kulisse.part("lastwagen", "Netz", Models.Surfaces.fine())
+			truck.transform = Transform3D(Basis(Vector3.UP, (PI / 2.0 if lengthwise else 0.0) + (PI if flip else 0.0)) * Basis.from_scale(Vector3.ONE * reach / Truck.LENGTH), Vector3(c.x, floor_y, c.z))
+			add_child(truck)
+		_:
+			return false
+	return true
+
+
 ## Büsche mit `look fein`: [Netz, Lage], kachelweise als MultiMesh
 var _shrubs: Array[Array] = []
 
@@ -2535,13 +2674,14 @@ func _lay_bags() -> void:
 		var many := MultiMesh.new()
 		many.transform_format = MultiMesh.TRANSFORM_3D
 		many.use_colors = true
-		many.mesh = Models.sack(true)
+		many.mesh = Kulisse.mesh("sandsack") if level.blender_look else Models.sack(true)
 		many.instance_count = spots.size()
 		for i in spots.size():
 			many.set_instance_transform(i, spots[i])
 			many.set_instance_color(i, (Models.COLORS.burlap as Color).darkened(0.05 + 0.2 * absf(sin(i * 2.7))))
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = many
+		node.material_override = Models.Surfaces.sacking()
 		add_child(node)
 
 
@@ -2650,7 +2790,8 @@ func _gather_crowns() -> void:
 		var all := MultiMeshInstance3D.new()
 		all.multimesh = many
 		all.cast_shadow = same[key][0].cast_shadow
-		if key[2] in Greenery._crowns:
+		all.material_override = same[key][0].material_override
+		if key[2] in Greenery._crowns or same[key][0].has_meta("leaves"):
 			all.visibility_range_end = CANOPY_LEAVES
 		add_child(all)
 		for i in many.instance_count:
@@ -2671,6 +2812,17 @@ func _trunk(parent: Node3D, n: int) -> void:
 	var size: Vector3 = t.max - t.min
 	var c: Vector3 = (t.min + t.max) / 2.0
 	var index: int = t.block
+	if level.blender_look and int(level.blocks[index].material) in [5, PALM]:
+		var palm := int(level.blocks[index].material) == PALM
+		var root := Vector3(c.x, tree_foot(n).y, c.z)
+		var wood := Kulisse.part("palme" if palm else "baum_%d" % (index % Greenery.VARIANTS), "Holz")
+		if palm:  # 8,5 m hoch gebaut, geneigt bis unter die Krone
+			wood.transform = Transform3D(Basis(Vector3.RIGHT, Vector3(_palm_lean(index), t.max.y + 2.5 - root.y, 0) / 8.5, Vector3.BACK), root)
+		else:
+			wood.transform = Transform3D(Basis(Vector3.UP, _tree_turn(index)), root)
+		wood.set_meta("crown", n)  # wird wie die Krone gemeinsam gezeichnet
+		parent.add_child(wood)
+		return
 	if level.fine_look and int(level.blocks[index].material) in [5, PALM]:
 		var foot := Vector3(c.x, tree_foot(n).y, c.z)
 		if int(level.blocks[index].material) == PALM:
@@ -2691,6 +2843,10 @@ func _trunk(parent: Node3D, n: int) -> void:
 			Models.box(parent, Vector3(0.8, tall, 0.8), Vector3(c.x, t.max.y + tall / 2.0, c.z), "palm_trunk")
 		_:
 			Models.box(parent, size, c, "bark")
+
+
+static func _tree_turn(index: int) -> float:
+	return fmod(index * 2.399, TAU)
 
 
 ## So weit neigt sich die Palme `index` oben zur Seite.
@@ -2775,7 +2931,13 @@ static func _palm_fronds() -> ArrayMesh:
 	return _fronds
 
 
-func _palm_crown(parent: Node3D, index: int, c: Vector3, top: float) -> void:
+func _palm_crown(parent: Node3D, n: int, index: int, c: Vector3, top: float) -> void:
+	if level.blender_look:
+		var leaves := Kulisse.part("palme", "Blatt", Models.Surfaces.leaves())
+		leaves.transform = Transform3D(Basis(Vector3.UP, index * 0.7) * Basis.from_scale(Vector3.ONE * (0.92 + index % 4 * 0.07)), Vector3(c.x + _palm_lean(index), top + 2.4, c.z))
+		leaves.set_meta("crown", n)
+		parent.add_child(leaves)
+		return
 	var crown := Models.pivot(parent, Vector3(c.x + _palm_lean(index), top + 2.4, c.z))
 	crown.rotation.y = index * 0.7
 	if level.fine_look:
@@ -2823,7 +2985,7 @@ func _crown(parent: Node3D, n: int) -> void:
 	var mat: int = level.blocks[index].material
 	match mat:
 		PALM:
-			_palm_crown(parent, index, c, top)
+			_palm_crown(parent, n, index, c, top)
 			return
 		FIR, SNOWFIR:
 			_fir_crown(parent, index, c, floor_y, mat == SNOWFIR)
@@ -2832,6 +2994,16 @@ func _crown(parent: Node3D, n: int) -> void:
 			_jungle_crown(parent, index, c, floor_y, top)
 			return
 	var r := 4.6 + (index * 7 % 5) * 0.35
+	if level.blender_look:  # Blätter auf Laubballen um die Äste, die zum Stamm gehören
+		for name: String in ["Kern", "Blatt"]:
+			var part := Kulisse.part("baum_%d" % (index % Greenery.VARIANTS), name, Models.Surfaces.leaves() if name == "Blatt" else Models.Surfaces.foliage())
+			part.transform = Transform3D(Basis(Vector3.UP, _tree_turn(index)) * Basis.from_scale(Vector3(r / Greenery.CROWN, 1, r / Greenery.CROWN)), Vector3(c.x, floor_y, c.z))
+			if name == "Blatt":
+				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # den Schatten wirft der Kern
+				part.set_meta("leaves", true)
+			part.set_meta("crown", n)
+			parent.add_child(part)
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = index
 	var turn := rng.randf() * TAU

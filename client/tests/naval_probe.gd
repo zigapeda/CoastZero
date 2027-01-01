@@ -69,9 +69,8 @@ func _run() -> void:
 		game.press("confirm")
 		await _wait(0.5)
 	await _wait(0.5)
-	await _walk(Vector2(37.4, game._pred.y))
-	await _walk(Vector2(37.4, 233.0))
-	await _walk(Vector2(42.4, 233.0))
+	await _walk(Vector2(38.0, game._pred.y))
+	await _walk(Vector2(38.0, 228.6))
 	await _tap(KEY_E)
 	await _wait(0.5)
 	_check(game.captain(), "am Steuer des Kreuzers (%s)" % game._pred)
@@ -134,14 +133,14 @@ func _run() -> void:
 	# Anzeige der Sperre: ein gedachtes HQ neben dem Ziel, dann darüber
 	_check(not naval.closed, "ohne HQ ist nichts gesperrt")
 	var at := naval.target
-	game.level.hq = {"team": 1, "x0": at.x + 12.0, "z0": at.z - 60.0, "x1": at.x + 90.0, "z1": at.z + 10.0}
+	game.level.hqs.assign([{"team": 1, "area": Rect2(at.x + 12.0, at.z - 60.0, 78.0, 70.0)}])
 	await _wait(0.3)
 	_check(not naval.closed, "neben dem HQ ist der Schuss frei")
-	game.level.hq.x0 = at.x - 5.0
+	game.level.hqs[0].area = Rect2(at.x - 5.0, at.z - 60.0, 95.0, 70.0)
 	await _wait(0.3)
 	_check(naval.closed, "im HQ ist der Schuss gesperrt")
 	await _shot("zielkarte_hq")
-	game.level.hq = {}
+	game.level.hqs.clear()
 	_button(MOUSE_BUTTON_RIGHT, false)
 	await _wait(0.3)
 	_check(not naval.lob, "Loslassen schließt die Zielkarte")

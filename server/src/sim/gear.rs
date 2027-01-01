@@ -455,7 +455,11 @@ impl World {
         if let Some(b) = o.bot.as_mut() {
             b.stand_up(o.pos);
         }
-        let (id, at) = (o.id, o.pos);
+        let (id, at, bot) = (o.id, o.pos, o.bot.is_some());
+        // Dummys bekommen keine Aufträge: Wer nichts zu halten hat, bleibt gleich hier stehen.
+        if bot && self.cfg.difficulty == DUMMY && (self.unstationed(k) || self.at_sea(k)) {
+            self.go_home(k);
+        }
         // Die beim Fallen liegen gebliebene Waffe: noch da, nimmt er sie zurück; schon getauscht, steht er ohne Munition auf.
         if let Some(n) = self.devices.iter().position(|d| is_weapon(d.kind) && d.owner == id) {
             self.devices.remove(n);

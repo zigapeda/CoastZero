@@ -42,7 +42,7 @@ func _run() -> void:
 
 
 func _caller() -> void:
-	game.yaw = 0.0
+	game.yaw = PI  # zur See, auf der Landseite steht die Brücke des Trägers
 	game.pitch = 0.6
 	await _wait(0.2)
 	_key(KEY_T, true)
@@ -74,9 +74,8 @@ func _captain() -> void:
 		game.press("confirm")
 		return game.alive(), 20.0)
 	await _wait(0.5)
-	await _walk(Vector2(37.4, game._pred.y))
-	await _walk(Vector2(37.4, 233.0))
-	await _walk(Vector2(42.4, 233.0))
+	await _walk(Vector2(38.0, game._pred.y))
+	await _walk(Vector2(38.0, 228.6))
 	await _tap(KEY_E)
 	await _wait(0.5)
 	_check(game.captain(), "am Steuer des Kreuzers")

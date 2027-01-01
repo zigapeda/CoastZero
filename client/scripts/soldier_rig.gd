@@ -92,6 +92,68 @@ static func _material(mesh: MeshInstance3D, cloth: Variant, gain: float) -> Shad
 	return _materials[key]
 
 
+static var _arm_meshes := {}
+
+
+## Ein Arm der Figur für die eigene Sicht, gestreckt nach vorn (-z), Handfläche unten, Ursprung in der Schulter.
+## `side`: -1 links, 1 rechts. Die Figuren stehen in Ruhe mit waagerecht ausgestreckten Armen.
+static func arm(figure: PackedScene, side: float, cloth: Color, gain := 2.2) -> Node3D:
+	var model: Node3D = figure.instantiate()
+	var source: MeshInstance3D = model.find_children("*", "MeshInstance3D", true, false)[0]
+	var skeleton: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
+	var bones: Array[int] = []
+	var shoulder := Vector3.ZERO
+	for i in source.skin.get_bind_count():
+		var bone := source.skin.get_bind_bone(i)
+		var bone_name := String(source.skin.get_bind_name(i)) if bone < 0 else skeleton.get_bone_name(bone)
+		for part: String in ["Arm", "ForeArm", "Hand"]:
+			if bone_name.substr(10) == ("Left" if side < 0.0 else "Right") + part:
+				bones.append(i)
+				if part == "Arm":
+					shoulder = source.skin.get_bind_pose(i).affine_inverse().origin
+	var key := [figure, side]
+	if not _arm_meshes.has(key):
+		_arm_meshes[key] = _cut(source.mesh, bones)
+	var root := Node3D.new()
+	var mi := MeshInstance3D.new()
+	mi.mesh = _arm_meshes[key]
+	mi.material_override = _material(source, cloth, gain)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.basis = Basis(Vector3.UP, -side * PI / 2.0) * Basis.from_scale(Vector3.ONE * SIZE)
+	mi.position = -(mi.basis * shoulder)
+	root.add_child(mi)
+	model.free()
+	return root
+
+
+## Nur die Dreiecke, die überwiegend an diesen Knochen hängen.
+static func _cut(mesh: Mesh, bones: Array[int]) -> ArrayMesh:
+	var from := mesh.surface_get_arrays(0)
+	var ids: PackedInt32Array = from[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = from[Mesh.ARRAY_WEIGHTS]
+	var count: int = from[Mesh.ARRAY_VERTEX].size()
+	var each := ids.size() / count
+	var inside := PackedByteArray()
+	inside.resize(count)
+	for v in count:
+		var sum := 0.0
+		for k in range(v * each, (v + 1) * each):
+			if ids[k] in bones:
+				sum += weights[k]
+		inside[v] = int(sum > 0.5)
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var index: PackedInt32Array = from[Mesh.ARRAY_INDEX]
+	for i in range(0, index.size(), 3):
+		if inside[index[i]] and inside[index[i + 1]] and inside[index[i + 2]]:
+			for v: int in [index[i], index[i + 1], index[i + 2]]:
+				tool.set_normal(from[Mesh.ARRAY_NORMAL][v])
+				tool.set_uv(from[Mesh.ARRAY_TEX_UV][v])
+				tool.add_vertex(from[Mesh.ARRAY_VERTEX][v])
+	tool.index()
+	return tool.commit()
+
+
 ## Godot ersetzt den Doppelpunkt im Knochennamen beim Import.
 func _bone(bone: String) -> int:
 	var id := _skeleton.find_bone("mixamorig_" + bone)

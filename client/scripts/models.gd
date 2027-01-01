@@ -570,6 +570,14 @@ static func device(kind: int, enemy := false) -> Node3D:
 			_place(root, ROCKET)
 			box(root, Vector3(0.1, 0.1, 0.08), Vector3(0, 0, 0.28), "fire", true)
 			return root
+		7, 12, 13 when Surfaces.modelled():
+			root.add_child(load("res://scripts/kulisse.gd").part({7: "bombe", 12: "leuchtschirm", 13: "schiffsgranate"}[kind]))
+			if kind == 12:
+				box(root, Vector3(0.14, 0.14, 0.14), Vector3(0, -0.06, 0), "lamplight", true)
+				box(root, Vector3(0.24, 0.08, 0.24), Vector3(0, -0.06, 0), "flarelight", true)
+			elif kind == 13:
+				box(root, Vector3(0.17, 0.17, 0.3), Vector3(0, 0, 0.5), "fire", true)
+			return root
 		12:  # Leuchtrakete am kleinen Schirm
 			box(root, Vector3(0.3, 0.3, 0.3), Vector3.ZERO, "lamplight", true)
 			box(root, Vector3(0.5, 0.18, 0.5), Vector3.ZERO, "flarelight", true)
@@ -680,6 +688,9 @@ static func soldier(foe: bool, cls: int, rocket: bool, slot := 0, armed := true,
 static func parachute(enemy: bool, camo := "") -> Node3D:
 	var root := Node3D.new()
 	var cloth := "ally" if not enemy else camo if camo != "" else "canvas"
+	if Surfaces.modelled():
+		root.free()
+		return load("res://scripts/kulisse.gd").parachute(cloth, cloth if enemy else "white")
 	for i in 7:
 		var a := (i - 3) * 0.3
 		var panel := box(root, Vector3(0.85, 0.1, 2.3 - absf(i - 3) * 0.28), Vector3(sin(a) * 2.6, 3.3 + cos(a) * 2.4, 0), cloth if enemy or i % 2 == 0 else "white")
@@ -694,12 +705,9 @@ static func parachute(enemy: bool, camo := "") -> Node3D:
 	return root
 
 
-## Eigener Arm beim Schwimmen, vom Ellbogen (Ursprung) nach vorn.
-static func swim_arm() -> Node3D:
-	var root := Node3D.new()
-	box(root, Vector3(0.12, 0.12, 1.1), Vector3(0, 0, 0.05), "ally")
-	box(root, Vector3(0.11, 0.07, 0.2), Vector3(0, 0, -0.58), "skin")
-	return root
+## Eigener Arm beim Schwimmen: der Arm der Figur dieser Klasse, von der Schulter (Ursprung) nach vorn.
+static func swim_arm(cls: int, side: float) -> Node3D:
+	return SoldierRig.arm(FIGURES[cls], side, COLORS.ally)
 
 
 ## Leiter an einer Bordwand; `at` liegt auf der Deckkante, nach `turn` zeigt +z vom Schiff weg. Oben ragen Haltebügel übers Deck.
@@ -740,6 +748,9 @@ static func heavy_gun(mount: Node3D) -> void:
 
 ## `livery`: "ally", "enemy" oder "neutral" (Anstrich der Flugzeuge); `night` schaltet das Kabinenlicht an.
 static func vehicle(kind: int, livery := "ally", night := false) -> Node3D:
+	# Nur auf Maps mit `look fein blender`, sonst die Modelle aus dem Spielcode
+	if Surfaces.modelled() and load("res://scripts/blender_models.gd").has(kind):
+		return load("res://scripts/blender_models.gd").build(kind)
 	if kind == 0:
 		return load("res://scripts/boat.gd").build()
 	if kind == 1:
@@ -807,8 +818,12 @@ static func locker_lamp(parent: Node3D, at: Vector3, yaw: float) -> MeshInstance
 
 static func flag(parent: Node3D, at: Vector3, radius: float) -> Dictionary:
 	var root := pivot(parent, at)
-	cylinder(root, 0.08, 6.0, Vector3(0, 3.0, 0), "steel", 6)
-	var cloth := box(root, Vector3(1.8, 1.1, 0.06), Vector3(0.95, 5.4, 0), "flag_theirs")
+	var cloth: MeshInstance3D
+	if Surfaces.modelled():
+		cloth = load("res://scripts/kulisse.gd").flag(root)
+	else:
+		cylinder(root, 0.08, 6.0, Vector3(0, 3.0, 0), "steel", 6)
+		cloth = box(root, Vector3(1.8, 1.1, 0.06), Vector3(0.95, 5.4, 0), "flag_theirs")
 	var ring := TorusMesh.new()
 	ring.inner_radius = radius - 0.25
 	ring.outer_radius = radius

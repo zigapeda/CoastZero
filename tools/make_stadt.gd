@@ -43,8 +43,9 @@ var shift := Vector2.ZERO
 var wall := FACADE
 
 
+## Halbe Millimeter immer vom Nullpunkt weg, sonst runden Mac und Windows verschieden.
 func num(v: float) -> String:
-	return String.num(v, 3)
+	return String.num(signf(v) * floorf(absf(v) * 1000.0 + 0.5) / 1000.0, 3)
 
 
 func solid(x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, mat: int, side := "", kind := "solid") -> void:
@@ -589,6 +590,28 @@ func base(team: int) -> void:
 	ground(-23, 85, 23, 107, "e")
 
 
+## Reihe aus Betonplatten, `r` = [x0, x1, z0, z1], auf der anderen Seite des Stützpunkts gespiegelt. Die Fugen
+## liegen etwa alle 2,5 m, jede zweite Platte ist etwas höher.
+func panels(side: float, r: Array) -> void:
+	var along_x: bool = r[1] - r[0] > r[3] - r[2]
+	var from: float = r[0] if along_x else r[2]
+	var length: float = (r[1] if along_x else r[3]) - from
+	var count := maxi(roundi(length / 2.5), 1)
+	for i in count:
+		var a := from + snappedf(length * i / count, 0.125)
+		var b := from + snappedf(length * (i + 1) / count, 0.125)
+		box_at(side, [a, b, r[2], r[3]] if along_x else [r[0], r[1], a, b], 2.5 + 0.25 * (i % 2), SLAB)
+
+
+## Sichtschutz des Stützpunkts: Betonplatten außen vor dem Sandsackring. Hinaus geht es vorn in der Mitte und an
+## beiden Seiten; hinter jeder Lücke steht eine Blende, um die man links oder rechts herumläuft.
+func screens() -> void:
+	for side: float in [-1.0, 1.0]:
+		for r: Array in [[3.0, 22.5, 85.5, 86.0], [22.0, 22.5, 86.0, 95.0], [22.0, 22.5, 98.0, 104.0], [18.5, 19.0, 93.0, 98.5]]:
+			panels(side, r)
+	panels(1.0, [-5.0, 5.0, 89.5, 90.0])
+
+
 ## MG-Stellung mit Blick nach Süden: Sandsackbogen (gezeichnet in level_view.gd), Kollision
 ## aus kleinen Quadern und das Geschütz, das Bots und Spieler bemannen können.
 func mg_nest(x: float, z: float) -> void:
@@ -816,6 +839,15 @@ func _init() -> void:
 		spots("rev botspawn", stage, [[-10, 123], [0, 121], [10, 123]], Vector2.ZERO)
 
 	scatter()
+
+	# Erst jetzt, damit der Sichtschutz die verstreuten Sperren und Trichter nicht verschiebt
+	shift = Vector2(0, 30)
+	screens()
+	shift = Vector2(0, -30)
+	mirror = 60.0
+	screens()
+	mirror = NAN
+	shift = Vector2.ZERO
 
 	var head := PackedStringArray([
 		"# Coast Zero – Level \"Stadt\". Erzeugt von tools/make_stadt.gd, nicht von Hand ändern.",

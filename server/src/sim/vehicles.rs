@@ -52,15 +52,17 @@ pub const LOB_FAR: f32 = 500.0;
 /// Grenzen der Blickhöhe am Steuer
 pub const CRUISER_LOOK: (f32, f32) = (-0.6, 0.3);
 const CRUISER_TURRET_TURN: f32 = 0.5;
-/// Drehpunkte der Türme längs (vorn negativ, in Fahrzeugkoordinaten +z hinten) und Höhe der Rohre über Deck.
-pub const CRUISER_TURRETS: [f32; 2] = [-16.0, 18.56];
+/// Drehpunkte der Türme längs (vorn negativ, in Fahrzeugkoordinaten +z hinten) und Höhe der Rohre über Deck. Der hintere
+/// steht so weit achtern, dass seine Rohre ringsum am Schornstein vorbeikommen.
+pub const CRUISER_TURRETS: [f32; 2] = [-16.0, 20.2];
 /// Erhöhung der Rohre (rad), unten und oben.
 pub const CRUISER_PITCH: (f32, f32) = (-0.05, 0.6);
 const CRUISER_GUN_Y: f32 = 1.3;
 /// Vom Drehpunkt eines Turms bis zur Rohrmündung, siehe `turret` in client/scripts/cruiser.gd.
 pub const CRUISER_BARREL: f32 = 6.6;
-/// Kein Turm schießt durch die eigenen Aufbauten: so weit (rad) darf er sich aus seiner Richtung drehen.
-const CRUISER_ARC: f32 = 2.6;
+/// Kein Turm schießt durch die eigenen Aufbauten: so weit (rad) aus seiner Ruherichtung feuert er. Der vordere dreht auch
+/// nur so weit, der hintere ringsum.
+pub const CRUISER_ARC: f32 = 2.6;
 /// Steuerstand vor der Brücke, an dem man an Bord geht, und Augpunkt über dem Schiff fürs Zielen.
 pub const CRUISER_HELM: V3 = v3(0.0, 0.0, -3.3);
 pub const CRUISER_EYE: f32 = 14.0;
@@ -1738,12 +1740,16 @@ impl World {
         for (n, along) in CRUISER_TURRETS.into_iter().enumerate() {
             let pivot = v.flat_world(v3(0.0, CRUISER_GUN_Y, along));
             let (want, up, _) = naval_aim(pivot, target, lob);
-            // Der hintere Turm schaut nach achtern; beide bleiben in ihrem Bereich um diese Richtung.
-            let rest = yaw + if n == 0 { 0.0 } else { std::f32::consts::PI };
-            // Im Winkel zur Ruherichtung drehen, so nimmt der Turm nie den Weg durch den gesperrten Bereich.
-            let want = wrap_angle(want - rest).clamp(-CRUISER_ARC, CRUISER_ARC);
-            let now = wrap_angle(front[n] - rest).clamp(-CRUISER_ARC, CRUISER_ARC);
-            turned[n] = wrap_angle(rest + approach(now, want, CRUISER_TURRET_TURN * DT));
+            let step = CRUISER_TURRET_TURN * DT;
+            turned[n] = if n == 0 {
+                // Im Winkel zur Ruherichtung drehen, so nimmt der Turm nie den Weg durch den gesperrten Bereich.
+                let want = wrap_angle(want - yaw).clamp(-CRUISER_ARC, CRUISER_ARC);
+                let now = wrap_angle(front[n] - yaw).clamp(-CRUISER_ARC, CRUISER_ARC);
+                wrap_angle(yaw + approach(now, want, step))
+            } else {
+                // Der hintere dreht ringsum, immer auf dem kürzeren Weg.
+                wrap_angle(front[n] + approach(0.0, wrap_angle(want - front[n]), step))
+            };
             pitch[n] = up.clamp(CRUISER_PITCH.0, CRUISER_PITCH.1);
         }
         let v = &mut self.vehicles[k];
@@ -1770,11 +1776,15 @@ impl World {
             let yaw = if n == 0 { v.turret_yaw } else { v.turret2_yaw };
             // Geschossen wird, wohin das Rohr zeigt: Turmrichtung und begrenzte Erhöhung.
             let lift = up.clamp(CRUISER_PITCH.0, CRUISER_PITCH.1);
-            if wrap_angle(want - yaw).abs() < 0.05 && (up - lift).abs() < 0.05 {
+            let rest = v.yaw + if n == 0 { 0.0 } else { std::f32::consts::PI };
+            if wrap_angle(want - rest).abs() > CRUISER_ARC || (up - lift).abs() >= 0.05 {
+                continue;
+            }
+            // Auch das Rohr selbst muss schon im erlaubten Bereich stehen, der hintere Turm kommt von außerhalb.
+            if wrap_angle(want - yaw).abs() < 0.05 && wrap_angle(yaw - rest).abs() <= CRUISER_ARC + 0.001 {
                 guns.push((muzzle, yaw, want));
             } else {
-                let rest = v.yaw + if n == 0 { 0.0 } else { std::f32::consts::PI };
-                turning |= wrap_angle(want - rest).abs() <= CRUISER_ARC && (up - lift).abs() < 0.05;
+                turning = true;
             }
         }
         if guns.is_empty() || turning {
@@ -1837,7 +1847,7 @@ impl World {
 
     /// Träfe eine Schiffsgranate dieses Teams hier das gegnerische HQ, auch nur mit Splittern?
     fn hq_closed(&self, team: u8, at: V3) -> bool {
-        self.level.hq.is_some_and(|hq| hq.team != team && hq.near(at.x, at.z, CRUISER_SPLASH))
+        self.level.hqs.iter().any(|hq| hq.team != team && hq.near(at.x, at.z, CRUISER_SPLASH))
     }
 
     /// Wo eine Granate des Kreuzers `ship` einschlägt, nach denselben Regeln wie `step_shell`. Rechnet in Schritten von drei Takten.

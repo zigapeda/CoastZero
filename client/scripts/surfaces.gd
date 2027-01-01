@@ -244,14 +244,23 @@ static func soak(values: Dictionary) -> void:
 
 
 ## Feine oder grobe Texturen für die Map, die gerade entsteht; beide Bögen haben dieselben Schichten.
-static func refine(on: bool) -> void:
+static func refine(on: bool, blender := false) -> void:
 	_refined = on
+	_modelled = blender
 	for m: ShaderMaterial in [_baked, _fine, _sacking, _foliage]:
 		if m != null:
 			_dress(m)
 
 
 static var _refined := false
+
+
+## Modelle aus Blender statt aus dem Spielcode (`look fein blender`)
+static var _modelled := false
+
+
+static func modelled() -> bool:
+	return _modelled
 
 
 static func _dress(m: ShaderMaterial) -> void:

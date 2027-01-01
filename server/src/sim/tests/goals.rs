@@ -49,6 +49,42 @@ fn bots_keep_moving_between_posts_but_dummies_stand_still() {
 }
 
 #[test]
+fn dummies_stay_put_after_respawn_revival_and_alarm() {
+    // Küste: Verteidiger mit Posten. Stadt: Gefecht, die Bots halten noch nichts.
+    for map in ["coast", "stadt"] {
+        for case in ["respawn", "revive", "alarm"] {
+            if (map, case) == ("stadt", "respawn") {
+                continue; // ohne Posten geht es an der Basis weiter
+            }
+            let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: DUMMY, rotation: on(map, false), ..base() });
+            let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            p.run(&mut w, 1);
+            let i = w.soldiers.iter().position(|s| s.bot.is_some()).unwrap();
+            let post = w.soldiers[i].pos;
+            match case {
+                "alarm" => w.alert_bot(i, post.add(v3(12.0, 1.0, 0.0))),
+                _ => w.kill(i, 0),
+            }
+            if case == "revive" {
+                w.revive(0, i);
+            } else if case == "respawn" {
+                w.soldiers[i].down_t = 0.0; // kein Sanitäter kommt zuvor
+            }
+            let mut stood = 0;
+            for _ in 0..30 * 40 {
+                p.run(&mut w, 1);
+                if w.soldiers[i].alive {
+                    stood += 1;
+                    let off = w.soldiers[i].pos.sub(post).len_xz();
+                    assert!(off < 1.0, "{map} {case}: {off} m neben dem Posten");
+                }
+            }
+            assert!(stood > 30 * 10, "{map} {case}: kam nicht zurück");
+        }
+    }
+}
+
+#[test]
 fn an_attack_calls_a_bot_back_from_its_way_to_the_helicopter() {
     let mut w = world(Config { players: 9, team_one: 0, bots: true, difficulty: NORMAL, rotation: on("coast", false), ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
@@ -132,6 +168,36 @@ fn three_bots_gather_before_they_storm_a_lost_objective() {
     assert!(squad(&w, Goal::Capture(k)).is_empty(), "nach der Einnahme folgt der nächste Auftrag");
 }
 
+/// Ein Panzer drängt Bots an die Kante einer Brücke: Der nächste Wegpunkt kann dann im Fluss liegen.
+#[test]
+fn a_stuck_bot_is_never_put_into_deep_water() {
+    let mut w = world(quiet());
+    let i = add_bot_at(&mut w, -40.0, -187.0);
+    let at = w.soldiers[i].pos;
+    let sea = (100..280).map(|z| v3(0.0, w.level.height(0.0, z as f32), z as f32)).find(|p| w.level.too_deep_at(p.x, p.z, p.y)).expect("kein Meer");
+    for _ in 0..TICK_RATE * 5 {
+        w.unstick(i, sea);
+    }
+    assert_eq!(w.soldiers[i].pos, at);
+    let land = v3(at.x + 3.0, w.level.height(at.x + 3.0, at.z), at.z);
+    for _ in 0..TICK_RATE * 5 {
+        w.unstick(i, land);
+    }
+    assert_eq!(w.soldiers[i].pos.x, land.x);
+}
+
+/// Wer an den Rand einer Brücke gedrängt wird, geht auf ihr weiter, statt zur Mitte seiner Zelle über dem Fluss zu wollen.
+#[test]
+fn the_way_from_the_edge_of_a_bridge_leads_back_onto_it() {
+    let w = world(Config { rotation: on("staudamm", false), ..quiet() });
+    let edge = v3(5.32, 4.4, 60.55);
+    assert!(w.level.too_deep(5.0, 61.0) && !w.level.too_deep(edge.x, edge.z));
+    for field in 0..w.level.guards.len() {
+        let to = w.nav.next_step(field, edge);
+        assert!(!w.level.too_deep(to.x, to.z), "Posten {field}: {to:?}");
+    }
+}
+
 /// Alle Maps, beide Richtungen, mit Rückeroberung: niemand hängt fest, schwimmt oder schwebt.
 #[test]
 fn orders_never_strand_a_bot_on_any_map() {
@@ -144,6 +210,7 @@ fn orders_never_strand_a_bot_on_any_map() {
                 let mut p = Pilot::join(&mut w, "A", Class::Rifle);
                 let lost = lose_objective(&mut w);
                 let mut since: Vec<(V3, u32)> = vec![(V3::default(), 0); w.soldiers.len()];
+                let mut ditched = vec![false; w.soldiers.len()];
                 let (mut walked, mut raided, mut jumps, mut ticks) = (0.0, false, 0, 0);
                 for t in 0..30 * 120 {
                     if !w.round.playing() {
@@ -155,7 +222,9 @@ fn orders_never_strand_a_bot_on_any_map() {
                     raided |= lost.is_some_and(|k| w.round.owns(TEAM_BOTS, k));
                     for i in 0..w.soldiers.len() {
                         let s = &w.soldiers[i];
-                        let Some(b) = s.bot.as_ref().filter(|_| s.alive && s.vehicle.is_none() && !s.chute) else {
+                        // Wer mit dem Schirm im Wasser landet, darf an Land schwimmen.
+                        ditched[i] = s.alive && (s.chute || ditched[i] && w.level.too_deep_at(s.pos.x, s.pos.z, s.pos.y));
+                        let Some(b) = s.bot.as_ref().filter(|_| s.alive && s.vehicle.is_none() && !ditched[i]) else {
                             since[i] = (s.pos, t);
                             continue;
                         };
@@ -165,7 +234,7 @@ fn orders_never_strand_a_bot_on_any_map() {
                         // Auch vor einem fahrenden Panzer her geht es ruckweise.
                         let shoved = w.vehicles.iter().any(|v| v.solid() && v.pos.sub(s.pos).len_xz() < 6.0);
                         jumps += (step > 0.5 && step < 3.0 && !shoved) as u32;
-                        assert!(!w.level.too_deep_at(s.pos.x, s.pos.z, s.pos.y), "{id} {back}: {} im Wasser", s.name);
+                        assert!(!w.level.too_deep_at(s.pos.x, s.pos.z, s.pos.y), "{id} {back}: {} (Team {}) nach {t} Takten im Wasser bei {:?}, vorher {:?}", s.name, s.team, s.pos, before[i]);
                         if b.mode != Mode::Move || b.job.is_some() || w.holds_back(i) || s.pos.sub(since[i].0).len_xz() > 0.5 {
                             since[i] = (s.pos, t);
                         }
@@ -213,7 +282,8 @@ fn practice_bots_strike_back_after_losing_an_objective_but_dummies_do_not() {
             // Der Mensch bleibt im eroberten Kreis.
             stand_on_objective(&mut w, &mut p, k);
             let (mut sent, mut inside, mut lost) = (None, None, None);
-            for t in 0..30 * 120 {
+            // Je nach Zufall dauert es auf der Insel 65 bis 170 s.
+            for t in 0..30 * 180 {
                 p.run(&mut w, 1);
                 let o = &w.level.objectives[k];
                 if !squad(&w, Goal::Capture(k)).is_empty() {

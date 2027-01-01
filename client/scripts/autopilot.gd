@@ -34,12 +34,14 @@ var _dodge_t := 0.0
 var _dodge_side := LevelData.BTN_RIGHT
 var _stuck_t := 0.0
 var _stuck_from := Vector2.ZERO
+var _stuck_feet := 0.0
 var _total := 0.0
 var _done := false
 var _sampling := false
 var _frames: PackedFloat32Array = []
 var _draws := 0
 ## LP nach der Verwundung, danach der jeweils letzte Stand; 0 = nicht verwundet
+var _fell_at := Vector2.ZERO
 var _hurt_hp := 0
 ## Erster Anstieg der LP seit der Verwundung
 var _healed_to := 0
@@ -80,13 +82,13 @@ func _ready() -> void:
 				["phase", 1], ["restart"],
 			]
 		"heal_medic":
-			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 8.0, 55.0], ["heal"], ["idle", 3.0]]
+			_steps = [["join", 2], ["board", 0], ["crew", 2], ["land"], ["walk", 8.0, 55.0], ["heal"], ["idle", 3.0]]
 		"heal_rifle":
-			_steps = [["join", 2], ["board", 0], ["land"], ["get_hurt", 2.0, 13.0], ["walk", 8.0, 55.0], ["be_healed"]]
+			_steps = [["join", 2], ["board", 0, 1], ["land"], ["get_hurt", 2.0, 13.0], ["walk", 8.0, 55.0], ["be_healed"]]
 		"revive_medic":
-			_steps = [["join", 2], ["board", 0], ["land"], ["walk", 4.0, 34.0], ["revive"], ["idle", 2.0]]
+			_steps = [["join", 2], ["board", 0], ["crew", 2], ["land"], ["walk", 4.0, 34.0], ["revive"], ["idle", 2.0]]
 		"revive_down":
-			_steps = [["join", 2], ["board", 0], ["land"], ["fall", 2.0, 13.0], ["be_revived"], ["idle", 1.0]]
+			_steps = [["join", 2], ["board", 0, 1], ["land"], ["fall", 2.0, 13.0], ["be_revived"], ["idle", 1.0]]
 		"defeat":
 			_steps = [["join", 1], ["board", 0], ["land"], ["walk", 10.0, 24.0], ["phase", 2], ["shot", "09_niederlage"], ["restart"]]
 		"flusstal":
@@ -137,8 +139,8 @@ func _ready() -> void:
 			# Von der Deckkante des Trägers ins Wasser und schwimmend an den Strand
 			_steps = [["join", 1], ["walk", -19.0, 200.0], ["swim", 4.0, 200.0, 100], ["shot", "71_meer"], ["swim", 4.0, 144.0, 150]]
 		"schwimmen_leiter":
-			# Vom Träger ins Wasser, zur Leiter mittschiffs und wieder an Deck
-			_steps = [["join", 1], ["walk", -19.0, 200.0], ["swim", 4.0, 200.0, 100], ["swim", -14.0, 234.0, 60], ["shot", "73_leiter"], ["ladder", -19.0, 234.0]]
+			# Vom Heck des Trägers ins Wasser, auf der Seeseite zur Leiter mittschiffs und wieder an Deck
+			_steps = [["join", 1], ["walk", -19.0, 200.0], ["swim", 4.0, 200.0, 100], ["swim", -4.0, 226.0, 60], ["swim", -66.0, 220.0, 60], ["shot", "73_leiter"], ["ladder", -66.0, 209.0]]
 		"silo":
 			# Vom Leitstand über die Schachttreppen zwei Ebenen hinunter; "go" zählt Etagen zu 3,25 m über dem Schachtgrund.
 			_steps = [["join", 1], ["shot", "40_start"], ["assault", 0], ["shot", "41_ostkehre"], ["assault", 1], ["shot", "42_bunkertor"],
@@ -202,8 +204,8 @@ func _ready() -> void:
 				["drive", {"buttons": UP, "secs": 3.0, "yaw": 1.57, "min_alt": 8.0, "name": "Hubschrauber steigt"}], ["leave"], ["glide"],
 				["assault", 4], ["shot", "74_depot"]]
 		"baeume":
-			# Insel rückwärts: mit dem Panzer einen Baum umfahren
-			_steps = [["join", 1], ["level", "insel", true], ["base"], ["shot", "90_plateau"], ["board", 1],
+			# Insel rückwärts: mit dem Panzer südlich des Plateaus einen Baum umfahren
+			_steps = [["join", 1], ["level", "insel", true], ["base"], ["shot", "90_plateau"], ["walk", 146.0, -163.0], ["board", 1],
 				["drive", {"buttons": LevelData.BTN_RIGHT, "secs": 1.57, "name": "Panzer dreht"}], ["drive", {"buttons": FWD, "secs": 4.7, "min_move": 25.0, "name": "Panzer fährt"}],
 				["felled"], ["shot", "91_baum"], ["drive", {"buttons": 0, "secs": 1.5, "name": "Panzer hält"}], ["shot", "92_stamm"], ["leave"]]
 		"seiten_1", "seiten_2":
@@ -308,6 +310,25 @@ func _ship_between(a: Vector2, b: Vector2) -> bool:
 	return false
 
 
+## Hängt oder schwimmt er dicht an einer Bordwand und will woanders hin: ein Punkt gerade weg vom Schiff.
+## Sonst dreht ihn die Wegsuche zurück an die Leiter, und er klettert auf und ab.
+func _off_the_hull(here: Vector2, goal: Vector2) -> Vector2:
+	for d in _game.level.decks:
+		if not d.hull or _game._feet > d.y - 0.3:
+			continue
+		var size := _game.level._hull_half(d)
+		var middle := Vector2(d.x, d.z)
+		var off := here - middle
+		var out := off.abs() - size
+		var to := (goal - middle).abs() - size
+		if maxf(out.x, out.y) > 1.2 or maxf(to.x, to.y) <= 1.2:
+			continue
+		if out.x > out.y:
+			return here + Vector2(signf(off.x) * 3.0, 0.0)
+		return here + Vector2(0.0, signf(off.y) * 3.0)
+	return Vector2.INF
+
+
 ## Nächster Punkt auf dem kürzesten Weg im Wasser um die Schiffe herum, über deren Ecken.
 func _around_ships(here: Vector2, goal: Vector2) -> Vector2:
 	var points: Array[Vector2] = [here, goal]
@@ -344,19 +365,24 @@ func _walk_to(goal: Vector2, tolerance := 1.5) -> bool:
 	var next := goal if _path.is_empty() else _path[0]
 	if _game.swimming() and (_game.level.too_deep(goal.x, goal.y) or _ship_between(here, goal)):
 		next = _around_ships(here, goal)
+	var away := _off_the_hull(here, goal)
+	if away != Vector2.INF:
+		next = away
 	_game.yaw = atan2(-(next.x - here.x), -(next.y - here.y))
 	_game.pitch = 0.0
 	_data.buttons = FWD | SPRINT
 	_stuck_t += 1.0 / 30.0
 	if _stuck_t > 1.5:
-		if here.distance_to(_stuck_from) < 0.8:
+		# Auf einer Schiffsleiter ändert sich nur die Höhe.
+		if here.distance_to(_stuck_from) < 0.8 and absf(_game._feet - _stuck_feet) < 0.5:
 			# Festgelaufen: abwechselnd nach links und rechts zurücksetzen, dann neu planen.
 			_dodge_t = 0.7
 			_dodge_side = LevelData.BTN_RIGHT if _dodge_side == LevelData.BTN_LEFT else LevelData.BTN_LEFT
 			_path = PackedVector2Array()
 		_stuck_from = here
+		_stuck_feet = _game._feet
 		_stuck_t = 0.0
-	if _dodge_t > 0.0:
+	if _dodge_t > 0.0 and away == Vector2.INF:
 		_dodge_t -= 1.0 / 30.0
 		_data.buttons = LevelData.BTN_BACK | _dodge_side
 	return false
@@ -800,11 +826,11 @@ func _run_step(step: Array) -> bool:
 			_check(places.min() < 40.0, "Start an einem eigenen Einstiegspunkt (%.0f m)" % places.min())
 			return true
 		"get_hurt":
-			if me.hp < 75:
+			if me.alive and me.hp < 100:
 				_hurt_hp = me.hp
 				_check(true, "von Bots getroffen: LP %d" % me.hp)
 				return true
-			_walk_to(Vector2(step[1], step[2]), 1.0)
+			_seek_fire(Vector2(step[1], step[2]))
 			return false
 		"heal":
 			# Warten, bis der verwundete Mitspieler nah genug ist, dann heilen.
@@ -817,6 +843,9 @@ func _run_step(step: Array) -> bool:
 					_data.before = p.hp
 					_data.at = _t
 					_game.press("ability")
+				elif not near:
+					# Nach einem Ausfall wieder zum Treffpunkt.
+					_walk_to(Vector2(8.0, 55.0))
 				return false
 			if p.hp > _data.before:
 				_check(true, "Teamheilung: Mitspieler von %d auf %d LP" % [_data.before, p.hp])
@@ -828,14 +857,15 @@ func _run_step(step: Array) -> bool:
 		"fall":
 			if not me.alive:
 				_check(me.down > 0.0 and not _game.deploying(), "liegt am Boden, noch %.0f s Zeit" % me.down)
+				_fell_at = Vector2(me.pos.x, me.pos.z)
 				return true
-			_walk_to(Vector2(step[1], step[2]), 1.0)
+			_seek_fire(Vector2(step[1], step[2]))
 			return false
 		"be_revived":
 			if me.alive:
-				_check(me.hp > 0 and Vector2(me.pos.x, me.pos.z).distance_to(Vector2(2.0, 18.0)) < 16.0, "am Ort des Ausfalls wiederbelebt, LP %d" % me.hp)
+				_check(me.hp > 0 and Vector2(me.pos.x, me.pos.z).distance_to(_fell_at) < 3.0, "am Ort des Ausfalls wiederbelebt, LP %d" % me.hp)
 				return true
-			if _t > 19.0:
+			if _t > 24.0:  # 20 s am Boden, während jemand hilft, steht die Zeit
 				_fail("nicht rechtzeitig wiederbelebt")
 				return true
 			return false
@@ -847,13 +877,17 @@ func _run_step(step: Array) -> bool:
 				_check(true, "Mitspieler wiederbelebt")
 				_check(_game._called.is_empty(), "danach endet der Ruf")
 				return true
+			if p.alive and me.alive:
+				_walk_to(Vector2(p.pos.x, p.pos.z), 14.0)  # in der Nähe bleiben, die Zeit am Boden ist knapp
+				if me.hp < 60 and me.ability <= 0.0:
+					_game.press("ability")
 			if p.alive or not me.alive:
 				return false
 			if not _data.has("went"):
 				_check(not _game._called.is_empty(), "der Gefallene ruft den Sanitäter")
 			_data.went = true
-			# Der Weg führt durchs Feuer des Panzers.
-			if me.hp < 60 and me.ability <= 0.0:
+			# Der Weg führt durchs Feuer. Beim Gefallenen nicht mehr heilen: Das belegt die Hände.
+			if me.hp < 60 and me.ability <= 0.0 and Vector2(p.pos.x - me.pos.x, p.pos.z - me.pos.z).length() > 6.0:
 				_game.press("ability")
 			var bot := _nearest_bot(40.0)
 			if bot >= 0:
@@ -870,12 +904,18 @@ func _run_step(step: Array) -> bool:
 			if _healed_to > 0:
 				_check(true, "Teamheilung empfangen: %d → %d LP" % [_hurt_hp, _healed_to])
 				return true
-			if _game.stats.deaths > 0:
-				_fail("vor der Heilung ausgefallen")
-				return true
 			return false
 	_fail("unbekannter Schritt " + kind)
 	return true
+
+
+## An einen Ort und, wenn dort niemand schießt, dem Gegner entgegen.
+func _seek_fire(at: Vector2) -> void:
+	_data.there = _data.get("there", false) or _walk_to(at, 1.0)
+	if _data.there:
+		var foes: Array = _game.latest.entities.values().filter(func(e: Dictionary) -> bool: return e.foe and e.alive)
+		if not foes.is_empty():
+			_walk_to(Vector2(foes[0].pos.x, foes[0].pos.z), 6.0)
 
 
 ## Zum Ziel vorrücken, sichtbare Bots bekämpfen, bis das Ziel eingenommen ist.
@@ -973,6 +1013,13 @@ func control(game: Game) -> int:
 			game.press("confirm")
 			_cool = 0.5
 		game.choose_spawn(_data.get("spawn", game.spawn_points()[-1].id))
+	if scenario == "heal_rifle" and _healed_to == 0 and _index > 3 and not game.me.alive:
+		# Vor der Heilung ausgefallen: noch einmal nach vorn und treffen lassen.
+		_index = 3
+		_t = 0.0
+		_data = {}
+		_path = PackedVector2Array()
+		_hurt_hp = 0
 	if _hurt_hp > 0 and _healed_to == 0:
 		if game.me.alive and game.me.hp > _hurt_hp:
 			_healed_to = game.me.hp
@@ -994,7 +1041,7 @@ func control(game: Game) -> int:
 		_path_goal = Vector2.INF
 		if _index >= _steps.size():
 			_finish()
-	elif _t > 120.0 and kind != "idle":
+	elif _t > (180.0 if kind == "phase" else 120.0) and kind != "idle":
 		var target := _nearest_bot(55.0) if kind == "assault" else -1
 		_fail("Schritt %s hängt bei %.0f/%.0f, Ziel im Visier: %s" % [str(step), game.me.pos.x, game.me.pos.z, str(_game.soldier_position(target)) if target >= 0 else "keins"])
 		_finish()

@@ -500,19 +500,19 @@ p ghhhhhhgggggggggggggggggggggghhhhhhgggggggggggggggggggggghhhhhhggggggggggggggg
 p ggghhgggggggggggggggggggggggggghhgggggggggggggggggggggggggghhgggggggggggggggggggggggggghhgggggggggggggggggggggggggghhgggggggeeeeeeeeggggggggggghhgggggggggggggggggggggggggghhggggggggggggggggggggggggghhhggggggggggggggggggggggggghhhggggggggggggggggggggggggghh
 p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeegggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
 p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeeeeegggggggggggggggggeeeeeeeeeegggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
-p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeeeeggggggggggggggggggeeeeeeeeeegggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
-p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeeegggggggggggggggggggeeeeeeeeeggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
-p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeeggggggggggggggggggggeeeeeeeegggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
-p gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeeggggggggggggggggggggeeeeeeeeggggggggcgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
-p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeegggggggggggggggggggeeeeeeeeegggggggcccccgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
-p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeegggggggggggggggggggeeeeeeeeegggggggcccccccggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
-p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeegggggggggggggggggeeeeeeeeeeegggggggcccccccggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
-p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeggggggggggggggggeeeeeeeeeeeeggggggggcccccccggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
-p ggggggggggggggggggggghhhggggggggggggggggggggggggghhhggggggggggggggggggggggggghhhggggggggggggggggggggggggghhheeeeegggggggggggggggeeeeeeeeeeeeegggggggggcccccccgggghhhggggggggggggggggggggggggghhhggggggggggggggggggggggggghhhggggggggggggggggggggggggghhhgggggggg
-p gggggggggggggggggghhhhhhhggggggggggggggggggggghhhhhhhggggggggggggggggggggghhhhhhhggggggggggggggggggggghhhhhheeeeegggggggggggggeeeeeeeeeeeeeeeggggggggggcccccgghhhhhhgggggggggggggggggggggghhhhhhgggggggggggggggggggggghhhhhhgggggggggggggggggggggghhhhhhgggggggg
-p gggggggggggggggghhhhhhhhhggggggggggggggggggghhhhhhhhhggggggggggggggggggghhhhhhhhgggggggggggggggggggghhhhhhhheeeeeggggggggggeeeeeeeeeeeeeeeeegggggggggggggcgghhhhhhhhggggggggggggggggggghhhhhhhhhggggggggggggggggggghhhhhhhhhggggggggggggggggggghhhhhhhhhgggggggg
-p gggggggggggggghhhhhhhhhhgggggggggggggggggghhhhhhhhhhgggggggggggggggggghhhhhhhhhhggggggggggggggggghhhhhhhhhhheeeegggggggggeeeeeeeeeeeeeeeeeeeggggggggggggghhhhhhhhhhhggggggggggggggggghhhhhhhhhhhggggggggggggggggghhhhhhhhhhhggggggggggggggggghhhhhhhhhhhgggggggg
-p gggggggggggghhhhhhhhhhhhgggggggggggggggghhhhhhhhhhhhgggggggggggggggghhhhhhhhhhhhggggggggggggggghhhhhhhhhhhhheeeegggggggeeeeeeeeeeeeeeeeeeeeegggggggeggghhhhhhhhhhhhhggggggggggggggghhhhhhhhhhhhhggggggggggggggghhhhhhhhhhhhhggggggggggggggghhhhhhhhhhhhhgggggggg
+p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeeeccccccccccccccccccgeeeeeeeeeegggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeeeccccccccccccccccccgeeeeeeeeeggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeegccccccccccccccccccgeeeeeeeegggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeeggcccccccccccccccccceeeeeeeeggggggggcgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeegggcccccccccccccccccceeeeeeegggggggcccccgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeggggcccccccccccccccccceeeeeegggggggcccccccggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeeeggggcccccccccccccccccceeeeeegggggggcccccccggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggeeeeeegggggcccccccccccccccccceeeeeggggggggcccccccggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg
+p ggggggggggggggggggggghhhggggggggggggggggggggggggghhhggggggggggggggggggggggggghhhggggggggggggggggggggggggghhheeeeeggggggcccccccccccccccccceeeegggggggggcccccccgggghhhggggggggggggggggggggggggghhhggggggggggggggggggggggggghhhggggggggggggggggggggggggghhhgggggggg
+p gggggggggggggggggghhhhhhhggggggggggggggggggggghhhhhhhggggggggggggggggggggghhhhhhhggggggggggggggggggggghhhhhheeeeeggggggcccccccccccccccccceeeeggggggggggcccccgghhhhhhgggggggggggggggggggggghhhhhhgggggggggggggggggggggghhhhhhgggggggggggggggggggggghhhhhhgggggggg
+p gggggggggggggggghhhhhhhhhggggggggggggggggggghhhhhhhhhggggggggggggggggggghhhhhhhhgggggggggggggggggggghhhhhhhheeeeeggggggcccccccccccccccccceeegggggggggggggcgghhhhhhhhggggggggggggggggggghhhhhhhhhggggggggggggggggggghhhhhhhhhggggggggggggggggggghhhhhhhhhgggggggg
+p gggggggggggggghhhhhhhhhhgggggggggggggggggghhhhhhhhhhgggggggggggggggggghhhhhhhhhhggggggggggggggggghhhhhhhhhhheeeegggggggcccccccccccccccccceeeggggggggggggghhhhhhhhhhhggggggggggggggggghhhhhhhhhhhggggggggggggggggghhhhhhhhhhhggggggggggggggggghhhhhhhhhhhgggggggg
+p gggggggggggghhhhhhhhhhhhgggggggggggggggghhhhhhhhhhhhgggggggggggggggghhhhhhhhhhhhggggggggggggggghhhhhhhhhhhhheeeegggggggcccccccccccccccccceeegggggggeggghhhhhhhhhhhhhggggggggggggggghhhhhhhhhhhhhggggggggggggggghhhhhhhhhhhhhggggggggggggggghhhhhhhhhhhhhgggggggg
 p gggggggggghhhhhhhhhhhhhhgggggggggggggghhhhhhhhhhhhhhgggggggggggggghhhhhhhhhhhhhhgggggggggggggghhhhhhhhhhhhhheeeeeggggeeeeeeeeeeeeeeeeeeeeeeeegggeeeegghhhhhhhhhhhhhhggggggggggggghhhhhhhhhhhhhhhggggggggggggghhhhhhhhhhhhhhgggggggggggggghhhhhhhhhhhhhhggggggggg
 p gggggggghhhhhhhhhhhhhhhhgggggggggggghhhhhhhhhhhhhhhhgggggggggggghhhhhhhhhhhhhhhhgggggggggggghhhhhhhhhhhhhhhheeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeehhhhhhhhhhhhhhhggggggggggggghhhhhhhhhhhhhhhggggggggggggghhhhhhhhhhhhhhhggggggggggggghhhhhhhhhhhhhhhggggggggg
 p ggggggghhhhhhhhhhhhhhhhhggggggggggghhhhhhhhhhhhhhhhhggggggggggghhhhhhhhhhhhhhhhhggggggggggghhhhhhhhhhhhhhhhheeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeehhhhhhhhhhhhhhhgggggggggggghhhhhhhhhhhhhhhhggggggggggghhhhhhhhhhhhhhhhhggggggggggghhhhhhhhhhhhhhhhhggggggggg
@@ -2526,7 +2526,35 @@ box 11.25 -170 0.5 0.5 0.9 3
 botvehicle 6 -72 -80 90
 botvehicle 6 100 -2 180
 botvehicle 6 26 -134 0
-# Südlager
+# Südlager: eine Betonhalle als geschützter Startbereich wie auf den anderen Maps, mit Platz für 63
+box -14.5 271.5 7 1 4.5 7
+box 0 271.5 14 1 4.5 7
+box 14.5 271.5 7 1 4.5 7
+box -12.75 267 2.5 1 3 7
+box -10.25 267 2.5 1 3.25 7
+box -7.75 267 2.5 1 3 7
+box -5.25 267 2.5 1 3.25 7
+box 5.25 267 2.5 1 3 7
+box 7.75 267 2.5 1 3.25 7
+box 10.25 267 2.5 1 3 7
+box 12.75 267 2.5 1 3.25 7
+box -10 296.5 16 1 4.5 7
+box 10 296.5 16 1 4.5 7
+box -3.75 301 2.5 1 3 7
+box -1.25 301 2.5 1 3.25 7
+box 1.25 301 2.5 1 3 7
+box 3.75 301 2.5 1 3.25 7
+box -17.5 284 1 24 4.5 7
+box 17.5 284 1 24 4.5 7
+box -15.25 267 2.5 1 3 7
+box -17.75 267 2.5 1 3.25 7
+box -20.25 267 2.5 1 3 7
+box 15.25 267 2.5 1 3 7
+box 17.75 267 2.5 1 3.25 7
+box 20.25 267 2.5 1 3 7
+roof 0 284 37.2 27.2 0.6 11 4.5
+prop lamps 0 277.5 45
+prop lamps 0 290.5 45
 box -36 272 8 5.5 2.3 6
 box -36 282 8 5.5 2.3 6
 box -36 292 8 5.5 2.3 6
@@ -3499,69 +3527,71 @@ objfloor 3 8.5
 # Die Sperrzone reicht nur bis unter die Hallenebene (letzter Wert: Höhe)
 fwd hq 1 -47.5 -82.5 47.5 -17.5 6
 rev hq 0 -47.5 -82.5 47.5 -17.5 6
-spawn 0 0 272 0
-spawn 0 -4 272 0
-spawn 0 4 272 0
-spawn 0 -8 272 0
-spawn 0 8 272 0
-spawn 0 -12 272 0
-spawn 0 12 272 0
-spawn 0 -16 272 0
-spawn 0 16 272 0
-spawn 0 0 276 0
-spawn 0 -4 276 0
-spawn 0 4 276 0
-spawn 0 -8 276 0
-spawn 0 8 276 0
-spawn 0 -12 276 0
-spawn 0 12 276 0
-spawn 0 -16 276 0
-spawn 0 16 276 0
-spawn 0 0 280 0
-spawn 0 -4 280 0
-spawn 0 4 280 0
-spawn 0 -8 280 0
-spawn 0 8 280 0
-spawn 0 -12 280 0
-spawn 0 12 280 0
-spawn 0 -16 280 0
-spawn 0 16 280 0
-spawn 0 0 284 0
-spawn 0 -4 284 0
-spawn 0 4 284 0
-spawn 0 -8 284 0
-spawn 0 8 284 0
-spawn 0 -12 284 0
-spawn 0 12 284 0
-spawn 0 -16 284 0
-spawn 0 16 284 0
+fwd hq 0 -50 262 50 318
+rev hq 1 -50 262 50 318
+spawn 0 0 278 0
+spawn 0 -3.5 278 0
+spawn 0 3.5 278 0
+spawn 0 -7 278 0
+spawn 0 7 278 0
+spawn 0 -10.5 278 0
+spawn 0 10.5 278 0
+spawn 0 -14 278 0
+spawn 0 14 278 0
+spawn 0 0 280.5 0
+spawn 0 -3.5 280.5 0
+spawn 0 3.5 280.5 0
+spawn 0 -7 280.5 0
+spawn 0 7 280.5 0
+spawn 0 -10.5 280.5 0
+spawn 0 10.5 280.5 0
+spawn 0 -14 280.5 0
+spawn 0 14 280.5 0
+spawn 0 0 283 0
+spawn 0 -3.5 283 0
+spawn 0 3.5 283 0
+spawn 0 -7 283 0
+spawn 0 7 283 0
+spawn 0 -10.5 283 0
+spawn 0 10.5 283 0
+spawn 0 -14 283 0
+spawn 0 14 283 0
+spawn 0 0 285.5 0
+spawn 0 -3.5 285.5 0
+spawn 0 3.5 285.5 0
+spawn 0 -7 285.5 0
+spawn 0 7 285.5 0
+spawn 0 -10.5 285.5 0
+spawn 0 10.5 285.5 0
+spawn 0 -14 285.5 0
+spawn 0 14 285.5 0
 spawn 0 0 288 0
-spawn 0 -4 288 0
-spawn 0 4 288 0
-spawn 0 -8 288 0
-spawn 0 8 288 0
-spawn 0 -12 288 0
-spawn 0 12 288 0
-spawn 0 -16 288 0
-spawn 0 16 288 0
-spawn 0 0 292 0
-spawn 0 -4 292 0
-spawn 0 4 292 0
-spawn 0 -8 292 0
-spawn 0 8 292 0
-spawn 0 -12 292 0
-spawn 0 12 292 0
-spawn 0 -16 292 0
-spawn 0 16 292 0
-spawn 0 0 296 0
-spawn 0 -4 296 0
-spawn 0 4 296 0
-spawn 0 -8 296 0
-spawn 0 8 296 0
-spawn 0 -12 296 0
-spawn 0 12 296 0
-spawn 0 -16 296 0
-spawn 0 16 296 0
+spawn 0 -3.5 288 0
+spawn 0 3.5 288 0
+spawn 0 -7 288 0
+spawn 0 7 288 0
+spawn 0 -10.5 288 0
+spawn 0 10.5 288 0
+spawn 0 -14 288 0
+spawn 0 14 288 0
+spawn 0 0 290.5 0
+spawn 0 -3.5 290.5 0
+spawn 0 3.5 290.5 0
+spawn 0 -7 290.5 0
+spawn 0 7 290.5 0
+spawn 0 -10.5 290.5 0
+spawn 0 10.5 290.5 0
+spawn 0 -14 290.5 0
+spawn 0 14 290.5 0
+spawn 0 0 293 0
+spawn 0 -3.5 293 0
+spawn 0 3.5 293 0
+spawn 0 -7 293 0
+spawn 0 7 293 0
+spawn 0 -10.5 293 0
+spawn 0 10.5 293 0
+spawn 0 -14 293 0
+spawn 0 14 293 0
 spawn 0 0 -170 90 Flugzeug
 rev spawn 3 0 -49 180
 rev spawn 3 0 -53 0
@@ -4331,73 +4361,67 @@ box -187.7 78 0.6 0.6 6.4 5
 box 176.7 183.9 0.6 0.6 6 5
 box -311.9 -135.4 0.6 0.6 5.3 5
 # Kulisse aus tools/clutter.py: Felsgruppen und Kistenstapel
-box 5.77 303.7 1.2 1.2 1.1 1
-box 7.02 303.7 1.2 1.2 2.2 1
-box -237.4 -197.8 1.2 1.2 1.1 1
-box -236.15 -197.8 1.2 1.2 1.1 1
-box 240.05 -197.8 1.2 1.2 1.1 1
-box 241.3 -197.8 1.2 1.2 1.1 1
-box 211.72 -248.2 1.12 1.22 1.56 4
-box 212.25 -246.91 1.33 1.41 0.79 4
-box 214.51 -247.96 1.88 1.84 1.56 4
-box -103.8 -248.52 2.38 2.14 1.32 4
-box -104.21 -247.18 1.32 1.17 1.3 4
-box -102.62 -251.06 1.64 1.71 0.79 4
-box -206.76 -45.5 1.25 0.91 1.33 4
-box -207.72 -46.52 1.89 1.38 1.53 4
-box -204 -45.97 2.15 1.87 0.77 4
-box -0.28 118 2.32 1.92 1.08 4
-box 1.04 117.53 1.93 2.05 1.15 4
-box -2.71 119.39 1.07 1.16 1.26 4
-box -164.15 -257.66 1.06 1.04 1.7 4
-box -162.8 -257.29 2.34 2.32 1.15 4
-box -162.29 -259.76 1.52 1.36 1.44 4
-box 238.26 4.06 2.3 2.32 0.76 4
-box 239.52 3.44 1.22 0.89 1.76 4
-box 239.43 1.52 2.39 1.77 0.75 4
-box -168.85 227.25 1.14 1.25 1.68 4
-box -169.78 226.2 1.92 1.47 0.71 4
-box -305.39 57.04 1.51 1.38 1.08 4
-box -304.41 58.04 1.69 1.86 1.31 4
-box -99.2 -160.18 1.75 1.81 1.36 4
-box -98.8 -161.52 1.82 1.54 1.3 4
-box -101.72 -161.39 1.36 1.42 1.66 4
-box 270.85 -274.38 1.73 1.46 1.23 4
-box 271.14 -273.01 2.34 1.76 1.5 4
-box -128.28 143.87 1.83 1.75 1.69 4
-box -129.06 145.03 1.38 1.39 1.56 4
-box -126.44 141.76 1.16 1.1 1.14 4
-box 266.09 -126.78 2.04 1.63 0.9 4
-box 266.84 -125.6 1.07 0.91 1.07 4
-box -241.31 -107 1.94 1.45 1.03 4
-box -242.39 -106.1 1.3 0.97 0.85 4
-box -244.05 -107.55 1.51 1.31 1.01 4
-box -42.03 223.28 1.42 1.51 0.84 4
-box -42.98 224.31 2.06 1.46 0.76 4
-box -39.76 221.64 2.31 2.46 0.78 4
-box 144.39 157.84 1.41 1.27 1.56 4
-box 145.67 157.28 1.39 1.27 1.13 4
-box -226.79 134.4 1.56 1.13 1.52 4
-box -228.18 134.23 2.2 2.09 1.53 4
-box -228.55 136.58 1.97 1.77 1.36 4
-box 153.52 -74.75 1.63 1.54 1.35 4
-box 154.34 -73.61 1.82 1.71 0.71 4
-box 282.33 276.46 1.88 1.69 1.5 4
-box 283.17 275.34 2.38 2.52 1.57 4
-box 246.92 288.43 1.35 1.08 0.86 4
-box 245.97 287.41 1.23 1.21 1.16 4
-box 244.33 287.36 2.18 2.02 1.19 4
-box 143.91 -210.7 1.39 1.08 1.4 4
-box 145.28 -210.99 1.54 1.35 1.79 4
-box 172.39 217.32 2.21 2.12 0.76 4
-box 171.43 218.34 1.13 0.86 1.2 4
-box 245.7 -274.42 1.19 1.3 1.58 4
-box 245.01 -273.2 1.08 0.91 1 4
-box 247.85 -272.63 2.08 2.01 1.32 4
-box -241.17 93.82 1.94 1.83 1.31 4
-box -240.37 94.97 1.89 1.78 0.83 4
-box -201.51 -239.36 2 1.79 1.15 4
-box -202.81 -239.87 1.7 1.39 1.11 4
+box 13.3 309.3 1.2 1.2 1.1 1
+box 14.55 309.3 1.2 1.2 1.1 1
+box -225.7 198.2 1.2 1.2 1.1 1
+box -224.45 198.2 1.2 1.2 2.2 1
+box 246.3 196.8 1.2 1.2 1.1 1
+box 247.55 196.8 1.2 1.2 1.1 1
+box 250.88 204.7 1.2 1.2 1.1 1
+box 252.13 204.7 1.2 1.2 2.2 1
+box -136.56 -3.59 1.98 2.14 1.17 4
+box -135.22 -3.18 1.63 1.2 1.01 4
+box 267.73 -112.96 1.28 0.99 0.77 4
+box 266.38 -112.58 1.28 1.06 1.73 4
+box -285.85 -250.47 1.9 1.38 0.92 4
+box -287.01 -251.26 1.97 1.5 1.07 4
+box -286.29 -253.24 1.46 1.35 1.51 4
+box -292.55 134.99 2.28 1.63 1.5 4
+box -293.51 136.01 1.57 1.64 1.24 4
+box 107.78 -178.35 1.71 1.29 1.56 4
+box 107.56 -176.97 1.99 1.95 1.44 4
+box 183.29 148.11 1.1 0.97 0.77 4
+box 182.2 148.98 1.95 1.92 0.95 4
+box 306.23 -11.44 1.92 1.47 0.71 4
+box 305.04 -12.18 1.03 0.76 1.15 4
+box 308.61 -12.92 2.09 2.24 0.73 4
+box -257.95 -274.02 2.02 2.05 1.04 4
+box -256.97 -273.02 1.14 0.91 1.06 4
+box 104.89 100.64 1.68 1.58 1.22 4
+box 103.5 100.52 1.79 1.67 1.02 4
+box 107.07 98.89 1.98 1.4 0.93 4
+box -235.93 -126.65 1.96 2 1.09 4
+box -236.39 -125.33 2.17 2.06 1.29 4
+box 284.37 -88.91 1.05 0.95 1.2 4
+box 284.83 -90.23 1.52 1.62 0.78 4
+box 284.52 -86.11 1.76 1.63 0.72 4
+box -307.83 52.21 1.3 1.29 1.03 4
+box -307.96 53.6 2.01 1.9 1.54 4
+box 249.98 -75.38 1.48 1.5 0.83 4
+box 248.96 -76.34 2.21 1.9 1.71 4
+box 252.41 -76.77 1.42 1.54 0.9 4
+box -241.21 -289.51 1.39 1.15 0.73 4
+box -240.21 -290.49 2.29 1.61 1 4
+box 140.17 242.84 1.14 0.92 1.64 4
+box 141.4 242.17 2.37 2.48 1.23 4
+box 141.32 240.29 1.3 1.03 1.58 4
+box -128.83 246.77 1.18 1 0.73 4
+box -127.55 246.2 1.07 1.14 1.71 4
+box -129.26 244 1.1 1.1 1.5 4
+box -134.47 -218.68 1.39 1.27 1.13 4
+box -134.82 -220.04 1.2 1.08 1.25 4
+box -135.7 -216.16 1.48 1.1 1.4 4
+box -58.67 143.27 1.97 1.77 1.36 4
+box -59.71 144.21 2.04 1.49 1.77 4
+box -295.19 217.1 1.58 1.46 0.96 4
+box -294.32 218.2 1.36 0.96 0.82 4
+box 278.91 -296.14 2.22 1.83 1.74 4
+box 279.53 -294.88 2.3 2.1 1.34 4
+box 280.95 -298.05 2.05 1.75 1.64 4
+box 37.13 87.34 1.77 1.87 1.18 4
+box 38.37 88 2.08 2.12 0.72 4
+box -260.21 76.6 1.52 1.47 1.22 4
+box -259.38 77.73 2.24 2.11 0.7 4
 box -197.26 285.08 2.1 1.76 0.81 4
 box -198.6 284.68 1.45 1.09 1.32 4
 box 285.08 -42.62 1.23 1.29 1.29 4
@@ -4415,13 +4439,18 @@ box -130.79 271.34 2.28 2.45 1.79 4
 box -131.57 272.5 1.74 1.45 1.47 4
 box -264.04 -11.74 1.95 1.64 1.14 4
 box -263.83 -10.36 1.16 0.88 0.7 4
-box -292.92 -253.59 1.31 1.25 1.3 4
-box -293.27 -252.24 1.12 0.83 1.56 4
 box 185.68 -263.34 1.92 2.04 1.14 4
 box 186.98 -262.83 1.74 1.39 0.79 4
 box 187.71 63.63 2.04 1.95 1.12 4
 box 186.81 62.56 1.82 1.46 1.39 4
 box 188.75 61.03 1.88 1.45 1.05 4
+box -276.96 130.24 1.19 1.17 0.77 4
+box -277.46 131.55 1.23 1.32 1.09 4
+box 19.86 150.22 1.32 0.96 1.11 4
+box 18.49 150.52 1.81 1.29 0.75 4
+box 22.53 149.37 1.5 1.21 1.75 4
+box -67.25 312.5 1.13 0.84 1.77 4
+box -65.95 313.02 1.54 1.44 1.79 4
 # Ende der Kulisse aus tools/clutter.py
 # prop bush x z größe (nur Optik, kein Hindernis)
 prop bush 231.07 84.45 0
@@ -4684,7 +4713,8 @@ prop bush 190.33 140.33 1
 prop bush 86.72 166.96 1
 prop bush 58.52 210.11 1
 prop bush 48.68 -189.46 2
-prop bush 228.61 -26.98 0
+prop bush -168.11 227.11 2
+prop bush 213.58 -288.93 0
 prop bush 110.87 -310.81 2
 prop bush -148.71 -306.05 1
 prop bush 199.33 154.96 0
@@ -4727,42 +4757,44 @@ prop bush -267.19 -87.48 1
 prop bush -150.78 276.54 0
 prop bush -145.77 277.7 2
 prop bush -296.51 -258.5 3
-prop bush -168.54 -90.84 2
-prop bush 203.23 181.34 0
-prop bush 56.49 200.97 1
-prop bush 241.76 -254.07 2
-prop bush -210.95 -150.66 1
-prop bush 212.09 -297.39 1
-prop bush -307.8 167.67 3
-prop bush -303.64 165.79 0
-prop bush 210.54 316.71 0
-prop bush 214.64 315.13 1
-prop bush -47.12 249.35 0
-prop bush 170.49 92.95 2
-prop bush 166.95 98.57 2
-prop bush -309.37 264.47 0
-prop bush -311.19 266.83 2
-prop bush -184.83 29.03 2
-prop bush 209.19 -227.63 2
-prop bush 155.54 -275.5 1
-prop bush -174.42 -286.18 0
-prop bush -26.69 -181.28 1
-prop bush -283.19 -296.37 3
-prop bush -173.61 264.14 0
-prop bush 224.14 208.27 2
-prop bush 224.73 204.84 1
-prop bush 207.87 -39.83 1
-prop bush -170.37 286.85 3
-prop bush -172.46 279.58 1
-prop bush 200.25 -273.97 1
-prop bush 301.17 130.06 1
-prop bush -172.05 83.78 2
-prop bush 103.2 -203.34 3
-prop bush 102.89 -197.89 0
-prop bush -189.08 -117.55 2
-prop bush 43.21 -235.21 3
-prop bush 47.32 -232 3
-prop bush 123.41 -309.02 1
+prop bush -291.95 -254.84 0
+prop bush 201.6 175.99 3
+prop bush 197.89 177.13 3
+prop bush 58.72 206.49 1
+prop bush 59 200.86 2
+prop bush -216.54 -147.07 2
+prop bush 216.45 -301.16 1
+prop bush -305.51 172.01 1
+prop bush -148.9 -298.13 3
+prop bush -144.74 -300.01 0
+prop bush -1.76 159.71 0
+prop bush 2.34 158.13 1
+prop bush 165.28 -25.05 0
+prop bush 244.79 -299.15 2
+prop bush 241.25 -293.53 2
+prop bush -9.57 -284.83 0
+prop bush -11.39 -282.47 2
+prop bush 215.77 -227.27 2
+prop bush 251.39 -290.23 2
+prop bush -170.46 -292.7 1
+prop bush -31.12 -178.48 0
+prop bush -280.29 -299.38 1
+prop bush 217.01 279.03 3
+prop bush -206.71 -135.66 0
+prop bush -150.06 -205.93 2
+prop bush -149.47 -209.36 1
+prop bush -172.13 278.87 1
+prop bush -77.77 -187.15 3
+prop bush -79.86 -194.42 1
+prop bush 297.25 122.33 1
+prop bush 82.57 197.16 1
+prop bush 108.25 -199.92 2
+prop bush 289 -152.24 3
+prop bush 288.69 -146.79 0
+prop bush 44.32 -227.45 2
+prop bush 38.61 -231.2 2
+prop bush 121.37 -307.42 1
+prop bush 123.65 -307.97 1
 prop bush 237.32 313.69 1
 prop bush 229.65 162.19 1
 prop bush 225.9 154.82 3
@@ -4994,7 +5026,7 @@ prop bush 220.22 207.48 1
 prop bush 141.67 259.27 2
 prop bush 19.19 183.55 0
 prop bush -252.41 -157.71 2
-prop bush 98.27 98 0
+prop bush 241.12 -255.04 0
 prop bush 280.29 315.06 2
 prop bush 289.79 63.71 2
 prop bush 245.75 222.44 2
@@ -5170,7 +5202,7 @@ prop bush -14.3 -284.57 3
 prop bush 9.45 230.61 0
 prop bush -70.69 101.9 0
 prop bush -4.17 52.17 0
-prop bush -18.61 -312.41 2
+prop bush 2.18 116.82 3
 prop bush 45.49 -202.39 0
 prop bush 204.9 -244.14 2
 prop bush 162.65 278.35 1
@@ -5284,10 +5316,9 @@ prop bush 141.8 -262.77 3
 prop bush -164.68 -307.02 0
 prop bush -42.4 208.17 3
 prop bush 146.13 -218.19 1
-prop bush -1.65 158.99 0
-prop bush -102.65 -196.95 0
-prop bush -222.81 26.57 3
-prop bush 154.57 -202.53 3
+prop bush -243.08 -307.04 1
+prop bush -10.98 -222.81 1
+prop bush -37.96 55.78 3
 prop bush 8.15 199.48 2
 prop bush 163.19 295.29 2
 prop bush -274.38 165.04 1

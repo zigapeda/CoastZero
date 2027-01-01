@@ -13,7 +13,7 @@ const HELI := 2
 const PLANE := 3
 
 ## Kreuzer liegen als Fahrzeug im Wasser und fehlen im Gelände: [x, z, Grad].
-const CRUISERS := {"coast": [[43.0, 228.0, 180.0]], "insel": [[142.46, 215.29, -90.0], [229.63, 266.58, -90.0]]}
+const CRUISERS := {"coast": [[43.0, 228.0, 90.0]], "insel": [[142.46, 215.29, 90.0], [229.63, 246.28, 90.0]]}
 const FOOT := Models.SoldierRig.Mode.FOOT
 const SWIM := Models.SoldierRig.Mode.SWIM
 const CHUTE := Models.SoldierRig.Mode.CHUTE
@@ -66,7 +66,7 @@ const SCENES := {
 	"jaeger": {"map": "insel", "from": Vector3(-24, 40, 125), "to": Vector3(-33.5, 32, 113), "vehicles": [[PLANE, -33, 114, -50, {"y": 28.0, "roll": -28.0, "pitch": 5.0, "crew": [0]}]]},
 	"kreuzer": {"map": "coast", "from": Vector3(80, 12, 206), "to": Vector3(44, 5, 227), "vehicles": [[Game.CRUISER, 43, 228, 0, {"y": 2.8, "turret": -60.0, "turret2": -110.0, "gun": 12.0}]]},
 	"flak": {"map": "flugplatz", "from": Vector3(142.8, 2.6, 140.6), "to": Vector3(138.2, 1.5, 136.6), "vehicles": [[Game.FLAK, 138.42, 136.87, -20, {"turret": 0.0, "gun": 35.0, "gunner": 0}]]},
-	"festgeschuetz": {"map": "coast", "from": Vector3(-17.5, 5.4, 197.6), "to": Vector3(-23.3, 4.0, 193.2), "vehicles": [[Game.CANNON, -23, 194, 0, {"roof": 5.0, "turret": -10.0, "gun": 5.0, "gunner": 0}]]},
+	"festgeschuetz": {"map": "coast", "from": Vector3(-95.5, 5.4, 194.1), "to": Vector3(-101.3, 4.0, 189.7), "vehicles": [[Game.CANNON, -101, 190.5, 0, {"roof": 5.0, "turret": -10.0, "gun": 5.0, "gunner": 0}]]},
 	"mg": {"map": "stadt", "from": Vector3(6.3, 1.9, 34.6), "to": Vector3(3.4, 1.1, 37.6), "vehicles": [[Game.MG, 3.5, 37.5, 180, {"gunner": 0}]]},
 	"klasse-schuetze": {"map": "flusstal", "size": PORTRAIT, "fov": 34.0, "from": Vector3(4.8, 1.5, 116.8), "to": Vector3(4, 0.98, 113), "soldiers": [[0, 4, 113, 225, {}]]},
 	"klasse-scharfschuetze": {"map": "flusstal", "size": PORTRAIT, "fov": 34.0, "from": Vector3(4.8, 1.5, 116.8), "to": Vector3(4, 0.98, 113), "soldiers": [[1, 4, 113, 225, {}]]},

@@ -221,6 +221,12 @@ static func _wheel(root: Node3D, w: Vector3, parts: int, turn: float, rubber: bo
 				tooth.rotation.x = PI / 2.0 - out.angle()
 
 
+## Länge eines Kettenglieds; ein Netz aus tracks() oder aus Blender rollt damit je Phase um ein Glied geteilt durch PHASES.
+static func measure() -> void:
+	if _pitch == 0.0:
+		_path(LINKS)
+
+
 ## Lässt die Ketten laufen: jede Seite so weit, wie sich ihr Boden unter dem Panzer bewegt hat.
 static func roll(tank: Node3D) -> void:
 	var sides := {-1.0: tank.get_node_or_null("Body/TrackL") as MeshInstance3D, 1.0: tank.get_node_or_null("Body/TrackR") as MeshInstance3D}
@@ -236,7 +242,8 @@ static func roll(tank: Node3D) -> void:
 			continue
 		var run := fposmod(float(track.get_meta("run", 0.0)) + gone, _pitch)
 		track.set_meta("run", run)
-		track.mesh = tracks()[mini(int(run / _pitch * PHASES), PHASES - 1)]
+		var phases: Array[Mesh] = track.get_meta("phases") if track.has_meta("phases") else tracks()
+		track.mesh = phases[mini(int(run / _pitch * PHASES), PHASES - 1)]
 
 
 static func build() -> Node3D:

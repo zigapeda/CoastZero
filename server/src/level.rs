@@ -274,7 +274,7 @@ pub fn footprint_parts(kind: u8) -> &'static [[f32; 6]] {
             [0.0, 11.6, 1.5, 1.5, 0.0, 8.5],
             [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],
             [0.0, -16.0, 2.1, 2.1, 0.0, 1.8],
-            [0.0, 18.56, 2.1, 2.1, 0.0, 1.8],
+            [0.0, 20.2, 2.1, 2.1, 0.0, 1.8],
             [0.0, -24.0, 1.6, 0.8, 0.0, 1.0],
         ],
         _ => &[],
@@ -963,6 +963,10 @@ pub struct Lake {
     pub y: f32,
 }
 
+/// Rand der Sperrzone um die Startplätze einer Basis und ihr Mindestabstand zum Kreis eines Ziels.
+const HQ_MARGIN: f32 = 15.0;
+const HQ_CLEARANCE: f32 = 20.0;
+
 /// Gesperrtes Hauptquartier: Gegner von `team` haben dort OUTSIDE_SECS, dann sind sie tot (kein Spawnkill).
 #[derive(Clone, Copy, Debug)]
 pub struct Hq {
@@ -980,6 +984,11 @@ impl Hq {
         self.near(x, z, 0.0)
     }
 
+    /// Steht jemand mit den Füßen an dieser Stelle in der Sperrzone? Über `top` beginnt das nächste Geschoss.
+    pub fn encloses(&self, feet: V3) -> bool {
+        feet.y < self.top && self.contains(feet.x, feet.z)
+    }
+
     /// Wie `contains`, mit `margin` Metern Rand rundum.
     pub fn near(&self, x: f32, z: f32, margin: f32) -> bool {
         x >= self.x0.min(self.x1) - margin && x <= self.x0.max(self.x1) + margin && z >= self.z0.min(self.z1) - margin && z <= self.z0.max(self.z1) + margin
@@ -988,7 +997,8 @@ impl Hq {
 
 #[derive(Clone, Debug)]
 pub struct Level {
-    pub hq: Option<Hq>,
+    /// Höchstens eines je Team, siehe `fence_bases`.
+    pub hqs: Vec<Hq>,
     pub xmin: f32,
     pub xmax: f32,
     pub zmin: f32,
@@ -1071,7 +1081,7 @@ impl Level {
             grid: None,
             craters: vec![],
             lakes: vec![],
-            hq: None,
+            hqs: vec![],
             climb: f32::INFINITY,
             decks: vec![],
             blocks: vec![],
@@ -1244,7 +1254,7 @@ impl Level {
                     needs: if p[0] == "vehicle" && p.len() > 5 { Some(num(5)? as usize) } else { None },
                 }),
                 // Nur Optik bzw. Anzeige im Client
-                "hq" => l.hq = Some(Hq { team: num(1)? as u8, x0: num(2)?, z0: num(3)?, x1: num(4)?, z1: num(5)?, top: if p.len() > 6 { num(6)? } else { f32::INFINITY } }),
+                "hq" => l.hqs.push(Hq { team: num(1)? as u8, x0: num(2)?, z0: num(3)?, x1: num(4)?, z1: num(5)?, top: if p.len() > 6 { num(6)? } else { f32::INFINITY } }),
                 "look" | "bahn" | "pad" | "sky" | "deco" | "strip" | "labels" | "paint" | "p" => {}
                 other => return Err(format!("Zeile {}: unbekannt '{}'", n + 1, other)),
             }
@@ -1366,7 +1376,30 @@ impl Level {
         let on_floor = |s: &Spot| Spot { y: if s.y.is_nan() { l.height(s.x, s.z) } else { l.floor_at(s.x, s.z, s.y) }, ..*s };
         let [spawns, bot_base, bot_spawns, ally_spawns, guards] = [&l.spawns, &l.bot_base, &l.bot_spawns, &l.ally_spawns, &l.guards].map(|list| list.iter().map(on_floor).collect::<Vec<Spot>>());
         (l.spawns, l.bot_base, l.bot_spawns, l.ally_spawns, l.guards) = (spawns, bot_base, bot_spawns, ally_spawns, guards);
+        if l.hqs.is_empty() {
+            l.fence_bases();
+        }
         Ok(l)
+    }
+
+    /// Ohne eigene `hq`-Zeile ist jede Basis an Land mit HQ_MARGIN Metern Rand um ihre Startplätze gesperrt. Schiffe
+    /// brauchen das nicht, und neben einem Ziel bleibt der Weg frei. Gegenstück: `_fence_bases` in client/scripts/level_data.gd
+    fn fence_bases(&mut self) {
+        for team in [0, 1] {
+            let spots = self.base(team);
+            if spots.iter().any(|s| self.decks.iter().any(|d| d.contains(s.x, s.z, 0.0))) {
+                continue;
+            }
+            let span = |of: fn(&Spot) -> f32| {
+                let all = spots.iter().map(of);
+                (all.clone().fold(f32::MAX, f32::min) - HQ_MARGIN, all.fold(f32::MIN, f32::max) + HQ_MARGIN)
+            };
+            let ((x0, x1), (z0, z1)) = (span(|s| s.x), span(|s| s.z));
+            let beside = |o: &Objective| (x0 - o.x).max(o.x - x1).max(0.0).hypot((z0 - o.z).max(o.z - z1).max(0.0)) < o.radius + HQ_CLEARANCE;
+            if !self.objectives.iter().any(beside) {
+                self.hqs.push(Hq { team, x0, z0, x1, z1, top: f32::INFINITY });
+            }
+        }
     }
 
     /// Startplätze einer Seite.
@@ -2262,6 +2295,9 @@ impl Level {
             let (a, b, roof) = (w.standing.min, w.standing.max, w.house.map_or(-1, |h| *l.houses[h].parts.last().unwrap() as i32));
             let _ = writeln!(out, "wall {} {} {} {} {} {} {} {roof}", a.x, a.y, a.z, b.x, b.y, b.z, w.frame as u8);
         }
+        for h in &l.hqs {
+            let _ = writeln!(out, "hq {} {} {} {} {}", h.team, h.x0, h.z0, h.x1, h.z1);
+        }
         for b in &boats {
             let _ = writeln!(out, "boat {} {} {} {}", b.pos.x, b.pos.y, b.pos.z, b.yaw);
         }
@@ -2422,7 +2458,7 @@ mod tests {
             let (start_gap, reserve_gap) = if compact { (28.0, 12.0) } else { (70.0, 40.0) };
             for l in [&there, &back] {
                 // Im Bunker liegt die Basis der Verteidiger als Sperrzone ein Geschoss unter dem letzten Ziel.
-                let below = |s: &Spot| l.hq.is_some_and(|hq| s.y < hq.top && hq.top.is_finite() && hq.contains(s.x, s.z));
+                let below = |s: &Spot| l.hqs.iter().any(|hq| hq.top.is_finite() && hq.encloses(v3(s.x, s.y, s.z)));
                 let gap = |base: &[Spot], x: f32, z: f32| base.iter().map(|s| (s.x - x).hypot(s.z - z)).fold(f32::MAX, f32::min);
                 // Wer auf Schiffen beginnt, findet die Panzer erst an Land.
                 let at_sea = |base: &[Spot]| base.iter().all(|s| l.decks.iter().any(|d| d.hull && d.contains(s.x, s.z, 0.0)));
@@ -2680,7 +2716,7 @@ mod tests {
             }
         }
         // Vom Deck gefallen und sofort zurückgelenkt: ins Wasser, nicht in den Rumpf und nicht zurück aufs Deck.
-        let (mut pos, mut vy) = (v3(-18.3, 2.8, 230.0), 0.0);
+        let (mut pos, mut vy) = (v3(-18.3, 2.8, 200.0), 0.0);
         for i in 0..300 {
             let yaw = if pos.y > 2.0 && i < 20 { -1.0 } else { 1.0 } * std::f32::consts::FRAC_PI_2;
             (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);

@@ -179,8 +179,8 @@ impl World {
         Some((stage, guard, self.nth_post(guard, taken)))
     }
 
-    /// Wo angreifende Bots ins Spiel kommen: im Gefecht an ihrer Basis oder einem ruhigen eigenen Ziel, sonst
-    /// vor einem Ziel des laufenden Abschnitts; auf Küste und Insel an Deck der Schiffe. Möglichst nicht vor den Füßen eines Gegners.
+    /// Wo angreifende Bots ins Spiel kommen: im Gefecht an ihrer Basis oder einem ruhigen eigenen Ziel, beim
+    /// Angriff erst an ihrer Basis, ab dem zweiten Abschnitt vor einem seiner Ziele; auf Küste und Insel an Deck der Schiffe. Möglichst nicht vor den Füßen eines Gegners.
     fn attack_spots(&self, team: u8, pick: usize) -> Vec<Spot> {
         if self.seaborne(team) {
             // Die Landungstruppe kommt immer vom Schiff, nie direkt an Land.
@@ -191,12 +191,18 @@ impl World {
         };
         let targets = self.raid_targets(team);
         let target = targets.get(pick % targets.len().max(1)).copied();
+        // Der Platz im Transportflugzeug liegt nicht am Boden; wer fliegt, entscheidet `bot_by_air`.
+        let flies = self.transport().is_some();
+        let base: Vec<Spot> = self.level.base(team).iter().copied().filter(|p| !(flies && p.second_base)).collect();
         let groups: Vec<Vec<Spot>> = if self.round.mode == crate::level::Mode::Battle {
             let quiet = |g: &usize| self.round.owns(team, *g) && !self.round.is_contested(team, *g)
                 && !near(self.level.objectives[*g].x, self.level.objectives[*g].z, 32.0);
             let goals = (0..self.round.stages).filter(quiet)
                 .map(|g| self.level.guards.iter().copied().filter(|p| p.stage == g).collect());
-            std::iter::once(self.level.base(team).to_vec()).chain(goals).collect()
+            std::iter::once(base).chain(goals).collect()
+        } else if self.round.section == 0 {
+            // Bis zum ersten Durchbruch aus der geschützten Basis wie die Menschen.
+            vec![base]
         } else {
             (0..self.round.stages).filter(|g| self.round.is_open(*g))
                 .map(|g| self.level.reinforcements(team).iter().copied().filter(|p| p.stage == g).collect()).collect()
@@ -236,15 +242,20 @@ impl World {
             .collect()
     }
 
-    /// Freier Platz um einen Startpunkt, in wachsenden Ringen, damit auch viele Angreifer nebeneinander passen.
-    pub(super) fn room_at(&self, spot: Spot) -> (f32, f32) {
+    /// Begehbare Stellen um einen Startpunkt, in bis zu `rings` wachsenden Ringen.
+    pub(super) fn rooms(&self, spot: Spot, rings: i32) -> impl Iterator<Item = (f32, f32)> + '_ {
         let at = v3(spot.x, spot.y, spot.z);
         let floors = !self.level.solids.boxes.is_empty();
-        (0..=6).flat_map(|ring: i32| (-ring..=ring).flat_map(move |a| (-ring..=ring).map(move |b| (ring, a, b))))
+        (0..=rings).flat_map(|ring: i32| (-ring..=ring).flat_map(move |a| (-ring..=ring).map(move |b| (ring, a, b))))
             .filter(|(ring, a, b)| a.abs().max(b.abs()) == *ring)
-            .map(|(_, a, b)| (spot.x + a as f32 * 1.5, spot.z + b as f32 * 1.5))
-            .filter(|(x, z)| !self.level.overlaps_at(*x, *z, spot.y, BODY_HALF) && !self.level.too_deep_at(*x, *z, spot.y))
-            .filter(|(x, z)| if floors { self.level.walk_clear(at, *x, *z).is_some() } else { (self.level.height(*x, *z) - spot.y).abs() < 2.0 })
+            .map(move |(_, a, b)| (spot.x + a as f32 * 1.5, spot.z + b as f32 * 1.5))
+            .filter(move |(x, z)| !self.level.overlaps_at(*x, *z, spot.y, BODY_HALF) && !self.level.too_deep_at(*x, *z, spot.y))
+            .filter(move |(x, z)| if floors { self.level.walk_clear(at, *x, *z).is_some() } else { (self.level.height(*x, *z) - spot.y).abs() < 2.0 })
+    }
+
+    /// Freier Platz um einen Startpunkt, damit auch viele Angreifer nebeneinander passen.
+    pub(super) fn room_at(&self, spot: Spot) -> (f32, f32) {
+        self.rooms(spot, 6)
             .find(|(x, z)| self.soldiers.iter().all(|s| (s.pos.x - x).hypot(s.pos.z - z) > 0.9))
             .unwrap_or((spot.x, spot.z))
     }
@@ -432,7 +443,15 @@ impl World {
         if self.reinforce_cd[team as usize][stage] > 0.0 || self.round.supply_of(team) == Some(0) {
             return;
         }
-        let spots = if attack {
+        // Dummys stehen gleich wieder auf ihrem Posten, statt über die Karte dorthin zu laufen.
+        let home = (self.cfg.difficulty == DUMMY && !self.unstationed(i) && !self.seaborne(team)).then(|| {
+            let b = self.brain(i);
+            (self.level.guards[b.guard], b.post)
+        });
+        let spots = if let Some((guard, _)) = home {
+            let near = self.soldiers.iter().any(|s| s.team != team && s.alive && (s.pos.x - guard.x).hypot(s.pos.z - guard.z) < 25.0);
+            if near { vec![] } else { vec![guard] }
+        } else if attack {
             let pick = self.rng.next_u64() as usize;
             self.attack_spots(team, pick)
         } else {
@@ -458,9 +477,14 @@ impl World {
         {
             x = spot.x;
         }
-        let y = if self.level.solids.boxes.is_empty() { self.level.height(x, spot.z) } else { self.level.floor_at(x, spot.z, spot.y) };
+        // Viele Angreifer kommen kurz nacheinander: jeder an eine eigene Stelle.
+        let (x, z) = home.map_or_else(|| if attack { self.room_at(spot) } else { (x, spot.z) }, |(_, post)| post);
+        let y = if self.level.solids.boxes.is_empty() { self.level.height(x, z) } else { self.level.floor_at(x, z, spot.y) };
         let s = &mut self.soldiers[i];
-        s.pos = v3(x, y, spot.z);
+        s.pos = v3(x, y, z);
+        if home.is_some() {
+            s.yaw = spot.yaw;
+        }
         s.history = [s.pos; HISTORY];
         s.alive = true;
         s.chute = false;
@@ -470,7 +494,7 @@ impl World {
         s.down_t = 0.0;
         s.equip();
         s.bot.as_mut().unwrap().stand_up(s.pos);
-        if self.cfg.difficulty > DUMMY || self.unstationed(i) {
+        if self.cfg.difficulty > DUMMY || self.unstationed(i) || self.at_sea(i) {
             self.go_home(i); // inzwischen kann dort ein anderer stehen
         }
         if let Some(k) = self.bot_by_air(i) {
@@ -1146,7 +1170,7 @@ impl World {
         let gunner = matches!(b.foe, Some(Foe::Vehicle(_))) && self.mans_flak(spot);
         let arrived = if leashed || gunner || b.goal.urgent() || t > 7.0 {
             true
-        } else if t > 0.8 {
+        } else if t > 0.8 && self.cfg.difficulty > DUMMY {
             self.bot_walk_straight(i, target.x, target.z, 0.6)
         } else {
             false
@@ -1241,9 +1265,10 @@ impl World {
         self.unstick(i, p);
     }
 
-    /// Festhänger: nach zwei Sekunden ohne Fortschritt auf den nächsten Wegpunkt setzen.
-    fn unstick(&mut self, i: usize, next: V3) {
-        let floors = !self.level.solids.boxes.is_empty();
+    /// Festhänger: nach zwei Sekunden ohne Fortschritt auf den nächsten Wegpunkt setzen, aber nie ins tiefe Wasser.
+    pub(super) fn unstick(&mut self, i: usize, next: V3) {
+        let y = if self.level.solids.boxes.is_empty() { self.level.height(next.x, next.z) } else { next.y };
+        let dry = !self.level.too_deep_at(next.x, next.z, y);
         let s = &mut self.soldiers[i];
         let b = s.bot.as_mut().unwrap();
         b.stuck_t += DT;
@@ -1258,7 +1283,9 @@ impl World {
             } else {
                 // Auch wo ein Fahrzeug den Weg auf beiden Seiten versperrt, etwa ein Panzer neben einer Mauer.
                 b.turned = false;
-                s.pos = v3(next.x, if floors { next.y } else { self.level.height(next.x, next.z) }, next.z);
+                if dry {
+                    s.pos = v3(next.x, y, next.z);
+                }
             }
             b.stuck_t = 0.0;
             b.stuck_pos = s.pos;

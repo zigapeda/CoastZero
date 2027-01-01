@@ -17,6 +17,8 @@ import sys
 
 import numpy as np
 
+from schutz import carrier_tower, hall, lamps
+
 CONCEPT = "--konzept" in sys.argv
 CELL_M = 20.0
 SIZE = 32 * CELL_M
@@ -457,7 +459,8 @@ for px, py in [(300, 330), (480, 260), (240, 420), (550, 410), (360, 470), (175,
         box(px + rnd.uniform(-6, 6), py + rnd.uniform(-6, 6), s, s * rnd.uniform(0.7, 1.2), rnd.uniform(0.9, 2.2), ROCK)
 
 # Kriegsschiffe vor den Stränden (Deck mit Rumpf, wie auf der Küste)
-SHIPS = [(470, 600, 58, 16, 0), (552, 648, 58, 16, 0)]   # Kreuzer sind alle 58 × 16 m
+# Kreuzer sind alle 58 × 16 m. Bug wie der Träger nach Westen; geradeaus kommen beide an der Landseite des Trägers vorbei.
+SHIPS = [(470, 600, 58, 16, 180), (552, 629, 58, 16, 180)]
 
 
 # Die Kriegsschiffe sind Kreuzer (Fahrzeug 8): Aufbauten zeichnet und prüft das Spiel selbst, sie fahren mit ihrem Deck.
@@ -465,23 +468,22 @@ SHIPS = [(470, 600, 58, 16, 0), (552, 648, 58, 16, 0)]   # Kreuzer sind alle 58 
 # das niemand einnehmen kann. Die Blauen beginnen nur auf den Schiffen und landen mit Booten und Jägern.
 CARRIER = (112.0, 280.0, 96, 28)
 CX, CZ = CARRIER[:2]
-boxes.append((CX + 10, CZ + 10, 15, 5, 5.2, BARRACK))      # Insel an der Seeseite
-boxes.append((CX + 10, CZ + 10, 3, 2, 10.5, WALL))          # Mast
-# Startplätze hinter der Insel, abseits der beiden Startbahnen.
-CARRIER_SPOTS = [(CX + dx, CZ + dz) for dx, dz in [(20, 6), (28, 6), (36, 6), (44, 6), (28, 12), (36, 12)]]
-# Zwei Jäger, Nase nach Westen: einer startet über die ganze Länge an der Landseite,
-# der andere vor der Insel (je rund 40 m Anlauf, nötig sind knapp 20 m).
-CARRIER_PLANES = [(CX + 40, CZ - 7), (CX - 10, CZ + 4)]
+boxes += carrier_tower(CX + 10, CZ - 9.9)      # Turm an der Landseite
+# Startplätze hinter dem Turm, abseits der beiden Startbahnen. Etwas zum Heck versetzt: So sieht man vom Vulkan die wenigsten.
+CARRIER_SPOTS = [(CX + dx, CZ - 4.2) for dx in (17, 13, 21, 11, 19, 15)]
+# Zwei Jäger, Nase nach Westen: einer startet über die ganze Länge an der Seeseite,
+# der andere vom Bug vor dem Turm (35 m Anlauf, nötig sind knapp 20 m).
+CARRIER_PLANES = [(CX + 40, CZ + 7.8), (CX - 13, CZ - 3)]
 # Flak am Bug und am Heck auf der Turmseite: neben den Startbahnen beider Jäger, Rohre in Ruhe längs nach außen.
-CARRIER_FLAK = [(CX + 45, CZ + 11.8, -90), (CX - 43, CZ + 11.8, 90)]
+CARRIER_FLAK = [(CX + 45, CZ - 11.8, -90), (CX - 43, CZ - 11.8, 90)]
 # An Deck der Kreuzer: vor dem vorderen und hinter dem hinteren Turm, frei von Brücke und Schornstein.
 CRUISER_SPOTS = [(W(px, py)[0] + du, W(px, py)[1] + dv) for px, py, *_ in SHIPS for du, dv in [(-13.5, -4.5), (13.5, 4.5)]]
-# Vier Landungsboote längsseits an der Landseite des Trägers, Bug zur Insel: So kommt man
-# auch an Land, wenn die Jäger unterwegs sind.
-CARRIER_BOATS = [(CX + dx, CZ - CARRIER[3] / 2 - 2.4) for dx in (-40, -20, 18, 38)]
+# Vier Landungsboote am Träger, damit man auch an Land kommt, wenn die Jäger unterwegs sind: zwei vor Bug und Heck am
+# seeseitigen Ende, wohin man hinter dem Turm gedeckt kommt, und zwei längsseits an der Landseite neben dem Turm.
+CARRIER_BOATS = [(CX - 50.4, CZ + 11, 0), (CX + 50.4, CZ + 11, 0)] + [(CX + dx, CZ - CARRIER[3] / 2 - 2.4, 90) for dx in (-38, 38)]
 # Je ein Landungsboot längsseits an der Landseite jedes Kreuzers, mittschiffs am Liegeplatz. Mit 3 m Abstand
 # bleibt es knapp außerhalb des Liegeplatzes (Bootsradius 2,4 m), sonst erschiene ein versenkter Kreuzer nicht wieder.
-CRUISER_BOATS = [(W(px, py)[0], W(px, py)[1] - width / 2 - 3.0) for px, py, _, width, _ in SHIPS]
+CRUISER_BOATS = [(W(px, py)[0], W(px, py)[1] - width / 2 - 3.0, -90) for px, py, _, width, _ in SHIPS]
 
 # ------------------------------------------------------------------ Ziele, Sammelpunkte, Posten
 OBJ = [("A", 108, 628, 13, "Vulkangipfel"), ("B", 275, 474, 15, "Flugfeld Süd"), ("C", 500, 300, 14, "Motoyama"),
@@ -489,16 +491,22 @@ OBJ = [("A", 108, 628, 13, "Vulkangipfel"), ("B", 275, 474, 15, "Flugfeld Süd")
 BASE = (196, 556)
 PADS = [(150, 545), (488, 228)]       # blauer und roter Landeplatz
 BOTSPAWNS = [[(115, 570), (155, 625)], [(320, 445), (285, 425)], [(548, 318), (540, 255)], [(505, 420), (480, 455)], [(455, 228), (355, 232)]]
-REV_BASE = (482, 165)
+# Startbereich des Land-HQ in Weltkoordinaten: eine Halle (Mitte, Breite, Tiefe, Tore) auf der ebenen Kuppe, längs neben dem großen
+# Haus. Ein Tor zeigt nach Norden, eines zur Küste; durch Tore nach Westen oder Süden sähe man vom Vulkan und von den Zielen hinein.
+HALL = (141, -245, 16, 26, {"n": [0], "o": [-7]})
+HALL_FLOORS = [(141, -247.75, 19, 34.5), (152.75, -252, 6.5, 14)]      # Betonboden: Halle mit Gang am Nordtor, Gang am Osttor
+HALL_WAYS = [[(120, -211), (125, -216), (127.5, -223), (126.5, -250), (128, -259), (133, -263)],      # von den Straßen zu den Toren
+             [(155, -207), (158, -216), (159.5, -228), (158, -240), (155, -246)]]
 REV_BOTSPAWNS = [[(150, 590), (130, 575)], [(210, 525), (195, 470)], [(345, 385), (362, 340)], [(400, 440), (430, 460)], [(370, 305), (456, 284)]]
 # Art, Ort, Blickrichtung und das Ziel, das vorher erobert sein muss (None = sofort nutzbar)
 VEHICLES = [(1, 216, 532, -60, None), (1, 232, 523, -60, None), (2, *PADS[0], -60, None),
             (3, 205, 518, -61, 1), (3, 292, 374, -90, 2), (2, *PADS[1], 135, None),
             (3, 178, 462, -90, 1), (3, 178, 478, -90, 1)]  # im Hangar, Nase zum Tor
-REV_VEHICLES = [(1, 470, 250, 135), (1, 455, 262, 135)]
+REV_VEHICLES = [(1, 470, 250, 135), (1, 488, 179, 180)]    # der zweite steht am Osttor der Halle, Nase zur Ausfahrt
 BOT_VEHICLES = [("fwd", 1, 395, 232, 135), ("rev", 1, 238, 480, -45)]
 reserved = [(*W(v[1], v[2]), 5.5) for v in VEHICLES] + [(*W(f[0], f[1]), 4.5) for f in FLAKS] + [(*W(o[1], o[2]), 1.5) for o in OBJ]
 reserved += [(x, z, 4.0) for x, z, _ in NESTS] + [(*W(v[2], v[3]), 5.5) for v in BOT_VEHICLES + [(None, *r) for r in REV_VEHICLES]]
+reserved += [(*W(455, 262), 5.5), (*W(499, 183), 5.5)]      # frühere Panzerplätze, bleiben frei, damit der Bewuchs gleich bleibt
 
 
 def ground_at(x, z):
@@ -531,7 +539,7 @@ def spots(px, py, count, r0, r1, gap):
 
 
 SPAWNS = [spots(*BASE, 8, 2, 8, 2.6)] + [spots(o[1], o[2], 8, 4, 11, 2.6) for o in OBJ[:-1]]
-REV_SPAWNS = spots(*REV_BASE, 8, 2, 8, 2.6)
+HALL_BOXES, HALL_ROOFS, REV_SPAWNS = hall(*HALL)
 GUARDS = [spots(o[1], o[2], 12, 3, 27, 5.0) for o in OBJ]
 
 
@@ -569,9 +577,9 @@ for v in REV_VEHICLES + [b[1:] for b in BOT_VEHICLES]:
     check(f"Fahrzeug {v[0]}", *W(v[1], v[2]), 2.6)
 for x, z, _ in NESTS:
     check("MG-Stellung", x, z, 0.9)
-for spot, need in [(BASE, 78), (REV_BASE, 78)]:
-    near = min(math.dist(W(*spot), W(o[1], o[2])) for o in OBJ)
-    if near < need:
+for spot in (W(*BASE), HALL[:2]):
+    near = min(math.dist(spot, W(o[1], o[2])) for o in OBJ)
+    if near < 78:
         raise SystemExit(f"Start {spot} nur {near:.0f} m vom nächsten Ziel")
 
 # Bauplätze ebnen, sonst schweben oder versinken Häuser am Hang
@@ -587,6 +595,22 @@ if CONCEPT:     # Flakstellungen stehen eben, sonst steckt der runde Sockel schi
             x, z = W(v[1], v[2])
             k = 1 - smooth(2.5, 6.0, np.hypot(X - x, Z - z))
             H = H * (1 - k) + float(np.median(H[np.hypot(X - x, Z - z) < 4.5])) * k
+
+
+
+def outside(x, z, area):
+    """Abstand zu einem Rechteck (Mitte, Breite, Tiefe) in Metern; innen negativ."""
+    return np.maximum(np.abs(x - area[0]) - area[2] / 2, np.abs(z - area[1]) - area[3] / 2)
+
+
+def hall_floor(x, z):
+    return np.minimum.reduce([outside(x, z, area) for area in HALL_FLOORS])
+
+
+# Die Halle steht samt Gängen eben, ringsum bleibt die Kuppe, wie sie ist.
+gap = hall_floor(X, Z)
+k = 1 - smooth(1.5, 8.0, gap)
+H = H * (1 - k) + float(np.median(H[gap < 0])) * k
 H = np.round(H, 1)
 
 # Zaun ums Land-HQ im Norden: Rechteck in Weltkoordinaten, Stücke im Wasser entfallen, wo ein Weg kreuzt, bleibt
@@ -711,7 +735,10 @@ for x, z, r in CRATERS:
     paint[np.hypot(PX - x, PZ - z) + jag * 2.5 < r + 1] = "m"
 road_p = np.minimum.reduce([dist(PX, PZ, r) for r in ROADS])
 paint[(road_p + jag * 1.4 < 4.0) & (psd > 0)] = "d"
-for p, r in [(BASE, 24), (REV_BASE, 30), (OBJ[2][1:3], 16)]:
+for way in HALL_WAYS:
+    paint[dist(PX, PZ, way) + jag * 1.4 < 3.0] = "d"
+paint[hall_floor(PX, PZ) < 0] = "a"
+for p, r in [(BASE, 24), (OBJ[2][1:3], 16)]:
     x, z = W(*p)
     paint[(np.hypot(PX - x, PZ - z) + jag * 7 < r) & (steep < 0.38)] = "d"
 paint[strip_gap(PX, PZ, DIRT_FIELD) + jag * 3 < 0] = "d"
@@ -778,10 +805,17 @@ out = ['# Coast Zero – Level "Insel' + (' (Konzept)' if CONCEPT else '') + '".
        f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n}"]
 if CONCEPT:
     out.insert(1, "fenster")        # Steinhäuser mit offenen Fenstern zum Durchschauen und Durchschießen
-    out.insert(1, "look fein")      # runde Schattierung, weiche Bodenübergänge und runde Bauteile (nur Optik)
+    out.insert(1, "look fein blender")  # runde Schattierung, weiche Bodenübergänge, runde Bauteile, Modelle aus Blender (nur Optik)
     # Bahnen als Strecken, damit der Bodenshader gerade Kanten zeichnet: bahn x1 z1 x2 z2 breite mittellinie, pad x z
     out += [f"bahn {num(a[0])} {num(a[1])} {num(b[0])} {num(b[1])} {width} {int(i < 2)}"
             for _, strips in AIRFIELDS for i, (a, b, width) in enumerate([(W(*p), W(*q), w) for p, q, w in strips])]
+    # Hallenboden: eine breite Bahn, vier schmale für die Ecken und eine für den Gang am Osttor
+    (cx, cz, fw, fd), (gx, gz, gw, gd) = HALL_FLOORS
+    edge = round(0.15 * fw, 1)
+    dx, dz = (fw - edge) / 2, (fd - edge) / 2
+    slabs = [(cx, cz - (fd - fw) / 2, cx, cz + (fd - fw) / 2, fw), (gx, gz - (gd - gw) / 2, gx, gz + (gd - gw) / 2, gw)]
+    slabs += [(cx + s * dx, cz - dz, cx + s * dx, cz + dz, edge) for s in (-1, 1)] + [(cx - dx, cz + s * dz, cx + dx, cz + s * dz, edge) for s in (-1, 1)]
+    out += ["bahn " + " ".join(num(v) for v in slab) + " 0" for slab in slabs]
     out += [f"pad {num(W(*p)[0])} {num(W(*p)[1])}" for p in PADS]
 out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]
 out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {m} {m}"]
@@ -796,12 +830,15 @@ if blocking:
     raise SystemExit(f"Quader auf einer Rollbahn: {blocking[:3]}")
 if CONCEPT:     # keine Büsche auf den Landeplätzen
     BUSHES = [b for b in BUSHES if min(math.dist(b[:2], W(*p)) for p in PADS) > 12.5]
+BUSHES = [b for b in BUSHES if hall_floor(b[0], b[1]) > 1.5 and min(dist(b[0], b[1], way) for way in HALL_WAYS) > 3.5]
+boxes += HALL_BOXES     # erst jetzt, damit der Bewuchs bleibt, wo er war
+ROOFS += HALL_ROOFS
 if CONCEPT:     # Palmen an der Küste; dieselben Stämme, daher auch dieselbe Deckung
     boxes = [(*b[:5], 17) if b[5] == TREE and coast_gap(b[0], b[1]) < 45 else b for b in boxes]
 out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in sandbag_rows(boxes) if not on_runway(b)]
 out += ["# Dächer der begehbaren Gebäude: roof cx cz breite tiefe dicke material lichte_höhe"]
 out += ["roof " + " ".join(num(v) for v in r) for r in ROOFS]
-out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {team}" for k, x, z, team in props]
+out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {team}" for k, x, z, team in props] + [lamps(*HALL[:4])]
 out += ["# prop bush x z größe (nur Optik, kein Hindernis)"] + [f"prop bush {num(x)} {num(z)} {k}" for x, z, k in BUSHES]
 objs = [W(o[1], o[2]) for o in OBJ]
 out.append("sections 1 1 2 1 2")  # erst Süden und Steinbruch, dann der Norden
@@ -818,12 +855,13 @@ for i in range(len(OBJ)):
     out += [f"botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in BOTSPAWNS[i])]
     out += [f"guard {i} {num(x)} {num(z)} {yaw((x, z), middle)}" for x, z in GUARDS[i]]
     out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in REV_BOTSPAWNS[i])]
-out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), objs[-1])}" for x, z in REV_SPAWNS]
+gates = [(HALL[0], HALL[1] - HALL[3] / 2), (HALL[0] + HALL[2] / 2, HALL[1] + HALL[4]["o"][0])]
+out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), min(gates, key=lambda g: math.dist(g, (x, z))))}" for x, z in REV_SPAWNS]
 out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
 # Panzer und Hubschrauber der Blauen fehlen in der Gegenrichtung.
 own = VEHICLES[:3]
-out += [f"vehicle 8 {num(W(px, py)[0])} {num(W(px, py)[1])} {-(angle + 90)}" for px, py, _, _, angle in SHIPS]
-out += [f"fwd vehicle 0 {num(x)} {num(z)} 90" for x, z in CARRIER_BOATS + CRUISER_BOATS]
+out += [f"vehicle 8 {num(W(px, py)[0])} {num(W(px, py)[1])} {270 - angle}" for px, py, _, _, angle in SHIPS]
+out += [f"fwd vehicle 0 {num(x)} {num(z)} {a}" for x, z, a in CARRIER_BOATS + CRUISER_BOATS]
 out += [f"fwd vehicle 3 {num(x)} {num(z)} 90" for x, z in CARRIER_PLANES]
 out += [f"fwd vehicle 6 {num(x)} {num(z)} {a}" for x, z, a in CARRIER_FLAK]
 out += [("fwd " if v in own else "") + f"vehicle {k} {num(W(px, py)[0])} {num(W(px, py)[1])} {a}" + (f" {goal}" if goal is not None else "") for v in VEHICLES for k, px, py, a, goal in [v]]

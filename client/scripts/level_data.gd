@@ -114,6 +114,8 @@ var paint_size := Vector2i.ZERO
 ## {kind: String, x, z, team}
 ## `look fein`: rund schattiertes Gelände, weiche Bodenübergänge, runde Kronen (nur Optik).
 var fine_look := false
+## `look fein blender`: Fahrzeuge, Kulisse und Pflanzen aus Blender statt aus dem Spielcode (nur Optik).
+var blender_look := false
 var windows := false
 ## Bahnen [x1, z1, x2, z2, Breite, Mittellinie] und Landeplätze für den Bodenshader (nur Optik)
 var lanes: Array[PackedFloat64Array] = []
@@ -193,23 +195,46 @@ var vehicle_homes: Array[Dictionary] = []
 ## Boot -> {ship, at, yaw}: sein Kreuzer und seine Lage daran (rechts, Höhe zum Deck, hinten), wie World::davit im Server.
 var davits := {}
 var strips: Array[Dictionary] = []
-## Gesperrtes Hauptquartier (Zeile "hq"): team, x0, z0, x1, z1 und top, unter dem es gilt; leer, wenn die Map keins hat.
-var hq: Dictionary = {}
+## Gesperrte Hauptquartiere als {team, area, top}, höchstens eines je Team: aus den Zeilen "hq", sonst aus den
+## Startplätzen. Nur wer mit den Füßen unter `top` ist, steht darin (Bunker: unterstes Geschoss).
+var hqs: Array[Dictionary] = []
+## Rand der Sperrzone um die Startplätze und Mindestabstand zum Kreis eines Ziels (wie in server/src/level.rs)
+const HQ_MARGIN := 15.0
+const HQ_CLEARANCE := 20.0
+## Startplätze beider Teams, nur für die Sperrzonen
+var _starts: Array[PackedVector2Array] = [PackedVector2Array(), PackedVector2Array()]
 
 
 ## Dürfen eigene Schiffsgranaten hier nicht einschlagen? Gegnerisches HQ samt Splitterrand.
 ## Gegenstück: hq_closed in server/src/sim/vehicles.rs
 func hq_closed(at: Vector3, margin: float) -> bool:
-	return not hq.is_empty() and hq.team != team and hq_area().grow(margin).has_point(Vector2(at.x, at.z))
+	return enemy_hqs().any(func(area: Rect2) -> bool: return area.grow(margin).has_point(Vector2(at.x, at.z)))
 
 
-func hq_area() -> Rect2:
-	return Rect2(hq.x0, hq.z0, hq.x1 - hq.x0, hq.z1 - hq.z0).abs()
+## Flächen, die für das eigene Team gesperrt sind.
+func enemy_hqs() -> Array:
+	return hqs.filter(func(hq: Dictionary) -> bool: return hq.team != team).map(func(hq: Dictionary) -> Rect2: return hq.area)
 
 
-## `feet` ist die Höhe der Füße: Die Sperrzone des Bunkers reicht nur bis unter die Halle.
-func in_hq(x: float, z: float, feet: float) -> bool:
-	return not hq.is_empty() and feet < hq.top and x >= minf(hq.x0, hq.x1) and x <= maxf(hq.x0, hq.x1) and z >= minf(hq.z0, hq.z1) and z <= maxf(hq.z0, hq.z1)
+func in_enemy_hq(feet: Vector3) -> bool:
+	return hqs.any(func(hq: Dictionary) -> bool: return hq.team != team and feet.y < hq.top and hq.area.has_point(Vector2(feet.x, feet.z)))
+
+
+## Ohne eigene Zeile "hq" ist jede Basis an Land gesperrt; Schiffe nicht, und neben einem Ziel bleibt der Weg frei.
+## Gegenstück: fence_bases in server/src/level.rs
+func _fence_bases() -> void:
+	for t in 2:
+		if Array(_starts[t]).any(func(at: Vector2) -> bool: return decks.any(func(d: Dictionary) -> bool: return _on_deck(d, at.x, at.y))):
+			continue
+		var area := Rect2(_starts[t][0], Vector2.ZERO)
+		for at in _starts[t]:
+			area = area.expand(at)
+		area = area.grow(HQ_MARGIN)
+		var beside := func(o: Dictionary) -> bool:
+			var middle := Vector2(o.x, o.z)
+			return middle.distance_to(middle.clamp(area.position, area.end)) < o.radius + HQ_CLEARANCE
+		if not objectives.any(beside):
+			hqs.append({"team": t, "area": area, "top": INF})
 var hash_value := 0
 ## Dateiname ohne Endung
 var id := ""
@@ -344,6 +369,8 @@ func parse(text: String) -> void:
 			# Vorwärts zählt nur der Start; weiter vorn steigt man an den Zielen selbst ein.
 			var back := p[0] == "rev"
 			p = p.slice(int(p[0] != "spawn"))
+			if back or p[1].to_int() == 0:
+				_starts[int(back != reversed)].append(Vector2(p[2].to_float(), p[3].to_float()))
 			if back != from_back or not back and p[1].to_int() != 0:
 				continue
 		if p[0] in ["fwd", "rev"]:
@@ -353,8 +380,9 @@ func parse(text: String) -> void:
 				continue
 		match p[0]:
 			"hq":
-				hq = {"team": p[1].to_int(), "x0": p[2].to_float(), "z0": p[3].to_float(), "x1": p[4].to_float(), "z1": p[5].to_float(),
-					"top": p[6].to_float() if p.size() > 6 else INF}
+				var corner := Vector2(p[2].to_float(), p[3].to_float())
+				hqs.append({"team": p[1].to_int(), "area": Rect2(corner, Vector2(p[4].to_float(), p[5].to_float()) - corner).abs(),
+					"top": p[6].to_float() if p.size() > 6 else INF})
 			"bounds":
 				xmin = p[1].to_float()
 				xmax = p[2].to_float()
@@ -418,6 +446,7 @@ func parse(text: String) -> void:
 				windows = true
 			"look":
 				fine_look = p[1] == "fein"
+				blender_look = p.size() > 2 and p[2] == "blender"
 			"sky":
 				sky = p.slice(1)
 			"obj":
@@ -447,6 +476,8 @@ func parse(text: String) -> void:
 					"needs": p[5].to_int() if p[0] == "vehicle" and p.size() > 5 else -1})
 			"strip":
 				strips.append({"x1": p[1].to_float(), "x2": p[2].to_float(), "z": p[3].to_float(), "width": p[4].to_float()})
+	if hqs.is_empty():
+		_fence_bases()
 	_hand_out_vehicles()
 	_bind_cruisers()
 	for l in lockers:
@@ -624,7 +655,7 @@ const FOOTPRINTS := {
 	7: [[0.0, 0.0, 0.45, 0.45, 0.0, 1.37]],
 	# Kreuzer: Brücke, Brückenhaus, Schornstein, Mast, Geschütztürme, Ankerspill (footprint_parts im Server)
 	8: [[0.0, 3.48, 4.0, 5.8, 0.0, 4.5], [0.0, 1.98, 2.56, 1.5, 0.0, 7.0], [0.0, 11.6, 1.5, 1.5, 0.0, 8.5], [0.0, -4.64, 0.3, 0.3, 0.0, 12.0],
-		[0.0, -16.0, 2.1, 2.1, 0.0, 1.8], [0.0, 18.56, 2.1, 2.1, 0.0, 1.8], [0.0, -24.0, 1.6, 0.8, 0.0, 1.0]],
+		[0.0, -16.0, 2.1, 2.1, 0.0, 1.8], [0.0, 20.2, 2.1, 2.1, 0.0, 1.8], [0.0, -24.0, 1.6, 0.8, 0.0, 1.0]],
 }
 
 

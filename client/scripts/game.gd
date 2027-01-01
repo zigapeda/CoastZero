@@ -318,6 +318,7 @@ var _chute := false
 ## Offene Fallschirme je Figur
 var _chutes := {}
 var _swim_arms: Array[Node3D] = []
+var _swim_class := -1
 var _stroke := 0.0
 var _fire_held := false
 ## So lange (s) wächst die Wurfweite einer Granate beim Halten. Gegenstück: THROW_SECS in server/src/sim/gear.rs
@@ -2155,22 +2156,26 @@ func _show_chute(id: int, open: bool, enemy: bool, at: Vector3, heading: float) 
 		_chutes[id].rotation.y = heading
 
 
-## Die eigenen Arme beim Brustschwimmen: [Anteil am Zug, Ort], dazu die Drehung nach außen als z der zweiten Liste.
-const SWIM_AT := [[0.0, Vector3(0.2, -0.24, -0.6)], [0.3, Vector3(0.34, -0.25, -0.45)], [0.5, Vector3(0.4, -0.32, -0.2)], [0.62, Vector3(0.3, -0.36, -0.15)], [0.85, Vector3(0.2, -0.24, -0.6)], [1.0, Vector3(0.2, -0.24, -0.6)]]
-const SWIM_TURN := [[0.0, Vector3(0, 0.14, 0)], [0.3, Vector3(0, -0.6, 0)], [0.5, Vector3(-0.2, -0.45, 0)], [0.62, Vector3(-0.1, 0.35, 0)], [0.85, Vector3(0, 0.14, 0)], [1.0, Vector3(0, 0.14, 0)]]
+## Die eigenen Arme beim Brustschwimmen: [Anteil am Zug, Ort der rechten Schulter], dazu die Drehung um x und y.
+const SWIM_AT := [[0.0, Vector3(0.24, -0.3, -0.16)], [0.3, Vector3(0.28, -0.3, -0.06)], [0.5, Vector3(0.3, -0.34, 0.02)], [0.62, Vector3(0.26, -0.36, 0.02)], [0.85, Vector3(0.24, -0.3, -0.16)], [1.0, Vector3(0.24, -0.3, -0.16)]]
+const SWIM_TURN := [[0.0, Vector3(0.06, 0.16, 0)], [0.3, Vector3(0.06, -0.7, 0)], [0.5, Vector3(-0.3, -0.75, 0)], [0.62, Vector3(-0.25, 0.1, 0)], [0.85, Vector3(0.06, 0.16, 0)], [1.0, Vector3(0.06, 0.16, 0)]]
 
 
 ## Brustschwimmen in Bewegung, sonst ruhiges Wassertreten.
 func _update_swim_arms(delta: float) -> void:
-	if _swim_arms.is_empty():
-		for i in 2:
-			var arm := Models.swim_arm()
+	var show := swimming() and not _map_open
+	if show and _swim_class != me.cls:
+		_swim_class = me.cls
+		for arm in _swim_arms:
+			arm.queue_free()
+		_swim_arms.clear()
+		for side: float in [-1.0, 1.0]:
+			var arm := Models.swim_arm(me.cls, side)
 			camera.add_child(arm)
 			_swim_arms.append(arm)
-	var show := swimming() and not _map_open
 	var speed := (_pred - _prev_pred).length() / DT
 	_stroke = fmod(_stroke + delta * (2.5 if speed <= 0.4 else 3.0 + speed * 0.8), TAU)
-	for i in 2:
+	for i in _swim_arms.size():
 		var side := -1.0 if i == 0 else 1.0
 		var arm := _swim_arms[i]
 		arm.visible = show
@@ -2180,8 +2185,8 @@ func _update_swim_arms(delta: float) -> void:
 			arm.position = Vector3(side * at.x, at.y, at.z)
 			arm.rotation = Vector3(bend.x, side * bend.y, 0)
 		else:
-			arm.position = Vector3(side * (0.36 + 0.08 * sin(_stroke)), -0.27, -0.4)
-			arm.rotation = Vector3(0.0, side * (0.1 - 0.3 * sin(_stroke)), 0)
+			arm.position = Vector3(side * 0.28, -0.32, -0.08)
+			arm.rotation = Vector3(0.04, side * (-0.2 - 0.25 * sin(_stroke)), 0)
 
 
 func soldier_position(id: int) -> Vector3:

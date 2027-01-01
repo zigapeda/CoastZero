@@ -14,6 +14,7 @@ import sys
 import numpy as np
 
 from emplace import nest, settle
+from schutz import hall, lamps
 
 CELL_M = 12.0
 SIZE = 32 * CELL_M
@@ -553,6 +554,107 @@ import bushes, clutter, lockers, rooms  # tools/rooms.py, clutter.py, bushes.py:
 rooms.add_to(path)
 clutter.add_to(path)
 bushes.add_to(path)
+
+# ------------------------------------------------------------------ Geschützte Startbereiche
+# Erst hier umgebaut, damit Kulisse und Büsche auf der übrigen Karte bleiben, wo sie waren. Alle Orte in Metern.
+# Je Basis eine Halle (Mitte, Breite, Tiefe, Tore): Team 1 steigt zwischen den westlichen Baracken ein, Team 2 östlich des
+# großen Gebäudes, wo die Vorlage ein kleines Haus hat. Die Tore zeigen zu Baracken, Gebäuden und Kartenrand.
+HALLS = [(-167, 132, 26, 16, {"n": [-7, 7], "s": [0]}), (176, -167, 16, 26, {"n": [0], "s": [0], "w": [0]})]
+GANG = 5               # Platz ringsum für Gang und Blenden
+# Die beiden Baracken rücken nach außen und machen der Halle Platz (Ort in der Vorlage, neuer Ort in Metern).
+SHIFTED = [((74, 582), (-167, 106)), ((74, 628), (-167, 158))]
+SMALL_HOUSE = (616, 137)
+HQS = [(0, -190, 100, -136, 164), (1, 140, -190, 190, -132)]      # Sperrzonen
+# Die Panzer stehen vor der Halle in einer Reihe und fahren geradeaus ab.
+MOVED = [("fwd vehicle 1", (168, 627), (-144.5, 127.5), "-90"), ("fwd vehicle 1", (205, 625), (-144.5, 138), "-90"),
+         ("rev vehicle 1", (480, 184), (150, -145.5), "90"), ("rev vehicle 1", (460, 186), (150, -134.5), "90")]
+# Flugfeldzaun vor der Südwestbasis: Ohne ihn hätte Team 1 zum Rollfeld gut 50 m weniger zu laufen als Team 2.
+# Hinein geht es durch die Wachbaracke und nördlich davon oder um das Ostende des Südzauns; bis zur Landebahn bleiben 22 m.
+FENCES = [((-116.09, 52.3), (-116.09, 11.4)),      # verlängert den Zaun an der Halle bis zur Baracke
+          ((-98.3, 89.2), (-98.3, 92)),            # schließt die Lücke zwischen Zaun und Mauer der Basis
+          ((-72.8, 117.4), (-25, 117.4))]          # von der Mauer südlich an Vorfeld und Rollweg entlang
+first = len(boxes)
+for (x0, z0), (x1, z1) in FENCES:
+    count = max(1, round(math.dist((x0, z0), (x1, z1)) / 8))      # kurze Stücke folgen dem Boden
+    w, d = abs(x1 - x0) / count, abs(z1 - z0) / count
+    boxes += [(x0 + (x1 - x0) * (i + 0.5) / count, z0 + (z1 - z0) * (i + 0.5) / count, max(w, THIN), max(d, THIN), 2.2, FENCE) for i in range(count)]
+
+
+def outside(x, z, area):
+    """Abstand zu einem Rechteck (Mitte, Breite, Tiefe) in Metern; innen negativ."""
+    return np.maximum(np.abs(x - area[0]) - area[2] / 2, np.abs(z - area[1]) - area[3] / 2)
+
+
+aprons = [(x, z, w + 2 * GANG, d + 2 * GANG) for x, z, w, d, _ in HALLS]
+for area in [(-167, 132, 36, 64), aprons[1]]:      # ebener Grund, im Südwesten samt den Baracken
+    k = 1 - smooth(1.0, 7.0, outside(X, Z, area))
+    H = H * (1 - k) + float(np.median(H[k == 1])) * k
+H = np.round(H, 1)
+for area in [(-159, 132, 50, 40), (156, -140, 38, 20), (161, -167, 5, 34)]:      # Erde: Höfe und Gang an der Hallenwand
+    paint[outside(PX, PZ, area) + jag * 5 < 1] = "d"
+for area in aprons:
+    paint[outside(PX, PZ, area) + jag * 0.8 < 0] = "a"
+shelter, roofs, yards = [], [], []
+for spec in HALLS:
+    for into, part in zip((shelter, roofs, yards), hall(*spec)):
+        into.append(part) if into is yards else into.extend(part)
+boxes += shelter
+
+
+def to_gate(spot, spec):
+    """Blick vom Startplatz zum nächsten Tor der Halle."""
+    x, z, w, d, doors = spec
+    gates = [(x + u, z + (-d if s == "n" else d) / 2) if s in "ns" else (x + (-w if s == "w" else w) / 2, z + u) for s in doors for u in doors[s]]
+    return yaw(spot, min(gates, key=lambda g: math.dist(g, spot)))
+
+
+SPAWNS[0], REV_SPAWNS = yards
+with open(path, encoding="utf-8") as f:
+    lines = [t for t in f.read().splitlines() if not t.startswith(("r ", "p ", "spawn 0 ", f"rev spawn {len(OBJ) - 1} "))]
+for kind, old, new, tail in MOVED:
+    i = next(i for i, t in enumerate(lines) if t.startswith(f"{kind} {num(W(*old)[0])} {num(W(*old)[1])} "))
+    lines[i] = f"{kind} {num(new[0])} {num(new[1])} {tail}"
+for head, rows in [("grid ", ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in H]), ("paint ", ["p " + "".join(row) for row in paint])]:
+    i = next(i for i, t in enumerate(lines) if t.startswith(head)) + 1
+    lines[i:i] = rows
+
+
+def part_of(line, x, z, w, d):
+    t = line.split()
+    return t[0] in ("box", "roof") and abs(float(t[1]) - x) <= w / 2 and abs(float(t[2]) - z) <= d / 2
+
+
+lines = [t for t in lines if not any(part_of(t, *W(*old), 22, 12) for old, _ in SHIFTED) and not part_of(t, *W(*SMALL_HOUSE), 13, 16)]
+lines += ["# Geschützte Startbereiche und ihre Sperrzonen"]
+lines += [f"{line} {num(x)} {num(z)} {to_gate((x, z), spec)}" for line, yard, spec in zip(("spawn 0", f"rev spawn {len(OBJ) - 1}"), yards, HALLS) for x, z in yard]
+lines += ["box " + " ".join(num(v) for v in b) for b in boxes[first:]] + ["roof " + " ".join(num(v) for v in r) for r in roofs]
+lines += [lamps(*spec[:4]) for spec in HALLS]
+ground = bushes.parse(lines)
+for _, (x, z) in SHIFTED:
+    lines += rooms.room(ground, ground["boxes"], x, z, 22, 12, 5, BARRACK)
+# In der Gegenrichtung tauschen die Teams die Basen.
+lines += [f"{way} hq {team ^ swap} " + " ".join(map(num, area)) for way, swap in (("fwd", 0), ("rev", 1)) for team, *area in HQS]
+# Kulisse und Büsche an den Hallen, den versetzten Baracken und bei den Panzern fallen weg.
+built = aprons + [(*new, 32, 20) for _, new in SHIFTED]
+fresh = bushes.parse(lines)
+inside_clutter = False
+
+
+def in_the_way(line):
+    global inside_clutter
+    inside_clutter = (inside_clutter or line == clutter.BEGIN) and line != clutter.END
+    t = line.split()
+    if bushes.is_bush(line):
+        return not bushes.spot(fresh, float(t[2]), float(t[3]), [])
+    if not inside_clutter or t[0] != "box":
+        return False
+    x, z = float(t[1]), float(t[2])
+    return any(math.dist((x, z), m[2]) < 6.5 for m in MOVED) or any(outside(x, z, area) < 1 for area in built)
+
+
+lines = [t for t in lines if not in_the_way(t)]
+with open(path, "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join(lines) + "\n")
 lockers.add_to(path)
 print(f"{len(boxes)} Quader, davon {sum(b[5] == TREE for b in boxes)} Bäume; Höhe {H.min():.1f} bis {H.max():.1f} m; {os.path.getsize(path) // 1024} KB")
 
@@ -568,7 +670,8 @@ if len(sys.argv) > 1:
         return (x + HALF) / PAINT * k, (z + HALF) / PAINT * k
     fills = [(160, 160, 155), (130, 90, 50), (220, 190, 110), (235, 220, 160), (110, 108, 100), (30, 80, 25), (90, 105, 50), (195, 195, 190),
              (170, 170, 175), (70, 80, 50), (140, 140, 135), (200, 200, 205), (170, 50, 40), (210, 210, 210), (60, 60, 60), (90, 110, 130)]
-    for x, z, w, d, _, mat in boxes:
+    gone = [W(*old) for old, _ in SHIFTED] + [W(*SMALL_HOUSE)]
+    for x, z, w, d, _, mat in [b for b in boxes if b[:2] not in gone] + [(*new, 22, 12, 5, BARRACK) for _, new in SHIFTED] + [r[:6] for r in roofs]:
         r = 3.2 if mat == TREE else 0
         dr.rectangle([*P(x - w / 2 - r, z - d / 2 - r), *P(x + w / 2 + r, z + d / 2 + r)], fill=fills[mat])
     for i in range(len(OBJ)):
@@ -579,7 +682,8 @@ if len(sys.argv) > 1:
         x, y = P(*objs[i])
         r = OBJ[i][3] / PAINT * k
         dr.ellipse([x - r, y - r, x + r, y + r], outline=(255, 255, 0), width=2)
-    for v in VEHICLES:
-        x, y = P(*W(v[1], v[2]))
+    parked = {W(*old): new for _, old, new, _ in MOVED}
+    for v in VEHICLES + REV_VEHICLES:
+        x, y = P(*parked.get(W(v[1], v[2]), W(v[1], v[2])))
         dr.rectangle([x - 6, y - 6, x + 6, y + 6], fill=(0, 230, 230))
     im.save(sys.argv[1])
