@@ -266,12 +266,12 @@ static func build() -> Node3D:
 	M.rod(m, Vector3(0, 11.7, 0), Vector3(0, 8.6, 16.2), 0.014, "dark")
 	M.box(m, Vector3(1.5, 0.5, 0.06), Vector3(0, 9.4, -0.2), "iron")
 	# Lüfter
-	for at: Vector3 in [Vector3(-2.4, 0, 14.4), Vector3(2.4, 0, 14.4), Vector3(-3.2, 0, 10.6), Vector3(3.2, 0, 10.6)]:
+	for at: Vector3 in [Vector3(-2.6, 0, 13.3), Vector3(2.6, 0, 13.3), Vector3(-3.2, 0, 10.6), Vector3(3.2, 0, 10.6)]:
 		M.cylinder(b, 0.2, 1.1, at + Vector3(0, 0.55, 0), "steel", 14)
 		T.ball(b, Vector3(0.62, 0.6, 0.62), at + Vector3(0, 1.2, 0), "steel")
 		T.tube(b, 0.27, 0.24, at.z - 0.36, at.z - 0.28, Vector3(at.x, at.y + 1.2, 0), "dark", 16)
 	for n in 2:
-		var t := M.pivot(b, Vector3(0, 0, -16.0 if n == 0 else 18.56), "Turret" if n == 0 else "Turret2")
+		var t := M.pivot(b, Vector3(0, 0, -16.0 if n == 0 else 20.2), "Turret" if n == 0 else "Turret2")
 		turret(t)
 		if n == 1:
 			t.rotation.y = PI
@@ -291,6 +291,9 @@ static func build() -> Node3D:
 
 ## Zwei Davits an der Bordwand für ein Beiboot, dessen Mitte bei `at` hängt; die Taue heißen `falls`.
 static func davit(ship: Node3D, at: Vector3, falls: String) -> void:
+	if Surfaces.modelled():
+		load("res://scripts/blender_models.gd").davit(ship, at, falls)
+		return
 	var arms := M.pivot(ship, Vector3.ZERO, "Davits" + falls)
 	var ropes := M.pivot(ship, Vector3.ZERO, falls)
 	var side := signf(at.x)

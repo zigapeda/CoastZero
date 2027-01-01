@@ -805,7 +805,7 @@ out = ['# Coast Zero – Level "Insel' + (' (Konzept)' if CONCEPT else '') + '".
        f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n}"]
 if CONCEPT:
     out.insert(1, "fenster")        # Steinhäuser mit offenen Fenstern zum Durchschauen und Durchschießen
-    out.insert(1, "look fein")      # runde Schattierung, weiche Bodenübergänge und runde Bauteile (nur Optik)
+    out.insert(1, "look fein blender")  # runde Schattierung, weiche Bodenübergänge, runde Bauteile, Modelle aus Blender (nur Optik)
     # Bahnen als Strecken, damit der Bodenshader gerade Kanten zeichnet: bahn x1 z1 x2 z2 breite mittellinie, pad x z
     out += [f"bahn {num(a[0])} {num(a[1])} {num(b[0])} {num(b[1])} {width} {int(i < 2)}"
             for _, strips in AIRFIELDS for i, (a, b, width) in enumerate([(W(*p), W(*q), w) for p, q, w in strips])]

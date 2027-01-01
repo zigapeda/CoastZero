@@ -1,5 +1,5 @@
 # Coast Zero – Level "Insel (Konzept)". Erzeugt von tools/make_insel.py, nicht von Hand ändern.
-look fein
+look fein blender
 fenster
 bounds -320 320 -320 320
 labels A B C D E
