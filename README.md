@@ -359,6 +359,25 @@ Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
 
 **Panzer erkennen:** Ein blauer Rand heißt verbündet, ein roter feindlich. Über besetzten verbündeten Panzern steht dazu ein blaues Dreieck.
 
+**Punkte:** Die Rangliste (**Tab**) zählt jeden Beitrag einzeln und ordnet nach der Summe.
+
+| Beitrag | Punkte |
+| --- | --- |
+| Abschuss | 100 |
+| Hilfe beim Abschuss (mindestens ein Viertel der Trefferpunkte) | 50 |
+| Kreuzer zerstört | 500 |
+| Panzer, Hubschrauber oder Flugzeug zerstört | 300 |
+| Landungsboot zerstört | 200 |
+| Geschütz zerstört | 150 |
+| Hilfe bei einem Fahrzeug | halber Wert des Fahrzeugs |
+| Je 50 geheilte Trefferpunkte bei anderen | 50 |
+| Je 20 % reparierter Gegnerschaden an einem Fahrzeug | 50 |
+| Wiederbelebung | 100 |
+| Ziel erobert, für alle, die spürbar mitgeholfen haben | 200 |
+| Ausfall | −25 |
+
+Unter null fällt niemand. Heilen ohne Verletzte, sich selbst heilen und unbenutzte Fahrzeuge der eigenen Seite zerstören bringt nichts.
+
 **Zerstörte Fahrzeuge** fehlen ihrem Team eine Weile: Panzer und Hubschrauber 60 Sekunden, Flugzeuge 45, Kreuzer 90, Geschütze 30, Landungsboote 20.
 
 **Zielmarken** sehen nur du und die Verbündeten am passenden Steuer: Piloten, Panzerfahrer oder der Kapitän des Kreuzers. Sie stehen 40 Sekunden; je Art hat jeder eine. Im Menü steht, wie viele Mitspieler die Marke gerade erreicht, Bots beachten sie nicht. Der Kapitän kann mit **T** eine Marke anvisieren: Zielkarte und Türme folgen ihr auch in Fahrt, im Bogen über Hügel hinweg, und die Karte zeigt, ob der Schuss ankommt. Gefeuert wird von Hand, Rechtsklick löst die Marke.

@@ -544,6 +544,7 @@ impl World {
             self.soldiers[k].reserve[0] = 0;
         }
         self.soldiers[k].dropped = false;
+        self.credit_revive(medic);
         self.event(EV_REVIVE, medic, id, at, at);
     }
 
@@ -565,12 +566,15 @@ impl World {
         if v.hp >= max {
             return;
         }
+        let before = v.hp;
         v.hp = (v.hp + max * WELD_RATE * WELD_INTERVAL).min(max);
+        let restored = v.hp - before;
         v.idle_t = 0.0;
         let to = v.aim_point();
         let s = &mut self.soldiers[i];
         s.cooldown = WELD_INTERVAL + s.cooldown.max(-DT);
         (s.fired_t, s.fired_quiet) = (0.0, false);
+        self.credit_repair(i, k, restored);
         self.event(EV_REPAIR, id, k as u8, pos.add(v3(0.0, 1.2, 0.0)), to);
     }
 

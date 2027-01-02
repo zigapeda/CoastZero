@@ -5,6 +5,7 @@ extends "res://tests/gear_probe.gd"
 const NAMES := ["Anna", "Ben", "Chris", "Dora", "Emil", "Frieda", "Gustav der Große", "Hanna", "Ida"]
 
 var _staged := false
+var _rivals := false
 
 
 func _process(_delta: float) -> void:
@@ -17,7 +18,8 @@ func _process(_delta: float) -> void:
 	s.progress = [1.0, 0.72, 0.4, 0.0, 0.5]
 	for i in NAMES.size():
 		var id := 10 + i
-		game.roster[id] = {"name": NAMES[i], "cls": i % 4, "team": game.team, "kills": 9 - i, "deaths": i}
+		game.roster[id] = {"name": NAMES[i], "cls": i % 4, "team": 1 - game.team if _rivals and i % 2 == 1 else game.team, "kills": 9 - i, "deaths": i,
+			"assists": i % 3, "vehicles": i / 3, "support": i * 2, "captures": i % 4, "points": 400 + i * 150}
 		s.entities[id] = s.entities[game.my_id].duplicate()
 		s.entities[id].merge({"hp": 100 - i * 13, "alive": i != 7, "down": i == 7, "pos": s.entities[game.my_id].pos + Vector3(4 + i * 5, 0, -14)}, true)
 
@@ -78,8 +80,13 @@ func _run() -> void:
 	await _wait(0.2)
 	await _shot("hud_menue")
 	hud.toggle_menu()
+	_check(hud.ranking(game.mates())[0] == 10 + NAMES.size() - 1, "Die Rangliste ordnet nach Punkten, nicht nach Abschüssen")
 	_key(KEY_TAB, true)
 	await _wait(0.3)
 	await _shot("hud_rangliste")
+	_rivals = true
+	await _wait(0.2)
+	_check(game.rivals().size() == 4, "Gegner stehen in einer eigenen Tabelle")
+	await _shot("hud_rangliste_beide")
 	_key(KEY_TAB, false)
 	_finish()

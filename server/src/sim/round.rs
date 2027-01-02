@@ -202,6 +202,8 @@ impl World {
                 let s = &mut self.soldiers[i];
                 s.kills = 0;
                 s.deaths = 0;
+                s.score = score::Score::default();
+                s.wounds.clear();
             }
         }
     }
@@ -294,7 +296,7 @@ impl World {
     }
 
     /// Zählt für die Einnahme: zu Fuß, im Boot oder Panzer, oder dicht über dem Boden.
-    fn on_objective(&self, s: &Soldier, obj: &Objective) -> bool {
+    pub(super) fn on_objective(&self, s: &Soldier, obj: &Objective) -> bool {
         s.alive && (s.pos.x - obj.x).hypot(s.pos.z - obj.z) <= obj.radius && self.level.at_goal_height(obj, s.pos)
     }
 
@@ -450,10 +452,14 @@ impl World {
         let obj = &self.level.objectives[k];
         let capable = |team: u8| self.cfg.difficulty > DUMMY || self.soldiers.iter().any(|s| s.team == team && s.human.is_some() && self.on_objective(s, obj));
         let push = DT / self.cfg.capture_secs * (players - bots).clamp(-MOST_CAPTURERS, MOST_CAPTURERS) as f32;
-        let p = self.round.progress[k];
+        let before = self.round.progress[k];
+        let mut pusher = None;
+        let p = before;
         let p = if players > bots && capable(TEAM_PLAYERS) {
+            pusher = Some(TEAM_PLAYERS);
             (p + push).min(1.0)
         } else if bots > players && capable(TEAM_BOTS) {
+            pusher = Some(TEAM_BOTS);
             (p + push).max(0.0)
         } else if players == 0 || bots == 0 {
             // Verlassen läuft die Leiste zurück zu dem, dem das Ziel gehört.
@@ -463,6 +469,9 @@ impl World {
             p
         };
         self.round.progress[k] = p;
+        if let Some(team) = pusher.filter(|_| p != before) {
+            self.credit_push(k, team, (p - before).abs());
+        }
         let now = match owner {
             _ if p >= 1.0 => TEAM_PLAYERS,
             _ if p <= 0.0 => TEAM_BOTS,
@@ -470,6 +479,14 @@ impl World {
             TEAM_BOTS if p > NEUTRAL => TEAM_NONE,
             same => same,
         };
+        if now != owner && now != TEAM_NONE {
+            self.credit_capture(k, now);
+        }
+        // Am Ende der Leiste, oder verlassen und zurückgelaufen: Dieser Anlauf ist vorbei.
+        let rest = if now == TEAM_NONE { NEUTRAL } else { p.round() };
+        if p != before && (p <= 0.0 || p >= 1.0 || pusher.is_none() && (p - rest).abs() < 1e-4) {
+            self.settle_pushes(k);
+        }
         if now == owner {
             return false;
         }

@@ -410,6 +410,8 @@ pub struct Vehicle {
     /// Versorgung (`service`): Zeit auf die nächste Bombe, und wie lange sie nach einem Treffer noch ruht.
     pub bomb_t: f32,
     pub hit_t: f32,
+    /// Noch nicht reparierter Schaden und wer ihn angerichtet hat, für die Rangliste.
+    pub wounds: Vec<super::score::Wound>,
     pub buttons: u8,
     pub aim_yaw: f32,
     pub aim_pitch: f32,
@@ -492,6 +494,7 @@ impl Vehicle {
             bombs: if home.kind == KIND_PLANE { BOMBS } else { 0 },
             bomb_t: 0.0,
             hit_t: 0.0,
+            wounds: vec![],
             buttons: 0,
             aim_yaw: home.yaw,
             aim_pitch: 0.0,
@@ -1200,6 +1203,8 @@ impl World {
     }
 
     pub fn destroy_vehicle(&mut self, k: usize) {
+        // Nach einem letzten Treffer ist schon abgerechnet, hier bleiben Absturz und Verlust außerhalb des Kampfgebiets.
+        self.credit_vehicle(k, 0);
         let center = self.vehicles[k].aim_point();
         let crew: Vec<u8> = self.vehicles[k].seats.iter().flatten().copied().collect();
         let spot = self.exit_spot(k);

@@ -14,6 +14,7 @@ pub mod pings;
 pub mod goals;
 pub mod round;
 pub mod routes;
+pub mod score;
 mod senses;
 pub mod service;
 pub mod snapshot;
@@ -302,6 +303,10 @@ pub struct Soldier {
     pub vehicle: Option<(usize, usize)>,
     pub kills: u16,
     pub deaths: u16,
+    /// Übrige Beiträge zur Rangliste, siehe score.rs.
+    pub score: score::Score,
+    /// Wer ihn seit der letzten vollen Gesundheit verletzt hat.
+    pub wounds: Vec<score::Wound>,
     pub history: [V3; HISTORY],
     pub human: Option<Human>,
     pub bot: Option<bots::Bot>,
@@ -675,6 +680,8 @@ impl World {
             vehicle: None,
             kills: 0,
             deaths: 0,
+            score: score::Score::default(),
+            wounds: vec![],
             history: [V3::default(); HISTORY],
             human: None,
             bot: None,
@@ -731,6 +738,7 @@ impl World {
             self.vacate_seat(i);
             self.soldiers.remove(i);
             self.forget_pings(id);
+            self.forget_wounds(id);
             // Die ID wird neu vergeben; liegengebliebene Geräte gingen sonst an Fremde.
             self.devices.retain(|d| d.owner != id);
         }
@@ -761,6 +769,7 @@ impl World {
         s.work = None;
         s.queued_shot = 0.0;
         s.spotted = false;
+        s.score.forget_pushes();
         s.history = [s.pos; HISTORY];
         if let Some(h) = &mut s.human {
             h.queue.clear();
@@ -781,6 +790,7 @@ impl World {
         if self.parked.len() < before {
             self.devices.retain(|d| d.owner != id);
             self.forget_pings(id);
+            self.forget_wounds(id);
         }
     }
 
@@ -1076,6 +1086,7 @@ impl World {
         s.down_t = 0.0;
         s.team = team;
         s.spotted = false;
+        s.score.forget_pushes();
         self.forget_pings(id);
         // Gelegtes und Fliegendes zählte sonst plötzlich für die anderen; neue Kameraden schießen nicht mehr auf ihn.
         self.devices.retain(|d| d.owner != id);
@@ -1176,12 +1187,18 @@ impl World {
         let (pos, id, team) = (s.pos, s.id, s.team);
         self.soldiers[i].ability_cd = if s.bot.is_some() { tactics::skill(self.cfg.difficulty).heal_pause } else { HEAL_COOLDOWN };
         let mut helped = vec![];
+        let mut healed = 0.0;
         for o in &mut self.soldiers {
             if o.alive && o.team == team && o.pos.sub(pos).len_xz() <= HEAL_RADIUS && (o.pos.y - pos.y).abs() < 4.0 {
+                let before = o.hp;
                 o.hp = (o.hp + HEAL_AMOUNT).min(100.0);
+                if o.id != id {
+                    healed += o.hp - before;
+                }
                 helped.push(o.id);
             }
         }
+        self.credit_heal(i, healed);
         for owner in helped {
             self.answer_call(owner, pings::PING_HEAL);
         }
