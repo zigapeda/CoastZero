@@ -1,3 +1,4 @@
+pub mod airfield;
 pub mod audit;
 pub mod auth;
 pub mod client;

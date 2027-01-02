@@ -193,6 +193,9 @@ var sky := PackedStringArray()
 var objectives: Array[Dictionary] = []
 ## Schränke (`locker`): {medical, goal, hq, pos, yaw}; hq ist das Team des Hauptquartiers oder -1 an einem Ziel; Gegenstück: `Locker` in server/src/level.rs
 var lockers: Array[Dictionary] = []
+## Flugplätze (`airfield`) und Träger: {goal, hq, from, to, width, margin}; hq ist das Team, dem er immer gehört, oder -1 an einem Ziel.
+## Gegenstück: `Airfield` in server/src/airfield.rs
+var airfields: Array[Dictionary] = []
 var vehicle_homes: Array[Dictionary] = []
 ## Boot -> {ship, at, yaw}: sein Kreuzer und seine Lage daran (rechts, Höhe zum Deck, hinten), wie World::davit im Server.
 var davits := {}
@@ -466,6 +469,10 @@ func parse(text: String) -> void:
 				else:
 					boxes.append(PackedStringArray(["box", p[3], p[4], str(size.x), str(size.z), str(size.y), str(MAT_LOCKER)]))
 				lockers.append({"medical": p[1] == "med", "goal": p[2].to_int() if hq_of < 0 else 0, "hq": hq_of, "pos": at, "yaw": deg_to_rad(turn)})
+			"airfield":
+				var side := (int(p[1] == "hq1") ^ int(reversed)) if p[1].begins_with("hq") else -1
+				airfields.append({"goal": p[1].to_int() if side < 0 else 0, "hq": side, "from": Vector2(p[2].to_float(), p[3].to_float()),
+					"to": Vector2(p[4].to_float(), p[5].to_float()), "width": p[6].to_float(), "margin": 2.0})
 			"objfloor":
 				objectives[p[1].to_int()].floor = p[2].to_float()
 			"spawn":
@@ -482,6 +489,10 @@ func parse(text: String) -> void:
 	if hqs.is_empty():
 		_fence_bases()
 	_hand_out_vehicles()
+	for d in decks:
+		if d.hull and d.bow == 0.0:  # Träger gehören immer der ersten Startseite, wie ihre Fahrzeuge
+			var along: Vector2 = Vector2(d.cos, d.sin) * d.half_len
+			airfields.append({"goal": 0, "hq": int(reversed and not sections.is_empty()), "from": Vector2(d.x, d.z) + along, "to": Vector2(d.x, d.z) - along, "width": d.half_width * 2.0, "margin": 0.0})
 	_bind_cruisers()
 	for l in lockers:
 		if is_nan(l.pos.y):
@@ -1632,6 +1643,14 @@ func shot_reach(from: Vector3, dir: Vector3, far: float) -> float:
 						far = from.distance_to(hit)
 						to = hit
 	return far
+
+
+## Liegt der Ort auf dieser Fläche? Gegenstück: Airfield::contains in server/src/airfield.rs
+static func on_airfield(f: Dictionary, at: Vector3) -> bool:
+	var line: Vector2 = f.to - f.from
+	var off := Vector2(at.x, at.z) - (f.from as Vector2)
+	var along := off.dot(line.normalized())
+	return along >= -f.margin and along <= line.length() + f.margin and absf(off.cross(line.normalized())) <= f.width / 2.0 + f.margin
 
 
 ## Steht jemand davor und sieht hin? Gegenstück: Locker::serves in server/src/level.rs

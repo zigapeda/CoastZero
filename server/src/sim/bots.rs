@@ -29,7 +29,7 @@ const BREAK_THROUGH: f32 = 30.0;
 /// Auf dem Weg zum Sammelpunkt lassen sie sich nur kurz aufhalten.
 const SLIP_BY: f32 = 8.0;
 /// Jäger der Bots: Reisehöhe über Grund und Suchradius für Ziele.
-const PLANE_CRUISE: f32 = 45.0;
+pub(super) const PLANE_CRUISE: f32 = 45.0;
 const PLANE_SEARCH: f32 = 450.0;
 const PLANE_EXTEND: f32 = 4.0;
 /// Wahrnehmung jedes Bots alle 6 Ticks (5 Hz), über die Ticks verteilt.
@@ -113,6 +113,10 @@ pub struct Bot {
     pub swim_t: f32,
     /// Jäger: Restzeit, in der er nach Abwurf oder Überflug geradeaus wegfliegt, um neu anzufliegen.
     extend_t: f32,
+    /// Auf dem Weg zur Versorgung oder gerade dort (`service`), und wie lange er danach keine neue versucht.
+    pub landing: Option<service::Landing>,
+    pub pad: Option<service::Pad>,
+    pub service_cd: f32,
 }
 
 impl Bot {
@@ -135,6 +139,8 @@ impl Bot {
         self.stuck_pos = pos;
         self.vehicle_retry = 0.0;
         self.swim_t = 0.0;
+        self.landing = None;
+        self.pad = None;
     }
 }
 
@@ -333,6 +339,9 @@ impl World {
             vehicle_retry: 0.0,
             swim_t: 0.0,
             extend_t: 0.0,
+            landing: None,
+            pad: None,
+            service_cd: 0.0,
         });
         s
     }
@@ -698,7 +707,12 @@ impl World {
 
     fn bot_drive(&mut self, i: usize, k: usize) {
         if self.vehicles[k].kind == KIND_PLANE {
-            self.bot_fly_plane(i, k);
+            if !self.bot_serve_plane(i, k) {
+                self.bot_fly_plane(i, k);
+            }
+            return;
+        }
+        if self.vehicles[k].kind == KIND_HELI && self.bot_serve_heli(i, k) {
             return;
         }
         // Zielen und schießen darf er beim Warten; in der Luft wartet niemand.

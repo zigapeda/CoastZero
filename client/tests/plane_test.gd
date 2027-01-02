@@ -25,9 +25,23 @@ func _run() -> void:
 	_tower_scars(level)
 	_split_collapse(level)
 	_stance()
-	_check(checks == 28, "alle Prüfungen gelaufen (%d)" % checks)  # Ein Skriptfehler bricht nur seine Funktion ab.
+	_service()
+	_check(checks == 36, "alle Prüfungen gelaufen (%d)" % checks)  # Ein Skriptfehler bricht nur seine Funktion ab.
 	print("RESULT %s" % ("pass" if ok else "FAIL"))
 	quit(0 if ok else 1)
+
+
+## Servicezonen: dieselben Flächen und Besitzer wie im Server.
+func _service() -> void:
+	for back in [false, true]:
+		var game: Node = load("res://scripts/game.gd").new()
+		game.level = LevelData.load_map("insel", back)
+		game.latest = {"done": 1 << 2, "theirs": 0, "contested": 0}
+		_check(game.own_airfield(Vector3(0, 10, -26)), "eingenommener Flugplatz versorgt")
+		_check(not game.own_airfield(Vector3(-80, 6.5, 95)), "fremder Flugplatz nicht")
+		_check(not game.own_airfield(Vector3(0, 10, 40)), "freies Gelände nicht")
+		_check(game.own_airfield(Vector3(150, 2.8, 340)) != back, "der Träger nur die Seite, die dort beginnt")
+		game.free()
 
 
 func _livery(level: LevelData) -> void:

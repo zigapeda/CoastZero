@@ -859,6 +859,10 @@ for i in range(len(OBJ)):
     out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in REV_BOTSPAWNS[i])]
 gates = [(HALL[0], HALL[1] - HALL[3] / 2), (HALL[0] + HALL[2] / 2, HALL[1] + HALL[4]["o"][0])]
 out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), min(gates, key=lambda g: math.dist(g, (x, z))))}" for x, z in REV_SPAWNS]
+out += ["# airfield ziel|hq0|hq1 x1 z1 x2 z2 breite: Flugplatz; hier werden Jäger und Hubschrauber des Besitzers versorgt"]
+# Flugfeld Süd hängt an Ziel B, Motoyama an C, die Graspiste an E.
+for goal, field in [(1, AIRFIELDS[0][1]), (2, AIRFIELDS[1][1]), (4, [DIRT_FIELD])]:
+    out += [f"airfield {goal} {num(W(*a)[0])} {num(W(*a)[1])} {num(W(*b)[0])} {num(W(*b)[1])} {width}" for a, b, width in field]
 out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
 # Panzer und Hubschrauber der Blauen fehlen in der Gegenrichtung.
 own = VEHICLES[:3]
