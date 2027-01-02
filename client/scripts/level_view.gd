@@ -467,7 +467,7 @@ func _blocks(scenery: Node3D) -> void:
 		if mat == FENCE:  # Gezeichnet wird er dünner als sein Kollisionsquader.
 			size = Vector3(maxf(size.x - 0.7, 0.2), size.y, maxf(size.z - 0.7, 0.2))
 		if mat in [TANK, PIPE]:
-			_round_box(scenery, mat, center, size)
+			_round_box(scenery, mat, center, size, b.overhead)
 			continue
 		if b.overhead and mat in [MODULE, ORANGE]:
 			_station_module(scenery, center, size)
@@ -2122,8 +2122,9 @@ func _hut_roof(at: Node3D, wall: float) -> void:
 		Models.box(at, Vector3(9.6 - i * 0.5, 0.55, 8.6 - i * 2.1), Vector3(0, wall + 0.25 + i * 0.5, 0), "adobe_dark" if i % 2 == 0 else "roof")
 
 
-## Runde Bauten: Öltank als Zylinder, Rohrleitung auf Stützen. Kollision ist der Quader.
-func _round_box(scenery: Node3D, mat: int, c: Vector3, size: Vector3) -> void:
+## Runde Bauten: Öltank als Zylinder, Rohrleitung auf Sockeln oder als Bogen (`raised`), quadratische Rohre stehen senkrecht.
+## Kollision ist der Quader.
+func _round_box(scenery: Node3D, mat: int, c: Vector3, size: Vector3, raised := false) -> void:
 	var foot := level.height(c.x, c.z)
 	var top := c.y + size.y / 2.0
 	if mat == TANK:
@@ -2134,14 +2135,27 @@ func _round_box(scenery: Node3D, mat: int, c: Vector3, size: Vector3) -> void:
 		for i in 5:
 			Models.box(scenery, Vector3(0.9, 0.12, 0.7), Vector3(c.x + r + 0.2, foot + 1.0 + i * 1.5, c.z + i * 0.5 - 1.0), "yellow")
 		return
+	if absf(size.x - size.z) < 0.01:  # Steigrohr: senkrecht, mit Fuß und Bogenstück oben
+		Models.cylinder(scenery, 0.5, top - 0.5 - foot, Vector3(c.x, (top - 0.5 + foot) / 2.0, c.z), "steel", 16)
+		Models.cylinder(scenery, 0.66, 0.16, Vector3(c.x, top - 1.3, c.z), "iron", 16)
+		Models.box(scenery, Vector3(1.2, 0.5, 1.2), Vector3(c.x, foot, c.z), "stone")
+		Models.blob(scenery, Vector3.ONE * 1.1, Vector3(c.x, top - 0.5, c.z), "steel")
+		return
 	var along_x := size.x > size.z
 	var span := maxf(size.x, size.z)
-	var pipe := Models.cylinder(scenery, 0.5, span + 0.1, Vector3(c.x, top - 0.5, c.z), "steel", 10)
-	pipe.rotation = Vector3(0, 0, PI / 2.0) if along_x else Vector3(PI / 2.0, 0, 0)
-	for t: float in [-0.35, 0.0, 0.35]:
-		var at := Vector3(c.x + (t * span if along_x else 0.0), 0, c.z + (0.0 if along_x else t * span))
-		var ground := level.height(at.x, at.z)
-		Models.box(scenery, Vector3(0.5, top - ground, 0.9) if along_x else Vector3(0.9, top - ground, 0.5), Vector3(at.x, (top + ground) / 2.0 - 0.6, at.z), "stone")
+	var way := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
+	var axis := Vector3(c.x, top - 0.5, c.z)
+	var turn := Vector3(0, 0, PI / 2.0) if along_x else Vector3(PI / 2.0, 0, 0)
+	Models.cylinder(scenery, 0.5, span, axis, "steel", 16).rotation = turn
+	for side: float in [-0.5, 0.5]:
+		Models.blob(scenery, Vector3.ONE * 1.1, axis + way * side * span, "steel")
+	var joints := maxi(1, roundi(span / 5.0))
+	for k in joints:
+		var at := axis + way * ((k + 0.5) / joints - 0.5) * span
+		Models.cylinder(scenery, 0.62, 0.16, at, "iron", 16).rotation = turn
+		if not raised:
+			var ground := level.height(at.x, at.z)
+			Models.box(scenery, Vector3(0.5, top - ground, 1.1) if along_x else Vector3(1.1, top - ground, 0.5), Vector3(at.x, (top + ground) / 2.0 - 0.6, at.z), "stone")
 
 
 ## Schnee, Fensterband und Kanten eines Stationsmoduls.

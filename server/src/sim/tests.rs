@@ -5522,6 +5522,33 @@ fn a_sunken_aircraft_wreck_stays_below_a_passing_ship() {
     assert!(w.vehicles[k].pos.y < under, "springt aufs Deck: {:?}", w.vehicles[k].pos);
 }
 
+/// Die Pipeline im Ölfeld sperrt niemanden aus: Treppen führen ohne Sprung hinüber, unter dem Bogen fährt ein Panzer durch.
+#[test]
+fn the_oil_pipeline_can_be_crossed_on_foot_and_by_tank() {
+    let mut w = world(Config { rotation: on("oelfeld", false), ..quiet() });
+    let l = &w.level;
+    for (x, z) in [(-64.0, -12.0), (-32.0, -32.0), (-22.0, -32.0), (21.0, -32.0), (31.0, -32.0), (61.0, -12.0), (-93.5, -24.0), (-93.5, 8.0), (101.5, -30.0)] {
+        for (side, yaw) in [(1.0, 0.0), (-1.0, std::f32::consts::PI)] {
+            let start = z + side * 2.6;
+            let (mut pos, mut vy, mut top) = (v3(x, l.height(x, start), start), 0.0, 0.0f32);
+            for _ in 0..60 {
+                (pos, vy) = l.step_foot(pos, vy, yaw, BTN_FWD, 1.0 / 30.0, 1.0, false);
+                top = top.max(pos.y - l.height(x, z));
+                if (pos.z - z) * side < -2.2 {
+                    break;
+                }
+            }
+            assert!((pos.z - z) * side < -2.2 && top > 1.1, "Treppe {x} {z}: bleibt bei {pos:?} hängen, höchstens {top} m hoch");
+        }
+    }
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+    (w.vehicles[k].pos, w.vehicles[k].yaw) = (v3(3.0, w.level.height(3.0, -27.0), -27.0), 0.0);
+    p.cmd.buttons = BTN_FWD;
+    p.run(&mut w, 120);
+    assert!(w.vehicles[k].pos.z < -38.0, "Panzer bleibt am Bogen hängen: {:?}", w.vehicles[k].pos);
+}
+
 #[test]
 fn a_tank_fells_trees_until_the_next_round() {
     // Laubbaum, Palme, verschneite Tanne, Tanne, Dschungelbaum
@@ -6135,6 +6162,9 @@ fn every_ordinary_house_can_be_brought_down() {
         let mut firm = vec![];
         for line in text.lines().filter(|l| l.starts_with("roof ")) {
             let p: Vec<f32> = line.split_whitespace().skip(1).map(|v| v.parse().unwrap()).collect();
+            if p[5] == 28.0 {
+                continue; // hohe Rohre der Pipeline, kein Haus
+            }
             let middle = |h: &crate::level::House| h.roof.min.add(h.roof.max).scale(0.5);
             if !w.level.houses.iter().any(|h| (middle(h).x - p[0]).hypot(middle(h).z - p[1]) < 0.1) {
                 firm.push((p[0], p[1]));

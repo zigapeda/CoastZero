@@ -31,6 +31,33 @@ APRONS = [(x - w / 2 - GANG, z - d / 2 - GANG, x + w / 2 + GANG, z + d / 2 + GAN
 HQS = [(-94, 146, 6, 180), (42, -180, 130, -142)]      # Sperrzonen
 m.level((-66, 149, -14, 180), 5.8, 12); m.level((47, -162, 56, -148), 5.8, 14); m.level((58, -180, 120, -146), 5.8, 9)
 
+# Pipeline: vom Pumpenfeld nördlich um die Karawanserei in die Raffinerie. Je Strang Punkte (x, z) und dazwischen
+# "low" (liegt auf ebener Trasse, man springt darüber) oder "high" (Bogen, unter dem auch Panzer durchfahren).
+LOW, CLEAR, THICK = 1.2, 4.4, 1.0
+PIPES = [
+    [(-98, -24), "low", (-84, -24), "low", (-84, -18), "high", (-84, -12), "high", (-74, -12), "low", (-54, -12), "high", (-42, -12),
+     "high", (-42, -22), "low", (-42, -32), "low", (-12, -32), "high", (10, -32), "low", (42, -32), "low", (42, -24), "high", (42, -12),
+     "high", (52, -12), "low", (70, -12), "high", (84, -12), "high", (94, -12), "high", (94, -2)],
+    [(-98, 8), "low", (-84, 8), "low", (-84, 2), "high", (-84, -12)],                      # südliche Pumpen
+    [(-124, -24), "high", (-107, -24)], [(-124, 7), "high", (-107, 7)],                    # westliche Pumpen, über die Zufahrten
+    [(84, -12), "high", (84, -30), "high", (92, -30), "low", (106, -30), "high", (120, -30), "low", (127, -30)],   # Abzweig zu den Kolonnen
+    [(96, -30), "low", (96, -40)],
+    [(100, 4), "high", (106, 4)], [(118, 4), "high", (124, 4)],                            # zwischen den Tanks
+    [(3, -138.6), "low", (13, -138.6)],                                                    # Bohrturm
+]
+STILES = [(-64, -12), (-32, -32), (-22, -32), (21, -32), (31, -32), (61, -12), (-93.5, -24), (-93.5, 8), (101.5, -30)]   # Holztreppen darüber, neben den Flanschen
+spans = [(a, kind, b) for line in PIPES for a, kind, b in zip(line[::2], line[1::2], line[2::2])]
+beds = []                                                                                  # verbundene flache Stücke teilen eine Höhe
+for a, kind, b in spans:
+    if kind == "low":
+        bed = next((q for q in beds if a in q or b in q), None)
+        beds.append([a, b]) if bed is None else bed.extend([a, b])
+for bed in beds:
+    parts = [(min(a[0], b[0]) - 2, min(a[1], b[1]) - 2, max(a[0], b[0]) + 2, max(a[1], b[1]) + 2) for a, kind, b in spans if kind == "low" and a in bed]
+    gap = np.minimum.reduce([rect_gap(m.X, m.Z, r) for r in parts])
+    k = 1 - smooth(1.5, 9, gap)
+    m.H = m.H * (1 - k) + round(float(np.median(m.H[gap < 1.5])), 1) * k
+
 # A: Wadi mit Furt
 for x, z, along in [(-9, 78, True), (9, 78, True), (-16, 98, False), (15, 101, False), (-34, 84, True), (34, 92, True), (0, 88, True)]:
     m.bags(x, z, along)
@@ -60,10 +87,6 @@ for x, z in [(-128, -24), (-102, -24), (-128, 6), (-102, 8)]:
 m.box(-140, -10, 7, 9, 3.6, BARRACK); m.box(-90, -8, 2.6, 6, 2.4, TRUCK)
 for x, z, along in [(-115, -20, True), (-122, -8, False), (-106, -9, False), (-112, 10, True), (-86, 14, False)]:
     m.bags(x, z, along)
-for x in range(-82, -36, 14):
-    m.box(x, -12, 14, 1.2, 1.7, PIPE)
-for x in range(48, 84, 14):
-    m.box(x, -12, 14, 1.2, 1.7, PIPE)
 
 # D: Raffinerie im Osten
 for x, z in [(94, 4), (112, 7), (130, 4)]:
@@ -72,8 +95,6 @@ for x, z, w, d, h in [(134, -34, 16, 12, 6), (98, -44, 14, 9, 5), (142, -14, 9, 
     m.box(x, z, w, d, h, CONCRETE)
 m.box(118, -42, 2.4, 2.4, 13, STEEL); m.box(122.5, -42, 2.4, 2.4, 10, STEEL); m.box(114, -42, 2, 2, 8, STEEL)
 m.box(150, -46, 3, 3, 1.4, CONCRETE); m.prop("flare", 150, -46)
-for x in (99, 127):
-    m.box(x, -30, 14, 1.2, 1.7, PIPE)
 for x, z, along in [(106, -20, False), (124, -20, False), (115, -8, True), (92, -26, True), (86, -8, False)]:
     m.bags(x, z, along)
 m.crates((104, -34), (108, -34), (128, -8), (90, -14))
@@ -87,7 +108,33 @@ m.prop("derrick", 0, -136)
 m.box(-17, -138, 8, 6, 3.4, BARRACK); m.box(16, -140, 7, 5, 3.4, CONTAINER)
 for x, z, along in [(-9, -116, True), (9, -116, True), (-20, -124, False), (20, -124, False), (0, -108, True)]:
     m.bags(x, z, along)
-m.box(12, -128, 6, 1.4, 1.2, PIPE)
+
+# Pipeline setzen; die hohen Rohre folgen als `roof` ganz am Ende
+def under(a, b):
+    """Höchster Boden unter einem Rohrstück."""
+    return max(float(m.ground(a[0] + (b[0] - a[0]) * t / 20, a[1] + (b[1] - a[1]) * t / 20)) for t in range(21))
+
+
+arches, arch = [], []                                                                      # zusammenhängende hohe Stücke teilen eine Höhe
+for a, kind, b in spans:
+    if kind == "high":
+        arch = next((q for q in arches if any(p in (a, b) for s in q for p in s)), None)
+        arches.append([(a, b)]) if arch is None else arch.append((a, b))
+    else:
+        m.box((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, max(abs(b[0] - a[0]), 1.2), max(abs(b[1] - a[1]), 1.2), LOW, PIPE)
+inside = [(94, -2), (100, 4), (106, 4), (118, 4), (124, 4)]                                # enden im Tank
+high_pipes = []
+for arch in arches:
+    top = round(max(under(a, b) for a, b in arch) + CLEAR + THICK, 1)
+    for p in dict.fromkeys(p for s in arch for p in s):
+        if p not in inside:                                                                # Steigrohr oder Stütze
+            m.box(*p, 1.2, 1.2, round(top - float(m.ground(*p)), 2), PIPE)
+    high_pipes += [(a, b, top) for a, b in arch]
+for x, z in STILES:
+    along_x = any(kind == "low" and a[1] == b[1] == z and min(a[0], b[0]) < x < max(a[0], b[0]) for a, kind, b in spans)
+    assert along_x, (x, z)
+    for dz, h in ((-1.5, 0.4), (-0.9, 0.8), (-0.3, LOW), (0.3, LOW), (0.9, 0.8), (1.5, 0.4)):
+        m.box(x, z + dz, 2, 0.6, h, WOOD)
 
 # Stützpunkte
 for p in [(-82, 154), (-76, 172)]:
@@ -161,6 +208,11 @@ for i, t in enumerate(lines):
 lines.append("# Dächer und Leuchten der Hallen, Sperrzonen der Startlager")
 for spec in HALLS:
     lines += ["roof " + " ".join(map(num, r)) for r in hall(*spec)[1]] + [lamps(*spec[:4])]
+lines.append("# Hohe Stücke der Pipeline")
+for a, b, top in high_pipes:
+    x, z = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+    lift = top - THICK - float(m.ground(x, z))
+    lines.append("roof " + " ".join(map(num, (x, z, max(abs(b[0] - a[0]), 1.2), max(abs(b[1] - a[1]), 1.2), THICK, PIPE, lift))))
 # In der Gegenrichtung tauschen die Teams die Basen.
 lines += [f"{way} hq {team ^ swap} " + " ".join(map(num, area)) for way, swap in (("fwd", 0), ("rev", 1)) for team, area in enumerate(HQS)]
 with open(path, "w", encoding="utf-8", newline="\n") as f:
