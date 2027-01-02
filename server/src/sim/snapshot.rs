@@ -206,9 +206,9 @@ impl World {
         w.u8((wait.max(0.0) * 10.0).ceil().min(255.0) as u8);
 
         w.f32(me.vy);
-        // Bit 0..1: Slot, darüber die übrigen Leuchtraketen
+        // Bit 0..2: Slot, darüber die übrigen Leuchtraketen
         w.u8(me.slot | me.flares << 4);
-        for k in 0..2 {
+        for k in 0..gear::GADGETS {
             w.u8(me.charges[k]);
             w.u8(me.recharge[k].ceil().clamp(0.0, 255.0) as u8);
         }
@@ -240,7 +240,8 @@ impl World {
                 | (alert as u8) << 5
                 | (s.vehicle.is_some() as u8) << 6
                 | (rocket as u8) << 7);
-            w.u8(s.hp.ceil().clamp(0.0, 255.0) as u8);
+            // Für das fünfte Stück Ausrüstung reicht der Platz beim Slot nicht, es steht in Bit 7.
+            w.u8(s.hp.ceil().clamp(0.0, 127.0) as u8 | ((s.slot == 4) as u8) << 7);
             // Insassen: statt der Position nur Fahrzeug und Sitz, je ein Byte.
             match s.vehicle {
                 Some((v, seat)) => {
@@ -252,7 +253,7 @@ impl World {
             w.angle(s.yaw);
             w.tilt(s.pitch);
             // Bit 0: duckt sich, Bit 1..2: Slot, Bit 3: vom Sensor erfasst, Bit 4: kann wiederbelebt werden, Bit 5: Fallschirm, Bit 6: liegt (im Sprung: Schirm von Hand geöffnet), Bit 7: Taschenlampe an
-            w.u8(s.crouching as u8 | s.slot << 1 | ((s.spotted && s.team != team) as u8) << 3 | ((!s.alive && s.team == team && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5 | ((if s.chute { s.canopy } else { s.prone }) as u8) << 6 | (self.lamp_on(s) as u8) << 7);
+            w.u8(s.crouching as u8 | (s.slot & 3) << 1 | ((s.spotted && s.team != team) as u8) << 3 | ((!s.alive && s.team == team && s.down_t > 0.0) as u8) << 4 | (s.chute as u8) << 5 | ((if s.chute { s.canopy } else { s.prone }) as u8) << 6 | (self.lamp_on(s) as u8) << 7);
         }
 
         let recent = |e: &&Event| self.tick.wrapping_sub(e.tick) < 3;
@@ -272,7 +273,7 @@ impl World {
         }
         for (n, d) in self.devices.iter().enumerate() {
             // Raketen und Schiffsgranaten sind am schnellsten und springen sonst sichtbar.
-            let weight = if matches!(d.kind, gear::DEV_ROCKET | gear::DEV_SHELL) { 3 } else { 1 };
+            let weight = if matches!(d.kind, gear::DEV_ROCKET | gear::DEV_SHELL | gear::DEV_MORTAR) { 3 } else { 1 };
             waiting.extend(d.news.urgency(sent.devices[d.id as usize], self.tick).map(|u| (u.saturating_mul(weight), false, n)));
         }
         waiting.sort_by(|a, b| b.cmp(a));

@@ -43,7 +43,7 @@ const SPREAD_TRIES: usize = 8;
 const CRUISER_RANGE: f32 = 500.0;
 /// Mündungsgeschwindigkeit und Fall der Schiffsgranaten: auf 300 m gut 2,5 s Flug und etwa 13 m Bogenhöhe.
 const NAVAL_SPEED: f32 = 110.0;
-const NAVAL_FALL: f32 = 14.0;
+pub(super) const NAVAL_FALL: f32 = 14.0;
 /// Bogenschuss mit der Zielkarte (rechte Maustaste, BTN_UP): feste Erhöhung und kleinere Ladung, so fliegt die Granate über
 /// Hügel und Häuser. Die Blickhöhe gibt dabei die Entfernung an: ganz unten LOB_NEAR, ganz oben LOB_FAR. Der Client rechnet genauso.
 const LOB_LIFT: f32 = CRUISER_PITCH.1;
@@ -79,6 +79,17 @@ const CRUISER_AA_INTERVAL: f32 = 0.2;
 const CRUISER_AA_DAMAGE: f32 = 22.0;
 
 /// Was bleibt nach der Zerstörung als Wrack zurück? Der Kreuzer sinkt samt Deck, Geschütze verschwinden.
+/// So lange fehlt ein zerstörtes Fahrzeug seinem Team. Landungsboote kommen schnell wieder, ohne sie stockt die Landung.
+pub fn respawn_secs(kind: u8) -> f32 {
+    match kind {
+        KIND_TANK | KIND_HELI => 60.0,
+        KIND_PLANE => 45.0,
+        KIND_CRUISER => 90.0,
+        KIND_FLAK | KIND_CANNON | KIND_AA | KIND_MG => 30.0,
+        _ => 20.0,
+    }
+}
+
 fn leaves_wreck(kind: u8) -> bool {
     matches!(kind, KIND_BOAT | KIND_TANK | KIND_HELI | KIND_PLANE)
 }
@@ -1227,7 +1238,7 @@ impl World {
         v.speed = 0.0;
         v.alive = false;
         v.hp = 0.0;
-        v.respawn_t = if v.kind == KIND_PLANE { 10.0 } else { 20.0 };
+        v.respawn_t = respawn_secs(v.kind);
         v.wreck_t = if leaves_wreck(v.kind) { WRECK_TIME } else { 0.0 };
     }
 
@@ -1894,12 +1905,12 @@ impl World {
     }
 
     /// Träfe eine Schiffsgranate dieses Teams hier das gegnerische HQ, auch nur mit Splittern?
-    fn hq_closed(&self, team: u8, at: V3) -> bool {
+    pub(super) fn hq_closed(&self, team: u8, at: V3) -> bool {
         self.level.hqs.iter().any(|hq| hq.team != team && hq.near(at.x, at.z, CRUISER_SPLASH))
     }
 
     /// Wo eine Granate des Kreuzers `ship` einschlägt, nach denselben Regeln wie `step_shell`. Rechnet in Schritten von drei Takten.
-    fn naval_impact(&self, ship: usize, (owner, team): (u8, u8), origin: V3, dir: V3, speed: f32) -> V3 {
+    pub(super) fn naval_impact(&self, ship: usize, (owner, team): (u8, u8), origin: V3, dir: V3, speed: f32) -> V3 {
         let (mut from, vel) = (origin, dir.scale(speed));
         for n in 1..150 {
             let t = n as f32 * 3.0 * DT;
@@ -2545,15 +2556,22 @@ fn approach(current: f32, target: f32, step: f32) -> f32 {
     current + (target - current).clamp(-step, step)
 }
 
+/// Bogenschuss mit fester Erhöhung `lift`: Die Ladung bestimmt die Weite.
+pub(super) fn lob_aim(from: V3, to: V3, lift: f32) -> (f32, f32, f32) {
+    let (yaw, _) = yaw_pitch_to(from, to);
+    let (d, h) = (to.sub(from).len_xz().max(0.1), to.y - from.y);
+    let rise = (d * lift.tan() - h).max(1.0);
+    let speed = (NAVAL_FALL * d * d / (2.0 * lift.cos().powi(2) * rise)).sqrt();
+    (yaw, lift, speed.min(NAVAL_SPEED))
+}
+
 /// Richtung, Erhöhung und Mündungsgeschwindigkeit, mit der eine Schiffsgranate am Ziel ankommt: im flachen Bogen
 /// (außer Reichweite 45°) oder als Bogenschuss mit fester Erhöhung. Gegenstück: `naval_aim` in client/scripts/naval.gd
 fn naval_aim(from: V3, to: V3, lob: bool) -> (f32, f32, f32) {
     let (yaw, _) = yaw_pitch_to(from, to);
     let (d, h) = (to.sub(from).len_xz().max(0.1), to.y - from.y);
     if lob {
-        let rise = (d * LOB_LIFT.tan() - h).max(1.0);
-        let speed = (NAVAL_FALL * d * d / (2.0 * LOB_LIFT.cos().powi(2) * rise)).sqrt();
-        return (yaw, LOB_LIFT, speed.min(NAVAL_SPEED));
+        return lob_aim(from, to, LOB_LIFT);
     }
     let v2 = NAVAL_SPEED * NAVAL_SPEED;
     let root = v2 * v2 - NAVAL_FALL * (NAVAL_FALL * d * d + 2.0 * h * v2);

@@ -163,7 +163,7 @@ func draw_target(c: Control, hud: Hud, mid: Vector2, big: float) -> void:
 	for id: int in game.latest.devices:
 		var shell: Dictionary = game.latest.devices[id]
 		var p: Vector2 = spot.call(shell.pos)
-		if shell.type == Game.DEV_SHELL and _to_edge(p, 4.0) == p:
+		if shell.type in [Game.DEV_SHELL, Game.DEV_MORTAR] and _to_edge(p, 4.0) == p:
 			c.draw_circle(p, 3.5, Color(0, 0, 0, 0.7))
 			c.draw_circle(p, 2.5, Color(1.0, 0.55, 0.15))
 	_rim(c, hud, Vector2.ZERO, heading)

@@ -112,17 +112,17 @@ fn the_medical_locker_heals_only_at_a_safe_goal_of_the_own_team() {
 #[test]
 fn the_ammo_locker_refills_the_reserve_but_gadgets_only_now_and_then() {
     let (mut w, mut p, i) = before(false);
-    let empty = |s: &mut Soldier| (s.ammo, s.reserve, s.charges) = ([0; 2], [0; 2], [0; 2]);
+    let empty = |s: &mut Soldier| (s.ammo, s.reserve, s.charges) = ([0; 2], [0; 2], [0; gear::GADGETS]);
     empty(&mut w.soldiers[i]);
     press(&mut w, &mut p);
     let s = &w.soldiers[i];
     assert_eq!((s.ammo, s.reserve), ([0; 2], [spare(s.primary, 0), spare(s.primary, 1)]), "Auffüllen lädt nicht nach");
-    assert_eq!(s.charges, [1, 0], "eine Granate, aber keine Munitionskiste");
+    assert_eq!(s.charges, [1, 0, 0], "eine Granate, aber keine Munitionskiste");
 
     empty(&mut w.soldiers[i]);
     press(&mut w, &mut p);
     assert_eq!(w.soldiers[i].reserve[0], spare(w.soldiers[i].primary, 0));
-    assert_eq!(w.soldiers[i].charges, [0, 0], "Granaten gibt es nicht im Sekundentakt");
+    assert_eq!(w.soldiers[i].charges, [0, 0, 0], "Granaten gibt es nicht im Sekundentakt");
     assert_eq!(w.soldiers[i].hp, 100.0);
 }
 

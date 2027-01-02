@@ -21,8 +21,19 @@ static func mesh(name: String, part := "Netz") -> Mesh:
 		var model := (load(DIR % name) as PackedScene).instantiate()
 		var found := model.find_child(part + "Mesh", true, false)
 		_meshes[key] = ((found if found != null else model.find_child(part, true, false)) as MeshInstance3D).mesh
+		if part in ["Holz", "Kern"]:
+			_meshes[key] = _thin(_meshes[key])
 		model.free()
 	return _meshes[key]
+
+
+## Stufen für die Ferne. Pflanzen werden ohne importiert, weil ihre Blätter dabei löchrig würden; Holz und Kern vertragen es.
+static func _thin(full: Mesh) -> Mesh:
+	var work := ImporterMesh.new()
+	for i in full.get_surface_count():
+		work.add_surface(Mesh.PRIMITIVE_TRIANGLES, full.surface_get_arrays(i), [], {}, full.surface_get_material(i), "", full.surface_get_format(i))
+	work.generate_lods(25.0, 60.0, [])
+	return work.get_mesh()
 
 
 static func part(name: String, node := "Netz", material: Material = null) -> MeshInstance3D:
@@ -64,6 +75,7 @@ static func scatter(parent: Node3D, spots: Dictionary) -> void:
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # den Schatten wirft der Kern
 			if (kind[0] as String).begins_with("busch") and kind[1] != "Kern":
 				node.visibility_range_end = SHRUB_DETAIL
+				node.add_to_group("laub")  # Graphics.LEAVES
 			parent.add_child(node)
 
 

@@ -7,18 +7,24 @@ const Bindings := preload("res://scripts/bindings.gd")
 const AIR := 1
 const TANK := 2
 const CRUISER := 3
+const AMMO := 4
+const HEAL := 5
 ## Feld im Menü des Kapitäns: angeforderten Einschlagpunkt anvisieren
 const AIM := 0
-## Art -> Titel, Symbol, Farbe, Fahrzeugarten, wer sie liest
+## Rufe für einen selbst: So weit weg hört sie ein Bot, wie im Server.
+const CALL_RANGE := 60.0
+## Art -> Titel, Symbol, Farbe, Fahrzeugarten, wer sie liest; bei Rufen die Klasse, die hilft
 const KINDS := {
 	AIR: {"title": "Luftunterstützung", "icon": "plane", "color": Color(0.5, 0.82, 1.0), "types": [2, 3], "crew": ["Pilot", "Piloten"]},
 	TANK: {"title": "Panzerunterstützung", "icon": "tank", "color": Color(1.0, 0.72, 0.3), "types": [1], "crew": ["Panzerfahrer", "Panzerfahrer"]},
 	CRUISER: {"title": "Schiffsartillerie", "icon": "target", "color": Color(1.0, 0.45, 0.4), "types": [8], "crew": ["Kapitän", "Kapitäne"]},
+	AMMO: {"title": "Brauche Munition", "icon": "ammo", "color": Color(0.95, 0.85, 0.45), "cls": 0, "comes": "bringt Munition"},
+	HEAL: {"title": "Brauche Heilung", "icon": "cross", "color": Color(0.5, 1.0, 0.6), "cls": 2, "comes": "kommt zu dir"},
 }
 const REACH := 600.0
 ## Innerer und äußerer Rand des Menüs und die Mausstrecke, ab der ein Feld gilt
 const INNER := 52.0
-const OUTER := 168.0
+const OUTER := 184.0
 const DEAD := 34.0
 
 var open := false
@@ -30,6 +36,9 @@ var entries: Array[Dictionary] = []
 ## Marke, auf die der Kapitän die Geschütze hält, sonst 0
 var locked := 0
 var _known := {}
+## Ruf, auf den noch niemand reagiert hat, und seit wann
+var _asked := 0
+var _asked_at := 0
 
 
 func begin(game: Game) -> void:
@@ -43,6 +52,11 @@ func begin(game: Game) -> void:
 		var crew := readers(game, kind)
 		var note := "gibt es hier nicht" if not on_map else "keiner im Einsatz" if crew == 0 else "%d %s" % [crew, k.crew[mini(crew, 2) - 1]]
 		entries.append({"kind": kind, "title": k.title, "icon": k.icon, "color": k.color, "note": note if spot != Vector3.INF or not on_map else "kein Boden im Visier", "usable": on_map and spot != Vector3.INF})
+	for kind: int in [AMMO, HEAL]:
+		var k: Dictionary = KINDS[kind]
+		var near := helper_distance(game, kind)
+		var why := "nur zu Fuß" if game.me.in_vehicle else "volle Gesundheit" if kind == HEAL and game.me.hp >= 100 else "niemand in der Nähe" if near == INF else ""
+		entries.append({"kind": kind, "title": k.title, "icon": k.icon, "color": k.color, "note": why if why != "" else "%s, %.0f m" % [Game.CLASS_NAMES[k.cls], near], "usable": why == ""})
 	if game.captain():
 		var calls := wanted(game).size()
 		entries.append({"kind": AIM, "title": "Marke anvisieren", "icon": "boat", "color": Color(1.0, 0.88, 0.45), "note": "%d angefordert" % calls if calls > 0 else "keine angefordert", "usable": calls > 0})
@@ -70,7 +84,10 @@ func finish(game: Game) -> void:
 		aim(game)
 		return
 	game.ping_kind = entries[n].kind
-	game.ping_at = spot
+	if entries[n].kind >= AMMO:
+		_asked = entries[n].kind
+		_asked_at = Time.get_ticks_msec()
+	game.ping_at = spot if entries[n].kind < AMMO else game.predicted_position()
 	game.press("ping")
 
 
@@ -82,6 +99,16 @@ static func readers(game: Game, kind: int) -> int:
 		if id != game.my_id and not e.foe and not e.bot and e.alive and e.seated and e.seat == 0 and game.latest.vehicles.get(e.vehicle, {}).get("type", -1) in KINDS[kind].types:
 			n += 1
 	return n
+
+
+## Entfernung zum nächsten Verbündeten zu Fuß, dessen Klasse bei diesem Ruf hilft; INF, wenn keiner in Hörweite ist.
+static func helper_distance(game: Game, kind: int) -> float:
+	var best := INF
+	for id: int in game.latest.entities:
+		var e: Dictionary = game.latest.entities[id]
+		if id != game.my_id and not e.foe and e.alive and not e.seated and e.cls == KINDS[kind].cls:
+			best = minf(best, e.pos.distance_to(game.predicted_position()))
+	return best if best < CALL_RANGE else INF
 
 
 ## Marken für die Schiffsartillerie, die der Mitte des Blicks nächste zuerst.
@@ -117,10 +144,17 @@ func note(game: Game) -> void:
 	var now := {}
 	for p: Dictionary in game.latest.pings:
 		now[p.id] = true
-		if not _known.has(p.id) and p.owner != game.my_id and game.replay == null:
-			game._notice(KINDS[p.kind].icon, "%s: %s" % [game.display_name(p.owner), KINDS[p.kind].title])
+		if not _known.has(p.id) and game.replay == null and (p.owner != game.my_id or p.kind >= AMMO):
+			if p.owner != game.my_id:
+				game._notice(KINDS[p.kind].icon, "%s: %s" % [game.display_name(p.owner), KINDS[p.kind].title])
+			else:
+				game._notice(KINDS[p.kind].icon, "%s %s" % [Game.CLASS_NAMES[KINDS[p.kind].cls], KINDS[p.kind].comes])
+				_asked = 0
 			game.sound.ping()
 	_known = now
+	if _asked != 0 and Time.get_ticks_msec() - _asked_at > 2500:
+		game._notice(KINDS[_asked].icon, "Gerade kann kein %s kommen" % Game.CLASS_NAMES[KINDS[_asked].cls])
+		_asked = 0
 
 
 ## Erste Stelle im Blick: Fahrzeug, Wand, Boden oder Wasser.

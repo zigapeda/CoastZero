@@ -235,6 +235,30 @@ void fragment() {
 
 static var _baked: ShaderMaterial
 static var _fine: ShaderMaterial
+static var _outlined: ShaderMaterial
+## Seite → Material von `outline`
+static var _outlines := {}
+const OUTLINES := {"ally": Color(0.25, 0.6, 1.0), "enemy": Color(1.0, 0.2, 0.14)}
+## Umriss: dieselbe Form, auf dem Bildschirm rundum gleich breit vergrößert und überall ausgespart, wo `outlined` schon
+## gezeichnet hat; so bleibt nur der äußere Rand. Wände verdecken ihn wie das Fahrzeug.
+const OUTLINE := "shader_type spatial;
+render_mode cull_disabled, shadows_disabled, depth_draw_never;
+stencil_mode read, compare_not_equal, 1;
+uniform vec4 tone : source_color;
+uniform float width = 3.0;
+void vertex() {
+	vec4 at = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	vec2 way = (PROJECTION_MATRIX * vec4(MODELVIEW_NORMAL_MATRIX * NORMAL, 0.0)).xy * VIEWPORT_SIZE;
+	at.xy += way / max(length(way), 0.0001) * width * 2.0 / VIEWPORT_SIZE * at.w * (VIEWPORT_SIZE.y / 1080.0);
+	POSITION = at;
+}
+void fragment() {
+	ALBEDO = tone.rgb;
+	EMISSION = tone.rgb * 0.12;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+}
+"
 ## Werte für WET, auch für Materialien, die erst später entstehen.
 static var _soaked := {}
 
@@ -242,7 +266,7 @@ static var _soaked := {}
 ## Nässe für die Map, die gerade entsteht. Die Materialien bleiben über Mapwechsel hinweg dieselben.
 static func soak(values: Dictionary) -> void:
 	_soaked = values
-	for m: ShaderMaterial in [_baked, _fine, _sacking]:
+	for m: ShaderMaterial in [_baked, _fine, _outlined, _sacking]:
 		if m != null:
 			for key: String in values:
 				m.set_shader_parameter(key, values[key])
@@ -252,7 +276,7 @@ static func soak(values: Dictionary) -> void:
 static func refine(on: bool, blender := false) -> void:
 	_refined = on
 	_modelled = blender
-	for m: ShaderMaterial in [_baked, _fine, _sacking, _foliage]:
+	for m: ShaderMaterial in [_baked, _fine, _outlined, _sacking, _foliage]:
 		if m != null:
 			_dress(m)
 
@@ -412,6 +436,28 @@ static func fine() -> ShaderMaterial:
 		_fine.set_shader_parameter("density", 2.6)
 		_fine.set_shader_parameter("pools", 0.0)
 	return _fine
+
+
+## Wie `fine`, merkt sich aber im Stencil-Puffer, wo es gezeichnet hat; für Fahrzeuge mit `outline`.
+static func outlined() -> ShaderMaterial:
+	if _outlined == null:
+		_outlined = _material(BAKED.replace("shader_type spatial;", "shader_type spatial;\nstencil_mode write, 1;"))
+		_outlined.set_shader_parameter("density", 2.6)
+		_outlined.set_shader_parameter("pools", 0.0)
+	return _outlined
+
+
+## Umrisslinie in der Farbe einer Seite ("ally" oder "enemy"), sonst keine.
+static func outline(livery: String) -> ShaderMaterial:
+	if not OUTLINES.has(livery):
+		return null
+	if not _outlines.has(livery):
+		var m := ShaderMaterial.new()
+		m.shader = Shader.new()
+		m.shader.code = OUTLINE
+		m.set_shader_parameter("tone", OUTLINES[livery])
+		_outlines[livery] = m
+	return _outlines[livery]
 
 
 static func layer(color: String) -> Vector2:

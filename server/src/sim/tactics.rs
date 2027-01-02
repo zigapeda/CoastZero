@@ -73,6 +73,11 @@ pub fn gunnery(difficulty: u8) -> (f32, f32) {
     }
 }
 
+/// Mensch mit höchstens noch einem Ersatzmagazin. Bots haben immer genug.
+fn low_ammo(o: &Soldier) -> bool {
+    o.human.is_some() && o.reserve[0] <= o.weapon_in(0).magazine
+}
+
 /// Feuerverhalten eines Bots je Waffe.
 pub struct Burst {
     pub shots: u8,
@@ -99,6 +104,8 @@ pub fn burst(class: Class, slot: u8) -> Burst {
 pub enum Job {
     Revive(u8),
     Heal(u8),
+    /// Munitionskiste hinbringen
+    Ammo(u8),
     Repair(usize),
 }
 
@@ -128,9 +135,9 @@ impl World {
     pub fn bot_think(&mut self, i: usize) {
         self.bot_heal(i);
         let b = self.soldiers[i].bot.as_ref().unwrap();
-        let (mode, job, busy) = (b.mode, b.job, b.using.is_some());
+        let (mode, job, busy, called) = (b.mode, b.job, b.using.is_some(), b.called);
         if mode == Mode::Combat {
-            if job.is_some() {
+            if job.is_some() && !called {
                 self.end_job(i, Mode::Combat);
             }
         } else if job.is_none() && b.job_cd <= 0.0 {
@@ -226,11 +233,11 @@ impl World {
             }
             Class::Rifle if s.charges[1] > 0 && self.bot_devices(s.team, &[DEV_AMMO]) < max.ammo => {
                 let needy = |o: &Soldier| {
-                    let used = (0..2).any(|k| {
+                    let used = (0..GADGETS).any(|k| {
                         let g = gadget(o.class, k as u8 + 2);
                         g != Gadget::AmmoBox && o.charges[k] < supply(g).0
                     });
-                    o.alive && o.team == s.team && o.vehicle.is_none() && used && o.pos.sub(s.pos).len() < 3.0
+                    o.alive && o.team == s.team && o.vehicle.is_none() && (used || low_ammo(o)) && o.pos.sub(s.pos).len() < 3.0
                 };
                 self.soldiers.iter().any(needy).then_some((3, Use::Place))
             }
@@ -368,6 +375,11 @@ impl World {
                 }).collect();
                 nearest(broken)
             }
+            // Wem die Patronen ausgehen, dem bringt ein Schütze in der Nähe ungefragt eine Kiste.
+            Class::Rifle if s.charges[1] > 0 && self.bot_devices(s.team, &[DEV_AMMO]) < limits(self.cfg.difficulty).ammo => {
+                let served = |o: &Soldier| self.devices.iter().any(|d| d.kind == DEV_AMMO && d.team == s.team && d.pos.sub(o.pos).len() < 6.0);
+                nearest(mates().filter(|(_, o)| o.alive && low_ammo(o) && !served(o)).map(|(d, o)| (d, Job::Ammo(o.id))).collect())
+            }
             _ => None,
         }
     }
@@ -376,31 +388,82 @@ impl World {
         self.soldiers[i].select_slot(0);
         let b = self.bot(i);
         b.job = None;
+        b.called = false;
+        b.lead = None;
         b.job_cd = 3.0;
         b.mode = mode;
+    }
+
+    /// Ein Ruf schickt diesen Bot los, oder der Rufer ist weitergelaufen und der Weg ändert sich.
+    pub(super) fn send_helper(&mut self, i: usize, job: Job, lead: crate::nav::Route) {
+        let b = self.bot(i);
+        if b.job != Some(job) || !b.called {
+            b.job_t = 0.0;
+        }
+        (b.job, b.called, b.lead) = (Some(job), true, Some(lead));
+    }
+
+    /// Ein Schritt auf dem Weg zum Rufer; das letzte Stück geht es geradeaus.
+    fn bot_follow(&mut self, i: usize, at: V3, reach: f32) {
+        let pos = self.soldiers[i].pos;
+        let lead = self.bot(i).lead.take().filter(|_| at.sub(pos).len() > 8.0 || !self.bot_path_clear(pos, at.x, at.z));
+        let Some(mut lead) = lead else {
+            self.bot_walk_straight(i, at.x, at.z, reach);
+            return;
+        };
+        self.nav.fit(&mut lead);
+        let next = self.nav.route_step(&lead, pos);
+        self.bot(i).lead = Some(lead);
+        let next = self.keep_way(i, next);
+        self.bot_walk(i, next.x, next.z, if self.level.solids.boxes.is_empty() { 0.6 } else { 0.1 });
+        self.unstick(i, next);
     }
 
     /// Hingehen und helfen; true, solange der Bot damit beschäftigt ist.
     pub fn bot_work(&mut self, i: usize) -> bool {
         let b = self.bot(i);
         b.job_t += DT;
-        let (job, t) = (b.job, b.job_t);
+        let (job, t, called) = (b.job, b.job_t, b.called);
         let Some(job) = job else { return false };
         let pos = self.soldiers[i].pos;
-        let limit = if matches!(job, Job::Repair(_)) { 30.0 } else { 10.0 + WORK_SECS };
+        let limit = if called { super::pings::CALL_SECS + WORK_SECS } else if matches!(job, Job::Repair(_)) { 30.0 } else { 10.0 + WORK_SECS };
         // (Ziel, Abstand zum Arbeiten); None, wenn nichts mehr zu tun ist
         let place = match job {
             Job::Revive(id) => self.index_of(id).map(|k| &self.soldiers[k]).filter(|o| !o.alive && o.down_t > 0.0).map(|o| (o.pos, 1.8)),
             Job::Heal(id) => self.index_of(id).map(|k| &self.soldiers[k])
-                .filter(|o| o.alive && o.hp <= 70.0 && self.soldiers[i].ability_cd <= 0.0).map(|o| (o.pos, HEAL_RADIUS - 2.0)),
+                .filter(|o| o.alive && o.hp <= if called { 99.5 } else { 70.0 } && self.soldiers[i].ability_cd <= 0.0).map(|o| (o.pos, if called { 4.0 } else { HEAL_RADIUS - 2.0 })),
+            Job::Ammo(id) => self.index_of(id).map(|k| &self.soldiers[k])
+                .filter(|o| o.alive && o.vehicle.is_none() && (called || low_ammo(o)) && self.soldiers[i].charges[1] > 0).map(|o| (o.pos, 2.5)),
             Job::Repair(k) => self.repairable(self.soldiers[i].team, k).then(|| (self.vehicles[k].pos, spec(self.vehicles[k].kind).radius + 1.5)),
         };
         let Some((at, reach)) = place.filter(|_| t < limit) else {
             self.end_job(i, Mode::Move);
             return false;
         };
+        if called && (at.sub(pos).len_xz() > reach || (at.y - pos.y).abs() > 2.5) {
+            self.bot_follow(i, at, reach);
+            return true;
+        }
         if at.sub(pos).len_xz() > reach {
             self.bot_walk_straight(i, at.x, at.z, reach);
+            return true;
+        }
+        if let Job::Ammo(id) = job {
+            let s = &mut self.soldiers[i];
+            s.select_slot(3);
+            s.yaw = turn_towards(s.yaw, yaw_pitch_to(pos, at).0, 6.0 * DT);
+            if s.cooldown <= 0.0 {
+                self.use_gadget(i, true);
+                self.answer_call(id, super::pings::PING_AMMO);
+                self.end_job(i, Mode::Move);
+            }
+            return true;
+        }
+        if called && matches!(job, Job::Heal(_)) {
+            // Er bleibt, bis die Heilung wirkt; danach ist die Abklingzeit das Ende des Auftrags.
+            if self.soldiers[i].work.is_none() {
+                self.start_heal(i);
+            }
             return true;
         }
         if matches!(job, Job::Heal(_)) {

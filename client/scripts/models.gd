@@ -522,6 +522,12 @@ static func _held(g: Node3D, cls: int, slot: int, first_person: bool) -> void:
 	if slot == 1:
 		_place(g, PISTOL)
 		return
+	if cls == 1 and slot == 4:
+		var tube: Node3D = load("res://scripts/kulisse.gd").part("moerser")
+		tube.position = Vector3(0, -0.35, -0.1)
+		tube.scale = Vector3.ONE * 0.55
+		g.add_child(tube)
+		return
 	# Werfen und Ablegen: verkleinert, damit die Sicht frei bleibt.
 	var at := Vector3(0.03, -0.1, -0.1)
 	match cls * 2 + slot - 2:
@@ -548,13 +554,18 @@ static func _held(g: Node3D, cls: int, slot: int, first_person: bool) -> void:
 		7:
 			# Auf der rechten Schulter: vor dem Auge läuft das Rohr seitlich am Kopf vorbei.
 			_place(g, LAUNCHER, LAUNCHER_VIEW if first_person else Vector3.ZERO)
+		8:
+			var mine: Node3D = load("res://scripts/kulisse.gd").part("panzermine")
+			mine.position = at
+			mine.scale = Vector3.ONE * 0.5
+			g.add_child(mine)
 
 
 ## Was in der Welt liegt oder fliegt; Typen wie in server/src/sim/gear.rs.
 ## Gelegte Geräte der Bots tragen eine rote Marke, damit man sie von eigenen unterscheidet.
 static func device(kind: int, enemy := false) -> Node3D:
 	var root := Node3D.new()
-	if enemy and kind in [4, 5, 6]:  # Markierung über gegnerischen Kisten, Minen und Sensoren
+	if enemy and kind in [4, 5, 6, 14]:  # Markierung über gegnerischen Kisten, Minen und Sensoren
 		box(root, Vector3(0.14, 0.14, 0.14), Vector3(0, 0.75, 0), "enemy", true)
 		box(root, Vector3(0.03, 0.7, 0.03), Vector3(0, 0.35, 0), "dark")
 	match kind:
@@ -602,6 +613,15 @@ static func device(kind: int, enemy := false) -> Node3D:
 			box(root, Vector3(0.36, 0.06, 0.06), Vector3(0, 0, -0.2), "brass")
 			box(root, Vector3(0.7, 0.04, 0.26), Vector3(0, 0, 0.58), "steel")
 			box(root, Vector3(0.04, 0.7, 0.26), Vector3(0, 0, 0.58), "steel")
+		15:  # Mörsergranate, Nase nach -z
+			box(root, Vector3(0.11, 0.11, 0.26), Vector3.ZERO, "olive")
+			box(root, Vector3(0.06, 0.06, 0.12), Vector3(0, 0, -0.18), "brass")
+			box(root, Vector3(0.13, 0.02, 0.1), Vector3(0, 0, 0.2), "dark")
+			box(root, Vector3(0.02, 0.13, 0.1), Vector3(0, 0, 0.2), "dark")
+			return root
+		14:
+			root.add_child(load("res://scripts/kulisse.gd").part("panzermine"))
+			return root
 		4:
 			_place(root, AMMO)
 		5:
@@ -647,7 +667,7 @@ static func grip(cls: int, slot: int) -> Array:
 			return [1.8, Vector3(0.146, 1.38, -0.42), Vector3(0.2, 1.12, -0.42), Vector3(-0.2, 1.05, -0.36)]
 		[0, 3]:  # Munitionskiste zwischen beiden Händen
 			return [2.4, Vector3(-0.072, 1.3, -0.42), Vector3(0.27, 1.1, -0.42), Vector3(-0.27, 1.1, -0.42)]
-		[1, 2], [1, 3]:  # Claymore, Bewegungsmelder
+		[1, 2], [1, 3], [1, 4], [3, 4]:  # Claymore, Bewegungsmelder, Mörser, Panzermine
 			return [2.4, Vector3(-0.072, 1.26, -0.42), Vector3(0.18, 1.1, -0.42), Vector3(-0.18, 1.1, -0.42)]
 		[2, 2]:  # Defibrillator
 			return [1.5, Vector3(0, 1.17, -0.25), Vector3(PADDLE_GAP * 1.5, 1.17, -0.5), Vector3(-PADDLE_GAP * 1.5, 1.17, -0.5)]

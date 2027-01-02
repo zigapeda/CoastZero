@@ -64,6 +64,8 @@ Bots sehen etwa so viel wie ihr: rund 110° nach vorn, und wer nur um die Ecke s
 
 Auf allen Maps mit Angriff und Verteidigung **wechseln die angreifenden Bots ihre Taktik**: breit auf mehrere Ziele, in Wellen auf eines, von den Flanken und aus dem Rücken zugleich oder, bei einer Landung, gleich nach einer Salve des Kreuzers. Was auf der Map Erfolg hat, nehmen sie öfter.
 
+Wie viel Schaden eine Kugel macht, hängt vom **getroffenen Körperteil** ab: am Kopf das 1,6-Fache, am Oberkörper der volle Wert, an Armen und Beinen 60 %. Mit dem Scharfschützengewehr schaltet aus der Nähe wie auf mittlere Entfernung nur ein Kopftreffer sofort aus. Am Oberkörper braucht es zwei Treffer, an Armen und Beinen drei.
+
 Ein Scharfschützengewehr trifft bis 140 m mit voller Wirkung, am Ende seiner Reichweite von 300 m noch mit einem Drittel. Im Landungsboot fangen Bordwand und Schild die Hälfte jeder Kugel ab.
 
 Der **Nachschub** der Angreifer richtet sich nach der Hälfte aller Kämpfer beider Teams, gerechnet wird mindestens mit 6. Bei 32 Kämpfern und 5 je Kopf sind das 80, egal ob 16 : 16 oder 4 : 28.
@@ -290,9 +292,9 @@ An den Zielen stehen **Munitionsschränke** (olivgrün) und **Sanitätsschränke
 <table>
 <tr>
 <td width="25%" valign="top"><img src="docs/screenshots/klasse-schuetze.jpg" alt="Schütze"><br><b>Schütze</b><br>Sturmgewehr<br>Splittergranaten, Munitionskiste</td>
-<td width="25%" valign="top"><img src="docs/screenshots/klasse-scharfschuetze.jpg" alt="Scharfschütze"><br><b>Scharfschütze</b><br>Scharfschützengewehr mit Zielfernrohr<br>Claymores, Bewegungssensor</td>
+<td width="25%" valign="top"><img src="docs/screenshots/klasse-scharfschuetze.jpg" alt="Scharfschütze"><br><b>Scharfschütze</b><br>Scharfschützengewehr mit Zielfernrohr<br>Claymores, Bewegungssensor, Mörser</td>
 <td width="25%" valign="top"><img src="docs/screenshots/klasse-sanitaeter.jpg" alt="Sanitäter"><br><b>Sanitäter</b><br>Maschinenpistole<br>Defibrillator, Rauchgranaten; heilt mit F alle im Umkreis; Heilen und Wiederbeleben dauern je 2,5 Sekunden</td>
-<td width="25%" valign="top"><img src="docs/screenshots/klasse-mechaniker.jpg" alt="Mechaniker"><br><b>Mechaniker</b><br>Karabiner mit Zielfernrohr<br>Schweißgerät für Fahrzeuge, Panzerfaust</td>
+<td width="25%" valign="top"><img src="docs/screenshots/klasse-mechaniker.jpg" alt="Mechaniker"><br><b>Mechaniker</b><br>Karabiner mit Zielfernrohr<br>Schweißgerät für Fahrzeuge, Panzerfaust, Panzerminen</td>
 </tr>
 </table>
 
@@ -332,12 +334,12 @@ Das sind die Standardtasten. Unter **Einstellungen → Tasten belegen …** (im 
 | WASD, Shift, Leertaste | Laufen, sprinten, springen |
 | Strg, C | Ducken, hinlegen |
 | Linksklick, Rechtsklick | Schießen, zielen |
-| 1 bis 4 oder Mausrad | Hauptwaffe, Pistole, Ausrüstung |
+| 1 bis 5 oder Mausrad | Hauptwaffe, Pistole, Ausrüstung (5: Panzermine des Mechanikers, Mörser des Scharfschützen) |
 | Linksklick halten mit Granate | Weiter werfen: Losgelassen fliegt sie, nach einer Sekunde Halten am weitesten |
 | R, F | Nachladen, heilen (Sanitäter) |
 | E | Ein- und aussteigen, Waffe aufheben, Schrank benutzen |
 | M | Karte und Klassenwahl; die Minimap oben links ist immer da und zeigt Ziele, Team, Fahrzeuge und entdeckte Gegner |
-| T halten | Rundes Menü für Zielmarken: Luft-, Panzer- oder Artillerieunterstützung dorthin rufen, wohin du zielst. Maus zum Feld bewegen und loslassen, Rechtsklick bricht ab |
+| T halten | Rundes Menü: Munition oder Heilung zu dir rufen, oder Zielmarken setzen und Luft-, Panzer- oder Artillerieunterstützung dorthin rufen, wohin du zielst. Maus zum Feld bewegen und loslassen, Rechtsklick bricht ab |
 | L, N | Bei Nacht: Taschenlampe, Leuchtrakete (zwei je Einsatz, die Munitionskiste füllt auf) |
 | F1 bis F8 | Sitzplatz im Fahrzeug wechseln (Kreuzer: F1 Steuer, F2 und F3 Flak) |
 | V im Fahrzeug | Zwischen Außen- und Innenansicht wechseln (Mitfahrer in Boot und Hubschrauber sehen immer aus den eigenen Augen) |
@@ -346,6 +348,18 @@ Das sind die Standardtasten. Unter **Einstellungen → Tasten belegen …** (im 
 | F12 (am Mac meist fn+F12) | Fehler melden, auch im Menü unter Esc |
 
 Die Steuerung des jeweiligen Fahrzeugs steht beim Einsteigen unten rechts.
+
+**Hilfe rufen:** Mit „Brauche Munition“ oder „Brauche Heilung“ im runden Menü (**T**) kommt ein Bot deines Teams aus der Nähe, immer nur einer und der mit dem kürzesten Weg. Der Schütze stellt dir eine Munitionskiste hin, der Sanitäter heilt dich. Eine Marke zeigt, wo er gerade ist; fällt er unterwegs, kommt der nächste. Mitspieler mit der passenden Klasse sehen deinen Ruf auch. Geht dir die Munition aus, bringt ein Schütze in der Nähe auch ungefragt eine Kiste.
+
+**Minen:** Claymores treffen Fußsoldaten, Panzerminen nur besetzte Fahrzeuge der Gegner. Eine Panzermine nimmt zwei Drittel des Zustands, die zweite zerstört jedes Fahrzeug. Beide lassen sich aus sicherer Entfernung abschießen oder mit einer Explosion sprengen.
+
+**Wenn das Spiel ruckelt:** Unter **Einstellungen → Grafikqualität** „Mittel“ oder „Niedrig“ wählen, auch mitten im Spiel. Das spart Schatten, Kantenglättung und Details in der Ferne.
+
+**Mörser:** Mit **5** sieht der Scharfschütze die Gegend von oben und wählt mit der Maus den Einschlag, 20 bis 150 m entfernt. Linksklick schießt; dafür muss er stehen bleiben und freien Himmel über sich haben. Er trägt 3 Granaten, alle 30 Sekunden kommt eine dazu, Munitionskisten und Schränke füllen sie nicht auf.
+
+**Panzer erkennen:** Ein blauer Rand heißt verbündet, ein roter feindlich. Über besetzten verbündeten Panzern steht dazu ein blaues Dreieck.
+
+**Zerstörte Fahrzeuge** fehlen ihrem Team eine Weile: Panzer und Hubschrauber 60 Sekunden, Flugzeuge 45, Kreuzer 90, Geschütze 30, Landungsboote 20.
 
 **Zielmarken** sehen nur du und die Verbündeten am passenden Steuer: Piloten, Panzerfahrer oder der Kapitän des Kreuzers. Sie stehen 40 Sekunden; je Art hat jeder eine. Im Menü steht, wie viele Mitspieler die Marke gerade erreicht, Bots beachten sie nicht. Der Kapitän kann mit **T** eine Marke anvisieren: Zielkarte und Türme folgen ihr auch in Fahrt, im Bogen über Hügel hinweg, und die Karte zeigt, ob der Schuss ankommt. Gefeuert wird von Hand, Rechtsklick löst die Marke.
 

@@ -196,7 +196,7 @@ fn sniper_needs_one_click_per_shot_and_kills_at_long_range() {
     p.place(&mut w, 22.0, 66.0);
     let bot = add_bot_at(&mut w, 22.0, 36.0);
     w.soldiers[bot].bot.as_mut().unwrap().reaction = 100.0;
-    let target = w.soldiers[bot].pos.add(v3(0.0, 1.0, 0.0));
+    let target = w.soldiers[bot].pos.add(v3(0.0, 1.65, 0.0));
     p.aim(&w, target);
     p.cmd.buttons = BTN_UP | BTN_FIRE;
     p.run(&mut w, 2);
@@ -254,7 +254,7 @@ fn lag_compensation_hits_where_the_client_saw_the_target() {
     p.cmd.view_tick = seen_tick;
     w.push_cmd(p.id, p.cmd);
     w.step();
-    assert!(!w.soldiers[bot].alive, "Treffer trotz Bewegung");
+    assert_eq!(w.soldiers[bot].hp, 20.0, "Treffer trotz Bewegung");
 }
 
 fn stand_on_objective(w: &mut World, p: &mut Pilot, k: usize) {
@@ -807,6 +807,42 @@ fn head_shots_deal_more_damage_and_are_reported() {
     }
 }
 
+/// Oberkörper voll, Arme und Beine weniger, aus jeder Richtung und auch im Knien.
+#[test]
+fn arms_and_legs_take_less_damage_than_the_torso() {
+    use super::combat::{Damage, Shot, LIMB_FACTOR};
+    let mut w = world(quiet());
+    let p = Pilot::join(&mut w, "A", Class::Rifle);
+    let b = tough_bot(&mut w, 0.0, 60.0);
+    let feet = w.soldiers[b].pos;
+    for crouching in [false, true] {
+        w.soldiers[b].crouching = crouching;
+        let (leg, chest) = if crouching { (0.2, 0.7) } else { (0.4, 1.1) };
+        for turn in 0..8 {
+            let dir = dir_from(turn as f32 * std::f32::consts::FRAC_PI_4, 0.0);
+            let side = v3(-dir.z, 0.0, dir.x);
+            for (y, aside, factor) in [(chest, 0.0, 1.0), (chest, 0.2, 1.0), (chest, -0.2, 1.0), (chest, 0.3, LIMB_FACTOR), (chest, -0.3, LIMB_FACTOR), (leg, 0.0, LIMB_FACTOR)] {
+                w.soldiers[b].hp = 1000.0;
+                let origin = feet.add(v3(0.0, y, 0.0)).add(side.scale(aside)).sub(dir.scale(1.2));
+                w.fire(Shot { shooter: p.id, team: TEAM_PLAYERS, origin, dir, range: 10.0, damage: 20.0, rewind: 0.0, vehicle_damage: 0.0, kind: Damage::Bullet });
+                let lost = 1000.0 - w.soldiers[b].hp;
+                assert!((lost - 20.0 * factor).abs() < 0.001, "kniend {crouching}, Richtung {turn}, Höhe {y}, seitlich {aside}: {lost}");
+            }
+        }
+    }
+}
+
+/// Jedes Scharfschützengewehr: Kopf sofort, Oberkörper zwei Treffer, Arme und Beine drei.
+#[test]
+fn sniper_rifles_need_two_torso_hits() {
+    use super::combat::{HEAD_FACTOR, LIMB_FACTOR};
+    for n in [0, 1, 3] {
+        let damage = kit::fitted(Class::Sniper, 0, kit::Kit(n << 12)).damage;
+        let shots = |factor: f32| (100.0 / (damage * factor)).ceil();
+        assert_eq!((shots(HEAD_FACTOR), shots(1.0), shots(LIMB_FACTOR)), (1.0, 2.0, 3.0), "Gewehr {n}: {damage}");
+    }
+}
+
 #[test]
 fn coast_attackers_start_on_both_ships_and_can_choose_one() {
     let aboard = |w: &World, id: u8| {
@@ -1344,7 +1380,7 @@ fn destroyed_vehicle_ejects_crew_and_returns() {
     assert!(p.me(&w).vehicle.is_none());
     assert_eq!(p.me(&w).hp, 60.0);
     assert!(!w.vehicles[k].alive);
-    p.run(&mut w, 30 * 21);
+    p.run(&mut w, (vehicles::respawn_secs(vehicles::KIND_TANK) as usize + 3) * TICK_RATE as usize);
     assert!(w.vehicles[k].alive);
 }
 
@@ -1696,7 +1732,7 @@ fn rifle_rounds_pass_through_people_and_lose_power() {
 
 #[test]
 fn lying_down_is_flat_slow_and_steady() {
-    use super::combat::{Damage, Shot, HEAD_FACTOR};
+    use super::combat::{Damage, Shot, HEAD_FACTOR, LIMB_FACTOR};
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     // Weg vom Turm, in dessen Schatten man einsteigt
@@ -1718,7 +1754,7 @@ fn lying_down_is_flat_slow_and_steady() {
     let shot = |from: V3, to: V3| Shot { shooter: 99, team: TEAM_BOTS, origin: from, dir: to.sub(from).norm(), range: 50.0, damage: 10.0, rewind: 0.0, vehicle_damage: 0.0, kind: Damage::Bullet };
     let front = |h: f32| shot(at.add(v3(0.0, h, -5.0)), at.add(v3(0.0, h, 5.0)));
     let head = 10.0 * HEAD_FACTOR;
-    for (s, want) in [(front(0.8), 0.0), (front(0.3), head), (shot(at.add(v3(0.0, 4.0, 0.85)), at.add(v3(0.0, 0.0, 0.85))), 10.0)] {
+    for (s, want) in [(front(0.8), 0.0), (front(0.3), head), (shot(at.add(v3(0.0, 4.0, 0.85)), at.add(v3(0.0, 0.0, 0.85))), 10.0 * LIMB_FACTOR), (shot(at.add(v3(0.0, 4.0, 0.25)), at.add(v3(0.0, 0.0, 0.25))), 10.0)] {
         w.soldiers[i].hp = 100.0;
         w.fire(s);
         assert!((100.0 - w.soldiers[i].hp - want).abs() < 0.01, "{} statt {want}", 100.0 - w.soldiers[i].hp);
@@ -2852,6 +2888,96 @@ fn claymore_arms_and_sensor_reveals() {
     p.run(&mut w, 2);
     assert!(w.soldiers[b].hp < 950.0);
     assert_eq!(w.devices.len(), 1);
+}
+
+/// Die Panzermine gibt es nur beim Mechaniker; Fußsoldaten und eigene Fahrzeuge lösen sie nicht aus.
+#[test]
+fn only_the_engineer_lays_mines_and_they_spare_people_and_friends() {
+    let mut w = world(quiet());
+    let mut r = Pilot::join(&mut w, "R", Class::Rifle);
+    trigger(&mut r, &mut w, 4);
+    assert!(r.me(&w).slot == 0 && w.devices.is_empty());
+    let mut p = Pilot::join(&mut w, "A", Class::Engineer);
+    p.place(&mut w, 0.0, 52.0);
+    for n in 0..gear::MAX_MINES + 1 {
+        let i = p.i(&w);
+        w.soldiers[i].charges[2] = 2;
+        p.place(&mut w, n as f32 * 2.0, 52.0);
+        trigger(&mut p, &mut w, 4);
+        p.run(&mut w, 30);
+        assert_eq!(p.me(&w).charges[2], 1);
+    }
+    assert_eq!(w.devices.iter().filter(|d| d.kind == gear::DEV_MINE).count(), gear::MAX_MINES);
+    p.run(&mut w, 60);
+    let at = w.devices[0].pos;
+    let b = tough_bot(&mut w, at.x, at.z);
+    p.run(&mut w, 2);
+    assert_eq!((w.soldiers[b].hp, w.devices.len()), (1000.0, gear::MAX_MINES));
+    let k = board(&mut w, &mut r, vehicles::KIND_TANK);
+    w.vehicles[k].pos = at;
+    r.run(&mut w, 2);
+    assert_eq!((w.vehicles[k].hp, w.devices.len()), (600.0, gear::MAX_MINES));
+}
+
+#[test]
+fn two_mines_destroy_an_enemy_tank_and_explosions_clear_them() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let foe = tough_bot(&mut w, 30.0, 40.0);
+    let owner = w.soldiers[foe].id;
+    let k = board(&mut w, &mut p, vehicles::KIND_TANK);
+    let at = v3(0.0, w.level.height(0.0, 56.0), 56.0);
+    let lay = |w: &mut World| {
+        w.spawn_device(gear::DEV_MINE, owner, at, V3::default());
+        w.devices.last_mut().unwrap().power = 1.0;
+    };
+    lay(&mut w);
+    w.vehicles[k].pos = at;
+    p.run(&mut w, 20);
+    assert_eq!((w.vehicles[k].hp, w.devices.len()), (600.0, 1), "erst nach dem Scharfstellen");
+    p.run(&mut w, 40);
+    assert!((w.vehicles[k].hp - 600.0 * (1.0 - gear::MINE_SHARE)).abs() < 1.0 && w.devices.is_empty(), "{}", w.vehicles[k].hp);
+    assert!(p.me(&w).alive);
+    // Eine Granate der eigenen Seite lässt sie liegen, eine der Gegner räumt sie weg.
+    lay(&mut w);
+    w.vehicles[k].pos = at.add(v3(20.0, 0.0, 0.0));
+    w.explode(at.add(v3(2.0, 0.2, 0.0)), 5.0, 10.0, TEAM_BOTS, owner, None);
+    p.run(&mut w, 1);
+    assert_eq!(w.devices.len(), 1);
+    w.explode(at.add(v3(2.0, 0.2, 0.0)), 5.0, 10.0, TEAM_PLAYERS, p.id, None);
+    p.run(&mut w, 1);
+    assert!(w.devices.is_empty());
+    lay(&mut w);
+    w.vehicles[k].pos = at;
+    p.run(&mut w, 60);
+    assert!(!w.vehicles[k].alive);
+}
+
+/// Ein Treffer sprengt Mine und Claymore, auch bevor sie scharf sind; wer zu nah steht, bekommt es ab.
+#[test]
+fn shooting_a_mine_or_claymore_blows_it_up() {
+    for kind in [gear::DEV_MINE, gear::DEV_CLAYMORE] {
+        for (gap, aside, gone) in [(12.0, 0.0, true), (12.0, 0.6, false), (3.5, 0.0, true)] {
+            let mut w = world(quiet());
+            let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            let foe = tough_bot(&mut w, 30.0, 40.0);
+            w.cfg.difficulty = NORMAL;
+            let owner = w.soldiers[foe].id;
+            p.place(&mut w, 0.0, 60.0);
+            let me = p.me(&w).pos;
+            let (x, z) = (me.x, me.z - gap);
+            w.spawn_device(kind, owner, v3(x, w.level.height(x, z), z), V3::default());
+            let d = w.devices.last_mut().unwrap();
+            d.power = 1.0;
+            let target = d.pos.add(v3(aside, 0.08, 0.0));
+            p.aim(&w, target);
+            p.cmd.buttons = BTN_UP;
+            p.cmd.shot += 1;
+            p.run(&mut w, 2);
+            assert_eq!(w.devices.is_empty(), gone, "Art {kind}, {gap} m, {aside} m daneben");
+            assert_eq!(p.me(&w).hp < 100.0, gone && gap < 5.0, "Art {kind}, {gap} m: {}", p.me(&w).hp);
+        }
+    }
 }
 
 #[test]
@@ -4983,8 +5109,8 @@ fn every_sunk_cruiser_comes_back_although_boats_and_guns_lie_at_its_berth() {
         for &k in &ships {
             w.destroy_vehicle(k);
         }
-        // Versenkte Fahrzeuge warten 20 s (destroy_vehicle), dann nur noch auf den freien Liegeplatz.
-        p.run(&mut w, 23 * TICK_RATE as usize);
+        // Versenkte Kreuzer warten ihre Zeit ab (respawn_secs), dann nur noch auf den freien Liegeplatz.
+        p.run(&mut w, (vehicles::respawn_secs(vehicles::KIND_CRUISER) as usize + 3) * TICK_RATE as usize);
         for &k in &ships {
             let h = w.vehicles[k].home;
             let near: Vec<_> = w.vehicles.iter().enumerate().filter(|(n, o)| *n != k && o.alive && (o.pos.x - h.x).hypot(o.pos.z - h.z) < 40.0).map(|(n, o)| (n, o.kind, o.pos)).collect();
@@ -5034,7 +5160,7 @@ fn guns_on_a_cruiser_sail_and_sink_with_it() {
     w.destroy_vehicle(k);
     captain.run(&mut w, 2);
     assert!(guns.iter().all(|g| !w.vehicles[*g].alive));
-    captain.run(&mut w, 23 * TICK_RATE as usize);
+    captain.run(&mut w, (vehicles::respawn_secs(vehicles::KIND_CRUISER) as usize + 3) * TICK_RATE as usize);
     assert!(w.vehicles[k].alive && guns.iter().all(|g| w.vehicles[*g].alive), "alles wieder da");
 }
 
@@ -7166,4 +7292,83 @@ fn naval_shells_wreck_any_vehicle_but_a_cruiser() {
 #[test]
 fn vehicle_damage_fits_into_a_byte() {
     assert_eq!([0.0, 1.0, 200.0, 320.0, 600.0, 700.0, 4000.0].map(combat::hit_byte), [0, 1, 200, 212, 240, 250, 255]);
+}
+
+/// Wartet, bis die Mörsergranate eingeschlagen ist, und liefert den letzten Ort.
+fn mortar_lands(w: &mut World, p: &mut Pilot) -> V3 {
+    let mut at = V3::default();
+    for _ in 0..30 * 20 {
+        let Some(d) = w.devices.iter().find(|d| d.kind == gear::DEV_MORTAR) else { break };
+        at = d.pos;
+        p.run(w, 1);
+    }
+    assert!(w.devices.iter().all(|d| d.kind != gear::DEV_MORTAR));
+    at
+}
+
+#[test]
+fn a_mortar_shell_lands_where_the_map_points() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Sniper);
+    p.place(&mut w, -40.0, 100.0);
+    p.cmd.slot = 4;
+    p.run(&mut w, 15);
+    let from = p.me(&w).pos;
+    for (pitch, want) in [(-0.6, mortar::MORTAR_NEAR), (-0.15, 85.0), (1.0, mortar::MORTAR_FAR)] {
+        let i = p.i(&w);
+        w.soldiers[i].charges[2] = 3;
+        p.cmd.pitch = pitch;
+        p.cmd.buttons = BTN_FWD;
+        p.cmd.shot = p.cmd.shot.wrapping_add(1);
+        p.run(&mut w, 3);
+        assert!(w.devices.is_empty(), "im Laufen nicht");
+        p.cmd.buttons = 0;
+        p.place(&mut w, -40.0, 100.0);
+        p.run(&mut w, 3);
+        p.cmd.shot = p.cmd.shot.wrapping_add(1);
+        p.run(&mut w, 2);
+        assert_eq!((w.devices.len(), p.me(&w).charges[2]), (1, 2), "{want} m");
+        let gap = mortar_lands(&mut w, &mut p).sub(from).len_xz();
+        assert!((gap - want).abs() < want * 0.025 + 2.5, "{gap} statt {want} m");
+        p.run(&mut w, 30 * 3);
+    }
+}
+
+#[test]
+fn a_mortar_needs_open_sky_and_hurts_people_around_the_impact() {
+    let mut w = world(Config { difficulty: crate::sim::NORMAL, ..quiet() });
+    let mut p = Pilot::join(&mut w, "A", Class::Sniper);
+    p.place(&mut w, -40.0, 100.0);
+    p.cmd.slot = 4;
+    p.cmd.pitch = -0.4;
+    p.run(&mut w, 15);
+    p.cmd.shot = p.cmd.shot.wrapping_add(1);
+    p.run(&mut w, 2);
+    let at = mortar_lands(&mut w, &mut p);
+    let b = tough_bot(&mut w, at.x + 1.0, at.z);
+    w.spawn_device(gear::DEV_MORTAR, p.id, at.add(v3(0.0, 6.0, 0.0)), v3(0.0, -40.0, 0.0));
+    p.run(&mut w, 8);
+    let hurt = 1000.0 - w.soldiers[b].hp;
+    assert!(hurt > 70.0 && hurt <= 130.0, "{hurt}");
+    // Unter einem Dach bleibt die Granate im Rohr.
+    let roof = w.level.walls.iter().find(|b| b.panel && b.standing.min.y - w.level.height((b.standing.min.x + b.standing.max.x) / 2.0, (b.standing.min.z + b.standing.max.z) / 2.0) > 2.0).map(|b| b.standing);
+    let roof = roof.expect("ein Haus mit Dach");
+    p.place(&mut w, (roof.min.x + roof.max.x) / 2.0, (roof.min.z + roof.max.z) / 2.0);
+    p.run(&mut w, 30 * 3);
+    let (shots, k) = (p.me(&w).charges[2], w.devices.len());
+    p.cmd.shot = p.cmd.shot.wrapping_add(1);
+    p.run(&mut w, 2);
+    assert_eq!((p.me(&w).charges[2], w.devices.len()), (shots, k));
+}
+
+#[test]
+fn a_destroyed_tank_is_missed_for_a_minute() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_TANK && v.alive).unwrap();
+    w.destroy_vehicle(k);
+    p.run(&mut w, 30 * 58);
+    assert!(!w.vehicles[k].alive);
+    p.run(&mut w, 30 * 4);
+    assert!(w.vehicles[k].alive);
 }

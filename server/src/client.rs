@@ -117,7 +117,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
     s.class = r.u8()?;
     r.u8()?; // Ladezeit
     s.vy = r.f32()?;
-    for _ in 0..10 {
+    for _ in 0..12 {
         r.u8()?; // Slot, Ausrüstung, Liegezeit, Bomben, Zeit außerhalb, Ersatzmunition, Hauptwaffe
     }
     r.u16()?; // Anbauteile
@@ -127,7 +127,7 @@ pub fn parse_snapshot(data: &[u8]) -> Option<Snapshot> {
         s.pings.push((id, kind, owner, r.pos()?));
     }
     for _ in 0..r.u8()? {
-        let (id, flags, hp) = (r.u8()?, r.u8()?, r.u8()?);
+        let (id, flags, hp) = (r.u8()?, r.u8()?, r.u8()? & 0x7F); // Bit 7: Panzermine in der Hand
         let seat = if flags & 0x40 != 0 { Some((r.u8()?, r.u8()?)) } else { None };
         let pos = if seat.is_none() { r.pos()? } else { V3::default() };
         r.u16()?;

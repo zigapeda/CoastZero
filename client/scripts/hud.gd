@@ -20,7 +20,7 @@ class Calm:
 			hud._panels(self)
 
 
-const CALM_SECS := 1.0 / 60.0
+const CALM_SECS := 1.0 / 30.0
 const Icons := preload("res://scripts/hud_icons.gd")
 const MenuStyle := preload("res://scripts/menu_style.gd")
 const Bindings := preload("res://scripts/bindings.gd")
@@ -355,12 +355,13 @@ func paint(c: Control) -> void:
 		_panels(c)
 	if me.alive and not game.scoped and not game.tank_optic():
 		game.minimap.draw(c, self, Vector2.ONE * (EDGE + game.minimap.RADIUS), get_process_delta_time())
-		if game.captain():
+		if game.captain() or game.naval.mortar:
 			_target_map(c, size)
 	_notices(c, Vector2(mid.x, size.y * 0.6))  # nicht in _panels: Hinweise für Sanitäter liegen darüber
 	if me.alive and me.in_vehicle and not game.scoped:
 		_seat_plan(c, Vector2(mid.x, size.y - 88.0), me)
-	_crosshair(c, mid, me)
+	if not game.naval.mortar:
+		_crosshair(c, mid, me)
 	_reload_ring(c, mid, me)
 	_heat(c, mid, me)
 	if game.throw_t > 0.0:  # Wurfweite der Granate
@@ -848,11 +849,17 @@ func _target_map(c: Control, size: Vector2) -> void:
 	var tone := Color(1.0, 0.6, 0.5)
 	var able := naval.guns.filter(func(gun: Dictionary) -> bool: return gun.get("reach", false))
 	var call := game.pings.target(game)
+	if naval.mortar:
+		note = ""
 	var gap := 0.0 if call.is_empty() else Vector2(call.pos.x - game.my_vehicle().pos.x, call.pos.z - game.my_vehicle().pos.z).length()
 	if gap > naval.FAR:
 		note = "Marke außer Reichweite – %.0f m näher heran" % (gap - naval.FAR)
 	elif gap > 0.0 and gap < naval.NEAR:
 		note = "Marke zu nah am Schiff"
+	elif naval.mortar and able.any(func(gun: Dictionary) -> bool: return gun.roofed):
+		note = "Kein freier Himmel über dir"
+	elif naval.mortar and game.me.charges[2] == 0:
+		note = "Keine Granaten – die nächste kommt von selbst"
 	elif naval.closed:
 		note = "Gegnerisches HQ – Beschuss gesperrt"
 	elif not able.is_empty():
@@ -862,9 +869,9 @@ func _target_map(c: Control, size: Vector2) -> void:
 			note = "Türme drehen …"
 			tone = Color.WHITE
 		else:
-			note = "Flugzeit %.0f s · Streuung %.0f m · %s" % [maxf(1.0, able[0].secs), able[0].spread, "beide Türme" if able.size() == 2 else "ein Turm"]
+			note = "Flugzeit %.0f s · Streuung %.0f m · %s" % [maxf(1.0, able[0].secs), able[0].spread, "zum Schießen stehen bleiben" if naval.mortar else "beide Türme" if able.size() == 2 else "ein Turm"]
 			tone = Color(1.0, 0.88, 0.45)
-	var ship: Vector3 = game.my_vehicle().pos
+	var ship: Vector3 = game.predicted_position() if naval.mortar else game.my_vehicle().pos
 	var far := Vector2(naval.target.x - ship.x, naval.target.z - ship.z).length()
 	_text(c, mid + Vector2(-half, -half - 8.0), "EINSCHLAG", 14, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
 	_text(c, mid + Vector2(half, -half - 8.0), "%.0f m" % far, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
@@ -1020,12 +1027,13 @@ func _slot(c: Control, at: Vector2, key: String, icon: String, info: String, act
 		_text(c, rect.position + Vector2(54, 35), info, 14, color, HORIZONTAL_ALIGNMENT_RIGHT, true)
 
 
-## Waffen und Ausrüstung 1 bis 4, links daneben Teamheilung und bei Nacht die Lichter.
+## Waffen und Ausrüstung, links daneben Teamheilung und bei Nacht die Lichter.
 func _loadout(c: Control, at: Vector2, me: Dictionary) -> float:
 	var cls := clampi(me.cls, 0, 3)
-	var x := at.x - 4.0 * 62.0 + 4.0
+	var count := game.slot_count()
+	var x := at.x - count * 62.0 + 4.0
 	var y := at.y - 40.0
-	for i in 4:
+	for i in count:
 		var icon: String = Icons.GUNS[clampi(me.gun, 0, 3)] if i == 0 else "pistol" if i == 1 else Icons.GADGETS[cls][i - 2]
 		var info := ""
 		var usable := true
@@ -1332,7 +1340,7 @@ func _class_panel(c: Control, size: Vector2, chosen: int) -> void:
 		var at := rect.position + Vector2(12, 0)
 		_text(c, at + Vector2(0, 25), Game.CLASS_NAMES[k], 20, Color(1.0, 0.92, 0.6) if k == chosen else Color.WHITE)
 		_text(c, at + Vector2(0, 47), "%s · %s" % [Game.GUN_NAMES[k], Game.sweet_text(k, Game.Kit.effect(k, Game.Kit.chosen(k)).reach)], 14)
-		_text(c, at + Vector2(0, 66), "%s · %s" % Game.GADGET_NAMES[k], 14)
+		_text(c, at + Vector2(0, 66), " · ".join(PackedStringArray(Game.GADGET_NAMES[k])), 14 if Game.GADGET_NAMES[k].size() < 3 else 12)
 		var kit: int = Game.Kit.chosen(k)
 		if kit != 0:  # Eigene Teile sagen hier mehr als die Beschreibung der Klasse.
 			c.draw_multiline_string(_font, at + Vector2(0, 90), Game.Kit.summary(k, kit), HORIZONTAL_ALIGNMENT_LEFT, CLASS_CARD.x - 20.0, 14, 2, Color(1.0, 0.92, 0.6))
@@ -1524,6 +1532,16 @@ func _markers(c: Control, size: Vector2) -> void:
 		_text(c, p, "%s %s" % [letter, game.display_name(id)], 14, color, HORIZONTAL_ALIGNMENT_CENTER)
 		if not e.alive:
 			_text(c, p + Vector2(0, 16), "am Boden" if e.down else "ausgefallen", 12, Color(1.0, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER)
+	# Verbündete Panzer mit Besatzung: gleiches Zeichen wie bei Soldaten, nur größer. Gegnerische verrät nur ihre Farbe.
+	for id: int in s.vehicles:
+		var v: Dictionary = s.vehicles[id]
+		if v.type != 1 or not v.alive or v.crew == 0 or game.me.in_vehicle and id == game.me.vehicle or game.tank_livery(id, v) != "ally":
+			continue
+		var at := game.vehicle_position(id)
+		var p := _screen(c, at + Vector3(0, 5.6, 0)) if at != Vector3.INF else Vector2.INF
+		if visible_area.has_point(p) and not (aiming and p.distance_to(size * 0.5) < 70.0):
+			c.draw_colored_polygon(PackedVector2Array([p + Vector2(-11, -9), p + Vector2(11, -9), p + Vector2(0, 7)]), Color(0, 0, 0, 0.6))
+			c.draw_colored_polygon(PackedVector2Array([p + Vector2(-8, -7), p + Vector2(8, -7), p + Vector2(0, 4)]), Color(0.45, 0.75, 1.0))
 	_edge_marks.clear()
 	var order := range(game.level.objectives.size())
 	var first := _order_goal()
@@ -1578,7 +1596,7 @@ func _call_marker(c: Control, size: Vector2, world: Vector3, icon: String, tone:
 func _calls(c: Control, size: Vector2) -> void:
 	for p: Dictionary in game.latest.pings:
 		var kind: Dictionary = Game.Pings.KINDS[p.kind]
-		_call_marker(c, size, p.pos + Vector3(0, 1.5, 0), kind.icon, kind.color, "Deine Marke" if p.owner == game.my_id else game.display_name(p.owner), clampf(p.left / 4.0, 0.3, 1.0))
+		_call_marker(c, size, p.pos + Vector3(0, 1.5, 0), kind.icon, kind.color, (Game.Pings.KINDS[p.kind].get("comes", "Deine Marke") if p.owner == game.my_id else game.display_name(p.owner)), clampf(p.left / 4.0, 0.3, 1.0))
 	if game.me.cls != 2 or not game.me.alive:
 		return
 	for id: int in game.latest.entities:

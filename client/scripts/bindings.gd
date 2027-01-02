@@ -46,6 +46,7 @@ const GROUPS := {
 		["prone", "Hinlegen, aufstehen", FOOT, ["key:67"], false],
 		["slot3", "Ausrüstung 1", FOOT, ["key:51"], false],
 		["slot4", "Ausrüstung 2", FOOT, ["key:52"], false],
+		["slot5", "Panzermine / Mörser", FOOT, ["key:53"], false],
 		["previous", "Vorige Waffe", FOOT, ["mouse:4"], false],
 		["next", "Nächste Waffe", FOOT, ["mouse:5"], false],
 		["ability", "Team heilen (Sanitäter)", FOOT, ["key:70", "key:81"], false],

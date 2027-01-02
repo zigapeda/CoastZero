@@ -269,6 +269,16 @@ static func build() -> Node3D:
 	return root
 
 
+## Zieht eine Umrisslinie in der Farbe seiner Seite um den Panzer ("ally", "enemy", sonst keine).
+static func mark(tank: Node3D, livery: String) -> void:
+	if tank.get_meta("outline", "") == livery:
+		return
+	tank.set_meta("outline", livery)
+	for part: MeshInstance3D in tank.get_node("Body").find_children("*", "MeshInstance3D", true, false):
+		part.material_override = Surfaces.outlined()
+		part.material_overlay = Surfaces.outline(livery)
+
+
 static func _hull_parts(body: Node3D) -> void:
 	# Unterwanne zwischen den Ketten mit runder Nase, darüber die breite gegossene Oberwanne.
 	hull(body, [[-2.42, 0.95, 0.66, 0.98], [-2.25, 1.06, 0.48, 1.12], [-1.8, 1.1, 0.4, 1.2], [1.9, 1.1, 0.42, 1.2], [2.3, 1.06, 0.56, 1.2], [2.42, 0.98, 0.72, 1.12]], 5.0, "hull")

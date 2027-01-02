@@ -19,16 +19,16 @@ const CLASS_NAMES := ["Schütze", "Scharfschütze", "Sanitäter", "Mechaniker"]
 ## Entfernung mit vollem Schaden in Metern, wie `sweet` in server/src/sim/mod.rs; zuletzt die Pistole.
 const GUN_SWEET := [Vector2(10, 55), Vector2(0, 140), Vector2(0, 18), Vector2(35, 90), Vector2(0, 15)]
 ## Schaden, Schüsse je Sekunde und Magazin der Hauptwaffen wie in weapon() im Server, nur für die Anzeige
-const GUN_BASE := [[26.0, 1.0 / 0.13, 30], [100.0, 1.0 / 1.2, 5], [20.0, 10.0, 32], [20.0, 1.0 / 0.115, 25]]
+const GUN_BASE := [[26.0, 1.0 / 0.13, 30], [80.0, 1.0 / 1.2, 5], [20.0, 10.0, 32], [20.0, 1.0 / 0.115, 25]]
 ## Schuss mit Schalldämpfer (SHOT_QUIET im Server)
 const SHOT_QUIET := 4
 const GUN_NAMES := ["Sturmgewehr", "Scharfschützengewehr", "Maschinenpistole", "Karabiner"]
-## Ausrüstung je Klasse (Slot 3 und 4) und ihr Vorrat; 0 = unbegrenzt. Gegenstück: server/src/sim/gear.rs
-const GADGET_NAMES := [["Splittergranate", "Munitionskiste"], ["Claymore", "Bewegungssensor"], ["Defibrillator", "Rauchgranate"], ["Schweißgerät", "Panzerfaust"]]
+## Ausrüstung je Klasse (ab Taste 3) und ihr Vorrat; 0 = unbegrenzt. Gegenstück: server/src/sim/gear.rs
+const GADGET_NAMES := [["Splittergranate", "Munitionskiste"], ["Claymore", "Bewegungssensor", "Mörser"], ["Defibrillator", "Rauchgranate"], ["Schweißgerät", "Panzerfaust", "Panzermine"]]
 ## Kurzbeschreibung auf den Klassenkarten, zwei Zeilen.
 const CLASS_HINTS := [["Allrounder für mittlere Entfernung,", "versorgt andere mit Munition"], ["Trifft sehr weit und durchschlägt,", "sichert Wege ab"],
 	["Heilt das Team mit F und holt", "Gefallene zurück"], ["Repariert Fahrzeuge und", "knackt Panzer"]]
-const GADGET_MAX := [[2, 1], [2, 1], [0, 2], [0, 2]]
+const GADGET_MAX := [[2, 1], [2, 1, 3], [0, 2], [0, 2, 2]]
 const FLAK := 4
 const CANNON := 5
 const AA := 6
@@ -109,6 +109,8 @@ const DEV_ROCKET := 3
 const DEV_BOMB := 7
 const DEV_FLARE := 12
 const DEV_SHELL := 13
+const DEV_MORTAR := 15
+const SHOT_MORTAR := 5
 ## So nah an der Mündung taucht eine gerade abgefeuerte Schiffsgranate auf; weiter weg fliegt sie schon.
 const SHELL_NEAR := 10.0
 ## Liegende Hauptwaffe eines Gefallenen: DEV_WEAPON + Klasse der Waffe (DEV_WEAPON in server/src/sim/gear.rs)
@@ -259,7 +261,7 @@ const LoadoutMenu := preload("res://scripts/loadout_menu.gd")
 var forced_kit := -1
 ## So lange bittet das Spiel um den Wiedereinstieg mit neuem Loadout.
 var _kit_now_until := 0
-## Gewählter Slot: 0 Hauptwaffe, 1 Pistole, 2 und 3 Ausrüstung.
+## Gewählter Slot: 0 Hauptwaffe, 1 Pistole, ab 2 Ausrüstung.
 var slot := 0
 var _was_alive := false
 ## Gewählter Einstiegspunkt: 1 Basis, k + 2 erobertes Ziel k, 0 noch keiner.
@@ -429,6 +431,7 @@ func _load_level(wanted: int, from_back: bool, at_night: bool, weather: int) -> 
 	add_child(view)
 	view.building.connect(_stay_connected)
 	view.build(level)
+	hud.Graphics.tune()
 	if _map_open:
 		view.show_from_above(true)
 		view.clouds.visible = false
@@ -691,6 +694,8 @@ func _process(delta: float) -> void:
 		_show_highlight(delta)
 	else:
 		_update_vehicles(delta)
+		if naval.mortar:
+			naval.update_mortar(level, predicted_position(), yaw, pitch, delta, latest.devices.values().any(func(d: Dictionary) -> bool: return d.type == DEV_MORTAR))
 		_update_soldiers(delta)
 		_update_devices(delta)
 		_update_camera(delta)
@@ -1495,8 +1500,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			kick.y -= held
 			turn += held
 		if naval.lob:  # Maus vor heißt weiter weg, in Metern so schnell wie zur Seite
-			turn = -motion.screen_relative.y * factor * clampf(Naval.distance_of(pitch) / (Naval.FAR - Naval.NEAR) * (Naval.LOOK_HIGH - Naval.LOOK_LOW), 0.15, 1.0)
+			var far := Naval.mortar_distance(pitch) / (Naval.MORTAR_FAR - Naval.MORTAR_NEAR) if naval.mortar else Naval.distance_of(pitch) / (Naval.FAR - Naval.NEAR)
+			turn = -motion.screen_relative.y * factor * clampf(far * (Naval.LOOK_HIGH - Naval.LOOK_LOW), 0.15, 1.0)
 		pitch = clampf(pitch + turn, -1.35, 1.35)
+		if naval.mortar:
+			pitch = clampf(pitch, Naval.LOOK_LOW, Naval.LOOK_HIGH)
 	elif event is InputEventMouseButton:
 		var button := event as InputEventMouseButton
 		if not captured:
@@ -1574,7 +1582,7 @@ func _act(event: InputEvent, captured: bool) -> void:
 	for counter: String in ["flare", "use", "ability", "reload"]:
 		if Bindings.matches(counter, event):
 			_counters[counter] += 1
-	for i in 4:
+	for i in 5:
 		if Bindings.matches("slot%d" % (i + 1), event):
 			select_slot(i)
 	for i in 8:
@@ -1589,9 +1597,9 @@ func _act(event: InputEvent, captured: bool) -> void:
 			_zoom_by(-1)
 	else:
 		if Bindings.matches("previous", event):
-			select_slot(posmod(slot - 1, 4))
+			select_slot(posmod(slot - 1, slot_count()))
 		if Bindings.matches("next", event):
-			select_slot(posmod(slot + 1, 4))
+			select_slot(posmod(slot + 1, slot_count()))
 
 
 ## Kamera hinter dem Fahrzeug näher (1) oder weiter weg (-1), in der Optik des Panzers die Vergrößerung.
@@ -1794,9 +1802,14 @@ func redeploy() -> void:
 		wanted_class = picked_class
 
 
+## Waffen und Ausrüstung der eigenen Klasse, wie `slots` im Server.
+func slot_count() -> int:
+	return 2 + (GADGET_MAX[me.cls] as Array).size()
+
+
 func select_slot(to: int) -> void:
 	# Im Fahrzeug bleiben nur die Schusswaffen.
-	if alive() and (to < 2 or not me.in_vehicle):
+	if alive() and to < slot_count() and (to < 2 or not me.in_vehicle):
 		slot = to
 
 
@@ -1938,6 +1951,31 @@ func captain() -> bool:
 	return playing() and alive() and me.in_vehicle and me.seat == 0 and my_vehicle().get("type", -1) == CRUISER
 
 
+## Mörser in der Hand: Statt des Fadenkreuzes zielt man auf der Karte.
+func mortar() -> bool:
+	return playing() and alive() and not me.in_vehicle and me.cls == 1 and slot == 4 and not swimming()
+
+
+## Blickhöhe vor dem Mörser; danach schaut man wieder dorthin.
+var _level_pitch := 0.0
+
+
+func _switch_mortar() -> void:
+	var on := mortar()
+	if on == naval.mortar:
+		return
+	naval.mortar = on
+	naval.lob = on
+	naval.hits.clear()
+	naval.fired.clear()
+	naval.guns = [{}, {}]
+	if on:
+		_level_pitch = pitch
+		pitch = -0.25
+	elif alive():
+		pitch = _level_pitch
+
+
 ## Fahrzeuge, an denen das Fadenkreuz des Kapitäns hängen bleibt (hit_box im Server); Kreuzer zählen als Deck.
 func _naval_targets() -> Array:
 	var out: Array = []
@@ -1950,6 +1988,9 @@ func _naval_targets() -> Array:
 
 
 func _switch_lob(on: bool) -> void:
+	_switch_mortar()
+	if naval.mortar:
+		return
 	if not captain():
 		naval.lob = false
 		naval.hits.clear()
@@ -2227,6 +2268,17 @@ func enemy_vehicle(v: Dictionary) -> bool:
 	return v.driver != 0 and latest.entities.get(v.driver, {}).get("foe", false)
 
 
+## Auf welcher Seite ein Panzer steht: besetzt die seiner Leute, leer die des Besitzers.
+func tank_livery(id: int, v: Dictionary) -> String:
+	if me.get("in_vehicle", false) and me.vehicle == id:
+		return "ally"
+	if v.crew > 0:
+		for e: Dictionary in latest.entities.values():
+			if e.seated and e.vehicle == id:
+				return "enemy" if e.foe else "ally"
+	return vehicle_livery(id)
+
+
 func _update_vehicles(delta: float) -> void:
 	var boats: Array[Node3D] = []
 	_update_wrecks(delta)
@@ -2263,6 +2315,8 @@ func _update_vehicles(delta: float) -> void:
 			_vehicles[id] = node
 		var node: Node3D = _vehicles[id]
 		node.visible = now.alive and not (_map_open and enemy_vehicle(now))
+		if b.type == 1:
+			Tank.mark(node, tank_livery(id, now))
 		# Was unbemannt steht, steht schon richtig. Boote schaukeln immer, Schiffe tragen andere.
 		var pose: Array = [b.pos, b.yaw, b.pitch, b.roll, b.turret]
 		var rests: bool = b.type not in [0, CRUISER] and now.driver == 0 and not (me.in_vehicle and me.vehicle == id) \
@@ -2448,6 +2502,8 @@ func _leave_wreck(node: Node3D, loses_turret: bool) -> Dictionary:
 	add_child(wreck)
 	wreck.global_transform = node.global_transform
 	wreck.visible = true
+	for part: MeshInstance3D in wreck.find_children("*", "MeshInstance3D", true, false):
+		part.material_overlay = null  # Umriss des Panzers
 	var burnt := StandardMaterial3D.new()
 	burnt.albedo_color = Color(0.1, 0.095, 0.09)
 	burnt.roughness = 1.0
@@ -2558,7 +2614,7 @@ func _update_devices(_delta: float) -> void:
 		var to: Vector3 = _lerp_pos(pair[0].pos, pair[1].pos, pair[2]) + rec.shift
 		rec.shift *= exp(-_delta * 6.0)
 		rec.size = lerpf(1.0, rec.size, exp(-_delta * 10.0))
-		if (b.type in [DEV_ROCKET, DEV_BOMB, DEV_SHELL]) and node.position.distance_to(to) > 0.05:
+		if (b.type in [DEV_ROCKET, DEV_BOMB, DEV_SHELL, DEV_MORTAR]) and node.position.distance_to(to) > 0.05:
 			# Raketen, Bomben und Schiffsgranaten zeigen in Flugrichtung.
 			var way := to - node.position
 			node.look_at_from_position(to, to + way, Vector3.RIGHT if absf(way.normalized().y) > 0.99 else Vector3.UP)
@@ -2567,6 +2623,8 @@ func _update_devices(_delta: float) -> void:
 				_burst(to, 0.35, "haze", 0.5)
 			elif b.type == DEV_SHELL:
 				_burst(to, 0.3, "smoke", 0.8)
+			elif b.type == DEV_MORTAR:
+				_burst(to, 0.14, "haze", 0.4)
 		node.position = to
 		if b.type == DEV_CLOUD:
 			node.scale = Vector3.ONE * move_toward(node.scale.x, 1.0, _delta * 0.8)
@@ -3060,7 +3118,7 @@ func _on_event(e: Dictionary) -> void:
 					_burst(from, 1.5, "haze", 0.7, 0.6)
 			elif not own and from.y < 2.6:  # Schüsse vom Boot beginnen auf der Welle.
 				from.y += view.swell(from)
-			if not highlights.showing() and e.b != 3:
+			if not highlights.showing() and e.b != 3 and e.b != SHOT_MORTAR:
 				sound.glass(view.shoot_glass(e.from, e.to))
 			if e.b == 3:  # Schiffsgeschütz: Die Granate fliegt als Gerät, hier nur das Mündungsfeuer.
 				var out: Vector3 = (e.to - e.from).normalized()
@@ -3068,6 +3126,12 @@ func _on_event(e: Dictionary) -> void:
 					naval.shot(e.from, e.to)
 				_burst(from, 2.4, "fire", 0.16)
 				_burst(from + out * 2.0, 3.0, "haze", 1.1, 0.5)
+				return
+			if e.b == SHOT_MORTAR:  # Die Granate fliegt als Gerät.
+				if e.a == my_id and not highlights.showing():
+					naval.shot(e.from, e.to)
+				_burst(e.from + Vector3(0, 0.5, 0), 0.7, "fire", 0.1)
+				_burst(e.from + Vector3(0, 0.9, 0), 1.0, "haze", 0.8, 0.5)
 				return
 			if e.b != SHOT_QUIET or own:  # Mit Schalldämpfer sehen andere keine Leuchtspur.
 				_tracer(from, e.to, heavy, own, barrel)
@@ -3109,6 +3173,8 @@ func _on_event(e: Dictionary) -> void:
 				view.scar_roof(e.to, 4.0 if e.b == 3 else clampf(float(e.value) * 0.27, 1.2, 4.0))
 			_burst(e.to, 3.2 * big, "fire", 0.45 * sqrt(big))
 			_burst(e.to + Vector3(0, 1.0 * big, 0), 2.0 * big, "smoke", 0.8 * sqrt(big))
+			if naval.mortar and e.a == my_id and e.b != 3:
+				naval.hits.append({"at": e.to, "t": 0.0})
 			if e.b == 3:
 				if captain():
 					naval.hits.append({"at": e.to, "t": 0.0})

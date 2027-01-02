@@ -3,7 +3,7 @@ extends RefCounted
 
 const GUNS: Array[String] = ["rifle", "sniper", "smg", "carbine"]
 const CLASSES: Array[String] = ["rifleman", "target", "cross", "wrench"]
-const GADGETS := [["grenade", "ammo"], ["mine", "sensor"], ["defib", "smoke"], ["torch", "rocket"]]
+const GADGETS := [["grenade", "ammo"], ["mine", "sensor", "mortar"], ["defib", "smoke"], ["torch", "rocket", "tankmine"]]
 const VEHICLES: Array[String] = ["boat", "tank", "heli", "plane", "flak", "cannon", "flak", "mg", "boat", "plane"]
 
 const SHAPES := {
@@ -16,6 +16,8 @@ const SHAPES := {
 	"smoke": [12, 16, [[4, 0, 4, 2], [8, 1, 3, 5], [2, 3, 6, 5], [2, 9, 6, 7]]],
 	"ammo": [20, 14, [[6, 0, 8, 2], [6, 2, 2, 2], [12, 2, 2, 2], [0, 4, 20, 4], [0, 9, 8, 5], [12, 9, 8, 5], [8, 10, 4, 4]]],
 	"mine": [20, 12, [[1, 1, 18, 7], [3, 8, 2, 4], [15, 8, 2, 4]]],
+	"mortar": [18, 16, [[11, 0, 3, 3], [9, 3, 3, 3], [7, 6, 3, 3], [5, 9, 3, 3], [0, 13, 9, 3], [12, 6, 2, 4], [14, 10, 2, 6]]],
+	"tankmine": [22, 10, [[7, 0, 8, 2], [3, 2, 16, 2], [0, 5, 22, 3], [2, 8, 18, 2]]],
 	"sensor": [16, 16, [[7, 8, 2, 8], [4, 14, 8, 2], [5, 5, 6, 4], [1, 2, 2, 8], [13, 2, 2, 8]]],
 	"defib": [22, 14, [[0, 4, 7, 10], [2, 0, 3, 4], [15, 4, 7, 10], [17, 0, 3, 4], [11, 3, 2, 4], [9, 6, 3, 2], [9, 8, 2, 4]]],
 	"torch": [20, 14, [[0, 8, 5, 6], [4, 5, 10, 3], [13, 2, 3, 4], [17, 0, 3, 2], [18, 4, 2, 2]]],

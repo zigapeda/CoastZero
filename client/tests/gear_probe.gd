@@ -77,6 +77,14 @@ func _run() -> void:
 	_check(game.me.slot == 3, "4 zieht " + Game.GADGET_NAMES[cls][1])
 	await _shot("k%d_4" % cls)
 	await _use(1)
+	if cls == 3:
+		await _tap(KEY_5)
+		_check(game.me.slot == 4, "5 zieht " + Game.GADGET_NAMES[cls][2])
+		await _shot("k3_5")
+		await _use(2)
+	if cls == 1:  # den Schuss prüft mortar_probe
+		await _tap(KEY_5)
+		_check(game.me.slot == 4 and game.naval.mortar, "5 zieht " + Game.GADGET_NAMES[cls][2])
 	_button(MOUSE_BUTTON_WHEEL_DOWN, true)
 	_button(MOUSE_BUTTON_WHEEL_DOWN, false)
 	await _wait(0.4)

@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 38
+const VERSION := 39
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 6
 
@@ -444,9 +444,9 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 	me.slot = b.get_u8()
 	me.flares = int(me.slot) >> 4
 	me.slot = int(me.slot) & 7
-	me.charges = [0, 0]
-	me.recharge = [0, 0]
-	for i in 2:
+	me.charges = [0, 0, 0]
+	me.recharge = [0, 0, 0]
+	for i in 3:
 		me.charges[i] = b.get_u8()
 		me.recharge[i] = b.get_u8()
 	me.down = b.get_u8() / 10.0
@@ -475,6 +475,8 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		var id := b.get_u8()
 		var f := b.get_u8()
 		var hp := b.get_u8()
+		var mine := (hp & 128) != 0  # drittes Stück Ausrüstung in der Hand, Slot 4
+		hp &= 127
 		var pos := Vector3.ZERO
 		var vehicle := -1
 		var seat := 0
@@ -492,7 +494,7 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 			"alive": (f & 1) != 0, "foe": (f & 2) != 0, "cls": (f >> 2) & 3, "firing": (f & 16) != 0,
 			"alert": (f & 32) != 0, "seated": vehicle >= 0, "vehicle": vehicle, "seat": seat, "rocket": (f & 128) != 0,
 			"hp": hp, "pos": pos, "yaw": yaw, "pitch": pitch, "crouching": (extra & 1) != 0,
-			"slot": (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0, "prone": (extra & 96) == 64, "canopy": (extra & 96) == 96, "lamp": (extra & 128) != 0,
+			"slot": 4 if mine else (extra >> 1) & 3, "spotted": (extra & 8) != 0, "down": (extra & 16) != 0, "chute": (extra & 32) != 0, "prone": (extra & 96) == 64, "canopy": (extra & 96) == 96, "lamp": (extra & 128) != 0,
 			"bot": id >= FIRST_BOT_ID,
 		}
 	s.entities = entities
