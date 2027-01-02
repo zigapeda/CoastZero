@@ -7334,6 +7334,24 @@ fn a_mortar_shell_lands_where_the_map_points() {
     }
 }
 
+/// Wegstecken und wieder ziehen lädt den Mörser nicht schneller.
+#[test]
+fn switching_weapons_does_not_speed_up_the_mortar() {
+    let mut w = world(quiet());
+    let mut p = Pilot::join(&mut w, "A", Class::Sniper);
+    p.place(&mut w, -40.0, 100.0);
+    trigger(&mut p, &mut w, 4);
+    assert_eq!(p.me(&w).charges[2], 2);
+    p.cmd.slot = 1;
+    p.run(&mut w, 2);
+    trigger(&mut p, &mut w, 4);
+    p.run(&mut w, 15);
+    assert_eq!(p.me(&w).charges[2], 2, "lädt noch");
+    p.run(&mut w, 30 * 2);
+    trigger(&mut p, &mut w, 4);
+    assert_eq!(p.me(&w).charges[2], 1);
+}
+
 #[test]
 fn a_mortar_needs_open_sky_and_hurts_people_around_the_impact() {
     let mut w = world(Config { difficulty: crate::sim::NORMAL, ..quiet() });

@@ -431,9 +431,9 @@ impl World {
         let place = match job {
             Job::Revive(id) => self.index_of(id).map(|k| &self.soldiers[k]).filter(|o| !o.alive && o.down_t > 0.0).map(|o| (o.pos, 1.8)),
             Job::Heal(id) => self.index_of(id).map(|k| &self.soldiers[k])
-                .filter(|o| o.alive && o.hp <= if called { 99.5 } else { 70.0 } && self.soldiers[i].ability_cd <= 0.0).map(|o| (o.pos, if called { 4.0 } else { HEAL_RADIUS - 2.0 })),
+                .filter(|o| o.alive && !(called && o.vehicle.is_some()) && o.hp <= if called { 99.5 } else { 70.0 } && self.soldiers[i].ability_cd <= 0.0).map(|o| (o.pos, if called { 4.0 } else { HEAL_RADIUS - 2.0 })),
             Job::Ammo(id) => self.index_of(id).map(|k| &self.soldiers[k])
-                .filter(|o| o.alive && o.vehicle.is_none() && (called || low_ammo(o)) && self.soldiers[i].charges[1] > 0).map(|o| (o.pos, 2.5)),
+                .filter(|o| o.alive && o.vehicle.is_none() && (if called { o.needs_ammo() } else { low_ammo(o) }) && self.soldiers[i].charges[1] > 0).map(|o| (o.pos, 2.5)),
             Job::Repair(k) => self.repairable(self.soldiers[i].team, k).then(|| (self.vehicles[k].pos, spec(self.vehicles[k].kind).radius + 1.5)),
         };
         let Some((at, reach)) = place.filter(|_| t < limit) else {

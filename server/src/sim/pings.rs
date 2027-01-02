@@ -61,7 +61,7 @@ impl World {
         // Um Hilfe ruft man für sich selbst, und nur zu Fuß.
         let s = &self.soldiers[i];
         let call = kind >= PING_AMMO;
-        if call && (s.vehicle.is_some() || kind == PING_HEAL && s.hp >= 100.0) {
+        if call && (s.vehicle.is_some() || kind == PING_HEAL && s.hp >= 100.0 || kind == PING_AMMO && !s.needs_ammo()) {
             return;
         }
         let pos = if call { s.pos } else { pos };
@@ -95,6 +95,9 @@ impl World {
         let Some(caller) = self.index_of(p.owner).filter(|i| self.soldiers[*i].alive && self.soldiers[*i].vehicle.is_none()) else { return false };
         let at = self.soldiers[caller].pos;
         let (job, kind) = (p.job(), p.kind);
+        if kind == PING_AMMO && !self.soldiers[caller].needs_ammo() {
+            return false; // inzwischen anders versorgt
+        }
         // Auch wer nach einem früheren Ruf oder von sich aus schon kommt, zählt: Mehr als einer wird es nie.
         let coming = |called: bool| self.soldiers.iter().position(|s| s.alive && s.bot.as_ref().is_some_and(|b| b.job == Some(job) && b.called == called));
         let (helper, willing) = (coming(true), coming(false));

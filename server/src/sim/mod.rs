@@ -281,6 +281,8 @@ pub struct Soldier {
     pub lamp: bool,
     /// Restliche Kadenzzeit der weggesteckten Hauptwaffe.
     pub stowed_cd: f32,
+    /// So lange lädt der Mörser noch, auch weggesteckt.
+    pub mortar_cd: f32,
     /// So lange gibt der Munitionsschrank noch keine weiteren Geräte aus.
     pub locker_cd: f32,
     /// Von einem Sensor der Gegner erfasst: Bots spüren ihn auf, Menschen sehen ihn markiert.
@@ -659,6 +661,7 @@ impl World {
             flare_cd: 0.0,
             lamp: false,
             stowed_cd: 0.0,
+            mortar_cd: 0.0,
             locker_cd: 0.0,
             spotted: false,
             reload_t: 0.0,

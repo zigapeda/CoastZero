@@ -1015,7 +1015,8 @@ func _on_snapshot(s: Dictionary) -> void:
 	elif last_stand and s.phase == 0:
 		show_banner("Gegnerischer Nachschub erschöpft – letzte Welle!")
 	# Wiedereinstieg und Einsteigen beginnen mit der Hauptwaffe.
-	if (me.alive and not _was_alive) or (me.in_vehicle and slot > 1):
+	# Kurz nach dem Einstieg wechselt der Server die Klasse ohne Umweg; die neue hat vielleicht weniger Ausrüstung.
+	if (me.alive and not _was_alive) or (me.in_vehicle and slot > 1) or slot >= slot_count():
 		slot = 0
 	if me.alive and not _was_alive and replay == null:
 		net.recorder.mark_life()

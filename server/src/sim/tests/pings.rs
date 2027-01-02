@@ -213,6 +213,8 @@ fn nobody_comes_from_the_other_team_or_too_far_away() {
     for i in [near, far] {
         w.soldiers[i].pos.z -= CALL_RANGE;
     }
+    let i = p.i(&w);
+    w.soldiers[i].reserve[0] = 0;
     mark(&mut p, &mut w, PING_AMMO, V3::default());
     assert!(!called(&w, near) && !called(&w, far));
     assert!(sees(&mut w, p.id).is_empty(), "ohne Helfer keine Marke");
@@ -220,8 +222,36 @@ fn nobody_comes_from_the_other_team_or_too_far_away() {
     let at = w.soldiers[near].pos;
     q.place(&mut w, at.x, at.z + 12.0);
     w.pings.clear();
+    let i = q.i(&w);
+    w.soldiers[i].reserve[0] = 0;
     mark(&mut q, &mut w, PING_AMMO, V3::default());
     assert!(!called(&w, near) && !called(&w, far));
+}
+
+/// Der Gerufene kehrt um, sobald ihn niemand mehr braucht.
+#[test]
+fn a_helper_turns_back_when_the_caller_is_supplied_or_drives_off() {
+    let (mut w, mut p, [near, _]) = calling(Class::Rifle);
+    mark(&mut p, &mut w, PING_AMMO, V3::default());
+    assert!(w.pings.is_empty() && !called(&w, near), "mit voller Munition ruft niemand");
+    let i = p.i(&w);
+    w.soldiers[i].reserve[0] = 0;
+    mark(&mut p, &mut w, PING_AMMO, V3::default());
+    assert!(called(&w, near));
+    w.soldiers[i].resupply(true);
+    p.run(&mut w, 2);
+    assert!(w.pings.is_empty() && !called(&w, near) && w.devices.is_empty());
+
+    let (mut w, mut p, [near, _]) = calling(Class::Medic);
+    let i = p.i(&w);
+    w.soldiers[i].hp = 75.0;
+    mark(&mut p, &mut w, PING_HEAL, V3::default());
+    assert!(called(&w, near));
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_TANK && v.alive).unwrap();
+    w.vehicles[k].pos = w.soldiers[i].pos;
+    assert!(w.board_vehicle(i, k));
+    p.run(&mut w, 2);
+    assert!(w.pings.is_empty() && !called(&w, near));
 }
 
 /// Wem die Patronen ausgehen, dem stellt ein Schütze in der Nähe auch ungefragt eine Kiste hin.

@@ -153,7 +153,7 @@ func note(game: Game) -> void:
 			game.sound.ping()
 	_known = now
 	if _asked != 0 and Time.get_ticks_msec() - _asked_at > 2500:
-		game._notice(KINDS[_asked].icon, "Gerade kann kein %s kommen" % Game.CLASS_NAMES[KINDS[_asked].cls])
+		game._notice(KINDS[_asked].icon, "Kein Schütze kommt – keiner frei oder deine Munition ist voll" if _asked == AMMO else "Gerade kann kein %s kommen" % Game.CLASS_NAMES[KINDS[_asked].cls])
 		_asked = 0
 
 

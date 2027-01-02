@@ -164,6 +164,7 @@ impl Soldier {
         self.reload_t = 0.0;
         self.work = None;
         self.stowed_cd = 0.0;
+        self.mortar_cd = 0.0;
         (self.flares, self.flare_cd) = (night::FLARES, 0.0);
         for k in 0..GADGETS {
             (self.charges[k], self.recharge[k]) = supply(gadget(self.class, k as u8 + 2));
@@ -208,16 +209,28 @@ impl Soldier {
         (self.ammo[0].min(self.weapon_in(0).magazine), if self.bot.is_some() { spare(self.primary, 0) } else { self.reserve[0] })
     }
 
+    /// Fehlt etwas, das eine Munitionskiste auffüllt?
+    pub fn needs_ammo(&self) -> bool {
+        (0..2).any(|k| self.reserve[k as usize] < spare(self.primary, k)) || (0..GADGETS).any(|k| {
+            let g = gadget(self.class, k as u8 + 2);
+            !matches!(g, Gadget::AmmoBox | Gadget::Mortar) && self.charges[k] < supply(g).0
+        })
+    }
+
     pub fn select_slot(&mut self, slot: u8) {
         if slot == self.slot || slot >= slots(self.class) {
             return;
         }
-        // Die Hauptwaffe behält ihre Restzeit, sonst ließe sich die Kadenz per Wechsel umgehen.
+        // Hauptwaffe und Mörser behalten ihre Restzeit, sonst ließe sich die Kadenz per Wechsel umgehen.
         let left = self.cooldown.max(0.0);
         if self.slot == 0 {
             self.stowed_cd = left;
         }
-        self.cooldown = if slot == 0 { self.stowed_cd.max(DRAW) } else { DRAW };
+        self.cooldown = match slot {
+            0 => self.stowed_cd.max(DRAW),
+            _ if gadget(self.class, slot) == Gadget::Mortar => self.mortar_cd.max(DRAW),
+            _ => DRAW,
+        };
         self.slot = slot;
         self.throw_t = None;
         self.reload_t = 0.0;
@@ -227,6 +240,7 @@ impl Soldier {
     /// Füllt Ausrüstung langsam von selbst nach.
     pub fn step_supply(&mut self) {
         self.stowed_cd = (self.stowed_cd - DT).max(0.0);
+        self.mortar_cd = (self.mortar_cd - DT).max(0.0);
         self.locker_cd = (self.locker_cd - DT).max(0.0);
         for k in 0..GADGETS {
             let (max, secs) = supply(gadget(self.class, k as u8 + 2));
@@ -330,7 +344,10 @@ impl World {
         let s = &mut self.soldiers[i];
         s.queued_shot = 0.0;
         (s.fired_t, s.fired_quiet) = (0.0, false);
-        s.cooldown = if g == Gadget::Mortar { mortar::MORTAR_RELOAD } else { 0.8 };
+        s.cooldown = 0.8;
+        if g == Gadget::Mortar {
+            (s.cooldown, s.mortar_cd) = (mortar::MORTAR_RELOAD, mortar::MORTAR_RELOAD);
+        }
         if supply(g).0 > 0 {
             s.charges[k] -= 1;
         }
