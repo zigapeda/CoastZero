@@ -116,6 +116,8 @@ var paint_size := Vector2i.ZERO
 var fine_look := false
 ## `look fein blender`: Fahrzeuge, Kulisse und Pflanzen aus Blender statt aus dem Spielcode (nur Optik).
 var blender_look := false
+## `look fein blender asphalt`: Dunkle Bodenfelder sind Straßen statt Vulkangestein.
+var asphalt_look := false
 var windows := false
 ## Bahnen [x1, z1, x2, z2, Breite, Mittellinie] und Landeplätze für den Bodenshader (nur Optik)
 var lanes: Array[PackedFloat64Array] = []
@@ -132,7 +134,7 @@ var walls: Array[Dictionary] = []
 var lookouts: Array[Dictionary] = []
 ## Feste Dächer von Hangar und Kontrollturm: roof (Dach in `walls`), cover (Quader gegen Schüsse und Sicht)
 var shells: Array[Dictionary] = []
-const MAT_WALLS := [0, 2, 7, 8, 10, 23]
+const MAT_WALLS := [0, 1, 2, 7, 8, 10, 23]
 const SOLID_WALLS := [0, 8, 9]
 const SOLID_SLAB := 1
 ## Bunker mit Schießscharten, siehe split_box im Server; wie viele Treffer sie aushalten, weiß nur er.
@@ -142,7 +144,7 @@ const SLIT_HIGH := 1.85
 ## Offene Fenster (`fenster`), wie WINDOW und MAT_WINDOWS im Server
 const WINDOW_LOW := 1.1
 const WINDOW_HIGH := 2.1
-const WINDOW_WALL := 7
+const WINDOW_WALLS := [2, 7, 8, 23]
 const WALL_BAY := 1.0
 const WALL_POST := 0.4
 const WALL_HOLE := 2.6
@@ -449,7 +451,8 @@ func parse(text: String) -> void:
 				windows = true
 			"look":
 				fine_look = p[1] == "fein"
-				blender_look = p.size() > 2 and p[2] == "blender"
+				blender_look = "blender" in p
+				asphalt_look = "asphalt" in p
 			"sky":
 				sky = p.slice(1)
 			"obj":
@@ -818,7 +821,7 @@ func _split_box(base: float, h: float, b: Dictionary, building: bool) -> void:
 		_piece(lintel, axis, WALL_POST + w, length - WALL_POST - w)
 	for k in n:
 		field.max.y = base + SLIT_LOW if slit and k > 0 and k < n - 1 else minf(hi.y, field.max.y) if not slit else hi.y
-		if windows and b.material == WINDOW_WALL and not building and window_bay(k, n):
+		if windows and b.material in WINDOW_WALLS and not building and window_bay(k, n):
 			var lintel := field.duplicate()
 			lintel.min.y = base + WINDOW_HIGH
 			lintel.overhead = true

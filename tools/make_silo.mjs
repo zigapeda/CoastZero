@@ -160,6 +160,7 @@ const slope = (x, z) => { const [, gx, gz] = triangle(x, z); return Math.hypot(g
 
 const lines = [
     '# Letztes Signal – erzeugt von tools/make_silo.mjs, nicht von Hand ändern.',
+    'look fein blender',
     'defenders all',
     'sky a9c8de 0.0021',
     `climb ${climb}`,

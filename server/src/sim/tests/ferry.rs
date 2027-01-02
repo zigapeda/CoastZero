@@ -319,3 +319,58 @@ fn a_bot_at_the_wheel_waits_for_others_unless_the_vehicle_is_full() {
         }
     }
 }
+
+#[test]
+fn nobody_gets_stuck_on_the_bow_of_a_berthed_cruiser() {
+    std::thread::scope(|sc| {
+        for (map, back) in LANDINGS {
+            for size in [13, 20] {
+                sc.spawn(move || {
+                    let (mut w, mut p, team) = assault(map, back, size, PRACTICE);
+                    let mut since: std::collections::HashMap<u8, (V3, usize)> = Default::default();
+                    for t in 0..30 * 240 {
+                        p.run(&mut w, 1);
+                        for i in bots(&w, team) {
+                            let s = &w.soldiers[i];
+                            // Ist das Beiboot unterwegs, wartet er zu Recht.
+                            let boat = ship_boats(&w).into_iter().any(|(k, c)| w.boardable(team, k) && w.vehicles[k].pos.sub(s.pos).len_xz() < 40.0 && w.level.decks[w.vehicles[c].deck.unwrap()].contains(s.pos.x, s.pos.z, 0.0));
+                            if !s.alive || s.vehicle.is_some() || !boat {
+                                since.remove(&s.id);
+                                continue;
+                            }
+                            let e = since.entry(s.id).or_insert((s.pos, t));
+                            if e.0.sub(s.pos).len_xz() > 1.0 {
+                                *e = (s.pos, t);
+                            }
+                            assert!(t - e.1 < 30 * 60, "{map} {back} {size}: Bot {} steht seit einer Minute neben einem Boot bei {:?}", s.id, s.pos);
+                        }
+                    }
+                });
+            }
+        }
+    });
+}
+
+#[test]
+fn a_ship_boat_gets_clear_of_the_bow_of_its_cruiser() {
+    let (mut w, mut p, _) = assault("coast", false, 13, PRACTICE);
+    let (k, c) = ship_boats(&w)[0];
+    let ship = w.vehicles[c].pos;
+    let landed = (0..30 * 60).find(|_| {
+        p.run(&mut w, 1);
+        w.vehicles[k].ferry.landed
+    }).expect("kommt nirgends an");
+    let at = w.vehicles[k].pos;
+    assert!(at.sub(ship).len_xz() > 50.0, "nach {} s am eigenen Schiff hängen geblieben, {at:?}", landed / 30);
+}
+
+#[test]
+fn bots_find_the_boat_from_the_edge_of_the_bow() {
+    let w = world(Config { rotation: on("coast", false), ..quiet() });
+    let (k, _) = ship_boats(&w)[0];
+    // Die Mitte dieser Gitterzelle liegt schon über dem Wasser.
+    let edge = v3(19.1, 2.8, 230.0);
+    assert!(on_deck(&w, edge));
+    let next = w.nav.to_berth(k, edge).expect("kein Weg zum Boot");
+    assert!(on_deck(&w, v3(next.x, 2.8, next.z)), "der Weg führt ins Wasser: {next:?}");
+}

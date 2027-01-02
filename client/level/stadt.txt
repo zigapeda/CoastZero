@@ -1,4 +1,5 @@
 # Coast Zero – Level "Stadt". Erzeugt von tools/make_stadt.gd, nicht von Hand ändern.
+look fein blender asphalt
 bounds -130 130 -80 140
 labels A B C
 sky 9cc3e2 0.005

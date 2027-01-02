@@ -3,8 +3,8 @@
 
 Aufruf: python tools/make_insel.py [--konzept] [Vorschau.png]      (braucht numpy, für die Vorschau Pillow)
 
-Mit --konzept entsteht insel_konzept.txt: dieselbe Insel mit weichem Gelände, Fahrweg auf den Vulkan und
-Palmen an der Küste. Ziele, Gebäude und Startplätze sind gleich, damit sich beide vergleichen lassen.
+Mit --konzept entsteht insel_konzept.txt, die Testkarte für Neuerungen: Was neu ist, kommt zuerst nur dort hinein
+(Abfrage auf CONCEPT) und erst nach dem Ausprobieren auf die übrigen Karten. Zurzeit sind beide gleich.
 
 Alle Orte stehen in Pixeln der Draufsicht (linkes Teilbild, 35..637 / 99..698); `W()` rechnet sie in
 Meter um. CELL_M ist der Maßstab: Meter je Rasterfeld der Vorlage (32 x 32 Felder).
@@ -25,7 +25,7 @@ SIZE = 32 * CELL_M
 HALF = SIZE / 2
 SOUTH = 420.0         # Hinter dem Träger reicht das Meer weiter als auf den anderen Seiten (HALF).
 GRID = 3.0            # Abstand der Höhenpunkte
-PAINT = 1.0 if CONCEPT else 1.5     # Kantenlänge eines Farbfelds
+PAINT = 1.0     # Kantenlänge eines Farbfelds
 SHORE = 0.4           # Höhe an der Wasserlinie (Wasserspiegel 0)
 LAND = 3.0            # flaches Land hinter dem Strand
 SEA = -4.5            # Meeresgrund weiter draußen
@@ -59,15 +59,15 @@ VOLCANO_PATH = [(VOLCANO[0] + r * math.cos(math.radians(a)), VOLCANO[1] + r * ma
 ROADS = [
     line((150, 556), (185, 528), (225, 505), (255, 491), (300, 470), (322, 430), (345, 372), (380, 345), (405, 322), (425, 292),
          (415, 262), (430, 225), (452, 196)),
-    line((150, 556), *VOLCANO_PATH) if CONCEPT else line((150, 556), (140, 590), (128, 606)),      # Aufstieg zum Vulkan
+    line((150, 556), *VOLCANO_PATH),      # Aufstieg zum Vulkan
     line((345, 372), (390, 396), (420, 410), (448, 414), (500, 398), (540, 352), (560, 300), (532, 242), (482, 205)),
     line((225, 505), (200, 432), (205, 362), (240, 302), (300, 252), (360, 232), (415, 262)),
     line((255, 491), (300, 540), (318, 548)),                                  # zum Strand
     line((425, 292), (462, 296), (500, 300), (535, 300), (560, 300)),          # nach Motoyama
 ]
-if CONCEPT:     # Kurven statt Knicke: Ecken zweimal abschneiden, die Enden bleiben
-    for _ in range(2):
-        ROADS = [[r[0]] + [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for a, b in zip(r, r[1:]) for t in (0.25, 0.75)] + [r[-1]] for r in ROADS]
+# Kurven statt Knicke: Ecken zweimal abschneiden, die Enden bleiben
+for _ in range(2):
+    ROADS = [[r[0]] + [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for a, b in zip(r, r[1:]) for t in (0.25, 0.75)] + [r[-1]] for r in ROADS]
 TRENCHES = [
     line((305, 206), (322, 250), (335, 300), (352, 330)),
     line((262, 330), (255, 380), (270, 420), (300, 448), (345, 452)),
@@ -128,12 +128,6 @@ def smooth(a, b, v):
     return t * t * (3 - 2 * t)
 
 
-def terrace(h, step=1.6):
-    """Flache Stufen mit kurzer Böschung wie in der Vorlage."""
-    k = np.floor(h / step)
-    return (k + smooth(0.55, 1.0, h / step - k)) * step
-
-
 noise = np.random.default_rng(23).random((n, n))
 for _ in range(14):
     noise = (noise + np.roll(noise, 1, 0) + np.roll(noise, -1, 0) + np.roll(noise, 1, 1) + np.roll(noise, -1, 1)) / 5
@@ -148,10 +142,8 @@ u = np.clip(((X - ax0) * (ax1 - ax0) + (Z - az0) * (az1 - az0)) / ((ax1 - ax0) *
 hx, hz = W(455, 175)
 rise = 10.0 * u + 4.0 * np.clip(1 - np.hypot(X - hx, Z - hz) / (70 * S), 0, 1)    # Kuppe am roten Hauptquartier
 rise = rise * smooth(4, 34, sd)
-if CONCEPT:     # sanfte Kuppen und Mulden statt Terrassen
-    rise = rise + (0.9 * np.sin(X / 23 + 1.3) * np.sin(Z / 19) + 0.5 * np.sin(X / 11 - Z / 13)) * smooth(8, 40, sd)
-else:
-    rise = terrace(rise, 2.0)
+# sanfte Kuppen und Mulden statt Terrassen
+rise = rise + (0.9 * np.sin(X / 23 + 1.3) * np.sin(Z / 19) + 0.5 * np.sin(X / 11 - Z / 13)) * smooth(8, 40, sd)
 H = H + np.where(sd > 0, rise + noise, 0)
 
 # Steinbruch: Grube mit Felsgrat ringsum, offen an den Straßen
@@ -170,13 +162,11 @@ VOLCANO_TOP = 20.0
 vx, vz = W(*VOLCANO)
 vd = np.hypot(X - vx, Z - vz)
 cone = VOLCANO_TOP * np.clip((60 * S - vd) / ((60 - 17) * S), 0, 1)
-if CONCEPT:     # unten flach auslaufend, mit Rinnen im Hang
-    t = cone / VOLCANO_TOP
-    bearing = np.arctan2(Z - vz, X - vx)
-    gully = 0.6 * np.sin(bearing * 13 + 0.05 * vd) + 0.4 * np.sin(bearing * 23 + 1.7)
-    cone = VOLCANO_TOP * (0.45 * t + 0.55 * smooth(0, 1, t)) + 1.5 * gully * 4 * t * (1 - t)
-else:
-    cone = np.where(cone >= VOLCANO_TOP, VOLCANO_TOP, np.minimum(terrace(cone, 3.0), VOLCANO_TOP))
+# unten flach auslaufend, mit Rinnen im Hang
+t = cone / VOLCANO_TOP
+bearing = np.arctan2(Z - vz, X - vx)
+gully = 0.6 * np.sin(bearing * 13 + 0.05 * vd) + 0.4 * np.sin(bearing * 23 + 1.7)
+cone = VOLCANO_TOP * (0.45 * t + 0.55 * smooth(0, 1, t)) + 1.5 * gully * 4 * t * (1 - t)
 vol = cone * smooth(-14, 6, sd)
 H = np.where(vol > 0.05, np.maximum(H, SHORE + vol), H)
 
@@ -191,7 +181,7 @@ for (ax, az), (bx, bz), done in zip(climb, climb[1:], lengths):
     along = np.where(gap < best, done + k * math.hypot(bx - ax, bz - az), along)
     best = np.minimum(best, gap)
 ramp = foot + (SHORE + VOLCANO_TOP - foot) * np.clip(along / lengths[-2], 0, 1)
-k = (1 - smooth(4.0, 8.5, best)) * CONCEPT
+k = 1 - smooth(4.0, 8.5, best)
 H = H * (1 - k) + ramp * k
 
 # Felsen im Meer
@@ -601,12 +591,12 @@ for x, z, w, d, h, mat in boxes + [(*W(*p), 21, 21, 0, None) for p in PADS] + [(
         k = 1 - smooth(1.5, 7.0, gap)
         y = float(np.median(H[gap < 2.0]))
         H = H * (1 - k) + y * k
-if CONCEPT:     # Flakstellungen stehen eben, sonst steckt der runde Sockel schief im Hang
-    for v in VEHICLES:
-        if v[0] == 4:
-            x, z = W(v[1], v[2])
-            k = 1 - smooth(2.5, 6.0, np.hypot(X - x, Z - z))
-            H = H * (1 - k) + float(np.median(H[np.hypot(X - x, Z - z) < 4.5])) * k
+# Flakstellungen stehen eben, sonst steckt der runde Sockel schief im Hang
+for v in VEHICLES:
+    if v[0] == 4:
+        x, z = W(v[1], v[2])
+        k = 1 - smooth(2.5, 6.0, np.hypot(X - x, Z - z))
+        H = H * (1 - k) + float(np.median(H[np.hypot(X - x, Z - z) < 4.5])) * k
 
 
 
@@ -816,20 +806,19 @@ out = ['# Coast Zero – Level "Insel' + (' (Konzept)' if CONCEPT else '') + '".
        "# Boote fahren rundum; an Land hält sie das Gelände auf.", f"boatmin {num(-HALF + 3)}",
        "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern",
        f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n + GRID_MORE}"]
-if CONCEPT:
-    out.insert(1, "fenster")        # Steinhäuser mit offenen Fenstern zum Durchschauen und Durchschießen
-    out.insert(1, "look fein blender")  # runde Schattierung, weiche Bodenübergänge, runde Bauteile, Modelle aus Blender (nur Optik)
-    # Bahnen als Strecken, damit der Bodenshader gerade Kanten zeichnet: bahn x1 z1 x2 z2 breite mittellinie, pad x z
-    out += [f"bahn {num(a[0])} {num(a[1])} {num(b[0])} {num(b[1])} {width} {int(i < 2)}"
-            for _, strips in AIRFIELDS for i, (a, b, width) in enumerate([(W(*p), W(*q), w) for p, q, w in strips])]
-    # Hallenboden: eine breite Bahn, vier schmale für die Ecken und eine für den Gang am Osttor
-    (cx, cz, fw, fd), (gx, gz, gw, gd) = HALL_FLOORS
-    edge = round(0.15 * fw, 1)
-    dx, dz = (fw - edge) / 2, (fd - edge) / 2
-    slabs = [(cx, cz - (fd - fw) / 2, cx, cz + (fd - fw) / 2, fw), (gx, gz - (gd - gw) / 2, gx, gz + (gd - gw) / 2, gw)]
-    slabs += [(cx + s * dx, cz - dz, cx + s * dx, cz + dz, edge) for s in (-1, 1)] + [(cx - dx, cz + s * dz, cx + dx, cz + s * dz, edge) for s in (-1, 1)]
-    out += ["bahn " + " ".join(num(v) for v in slab) + " 0" for slab in slabs]
-    out += [f"pad {num(W(*p)[0])} {num(W(*p)[1])}" for p in PADS]
+out.insert(1, "fenster")        # Steinhäuser mit offenen Fenstern zum Durchschauen und Durchschießen
+out.insert(1, "look fein blender")  # runde Schattierung, weiche Bodenübergänge, runde Bauteile, Modelle aus Blender (nur Optik)
+# Bahnen als Strecken, damit der Bodenshader gerade Kanten zeichnet: bahn x1 z1 x2 z2 breite mittellinie, pad x z
+out += [f"bahn {num(a[0])} {num(a[1])} {num(b[0])} {num(b[1])} {width} {int(i < 2)}"
+        for _, strips in AIRFIELDS for i, (a, b, width) in enumerate([(W(*p), W(*q), w) for p, q, w in strips])]
+# Hallenboden: eine breite Bahn, vier schmale für die Ecken und eine für den Gang am Osttor
+(cx, cz, fw, fd), (gx, gz, gw, gd) = HALL_FLOORS
+edge = round(0.15 * fw, 1)
+dx, dz = (fw - edge) / 2, (fd - edge) / 2
+slabs = [(cx, cz - (fd - fw) / 2, cx, cz + (fd - fw) / 2, fw), (gx, gz - (gd - gw) / 2, gx, gz + (gd - gw) / 2, gw)]
+slabs += [(cx + s * dx, cz - dz, cx + s * dx, cz + dz, edge) for s in (-1, 1)] + [(cx - dx, cz + s * dz, cx + dx, cz + s * dz, edge) for s in (-1, 1)]
+out += ["bahn " + " ".join(num(v) for v in slab) + " 0" for slab in slabs]
+out += [f"pad {num(W(*p)[0])} {num(W(*p)[1])}" for p in PADS]
 out += ["r " + " ".join(str(int(round(v * 10))) for v in row) for row in np.pad(H, ((0, GRID_MORE), (0, 0)), "edge")]
 out += ["# paint kantenlänge spalten zeilen, danach je Zeile p: ein Zeichen je Bodenfeld (nur Optik)", f"paint {num(PAINT)} {m} {m + PAINT_MORE}"]
 out += ["p " + "".join(row) for row in np.pad(paint, ((0, PAINT_MORE), (0, 0)), "edge")]
@@ -841,13 +830,13 @@ on_runway = lambda b: b[5] == SANDBAG and min(strip_gap(b[0], b[1], st) for st i
 blocking = [b for b in boxes if b[5] not in (SANDBAG, TREE) and min(strip_gap(b[0], b[1], st) - max(b[2], b[3]) / 2 for st in strips_on_ground) < 1.0]
 if blocking:
     raise SystemExit(f"Quader auf einer Rollbahn: {blocking[:3]}")
-if CONCEPT:     # keine Büsche auf den Landeplätzen
-    BUSHES = [b for b in BUSHES if min(math.dist(b[:2], W(*p)) for p in PADS) > 12.5]
+# keine Büsche auf den Landeplätzen
+BUSHES = [b for b in BUSHES if min(math.dist(b[:2], W(*p)) for p in PADS) > 12.5]
 BUSHES = [b for b in BUSHES if hall_floor(b[0], b[1]) > 1.5 and min(dist(b[0], b[1], way) for way in HALL_WAYS) > 3.5]
 boxes += HALL_BOXES     # erst jetzt, damit der Bewuchs bleibt, wo er war
 ROOFS += HALL_ROOFS
-if CONCEPT:     # Palmen an der Küste; dieselben Stämme, daher auch dieselbe Deckung
-    boxes = [(*b[:5], 17) if b[5] == TREE and coast_gap(b[0], b[1]) < 45 else b for b in boxes]
+# Palmen an der Küste; dieselben Stämme, daher auch dieselbe Deckung
+boxes = [(*b[:5], 17) if b[5] == TREE and coast_gap(b[0], b[1]) < 45 else b for b in boxes]
 out += ["# box cx cz breite tiefe höhe material"] + ["box " + " ".join(num(v) for v in b) for b in sandbag_rows(boxes) if not on_runway(b)]
 out += ["# Dächer der begehbaren Gebäude: roof cx cz breite tiefe dicke material lichte_höhe"]
 out += ["roof " + " ".join(num(v) for v in r) for r in ROOFS]

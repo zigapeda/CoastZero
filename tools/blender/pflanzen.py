@@ -1,5 +1,6 @@
-"""Bäume, Palme und Büsche der Konzeptkarte. Ziel: client/models/kulisse.
+"""Bäume, Palme, Tannen, Urwaldbäume und Büsche. Ziel: client/models/kulisse.
 baum_0…3 und busch_0…3: Netze Holz (Surfaces.baked), Kern (Surfaces.foliage) und Blatt (Surfaces.leaves); palme: Holz und Blatt.
+tanne, tanne_schnee und urwald_0…1: wie baum.
 Blätter sind einzelne offene Flächen mit eigenen Farben; UV.y = 1 lässt sie im Wind wiegen.
 """
 import os, random, sys
@@ -135,5 +136,48 @@ def palme():
     write('palme', L.build('Blatt'))
 
 
+def tanne(name, snow):
+    """Etagen hängender Zweige bis 8,7 m Höhe, unten 4,9 m breit."""
+    clear(); rng = random.Random(77); node('Holz'); limb([(0, -.5, 0), (.03, 2, .02), (-.03, 5, .03), (0, 8.3, 0)], .3, .04, 14, .12)
+    for i in range(5): a = tau*i/5 + .4; d = V((cos(a), 0, sin(a))); limb([d*.1 + UP*.6, d*.3 + UP*.15, d*.62 - UP*.2], .14, .05, 7)
+    dark, mid, tip, white = (rgb(h) for h in ('173a22', '28583a', '4d8455', 'dce5ee')); L = Leaves(); tiers = 12; node('Kern')
+    for t in range(tiers):
+        q = t/(tiers - 1); y = lerp(1.9, 8.0, q); R = lerp(2.4, .36, q**.92); boughs = round(lerp(12, 5, q)); shift = rng.random()*tau; drop = lerp(.42, .2, q)
+        if t % 2 == 0:  # dunkler Kern, durch den man kaum hindurchsieht
+            n = boughs*2; ring = lambda r, h: [(cos(tau*k/n)*r*(1 if k % 2 else .78), h, sin(tau*k/n)*r*(1 if k % 2 else .78)) for k in range(n)]
+            grid([ring(.02, y + .95), ring(R*.45, y + .3), ring(R*.82, y - R*drop*.62), ring(.05, y - .05)], 'fir', angle=60)
+        for b in range(boughs):
+            a = shift + tau*(b + rng.uniform(-.2, .2))/boughs; ahead = V((cos(a), 0, sin(a))); side = V((-ahead.z, 0, ahead.x)); reach = R*rng.uniform(.88, 1.1); count = max(3, round(reach*4.2))
+            at = lambda s: ahead*(s*reach) + UP*(y + .22 - drop*reach*s*s*1.15)
+            for j in range(count + 1):
+                s = lerp(.2, 1, j/count); p = at(s); on = (at(s + .05) - at(s)).normalized(); long = (.34 + .42*(1 - s))*lerp(1, .6, q) + .1
+                for w in ((0,) if j == count else (-1, 1)):
+                    along = (on*(1 if w == 0 else .75) + side*w - UP*rng.uniform(.1, .3)).normalized(); wide = along.cross(UP).normalized(); light = clamp(s*.75 + rng.uniform(-.2, .25)); tint = dark.lerp(mid, light*2) if light < .5 else mid.lerp(tip, light*2 - 1)
+                    if snow and s > .3 and rng.random() < .72: tint = white*rng.uniform(.86, 1.02)
+                    L.leaf(p + along*long*.42, along, wide, UP, long, tint, (ahead*.5 + UP).normalized(), .2, .12)
+    for k in range(7): a = tau*k/7; d = V((cos(a), 1.5, sin(a))).normalized(); L.leaf(UP*8.35 + d*.16, d, d.cross(UP).normalized(), d, .42, white if snow and k % 2 else tip, d, .16)
+    write(name, L.build('Blatt'))
+
+
+def urwald(k):
+    """Hoher Stamm mit Brettwurzeln und breiter, gestufter Krone um 10 m Höhe; das Spiel streckt ihn auf seine Höhe."""
+    clear(); rng = random.Random(400 + k); node('Holz'); top = 10.; t0 = rng.random()*tau
+    parts = [(V((0, top + .5, 0)), V((2.5, 1.15, 2.5))), (V((.4, top + 1.75, -.3)), V((1.9, .9, 1.9))), (V((-1.7, top - 2., 1.2)), V((1.25, .55, 1.1)))]
+    for i in range(8): a = t0 + i*tau/8 + rng.uniform(-.2, .2); w = rng.uniform(1.25, 1.6); r = rng.uniform(2.2, 2.7); parts.append((V((cos(a)*r, top + rng.uniform(-.3, .7), sin(a)*r)), V((w, w*.58, w))))
+    limb([(0, -.5, 0), (.08, 2.5, -.05), (-.08, 5.5, .06), (.05, 8.2, 0), (0, top + .4, 0)], .42, .22, 20, .12)
+    for i in range(6):  # Brettwurzeln
+        a = tau*i/6 + rng.uniform(-.25, .25); d = V((cos(a), 0, sin(a))); limb([d*.15 + UP*1.9, d*.42 + UP*.75, d*.8 + UP*.2, d*1.25 - UP*.25], .17, .08, 8)
+    for c, s in parts[2:]:
+        q = V((0, min(c.y - .9, top - 1.2), 0)); limb([q, q.lerp(c, .55) + UP*.15, c], .15, .05, 8)
+    for i in range(5):  # Lianen
+        c, s = rng.choice(parts[3:]); p = c + V((rng.uniform(-.5, .5), -s.y*.5, rng.uniform(-.5, .5))); long = rng.uniform(2.5, 5.5); tube([p, p - UP*long*.5 + V((.12, 0, .08)), p - UP*long], [.03, .025, .015], 'moss', 6)
+    node('Kern')
+    for c, s in parts: lump(c, s)
+    n = foliage('Blatt', parts, 1300, .72, [rgb(h) for h in (['173f12', '2c6a22', '5f9a3a'] if k == 0 else ['1b4a1a', '357a2c', '79ad45'])], 70 + k)
+    write(f'urwald_{k}', n)
+
+
 for k in range(4): baum(k); busch(k)
 palme()
+tanne('tanne', False); tanne('tanne_schnee', True)
+for k in range(2): urwald(k)

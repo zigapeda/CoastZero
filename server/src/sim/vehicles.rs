@@ -2014,7 +2014,7 @@ impl World {
 
     /// Prüft Lagen (Ort, Gierwinkel) des Fahrzeugs `k` gegen alle anderen Fahrzeuge, Geschütze und Wracks: Wer schon in einem
     /// steckt, darf heraus, aber nicht tiefer hinein. Boote unter sich prüft `boat_clear`.
-    fn room_for(&self, k: usize) -> impl Fn(V3, f32) -> bool + '_ {
+    pub(super) fn room_for(&self, k: usize) -> impl Fn(V3, f32) -> bool + '_ {
         let v = &self.vehicles[k];
         let others: Vec<(&Vehicle, f32)> = self.vehicles.iter().enumerate()
             .filter(|(n, o)| *n != k && o.solid() && !(v.kind == KIND_BOAT && o.kind == KIND_BOAT) && o.pos.sub(v.pos).len_xz() < if o.kind == KIND_CRUISER { 35.0 } else { 16.0 })

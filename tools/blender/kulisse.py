@@ -215,6 +215,32 @@ def container(name, color):
     save(name)
 
 
+# ---------- Container für Stapel, 9,6 × 2,9 × 2,7 m; davon stehen im Hafen sehr viele, darum mit wenig Dreiecken
+def stapelcontainer(name, color):
+    start(); L, D, H = 9.6, 2.9, 2.7; l, d = L/2, D/2
+    def wave(a, b, n):
+        s = (b - a)/n; return [(a + s*(k + o), q) for k in range(n) for o, q in ((0, 0), (.3, 0), (.5, 1), (.8, 1))] + [(b, 0)]
+    for s in (-1, 1):
+        grid([[(x, y, s*(d - .03 - .06*q)) for y in (.14, H - .14)] + [(x, y, s*(d - .16)) for y in (H - .14, .14)] for x, q in wave(-l + .14, l - .14, 24)], color, angle=20)
+        box((L, .15, .12), (0, .075, s*(d - .06)), color); box((L, .13, .12), (0, H - .065, s*(d - .06)), color)
+        for o in (-1, 1):
+            box((.15, H, .15), (o*(l - .075), H/2, s*(d - .075)), color, bevel=.015)
+            for y in (.07, H - .07): box((.2, .145, .19), (o*(l - .095), y, s*(d - .09)), 'dark')
+        box((1.3, .3, .012), (-3.2*s, 2.1, s*(d - .024)), 'white'); box((.8, .09, .012), (-3.45*s, 1.8, s*(d - .024)), 'white')
+    grid([[(x, H - .04 - .03*q, z) for z in (-d + .08, d - .08)] + [(x, H - .16, z) for z in (d - .08, -d + .08)] for x, q in wave(-l + .14, l - .14, 24)], color, angle=20)
+    box((L - .2, .06, D - .1), (0, .1, 0), 'dark')
+    grid([[(-l + .03 + .05*q, y, z) for y in (.14, H - .14)] + [(-l + .16, y, z) for y in (H - .14, .14)] for z, q in wave(-d + .14, d - .14, 8)], color, angle=20)
+    for s in (-1, 1):
+        box((.06, H - .28, d - .16), (l - .07, H/2, s*(d/2 - .06)), color)
+        for y in (.55, 1.08, 1.62, 2.14): box((.03, .32, d - .36), (l - .035, y, s*(d/2 - .06)), color, bevel=.012)
+        for z in (.34, .98):
+            tube([(l - .0, .14, s*z), (l - .0, H - .14, s*z)], .02, 'steel', 6)
+            for y in (.22, 1.1, H - .22): box((.05, .07, .1), (l - .015, y, s*z), 'iron')
+        box((.03, .05, .3), (l + .01, 1.2, s*.5), 'iron')
+    box((.04, H - .28, .03), (l - .03, H/2, 0), 'dark')
+    save(name)
+
+
 # ---------- Zelt 11 × 8 m, 4,2 m hoch, Eingang bei +z
 def zelt():
     start(); w, d, H = 5.6, 4., 4.2
@@ -387,6 +413,8 @@ def geschosse():
 
 schrank('schrank_munition', 'locker_green', False); schrank('schrank_verband', 'locker_white', True)
 lastwagen(); kiste('kiste', 1.2, 1., 1); kiste('kiste_gross', 2., 1.3, 2)
-container('container_rot', 'cont_red'); container('container_blau', 'cont_blue'); zelt(); zaun(); igel(); sandsack()
+container('container_rot', 'cont_red'); container('container_blau', 'cont_blue')
+for name, color in (('rot', 'red'), ('blau', 'blue'), ('gruen', 'green'), ('orange', 'orange')): stapelcontainer('stapel_' + name, 'cont_' + color)
+zelt(); zaun(); igel(); sandsack()
 for k in range(4): fels(k)
 dachteile(); fahne(); fallschirm(); geschosse()

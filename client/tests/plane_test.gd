@@ -86,7 +86,7 @@ func _stance() -> void:
 			var at := Vector3(home.x, game.level.height(home.x, home.z), home.z)
 			parked += 1
 			on_deck += int(at.y > game.level.ground(home.x, home.z) + 1.5)
-			wrong += int(game.plane_stance(at) != 1.0 or game.plane_stance(at + Vector3.UP * 5.0) != 0.0)
+			wrong += int(not is_equal_approx(game.plane_stance(at), 1.0) or game.plane_stance(at + Vector3.UP * 5.0) != 0.0)
 	_check(wrong == 0, "%d abgestellte Flugzeuge stehen auf dem Spornrad" % parked)
 	_check(on_deck > 0, "davon %d auf einem Schiffsdeck" % on_deck)
 	game.free()

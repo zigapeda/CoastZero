@@ -678,10 +678,10 @@ impl Nav {
         if let Some(floors) = &self.floors {
             return (field[floors.nearest(p)?] != UNREACHED).then(|| floors.next_step(field, p));
         }
-        self.reachable_or_adjacent(field, self.cell(p.x, p.z)).then(|| {
-            let (x, z) = self.follow(field, self.cell(p.x, p.z));
-            v3(x, p.y, z)
-        })
+        // Am Bug eines Schiffs liegt die Mitte der eigenen Zelle womöglich schon über dem Wasser, siehe `follow_from`.
+        let here = self.cell(p.x, p.z);
+        let next = self.follow_from(field, p);
+        (field[here] != UNREACHED || (next.x, next.z) != self.center(here)).then_some(next)
     }
 
     pub fn drive_to(&self, objective: usize, x: f32, z: f32) -> Option<(f32, f32)> {
@@ -712,8 +712,10 @@ impl Nav {
                 .filter(|(x, z)| *x >= 0 && *z >= 0 && *x < self.w as isize && *z < self.h as isize)
                 .map(|(x, z)| z as usize * self.w + x as usize)
                 .filter(|n| f[*n] != UNREACHED && (self.heights[*n] - p.y).abs() <= LEDGE)
-                .map(|n| self.center(n));
-            at = near.min_by(|a, b| (a.0 - p.x).hypot(a.1 - p.z).total_cmp(&(b.0 - p.x).hypot(b.1 - p.z))).unwrap_or(at);
+                .map(|n| (self.center(n), f[n] as f32 / 10.0 * CELL));
+            // Der restliche Weg zählt mit: Die nächste Zelle allein kann hinter einem Aufbau an Deck liegen.
+            let total = |((x, z), left): ((f32, f32), f32)| (x - p.x).hypot(z - p.z) + left;
+            at = near.min_by(|a, b| total(*a).total_cmp(&total(*b))).map_or(at, |n| n.0);
         }
         v3(at.0, p.y, at.1)
     }

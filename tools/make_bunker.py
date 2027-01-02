@@ -134,7 +134,7 @@ def paint(x, z):
 
 
 m = round(2 * HALF / CELL)
-lines = ["# Coast Zero – Level \"Bunker\". Erzeugt von tools/make_bunker.py, nicht von Hand ändern.", "look fein", "defenders all", "sky a9c4d8 0.0016",
+lines = ["# Coast Zero – Level \"Bunker\". Erzeugt von tools/make_bunker.py, nicht von Hand ändern.", "look fein blender", "fenster", "defenders all", "sky a9c4d8 0.0016",
          f"bounds {-HALF} {HALF} {-HALF} {HALF}", "labels A B C D",
          "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern", f"grid {-HALF} {-HALF} {CELL} {n} {n}"]
 lines += ["r " + " ".join(str(round(v * 10)) for v in row) for row in H]

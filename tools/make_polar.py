@@ -113,7 +113,7 @@ ice = (m.PX > 34) & (m.PZ > -88) & (m.PZ < 110) & (m.steep > 0.45)
 m.paint[ice] = "f"; m.paint[ice & (m.jag > 0.7)] = "i"
 lp = np.hypot((m.PX - LAKE[0]) / 1.15, m.PZ - LAKE[1]) + 5 * np.sin(np.arctan2(m.PZ - LAKE[1], m.PX - LAKE[0]) * 5)
 m.paint[lp < 46] = "i"
-m.paint[(lp < 45) & (np.abs(np.sin(m.PX * 0.11 + 2 * np.sin(m.PZ * 0.07))) < 0.05)] = "w"
+m.paint[(lp < 45) & (np.abs(np.sin(m.PX * 0.11 + 2 * np.sin(m.PZ * 0.07))) < 0.05)] = "n"
 m.paint[(lp < 45) & (np.abs(np.sin(m.PZ * 0.09 + 2 * np.sin(m.PX * 0.05))) < 0.045)] = "f"
 for r in ROADS:
     m.paint_line(r, 4, "j", 1.5, where=m.steep < 0.8)

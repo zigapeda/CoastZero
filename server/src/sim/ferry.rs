@@ -24,6 +24,8 @@ const IDLE_DRIVER: f32 = 40.0;
 /// So nah am Ufer geht es an Land.
 const ASHORE: f32 = 6.0;
 const ASHORE_STUCK: f32 = 16.0;
+/// Kommt ein Boot so lange nicht näher, genügt auch ein anderes Ufer gleich daneben.
+const AGROUND: f32 = 4.0;
 /// Leere Boote am Strand kommen so schnell zurück an den Liegeplatz.
 pub const BOAT_BACK: f32 = 10.0;
 /// Danach steigt um, wer auf einem fahrenden Kreuzer steht.
@@ -439,14 +441,18 @@ impl World {
         if self.tick % 3 == 0 {
             let others = self.boats(Some(k));
             let aground = self.level.boat_draft(&crate::level::Boat { pos: v.pos, yaw: v.yaw });
+            // Wie in `step_boat`: Rümpfe anderer Schiffe sind dort etwas breiter als ihr Deck.
+            let room = self.room_for(k);
             let mut best = f32::INFINITY;
             for gas in [BTN_FWD, BTN_BACK] {
                 for steer in [0, BTN_LEFT, BTN_RIGHT] {
                     let (mut x, mut z, mut yaw, mut speed) = (v.pos.x, v.pos.z, v.yaw, v.speed);
                     let mut toll = if gas == BTN_BACK { 2.0 } else { 0.0 };
-                    for _ in 0..10 {
-                        let (nx, nz, nyaw, nspeed) = vehicles::boat_ahead(x, z, yaw, speed, gas | steer, 0.25);
-                        if !self.boat_clear(nx, nz, nyaw, aground, &others) || nz < self.level.boatmin {
+                    // Zuerst ein einzelner Takt, dann kurze Schritte: Gröbere springen über eine Berührung hinweg,
+                    // an der das Boot in `step_boat` hängen bliebe.
+                    for dt in std::iter::once(DT).chain([0.1; 25]) {
+                        let (nx, nz, nyaw, nspeed) = vehicles::boat_ahead(x, z, yaw, speed, gas | steer, dt);
+                        if !self.boat_clear(nx, nz, nyaw, aground, &others) || nz < self.level.boatmin || !room(v3(nx, self.level.boat_height(nx, nz), nz), nyaw) {
                             toll += 3.0;
                             break;
                         }
@@ -470,7 +476,8 @@ impl World {
         }
         let stuck = trip.stuck_t;
         // Kommt es nirgends mehr weiter, geht es dort von Bord, notfalls schwimmend.
-        if to_land < ASHORE || slow && stuck > 1.0 && to_land < ASHORE_STUCK || stuck > 25.0 {
+        let beached = || slow && stuck > AGROUND && landfall(&self.level, &self.nav, self.vehicles[k].pos, 9.0).is_some();
+        if to_land < ASHORE || slow && stuck > 1.0 && to_land < ASHORE_STUCK || stuck > 25.0 || beached() {
             self.vehicles[k].ferry.landed = true;
             controls = 0;
         }
@@ -506,6 +513,7 @@ impl World {
         let pos = s.pos;
         let b = s.bot.as_ref().unwrap();
         let (secs, was) = (b.swim_t + DT, b.swim_t);
+        let ships = self.footprints(None);
         // Kurz vor dem Ufer geradeaus an Land, sonst der Seekarte nach.
         let shore = sea.shores.iter().map(|s| s.1).min_by(|a, b| a.sub(pos).len_xz().total_cmp(&b.sub(pos).len_xz()));
         let yaw = match shore {
@@ -513,14 +521,17 @@ impl World {
             _ => (0..16).map(|n| n as f32 * std::f32::consts::TAU / 16.0).min_by(|a, b| {
                 let ahead = |yaw: f32| {
                     let p = pos.add(dir_from(yaw, 0.0).scale(8.0));
-                    sea.left(&sea.ashore, p.x, p.z) + if self.level.decks.iter().any(|d| d.hull && d.contains(p.x, p.z, 0.6)) { 60.0 } else { 0.0 }
+                    // Die ganze Strecke zählt: Hinter einem spitzen Bug ist schon wieder Wasser.
+                    let hull = [0.5, 2.0, 4.0, 6.0, 8.0].map(|far| pos.add(dir_from(yaw, 0.0).scale(far))).iter().any(|p| {
+                        self.level.decks.iter().any(|d| d.hull && d.contains(p.x, p.z, 0.6)) || ships.iter().any(|f| f.push(p.x, p.z, pos.y, BODY_HALF).is_some())
+                    });
+                    sea.left(&sea.ashore, p.x, p.z) + if hull { 60.0 } else { 0.0 }
                 };
                 ahead(*a).total_cmp(&ahead(*b))
             }).unwrap(),
         };
-        let boats = self.footprints(None);
         let (at, vy) = self.level.step_foot(pos, s.vy, yaw, BTN_FWD | BTN_SPRINT, DT, 1.0, false);
-        let at = self.level.push_from_vehicles(&boats, at);
+        let at = self.level.push_from_vehicles(&ships, at);
         let s = &mut self.soldiers[i];
         (s.pos, s.vy, s.yaw, s.pitch) = (at, vy, turn_towards(s.yaw, yaw, 3.0 * DT), 0.0);
         (s.crouching, s.prone) = (false, false);

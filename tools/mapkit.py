@@ -20,7 +20,7 @@ import rooms
 from emplace import SANDBAG_H, nest, settle
 
 GRID = 3.0            # Abstand der Höhenpunkte
-PAINT = 1.5           # Kantenlänge eines Farbfelds
+PAINT = 1.0           # Kantenlänge eines Farbfelds
 NAV = 2.0             # Gitter der Wegsuche, wie in server/src/nav.rs
 DEEP = -1.2
 
@@ -78,9 +78,9 @@ def yaw(a, b):
 
 
 class Map:
-    def __init__(self, ident, title, hx, hz, land, seed, bump=0.18, climb=None, sections=None, sky=None):
+    def __init__(self, ident, title, hx, hz, land, seed, bump=0.18, climb=None, sections=None, sky=None, look="fein blender"):
         assert hx % GRID == 0 and hz % GRID == 0
-        self.ident, self.title, self.hx, self.hz, self.climb, self.sections, self.sky = ident, title, hx, hz, climb, sections, sky
+        self.ident, self.title, self.hx, self.hz, self.climb, self.sections, self.sky, self.look = ident, title, hx, hz, climb, sections, sky, look
         self.rnd = random.Random(seed)
         self.nx, self.nz = int(2 * hx / GRID) + 1, int(2 * hz / GRID) + 1
         self.X, self.Z = np.meshgrid(np.arange(self.nx) * GRID - hx, np.arange(self.nz) * GRID - hz)
@@ -217,7 +217,9 @@ class Map:
         self.prop("tower", x, z, team)
 
     def hall(self, x, z, w, d, h, mat, roof, doors):
-        """Begehbare Halle. `doors`: Seite n/s/w/o -> Liste (Mitte, Breite) entlang der Wand, ab Hallenmitte."""
+        """Begehbare Halle. `doors`: Seite n/s/w/o -> Liste (Mitte, Breite) entlang der Wand, ab Hallenmitte.
+        Betonwände dieser Dicke haben Schießscharten und brechen nach mehreren Treffern (split_box in server/src/level.rs)."""
+        thick = 0.8
         for side in "nswo":
             along = w if side in "ns" else d
             cuts = sorted(doors.get(side, []))
@@ -227,9 +229,9 @@ class Map:
                 if end - u > 0.3:
                     c, size = (u + end) / 2, end - u
                     if side in "ns":
-                        self.box(x + c, z + (-d / 2 + 0.6 if side == "n" else d / 2 - 0.6), size, 1.2, h, mat)
+                        self.box(x + c, z + (-d / 2 + thick / 2 if side == "n" else d / 2 - thick / 2), size, thick, h, mat)
                     else:
-                        self.box(x + (-w / 2 + 0.6 if side == "w" else w / 2 - 0.6), z + c, 1.2, size, h, mat)
+                        self.box(x + (-w / 2 + thick / 2 if side == "w" else w / 2 - thick / 2), z + c, thick, size, h, mat)
                 u = mid + wide / 2
         self.roof(x, z, w + 1.6, d + 1.6, 0.8, roof, h)
         self.prop("lamps", x, z, round(h * 10))
@@ -462,7 +464,7 @@ class Map:
     def write(self):
         g = self.goals
         self.emplacements()
-        out = [f'# Coast Zero – Level "{self.title}". Erzeugt von tools/make_{self.ident}.py, nicht von Hand ändern.']
+        out = [f'# Coast Zero – Level "{self.title}". Erzeugt von tools/make_{self.ident}.py, nicht von Hand ändern.', f"look {self.look}", "fenster"]
         if self.climb:
             out.append(f"climb {num(self.climb)}")
         if self.sky:
