@@ -1,6 +1,6 @@
 # Herkunft der Assets
 
-Stand: 30.12.2026. Grundlage für eine mögliche Veröffentlichung auf Steam. Erfasst ist, was mit dem Spiel ausgeliefert wird.
+Stand: 02.01.2027. Grundlage für eine mögliche Veröffentlichung auf Steam. Erfasst ist, was mit dem Spiel ausgeliefert wird.
 Neue Assets bitte gleich hier eintragen. Lizenzhinweise für Spieler stehen in `client/licenses/NOTICE.txt`.
 
 **Quelle der Angaben:** *Datei* = aus der Datei oder dem Repository belegt, *Angabe* = von den Beteiligten genannt.
@@ -33,8 +33,8 @@ Bis v0.35.0 waren Modelle von Tripo (KI) im Spiel, seit v0.36.0 sind sie ersetzt
 
 | Asset | Werkzeug | Lizenz, Rechte | Beleg |
 |---|---|---|---|
-| `jute.png`; in `blocks.png` Busch, Rinde, Deck, Wellblech, Platten; in `blocks_fein.webp` zusätzlich neun feine Kacheln | Codex mit ChatGPT Pro (KI), mit `tools/make_textures.py` zusammengesetzt | Bedingungen von OpenAI | Datei: `tools/make_textures.py` |
-| Asphalt, Beton, Dach, Erde, Fels, Gras, Holz, Laub, Metall, Putz, Sand, Sandsack in beiden Bögen | Gemini, kostenloser Tarif (KI von Google) | Bedingungen von Google | Google-KI: Datei (C2PA-Nachweis in den Vorlagen); Gemini: Angabe |
+| `jute.png`; in `blocks.png` Busch, Rinde, Deck, Wellblech, Platten; in `blocks_fein.webp` zusätzlich 19 feine Kacheln, seit 02.01.2027 auch Asphalt, Putz, Dach, Holz, Metall, Stoff, Sandsack, Rinde, Laub und Busch | Codex mit ChatGPT Pro (KI), mit `tools/make_textures.py` zusammengesetzt | Bedingungen von OpenAI | Datei: `tools/make_textures.py` |
+| Asphalt, Beton, Dach, Erde, Fels, Gras, Holz, Laub, Metall, Putz, Sand, Sandsack in `blocks.png` | Gemini, kostenloser Tarif (KI von Google) | Bedingungen von Google | Google-KI: Datei (C2PA-Nachweis in den Vorlagen); Gemini: Angabe |
 | Stoff in beiden Bögen | Codex mit ChatGPT Pro (KI) | Bedingungen von OpenAI | Angabe |
 | `wasser.png` | berechnet | eigenes Werk | Datei: `tools/make_water.py` |
 | Materialien der Waffen (`*_farbe.jpg`) | Codex mit ChatGPT Pro (KI), mit `tools/detail_weapons.py` aufgetragen | Bedingungen von OpenAI | Datei: `tools/detail_weapons.py` |

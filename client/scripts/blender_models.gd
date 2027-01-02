@@ -1,4 +1,4 @@
-## Fahrzeuge und Geschütze aus Blender (tools/blender), vorerst nur auf Maps mit `look fein blender`.
+## Fahrzeuge und Geschütze aus Blender (tools/blender), nur auf Maps mit `look fein blender`.
 ## Knoten, Drehpunkte und Mündungen sind dieselben wie bei den Modellen aus dem Spielcode (boat.gd, tank.gd, heli.gd,
 ## deck_gun.gd, cruiser.gd). Farbe und Textur stehen wie bei Models.bake in Vertexfarbe und UV.x.
 extends RefCounted

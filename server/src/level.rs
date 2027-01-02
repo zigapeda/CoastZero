@@ -27,7 +27,7 @@ pub const MAPS: &[MapInfo] = &[
     MapInfo { id: "staudamm", title: "Staudamm – Dorf, Kraftwerk, Kehre, Dammkrone, Leitwarte", sides: ["Tal", "Westplateau"], text: include_str!("../../client/level/staudamm.txt") },
     MapInfo { id: "dschungel", title: "Dschungel – Fischerdorf, Holzbrücke, Tempel, Flugzeugwrack, Funklager", sides: ["Südwestbasis", "Nordostbasis"], text: include_str!("../../client/level/dschungel.txt") },
     MapInfo { id: "bunker", title: "Bunker – Westtor, Nordtor, Osttor, Bunkerhalle", sides: ["Südlager", "Sperrzone"], text: include_str!("../../client/level/bunker.txt") },
-    MapInfo { id: "insel_konzept", title: "Insel (Konzept) – weiches Gelände und Fahrweg auf den Vulkan, zum Vergleich mit Insel", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel_konzept.txt") },
+    MapInfo { id: "insel_konzept", title: "Insel (Konzept) – Testkarte für Neuerungen, sonst wie Insel", sides: ["Flugzeugträger", "Nordplateau"], text: include_str!("../../client/level/insel_konzept.txt") },
 ];
 
 /// Wer in einer Runde angreift. Die Map legt es fest: Mit `sections` greift die erste Startseite an und die
@@ -617,9 +617,10 @@ const BUNKER_THICK: std::ops::Range<f32> = 0.7..0.9;
 const BUNKER_HITS: u8 = 3;
 const SLIT_WALL: f32 = 5.0;
 const SLIT: (f32, f32) = (1.3, 1.85);
-/// Offene Fenster in dünnen Steinwänden, nur auf Maps mit der Zeile `fenster`: Brüstung und Sturz.
+/// Offene Fenster in dünnen Hauswänden, nur auf Maps mit der Zeile `fenster`: Brüstung und Sturz.
 const WINDOW: (f32, f32) = (1.1, 2.1);
-const MAT_WINDOWS: u8 = 7;
+/// Haus, Stein, Baracke und Lehm
+const MAT_WINDOWS: [u8; 4] = [2, 7, 8, 23];
 const WALL_BAY: f32 = 1.0;
 const WALL_POST: f32 = 0.4;
 const WALL_HOLE: f32 = 2.6;
@@ -880,7 +881,7 @@ fn split_box(b: Block, mat: u8, base: f32, h: f32, building: bool, windows: bool
     }
     for k in 0..n {
         let mut c = cut(&field, along_x, WALL_POST + k as f32 * w, WALL_POST + (k + 1) as f32 * w);
-        if windows && mat == MAT_WINDOWS && !building && window_bay(k, n) {
+        if windows && MAT_WINDOWS.contains(&mat) && !building && window_bay(k, n) {
             let mut lintel = c;
             (lintel.min.y, lintel.overhead) = (base + WINDOW.1, true);
             out.push((lintel, false));

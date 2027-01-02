@@ -3,7 +3,7 @@
 from mapkit import *
 from schutz import panels, screen
 
-m = Map("staudamm", "Staudamm", 132, 180, 4.0, 23, bump=0.2, climb=0.9, sections="1 1 2 3 4", sky="a9cbe4 0.0024")
+m = Map("staudamm", "Staudamm", 132, 180, 4.0, 23, bump=0.2, climb=0.9, sections="1 1 2 3 4", sky="a9cbe4 0.0024", look="fein blender asphalt")
 CREST, LAKE, BED = 24.0, 22.4, 6.0
 # Talwände: westlich steiler Fels, östlich der Hang mit der Kehre
 west = -72 - 7 * np.sin(m.Z * 0.06) - 4 * np.sin(m.Z * 0.17)

@@ -20,7 +20,7 @@ import rooms
 from emplace import SANDBAG_H, nest, settle
 
 GRID = 3.0            # Abstand der Höhenpunkte
-PAINT = 1.5           # Kantenlänge eines Farbfelds
+PAINT = 1.0           # Kantenlänge eines Farbfelds
 NAV = 2.0             # Gitter der Wegsuche, wie in server/src/nav.rs
 DEEP = -1.2
 
@@ -78,9 +78,9 @@ def yaw(a, b):
 
 
 class Map:
-    def __init__(self, ident, title, hx, hz, land, seed, bump=0.18, climb=None, sections=None, sky=None):
+    def __init__(self, ident, title, hx, hz, land, seed, bump=0.18, climb=None, sections=None, sky=None, look="fein blender"):
         assert hx % GRID == 0 and hz % GRID == 0
-        self.ident, self.title, self.hx, self.hz, self.climb, self.sections, self.sky = ident, title, hx, hz, climb, sections, sky
+        self.ident, self.title, self.hx, self.hz, self.climb, self.sections, self.sky, self.look = ident, title, hx, hz, climb, sections, sky, look
         self.rnd = random.Random(seed)
         self.nx, self.nz = int(2 * hx / GRID) + 1, int(2 * hz / GRID) + 1
         self.X, self.Z = np.meshgrid(np.arange(self.nx) * GRID - hx, np.arange(self.nz) * GRID - hz)
@@ -462,7 +462,7 @@ class Map:
     def write(self):
         g = self.goals
         self.emplacements()
-        out = [f'# Coast Zero – Level "{self.title}". Erzeugt von tools/make_{self.ident}.py, nicht von Hand ändern.']
+        out = [f'# Coast Zero – Level "{self.title}". Erzeugt von tools/make_{self.ident}.py, nicht von Hand ändern.', f"look {self.look}", "fenster"]
         if self.climb:
             out.append(f"climb {num(self.climb)}")
         if self.sky:

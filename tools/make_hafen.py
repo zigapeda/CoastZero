@@ -3,7 +3,7 @@
 from mapkit import *
 from schutz import hall, lamps
 
-m = Map("hafen", "Hafen", 168, 144, 3.0, 61, bump=0.12, sections="1 2 2 3 4", sky="a9c3d0 0.0026")
+m = Map("hafen", "Hafen", 168, 144, 3.0, 61, bump=0.12, sections="1 2 2 3 4", sky="a9c3d0 0.0026", look="fein blender asphalt")
 KAI = -60
 m.level((-150, KAI, 168, 110), 3.0, 10)
 m.level((-168, 112, -134, 144), 3.0, 5)        # Startbereich der Landseite

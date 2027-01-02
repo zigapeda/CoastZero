@@ -241,7 +241,7 @@ def paint(x, z):
 
 
 # ------------------------------------------------------------------ Bauten
-lines = ["# Coast Zero – Küste. Erzeugt mit python tools/make_coast.py.", f"bounds {XMIN} {XMAX} {ZMIN} {ZMAX}", "labels A B C", "boatmin 133", "look fein",
+lines = ["# Coast Zero – Küste. Erzeugt mit python tools/make_coast.py.", f"bounds {XMIN} {XMAX} {ZMIN} {ZMAX}", "labels A B C", "boatmin 133", "look fein blender", "fenster",
          f"grid {XMIN} {ZMIN} 3 {len(GRID[0])} {len(GRID)}"]
 lines += ["r " + " ".join(map(str, row)) for row in GRID]
 lines.append(f"paint 2 {(XMAX - XMIN) // 2} {(ZMAX - ZMIN) // 2}")
