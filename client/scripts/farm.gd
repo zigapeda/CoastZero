@@ -5,19 +5,28 @@ extends RefCounted
 const KINDS := ["farmhouse", "barn", "shed", "tractor", "bale", "bale_upright", "bale_stack", "fence", "bridge", "bridge_broken"]
 
 
-## `at` steht am Boden, `turn` ist die Drehung in Grad, `extra` die Länge eines Zauns.
-static func build(kind: String, at: Node3D, turn: float, extra: float, level: LevelData) -> void:
+## Wandhöhe der Häuser, auf der ihr Dachstuhl sitzt
+const EAVES := {"farmhouse": 4.0, "barn": 5.4, "shed": 3.0}
+
+
+## `at` steht am Boden, `turn` ist die Drehung in Grad, `extra` die Länge eines Zauns. `loft` nimmt den Dachstuhl auf,
+## der mit dem Haus einstürzt; die Dachflächen stehen darin einzeln in der Gruppe "tiles".
+static func build(kind: String, at: Node3D, turn: float, extra: float, level: LevelData, loft: Node3D = null) -> void:
 	at.rotation.y = deg_to_rad(turn)
+	if loft == null:
+		loft = at
+	else:
+		loft.rotation.y = at.rotation.y
 	match kind:
 		"farmhouse":
-			_gable(at, 13.0, 9.0, 4.0, "plaster", "tile", false)
+			_gable(loft, 13.0, 9.0, EAVES.farmhouse, "plaster", "tile", false)
 			Models.box(at, Vector3(1.1, 8.6, 1.1), Vector3(-3.6, 4.3, -2.4), "brick")
 			Models.box(at, Vector3(12.0, 0.08, 8.0), Vector3(0, 0.02, 0), "wood")
 		"barn":
-			_gable(at, 17.0, 11.0, 5.4, "wood", "corten", true)
+			_gable(loft, 17.0, 11.0, EAVES.barn, "wood", "corten", true)
 			Models.box(at, Vector3(16.0, 0.08, 10.0), Vector3(0, 0.02, 0), "dark")
 		"shed":
-			_gable(at, 7.0, 5.5, 3.0, "wood", "corrugated", false)
+			_gable(loft, 7.0, 5.5, EAVES.shed, "wood", "corrugated", false)
 		"tractor":
 			_tractor(at)
 		"bale":
@@ -50,7 +59,9 @@ static func _gable(at: Node3D, w: float, d: float, h: float, wall: String, cover
 			Models.box(at, Vector3(0.18, 0.22, reach), Vector3(x, h + rise / 2.0, side * d / 4.0), beam).rotation.x = side * pitch
 			var gone := i > bays * 0.55 and side > 0.0 or i > bays * 0.8 or (i * 7 + int(side)) % 9 == 0
 			if not gone:
-				Models.box(at, Vector3(w / bays + 0.02, 0.14, reach), Vector3(x, h + rise / 2.0 + 0.15, side * d / 4.0), cover).rotation.x = side * pitch
+				var tile := Models.pivot(at, Vector3(x, h + rise / 2.0 + 0.15, side * d / 4.0))
+				tile.add_to_group("tiles")
+				Models.box(tile, Vector3(w / bays + 0.02, 0.14, reach), Vector3.ZERO, cover).rotation.x = side * pitch
 	Models.box(at, Vector3(w * 0.6, 0.3, 0.3), Vector3(-w * 0.2, h + rise + 0.1, 0), beam)
 
 

@@ -126,6 +126,7 @@ func build(data: LevelData) -> void:
 	building.emit()
 	for top: Node3D in _tops.values():
 		Models.bake(top, [], true)
+	_bake_fittings()
 	_plant_trees()
 	for key: Vector2i in _bays:
 		_bake_bay(key)
@@ -495,6 +496,65 @@ func _blocks(scenery: Node3D) -> void:
 var _tops := {}
 
 
+## Was an einem einstürzenden Haus hängt (Dachstuhl, Lampen), nach der Nummer seines Dachs; steht für sich und verschwindet mit ihm.
+var _fittings := {}
+
+
+## Nummer des Dachs, unter dem diese Stelle liegt, sonst -1.
+func _house_at(x: float, z: float) -> int:
+	for n in level.walls.size():
+		var w := level.walls[n]
+		if w.roof == n and x > w.min.x and x < w.max.x and z > w.min.z and z < w.max.z:
+			return n
+	return -1
+
+
+func _fitting(roof: int, at: Vector3) -> Node3D:
+	var node := Models.pivot(self, at)
+	_fittings.get_or_add(roof, []).append(node)
+	return node
+
+
+func _bake_fittings() -> void:
+	for nodes: Array in _fittings.values():
+		for node: Node3D in nodes:
+			var tiles := node.get_children().filter(func(c: Node) -> bool: return c.is_in_group("tiles"))
+			var names := []
+			for tile: Node in tiles:
+				tile.name = "Ziegel%d" % names.size()
+				names.append(String(tile.name))
+			Models.bake(node, names, true)
+			for tile: Node3D in tiles:
+				Models.bake(tile, [], true)
+
+
+## Über Löchern im Dach fehlen auch die Ziegel; nach dem Einsturz ist alles weg.
+func _update_fittings(roof: int) -> void:
+	collapse.level = level
+	var holes := collapse.gaps(collapse.ceiling(roof))
+	for node: Node3D in _fittings[roof]:
+		node.visible = not level.walls[roof].felled
+		for tile: Node in node.get_children():
+			if tile.is_in_group("tiles"):
+				var middle: Vector3 = node.transform * (tile as Node3D).position
+				(tile as Node3D).visible = not holes.any(func(r: Rect2) -> bool: return r.grow(0.4).has_point(Vector2(middle.x, middle.z)))
+
+
+## Der Dachstuhl sackt zwischen die Mauern und bricht dort zusammen; die Trümmer legt collapse.gd.
+func _drop_loft(node: Node3D, eaves: float) -> void:
+	var copy := node.duplicate() as Node3D
+	copy.visible = true
+	_debris.add_child(copy)
+	var ground := node.position.y
+	var fall := func(t: float) -> void:
+		var flat := 1.0 - 0.85 * smoothstep(0.7, 1.0, t)
+		copy.scale.y = flat
+		copy.position.y = ground - eaves * flat * minf(1.0, pow(t / 0.75, 2.0))
+	var tw := copy.create_tween()
+	tw.tween_method(fall, 0.0, 1.0, 1.1)
+	tw.tween_callback(copy.queue_free)
+
+
 ## Nummer des Dachs, das zu einem Turm oder Hangar gehört, sonst -1.
 func _roof_of(p: Dictionary) -> int:
 	if LevelData.BUILDINGS.has(p.kind):
@@ -848,6 +908,9 @@ func drop_roof(roof: int) -> Vector3:
 	var gaps: Array[Rect2] = []
 	gaps.assign(_gaps.get(roof, []))
 	collapse.play(_debris, plan, _tops.get(roof), gaps)
+	for node: Node3D in _fittings.get(roof, []):
+		if node.has_meta("eaves"):
+			_drop_loft(node, node.get_meta("eaves"))
 	return plan.tip
 
 
@@ -916,6 +979,8 @@ func refresh_walls(changed: PackedInt32Array) -> void:
 	for n in all:
 		if _tops.has(n):
 			_tops[n].visible = not level.walls[n].felled
+		if _fittings.has(n):
+			_update_fittings(n)
 		# Der Rand eines Lochs hängt vom Nachbarn ab, und der kann in der nächsten Kachel liegen.
 		for near: Vector3 in [level.walls[n].min - Vector3(0.6, 0, 0.6), level.walls[n].max + Vector3(0.6, 0, 0.6), level.walls[n].min]:
 			var key := Vector2i(floori(near.x / BAY), floori(near.z / BAY))
@@ -1716,9 +1781,16 @@ func _props(scenery: Node3D) -> void:
 			_tops[roof] = at
 		# Die Basen wechseln mit der Richtung den Besitzer.
 		var flag := "flag_ours" if (p.team == 0) != level.from_back else "flag_theirs"
+		var house := _house_at(p.x, p.z) if Farm.EAVES.has(p.kind) or p.kind in ["lamps", "lampsz"] else -1
 		if p.kind in Farm.KINDS:
-			Farm.build(p.kind, at, p.team, 0.0 if is_nan(p.y) else p.y, level)
+			var loft: Node3D = null
+			if house >= 0:
+				loft = _fitting(house, at.position)
+				loft.set_meta("eaves", Farm.EAVES[p.kind])
+			Farm.build(p.kind, at, p.team, 0.0 if is_nan(p.y) else p.y, level, loft)
 			continue
+		if house >= 0:
+			at = _fitting(house, at.position)
 		if level.blender_look and BUILT.has(p.kind):
 			at.add_child(Kulisse.model(BUILT[p.kind], flag if p.kind == "tower" else ""))
 			if p.kind == "hangar":
@@ -1845,8 +1917,10 @@ func _props(scenery: Node3D) -> void:
 				for x: float in [-12.0, 0.0, 12.0]:
 					Models.cylinder(at, 1.9, 1.2, Vector3(x, 3.2, -2), "cont_blue", 16)
 					Models.cylinder(at, 0.7, 1.0, Vector3(x, 4.2, -2), "yellow", 12)
+				var front := _house_at(p.x, p.z)  # Die Fensterreihe fällt mit der Wand.
+				var panes := _fitting(front, at.position) if front >= 0 else at
 				for i in 7:
-					Models.box(at, Vector3(3.4, 2.6, 0.12), Vector3((i - 3) * 5.4, 6.6, 8.03), "glass")
+					Models.box(panes, Vector3(3.4, 2.6, 0.12), Vector3((i - 3) * 5.4, 6.6, 8.03), "glass")
 			"gatehouse":  # Haube auf dem Schieberturm, 6 m
 				Models.box(at, Vector3(9.4, 0.7, 6.4), Vector3(0, 6.3, 0), "stone")
 				for side: float in [-1.0, 1.0]:

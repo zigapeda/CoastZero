@@ -217,7 +217,9 @@ class Map:
         self.prop("tower", x, z, team)
 
     def hall(self, x, z, w, d, h, mat, roof, doors):
-        """Begehbare Halle. `doors`: Seite n/s/w/o -> Liste (Mitte, Breite) entlang der Wand, ab Hallenmitte."""
+        """Begehbare Halle. `doors`: Seite n/s/w/o -> Liste (Mitte, Breite) entlang der Wand, ab Hallenmitte.
+        Betonwände dieser Dicke haben Schießscharten und brechen nach mehreren Treffern (split_box in server/src/level.rs)."""
+        thick = 0.8
         for side in "nswo":
             along = w if side in "ns" else d
             cuts = sorted(doors.get(side, []))
@@ -227,9 +229,9 @@ class Map:
                 if end - u > 0.3:
                     c, size = (u + end) / 2, end - u
                     if side in "ns":
-                        self.box(x + c, z + (-d / 2 + 0.6 if side == "n" else d / 2 - 0.6), size, 1.2, h, mat)
+                        self.box(x + c, z + (-d / 2 + thick / 2 if side == "n" else d / 2 - thick / 2), size, thick, h, mat)
                     else:
-                        self.box(x + (-w / 2 + 0.6 if side == "w" else w / 2 - 0.6), z + c, 1.2, size, h, mat)
+                        self.box(x + (-w / 2 + thick / 2 if side == "w" else w / 2 - thick / 2), z + c, thick, size, h, mat)
                 u = mid + wide / 2
         self.roof(x, z, w + 1.6, d + 1.6, 0.8, roof, h)
         self.prop("lamps", x, z, round(h * 10))

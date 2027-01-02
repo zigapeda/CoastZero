@@ -134,7 +134,7 @@ var walls: Array[Dictionary] = []
 var lookouts: Array[Dictionary] = []
 ## Feste Dächer von Hangar und Kontrollturm: roof (Dach in `walls`), cover (Quader gegen Schüsse und Sicht)
 var shells: Array[Dictionary] = []
-const MAT_WALLS := [0, 2, 7, 8, 10, 23]
+const MAT_WALLS := [0, 1, 2, 7, 8, 10, 23]
 const SOLID_WALLS := [0, 8, 9]
 const SOLID_SLAB := 1
 ## Bunker mit Schießscharten, siehe split_box im Server; wie viele Treffer sie aushalten, weiß nur er.

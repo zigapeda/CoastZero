@@ -24,7 +24,7 @@ SX, SZ = 43, 228       # Mitte des Kreuzers: auch quer, damit beide Türme zum S
 HALL = (0, -196 + BASE_Z, 28, 16, {"s": [0], "w": [2], "o": [2]})
 
 # Materialien der Quader wie in tools/mapkit.py; CLIP ist unsichtbar und gehört zu einem gezeichneten `prop`
-WOOD, HOUSE, SANDBAG, ROCK, TREE, TENT, WALL, BARRACK, TRUCK, FENCE, HEDGEHOG, WIRE, CLIP = 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 34, 35
+CONCRETE, WOOD, HOUSE, SANDBAG, ROCK, TREE, TENT, WALL, BARRACK, TRUCK, FENCE, HEDGEHOG, WIRE, CLIP = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 34, 35
 CONT_BLUE, CONTAINER = 20, 32
 BOAT, TANK, HELI, PLANE, FLAK, CANNON, AA, MG, CRUISER = range(9)
 RUBBLE, WRECK = 6, 12  # Bauteile für `deco`
@@ -415,7 +415,10 @@ FORT_ROOM = 2.7
 
 
 def between(x0, z0, x1, z1, h):
-    box((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, h, WALL)
+    w, d = x1 - x0, z1 - z0
+    if h == FORT_ROOM:     # Bunkerwand, die nach mehreren Treffern bricht: 0,8 m dick, an den Enden etwas länger, damit die Ecken dicht sind
+        w, d = (w + 0.22, 0.8) if w >= d else (0.8, d + 0.22)
+    box((x0 + x1) / 2, (z0 + z1) / 2, round(w, 2), round(d, 2), h, CONCRETE if h > 1 else WALL)
 
 
 between(-12, 18, 12, 21, 0.75)
@@ -436,7 +439,7 @@ for side in (-1, 1):
     both(2.2, 3, 5, 4)
     both(3.4, 14, 5, 15)
     both(0, 14, 3.4, 15, 1.5)
-    box(side * 2.6, 12, 0.8, 0.8, FORT_ROOM, WALL)
+    box(side * 2.6, 12, 0.8, 0.8, FORT_ROOM, CONCRETE)
     # Kisten auf den Kanten; sie halten auch Bot-Panzer davon ab, auf die Anlage zu fahren
     for x, z in [(3, 19.5), (8.5, 19.5), (4, -1.5), (9.5, -1.5)]:
         box(side * x, z, 1.4, 1.2, 1.95, WOOD)
@@ -449,10 +452,10 @@ for side in (-1, 1):
     both(23, 24.5, 24, 27)
     both(13, 26, 15.8, 27, 1.3)
     both(20.2, 26, 23, 27, 1.3)
-    box(side * 18, 21.6, 0.8, 0.8, FORT_ROOM, WALL)
+    box(side * 18, 21.6, 0.8, 0.8, FORT_ROOM, CONCRETE)
     box(side * 21.8, 20, 1.4, 1.2, 1.2, WOOD)
-    roof(side * 18, 22.5, 13, 10, 0.6, WALL, FORT_ROOM)
-roof(0, 9, 13, 13, 0.6, WALL, FORT_ROOM)
+    roof(side * 18, 22.5, 13, 10, 0.6, CONCRETE, FORT_ROOM)
+roof(0, 9, 13, 13, 0.6, CONCRETE, FORT_ROOM)
 box(-44, 24, 3, 3, 1.5, ROCK)
 box(46, 9, 3, 4, 1.8, ROCK)
 for x in (-18, 18):
@@ -472,7 +475,7 @@ for i in range(14):
     box(-57 + i * 9, round(-105 + 4 * math.sin((-57 + i * 9) * 0.05)), 6, 0.8, 1.3, WALL)
 
 lines.append("# B: Bauernhof. Mauern aus Quadern, Dachstühle, Traktor und Ballen zeichnet client/scripts/farm.gd.")
-T = 0.7                # so dick, dass die Ruinenmauern nicht wie Hauswände herausbrechen
+T = 0.6                # so dünn, dass die Mauern herausbrechen wie bei jedem anderen Haus
 
 
 def wall_x(z, *pieces, mat):
@@ -486,25 +489,25 @@ def wall_z(x, *pieces, mat):
 
 
 # Haupthaus: x -54,5 bis -41,5, z -199,5 bis -190,5; Tür nach Süden, der Ostgiebel ist eingeschossen
-wall_x(-199.15, (-54.5, -50, 4), (-50, -48, 1.1), (-48, -44.5, 4), (-44.5, -43, 1.1), (-43, -41.5, 2.4), mat=HOUSE)
-wall_x(-190.85, (-54.5, -50, 4), (-48, -44, 4), (-44, -41.5, 1.1), mat=HOUSE)
-wall_z(-54.15, (-198.8, -191.2, 4), mat=HOUSE)
-wall_z(-41.85, (-198.8, -197, 3), (-194, -192.6, 2), (-192.6, -191.2, 1.1), mat=HOUSE)
+wall_x(-199.2, (-54.5, -50, 4), (-50, -48, 1.1), (-48, -44.5, 4), (-44.5, -43, 1.1), (-43, -41.5, 2.4), mat=HOUSE)
+wall_x(-190.8, (-54.5, -50, 4), (-48, -44, 4), (-44, -41.5, 1.1), mat=HOUSE)
+wall_z(-54.2, (-198.9, -191.1, 4), mat=HOUSE)
+wall_z(-41.8, (-198.9, -197, 3), (-194, -192.6, 2), (-192.6, -191.1, 1.1), mat=HOUSE)
 roof(-50.6, -195, 7.8, 9, 0.3, WOOD, 3.4)
 raw(-51.6, -197.4, 1.1, 1.1, 3.4, CLIP)
 put("prop farmhouse", -48, -195, 0)
 # Großer Schuppen, ausgebrannt: x -29,5 bis -18,5, z -194,5 bis -177,5; Tor zum Hof, Südgiebel offen
-wall_z(-29.15, (-194.5, -189.2, 5.4), (-184.8, -177.5, 5.4), mat=WOOD)
-wall_z(-18.85, (-194.5, -182, 5.4), (-180, -177.5, 5.4), mat=WOOD)
-wall_x(-194.15, (-28.8, -19.2, 5.4), mat=WOOD)
-wall_x(-177.85, (-28.8, -26.6, 4), (-26.6, -24.4, 1.1), (-22, -20.8, 1.1), (-20.8, -19.2, 4.8), mat=WOOD)
+wall_z(-29.2, (-194.5, -189.2, 5.4), (-184.8, -177.5, 5.4), mat=WOOD)
+wall_z(-18.8, (-194.5, -182, 5.4), (-180, -177.5, 5.4), mat=WOOD)
+wall_x(-194.2, (-28.9, -19.1, 5.4), mat=WOOD)
+wall_x(-177.8, (-28.9, -26.6, 4), (-26.6, -24.4, 1.1), (-22, -20.8, 1.1), (-20.8, -19.1, 4.8), mat=WOOD)
 roof(-24, -189.3, 11, 10.4, 0.3, WOOD, 5.2)
 put("prop barn", -24, -186, 270)
 # Kleiner Schuppen: x -61,75 bis -56,25, z -183,5 bis -176,5; Tür nach Osten
-wall_z(-61.4, (-183.5, -176.5, 3), mat=WOOD)
-wall_z(-56.6, (-183.5, -180, 3), (-178, -176.5, 3), mat=WOOD)
-wall_x(-183.15, (-61.05, -56.95, 3), mat=WOOD)
-wall_x(-176.85, (-61.05, -56.95, 3), mat=WOOD)
+wall_z(-61.45, (-183.5, -176.5, 3), mat=WOOD)
+wall_z(-56.55, (-183.5, -180, 3), (-178, -176.5, 3), mat=WOOD)
+wall_x(-183.2, (-61.15, -56.85, 3), mat=WOOD)
+wall_x(-176.8, (-61.15, -56.85, 3), mat=WOOD)
 roof(-59, -180, 5.5, 7, 0.2, WOOD, 2.8)
 put("prop shed", -59, -180, 90)
 put("prop tractor", -41, -180, 35)

@@ -5977,6 +5977,34 @@ fn a_house_collapses_once_half_its_walls_are_gone() {
     assert!(maps >= 8, "nur {maps} Maps mit Häusern");
 }
 
+/// Nur Starthallen, HQ-Bauten, Tempel, Torbögen und Stationsmodule halten ewig; jedes andere Haus stürzt irgendwann ein.
+#[test]
+fn every_ordinary_house_can_be_brought_down() {
+    for (map, sturdy) in [("coast", 1), ("insel", 4), ("insel_konzept", 4), ("flugplatz", 2), ("flusstal", 2), ("hafen", 2), ("polar", 6), ("staudamm", 0), ("dschungel", 4), ("oelfeld", 4), ("bunker", 1), ("silo", 0)] {
+        let text = crate::level::MAPS.iter().find(|m| m.id == map).unwrap().text;
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let mut firm = vec![];
+        for line in text.lines().filter(|l| l.starts_with("roof ")) {
+            let p: Vec<f32> = line.split_whitespace().skip(1).map(|v| v.parse().unwrap()).collect();
+            let middle = |h: &crate::level::House| h.roof.min.add(h.roof.max).scale(0.5);
+            if !w.level.houses.iter().any(|h| (middle(h).x - p[0]).hypot(middle(h).z - p[1]) < 0.1) {
+                firm.push((p[0], p[1]));
+            }
+        }
+        assert_eq!(firm.len(), sturdy, "{map}: unzerstörbar sind {firm:?}");
+        for h in 0..w.level.houses.len() {
+            let parts = w.level.houses[h].parts.clone();
+            for p in parts.iter().copied().filter(|p| !w.level.walls[*p].frame && !w.level.walls[*p].panel).collect::<Vec<_>>() {
+                let b = w.level.walls[p].standing;
+                for _ in 0..w.level.walls[p].tough {
+                    w.explode(b.min.add(b.max).scale(0.5), 0.5, 1.0, TEAM_PLAYERS, 1, None);
+                }
+            }
+            assert!(w.level.houses[h].fallen && parts.iter().all(|p| w.level.walls[*p].felled), "{map}: Haus {h} bei {:?} steht noch", w.level.houses[h].roof);
+        }
+    }
+}
+
 /// Schiffsgranaten: Haus nach einem Treffer aufs Dach oder zwei an die Wand, Bunker und Kontrollturm nach höchstens drei aufs Dach.
 #[test]
 fn cruiser_shells_bring_houses_down_within_a_few_hits() {
@@ -6475,8 +6503,9 @@ fn a_collapsing_house_leaves_passing_shells_in_the_air() {
     w.level.hqs.clear(); // Das Haus steht in der Basis der Verteidiger.
     let k = cruiser(&w);
     let me = Pilot::join(&mut w, "K", Class::Rifle);
-    let roof = w.level.houses[0].roof;
-    let c = roof.min.add(roof.max).scale(0.5);
+    let middle = |h: &crate::level::House| h.roof.min.add(h.roof.max).scale(0.5);
+    let h = w.level.houses.iter().position(|h| (middle(h).x - 14.0).hypot(middle(h).z + 397.0) < 0.1).unwrap();
+    let (roof, c) = (w.level.houses[h].roof, middle(&w.level.houses[h]));
     for (at, vel) in [(v3(c.x, roof.max.y + 1.0, c.z), v3(0.0, -60.0, 0.0)), (v3(c.x, roof.max.y + 15.0, c.z), v3(30.0, 5.0, 0.0))] {
         w.spawn_device(gear::DEV_SHELL, me.id, at, vel);
         w.devices.last_mut().unwrap().rounds = k as u16;
@@ -6484,7 +6513,7 @@ fn a_collapsing_house_leaves_passing_shells_in_the_air() {
     for _ in 0..3 {
         w.step();
     }
-    assert!(w.level.houses[0].fallen);
+    assert!(w.level.houses[h].fallen);
     let flying: Vec<V3> = w.devices.iter().filter(|d| d.kind == gear::DEV_SHELL).map(|d| d.pos).collect();
     assert!(flying.len() == 1 && flying[0].y > roof.max.y + 10.0, "{flying:?}");
 }
@@ -6680,7 +6709,7 @@ fn windows_let_shots_and_sight_through() {
 /// Eine Bombe reißt ein Loch in jedes Dach, durch das man schießen und die nächste Bombe werfen kann; das Haus steht noch.
 #[test]
 fn bombs_tear_holes_into_roofs() {
-    let (mut flat, mut arched) = (0, 0);
+    let (mut flat, mut arched, mut small) = (0, 0, 0);
     for map in ["insel_konzept", "flugplatz", "coast", "flusstal"] {
         let mut w = world(Config { rotation: on(map, false), ..quiet() });
         let me = Pilot::join(&mut w, "A", Class::Rifle);
@@ -6706,6 +6735,11 @@ fn bombs_tear_holes_into_roofs() {
                 w.step_devices();
             }
             let n = holes(&w);
+            if panels.len() <= 20 && w.level.houses[h].fallen {
+                small += 1; // Ein Schuppen ist kleiner als das Loch: Mit dem Dach ist auch die halbe Wand weg.
+                w.level.rebuild();
+                continue;
+            }
             assert!((4..=24).contains(&n) && n < panels.len(), "{map}: Bombe öffnet {n} von {} Feldern", panels.len());
             assert!(!w.level.houses[h].fallen, "{map}: Haus steht");
             assert!(down(&w) > 29.0, "{map}: freier Blick bis auf den Boden, {}", down(&w));
@@ -6715,6 +6749,7 @@ fn bombs_tear_holes_into_roofs() {
         }
     }
     println!("Dächer {flat}, Hangars {arched}");
+    assert_eq!(small, 1, "nur der kleine Schuppen auf coast");
     assert!(flat > 40 && arched >= 3);
 }
 
