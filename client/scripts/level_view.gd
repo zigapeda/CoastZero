@@ -518,9 +518,12 @@ func _fitting(roof: int, at: Vector3) -> Node3D:
 func _bake_fittings() -> void:
 	for nodes: Array in _fittings.values():
 		for node: Node3D in nodes:
-			var tiles := []  # ohne Typ, sonst beschwert sich Models.bake
-			tiles.append_array(node.get_children().filter(func(c: Node) -> bool: return c.is_in_group("tiles")))
-			Models.bake(node, tiles, true)
+			var tiles := node.get_children().filter(func(c: Node) -> bool: return c.is_in_group("tiles"))
+			var names := []
+			for tile: Node in tiles:
+				tile.name = "Ziegel%d" % names.size()
+				names.append(String(tile.name))
+			Models.bake(node, names, true)
 			for tile: Node3D in tiles:
 				Models.bake(tile, [], true)
 

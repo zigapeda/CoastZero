@@ -417,7 +417,7 @@ FORT_ROOM = 2.7
 def between(x0, z0, x1, z1, h):
     w, d = x1 - x0, z1 - z0
     if h == FORT_ROOM:     # Bunkerwand, die nach mehreren Treffern bricht: 0,8 m dick, an den Enden etwas länger, damit die Ecken dicht sind
-        w, d = (w + 0.16, 0.8) if w >= d else (0.8, d + 0.16)
+        w, d = (w + 0.22, 0.8) if w >= d else (0.8, d + 0.22)
     box((x0 + x1) / 2, (z0 + z1) / 2, round(w, 2), round(d, 2), h, CONCRETE if h > 1 else WALL)
 
 
