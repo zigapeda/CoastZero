@@ -50,6 +50,8 @@ func _leaks(level: LevelData, view: Node3D) -> Array:
 	for node: MeshInstance3D in view.find_children("*", "MeshInstance3D", true, false):
 		if not node.is_visible_in_tree() or node.mesh == null or view.clouds.is_ancestor_of(node) or view.rain.is_ancestor_of(node) or node == view.water:
 			continue
+		if node.get_parent().has_meta("eaves"):
+			continue  # Offener Dachstuhl: Wo Ziegel fehlen, regnet es zwischen den Sparren hindurch.
 		var box := node.global_transform * node.get_aabb()
 		if box.size.x > 90.0 or box.size.z > 90.0 or box.size.x < 2.5 or box.size.z < 2.5 or box.size.y > 40.0:
 			continue

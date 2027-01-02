@@ -605,8 +605,8 @@ const STURDY_SHAKES: u8 = 6;
 /// Dächer aus Containern (`MODULE`, `ORANGE`) stürzen nicht ein.
 const STURDY_ROOFS: [u8; 2] = [27, 30];
 
-/// Materialien dünner Hauswände (`box`): Haus, Bruchstein, Baracke, Lehm
-const MAT_WALLS: [u8; 6] = [0, 2, 7, 8, 10, 23];
+/// Materialien dünner Hauswände (`box`): Beton, Holz, Haus, Bruchstein, Baracke, Ruine, Lehm
+const MAT_WALLS: [u8; 7] = [0, 1, 2, 7, 8, 10, 23];
 /// Dasselbe für Maps mit Etagen (`solid`): Putz, Ziegel, Naturstein
 const SOLID_WALLS: [u8; 3] = [0, 8, 9];
 const SOLID_SLAB: u8 = 1;

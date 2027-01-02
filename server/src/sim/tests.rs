@@ -5977,6 +5977,34 @@ fn a_house_collapses_once_half_its_walls_are_gone() {
     assert!(maps >= 8, "nur {maps} Maps mit Häusern");
 }
 
+/// Nur Starthallen, HQ-Bauten, Tempel, Torbögen und Stationsmodule halten ewig; jedes andere Haus stürzt irgendwann ein.
+#[test]
+fn every_ordinary_house_can_be_brought_down() {
+    for (map, sturdy) in [("coast", 1), ("insel", 4), ("insel_konzept", 4), ("flugplatz", 2), ("flusstal", 2), ("hafen", 2), ("polar", 6), ("staudamm", 0), ("dschungel", 4), ("oelfeld", 4), ("bunker", 1), ("silo", 0)] {
+        let text = crate::level::MAPS.iter().find(|m| m.id == map).unwrap().text;
+        let mut w = world(Config { rotation: on(map, false), ..quiet() });
+        let mut firm = vec![];
+        for line in text.lines().filter(|l| l.starts_with("roof ")) {
+            let p: Vec<f32> = line.split_whitespace().skip(1).map(|v| v.parse().unwrap()).collect();
+            let middle = |h: &crate::level::House| h.roof.min.add(h.roof.max).scale(0.5);
+            if !w.level.houses.iter().any(|h| (middle(h).x - p[0]).hypot(middle(h).z - p[1]) < 0.1) {
+                firm.push((p[0], p[1]));
+            }
+        }
+        assert_eq!(firm.len(), sturdy, "{map}: unzerstörbar sind {firm:?}");
+        for h in 0..w.level.houses.len() {
+            let parts = w.level.houses[h].parts.clone();
+            for p in parts.iter().copied().filter(|p| !w.level.walls[*p].frame && !w.level.walls[*p].panel).collect::<Vec<_>>() {
+                let b = w.level.walls[p].standing;
+                for _ in 0..w.level.walls[p].tough {
+                    w.explode(b.min.add(b.max).scale(0.5), 0.5, 1.0, TEAM_PLAYERS, 1, None);
+                }
+            }
+            assert!(w.level.houses[h].fallen && parts.iter().all(|p| w.level.walls[*p].felled), "{map}: Haus {h} bei {:?} steht noch", w.level.houses[h].roof);
+        }
+    }
+}
+
 /// Schiffsgranaten: Haus nach einem Treffer aufs Dach oder zwei an die Wand, Bunker und Kontrollturm nach höchstens drei aufs Dach.
 #[test]
 fn cruiser_shells_bring_houses_down_within_a_few_hits() {
