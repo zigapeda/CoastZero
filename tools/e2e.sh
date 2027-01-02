@@ -1,6 +1,6 @@
 #!/bin/sh
 # Abnahme: echter Rust-Server plus echte Godot-Clients (headless) mit Autopilot.
-# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|seiten|nacht|wetter|anzeige|zielkarte|beiboot|marken|tasten|schraenke|loadout|highlights|abbruch|verwaltung|bericht|datenschutz|bunker|all]
+# Aufruf: tools/e2e.sh [Szenario …], ohne Angabe alle: [coop|heal|revive|death|defeat|input|gear|flusstal|flugplatz|silo|siloback|stadt|stadtback|flug|besatzung|schwimmen|frei|verlust|wechsel|baeume|selbst|sitz|seiten|nacht|wetter|anzeige|zielkarte|beiboot|marken|tasten|schraenke|loadout|moerser|highlights|abbruch|verwaltung|bericht|datenschutz|bunker|all]
 #         sowie [hafen|oelfeld|polar|staudamm|dschungel], jeweils auch mit angehängtem "back", und bunkerback
 #            Ergebnisse: build/test/
 # APP=Pfad/zur/exportierten/Binärdatei  prüft den macOS-Build statt des Projekts.
@@ -217,6 +217,11 @@ run() {
 		start_server schraenke --map coast:back:once --bots off
 		godot -- --connect="127.0.0.1:$PORT" --class=rifle --name=Mensch --input-test=locker >"$OUT/schraenke.log" 2>&1 || status=1
 		stop_server; show "$OUT/schraenke.log" ;;
+	moerser)
+		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
+		start_server moerser --map insel:back --players 16
+		godot -- --connect="127.0.0.1:$PORT" --class=sniper --name=Mensch --input-test=mortar >"$OUT/moerser.log" 2>&1 || status=1
+		stop_server; show "$OUT/moerser.log" ;;
 	loadout)
 		if [ -n "${APP:-}${PACK:-}" ]; then echo "(nur gegen das Projekt, Tests sind nicht im Export)"; return; fi
 		start_server loadout --map insel --bots off
@@ -292,7 +297,7 @@ run() {
 }
 
 case "${1:-all}" in
-all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel bunker; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run seiten; run nacht; run wetter; run anzeige; run zielkarte; run beiboot; run marken; run tasten; run schraenke; run loadout; run highlights; run abbruch; run verwaltung; run bericht; run datenschutz ;;
+all) run coop; run heal; run revive; run death; run defeat; run input; run gear; run flusstal; run flugplatz; run silo; run siloback; run stadt; run stadtback; for map in hafen oelfeld polar staudamm dschungel bunker; do run "$map"; run "${map}back"; done; run flug; run besatzung; run schwimmen; run frei; run verlust; run wechsel; run baeume; run selbst; run sitz; run seiten; run nacht; run wetter; run anzeige; run zielkarte; run beiboot; run marken; run tasten; run schraenke; run loadout; run moerser; run highlights; run abbruch; run verwaltung; run bericht; run datenschutz ;;
 *) for name in "$@"; do run "$name"; done ;;
 esac
 [ $status -eq 0 ] && echo "E2E: bestanden" || echo "E2E: FEHLGESCHLAGEN (Logs in $OUT)"

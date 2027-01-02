@@ -110,6 +110,9 @@ pub struct Bot {
     pub rocket_cd: f32,
     pub job: Option<Job>,
     pub job_t: f32,
+    /// Ein Mitspieler hat um Hilfe gerufen: Davon hält den Bot auch ein Gefecht nicht ab. `lead` ist der Weg dorthin.
+    pub called: bool,
+    pub lead: Option<crate::nav::Route>,
     pub job_cd: f32,
     /// Gezogene Ausrüstung: Slot und Einsatz.
     pub using: Option<(u8, Use)>,
@@ -144,6 +147,8 @@ impl Bot {
         self.foe = None;
         self.senses = Senses::default();
         self.job = None;
+        self.called = false;
+        self.lead = None;
         self.using = None;
         self.stuck_t = 0.0;
         self.stuck_pos = pos;
@@ -356,6 +361,8 @@ impl World {
             rocket_cd: 4.0,
             job: None,
             job_t: 0.0,
+            called: false,
+            lead: None,
             job_cd: 0.0,
             using: None,
             // Versetzt, damit nicht alle zugleich werfen und legen.
@@ -1266,7 +1273,7 @@ impl World {
 
     /// Auf Etagen erst den begonnenen Wegpunkt erreichen: Auf Treppen wechselt der nächste Standplatz
     /// mitten im Schritt, und der Bot liefe hin und her.
-    fn keep_way(&mut self, i: usize, next: V3) -> V3 {
+    pub(super) fn keep_way(&mut self, i: usize, next: V3) -> V3 {
         if self.level.solids.boxes.is_empty() {
             return next;
         }

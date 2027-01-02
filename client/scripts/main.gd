@@ -334,9 +334,9 @@ func _build_settings(page: VBoxContainer) -> void:
 
 func _key_help() -> String:
 	var k := Bindings.label
-	return "%s laufen · %s sprinten · %s springen · %s ducken · %s hinlegen\n%s schießen · %s zielen\n%s, %s, %s, %s: Hauptwaffe, Pistole, Ausrüstung · %s Karte mit Klasse und Team\n%s ein-/aussteigen · %s heilen · %s nachladen · %s Liste · Esc Menü · F11 Vollbild" % [
+	return "%s laufen · %s sprinten · %s springen · %s ducken · %s hinlegen\n%s schießen · %s zielen\n%s, %s, %s, %s, %s: Hauptwaffe, Pistole, Ausrüstung · %s Karte mit Klasse und Team\n%s ein-/aussteigen · %s heilen · %s nachladen · %s Liste · Esc Menü · F11 Vollbild" % [
 		Bindings.moves(), k.call("sprint"), k.call("jump"), k.call("crouch"), k.call("prone"), k.call("fire"), k.call("aim"),
-		k.call("slot1"), k.call("slot2"), k.call("slot3"), k.call("slot4"), k.call("map"), k.call("use"), k.call("ability"), k.call("reload"), k.call("score")]
+		k.call("slot1"), k.call("slot2"), k.call("slot3"), k.call("slot4"), k.call("slot5"), k.call("map"), k.call("use"), k.call("ability"), k.call("reload"), k.call("score")]
 
 
 func _build_join(column: VBoxContainer, config: ConfigFile) -> void:
@@ -496,7 +496,7 @@ func _connect_to(address: String, remember_address := true) -> void:
 	add_child(_game)
 	if _options.has("input-test"):
 		_game.force_captured = true
-		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "locker": "res://tests/locker_probe.gd", "resume": "res://tests/resume_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "weather": "res://tests/weather_probe.gd", "hud": "res://tests/hud_probe.gd", "naval": "res://tests/naval_probe.gd", "davit": "res://tests/davit_probe.gd", "keys": "res://tests/keys_probe.gd", "ping": "res://tests/ping_probe.gd", "kit": "res://tests/kit_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
+		var probe: Node = load({"gear": "res://tests/gear_probe.gd", "locker": "res://tests/locker_probe.gd", "resume": "res://tests/resume_probe.gd", "death": "res://tests/death_probe.gd", "self": "res://tests/self_probe.gd", "seat": "res://tests/seat_probe.gd", "report": "res://tests/report_probe.gd", "night": "res://tests/night_probe.gd", "weather": "res://tests/weather_probe.gd", "hud": "res://tests/hud_probe.gd", "naval": "res://tests/naval_probe.gd", "davit": "res://tests/davit_probe.gd", "keys": "res://tests/keys_probe.gd", "ping": "res://tests/ping_probe.gd", "kit": "res://tests/kit_probe.gd", "mortar": "res://tests/mortar_probe.gd", "perf": "res://tests/perf_probe.gd", "highlights": "res://tests/highlights_probe.gd"}.get(_options["input-test"], "res://tests/input_probe.gd")).new()
 		probe.set("game", _game)
 		_game.add_child(probe)
 

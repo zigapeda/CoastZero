@@ -140,3 +140,132 @@ fn a_reserved_place_keeps_its_ping_until_it_is_given_away() {
     w.forget_parked(caller);
     assert!(sees(&mut w, pilot).is_empty(), "die Nummer kann nun jemand anderem gehören");
 }
+
+/// Ein Mensch im Team der Bots und zwei Bots dieser Klasse, 14 und 24 m entfernt.
+fn calling(class: Class) -> (World, Pilot, [usize; 2]) {
+    let mut w = world(quiet());
+    let id = w.add_human_to("A", Class::Engineer, TEAM_BOTS).unwrap();
+    let mut p = Pilot { id, cmd: Cmd { class: Class::Engineer as u8, team: 2, ..Cmd::default() } };
+    p.run(&mut w, 2);
+    let near = bot_of(&mut w, class, -40.0, 46.0);
+    let far = mate_of(&mut w, near, 0.0);
+    for (i, z) in [(near, 46.0), (far, 36.0)] {
+        let at = v3(-40.0, w.level.height(-40.0, z), z);
+        let s = &mut w.soldiers[i];
+        s.class = class;
+        s.equip();
+        (s.pos, s.ability_cd) = (at, 0.0);
+    }
+    p.place(&mut w, -40.0, 60.0);
+    assert!(p.me(&w).alive && p.me(&w).team == TEAM_BOTS);
+    (w, p, [near, far])
+}
+
+fn called(w: &World, i: usize) -> bool {
+    w.soldiers[i].bot.as_ref().unwrap().called
+}
+
+#[test]
+fn a_call_for_ammo_brings_only_the_nearest_rifleman() {
+    let (mut w, mut p, [near, far]) = calling(Class::Rifle);
+    let i = p.i(&w);
+    w.soldiers[i].reserve = [60, 12];
+    w.soldiers[i].charges[1] = 0;
+    mark(&mut p, &mut w, PING_AMMO, V3::default());
+    assert_eq!((called(&w, near), called(&w, far)), (true, false));
+    assert_eq!(sees(&mut w, p.id), [(PING_AMMO, p.id)], "der Rufer sieht, wer kommt");
+    // Noch ein Ruf schickt keinen zweiten.
+    p.run(&mut w, 35);
+    mark(&mut p, &mut w, PING_AMMO, V3::default());
+    assert!(!called(&w, far));
+    let mut secs = 0;
+    while w.devices.is_empty() && secs < 12 {
+        p.run(&mut w, 30);
+        secs += 1;
+    }
+    assert_eq!(w.devices.iter().map(|d| (d.kind, d.owner)).collect::<Vec<_>>(), [(gear::DEV_AMMO, w.soldiers[near].id)]);
+    assert!(w.pings.is_empty() && !called(&w, near) && !called(&w, far));
+    p.run(&mut w, 30 * 4);
+    assert!(p.me(&w).reserve[0] > 60 && p.me(&w).charges[1] == 1, "die Kiste steht in Reichweite");
+}
+
+#[test]
+fn another_medic_takes_over_when_the_first_one_falls() {
+    let (mut w, mut p, [near, far]) = calling(Class::Medic);
+    mark(&mut p, &mut w, PING_HEAL, V3::default());
+    assert!(w.pings.is_empty(), "gesund ruft niemand");
+    let i = p.i(&w);
+    w.soldiers[i].hp = 75.0; // von sich aus käme erst ab 70 jemand
+    mark(&mut p, &mut w, PING_HEAL, V3::default());
+    assert_eq!((called(&w, near), called(&w, far)), (true, false));
+    w.kill(near, 0);
+    w.soldiers[near].down_t = 0.0; // sonst belebt ihn der andere zuerst wieder
+    p.run(&mut w, 35);
+    assert!(called(&w, far));
+    p.run(&mut w, 30 * 11);
+    assert_eq!(p.me(&w).hp, 100.0);
+    assert!(w.pings.is_empty() && !called(&w, far));
+}
+
+#[test]
+fn nobody_comes_from_the_other_team_or_too_far_away() {
+    let (mut w, mut p, [near, far]) = calling(Class::Rifle);
+    for i in [near, far] {
+        w.soldiers[i].pos.z -= CALL_RANGE;
+    }
+    let i = p.i(&w);
+    w.soldiers[i].reserve[0] = 0;
+    mark(&mut p, &mut w, PING_AMMO, V3::default());
+    assert!(!called(&w, near) && !called(&w, far));
+    assert!(sees(&mut w, p.id).is_empty(), "ohne Helfer keine Marke");
+    let mut q = Pilot::join(&mut w, "B", Class::Engineer);
+    let at = w.soldiers[near].pos;
+    q.place(&mut w, at.x, at.z + 12.0);
+    w.pings.clear();
+    let i = q.i(&w);
+    w.soldiers[i].reserve[0] = 0;
+    mark(&mut q, &mut w, PING_AMMO, V3::default());
+    assert!(!called(&w, near) && !called(&w, far));
+}
+
+/// Der Gerufene kehrt um, sobald ihn niemand mehr braucht.
+#[test]
+fn a_helper_turns_back_when_the_caller_is_supplied_or_drives_off() {
+    let (mut w, mut p, [near, _]) = calling(Class::Rifle);
+    mark(&mut p, &mut w, PING_AMMO, V3::default());
+    assert!(w.pings.is_empty() && !called(&w, near), "mit voller Munition ruft niemand");
+    let i = p.i(&w);
+    w.soldiers[i].reserve[0] = 0;
+    mark(&mut p, &mut w, PING_AMMO, V3::default());
+    assert!(called(&w, near));
+    w.soldiers[i].resupply(true);
+    p.run(&mut w, 2);
+    assert!(w.pings.is_empty() && !called(&w, near) && w.devices.is_empty());
+
+    let (mut w, mut p, [near, _]) = calling(Class::Medic);
+    let i = p.i(&w);
+    w.soldiers[i].hp = 75.0;
+    mark(&mut p, &mut w, PING_HEAL, V3::default());
+    assert!(called(&w, near));
+    let k = w.vehicles.iter().position(|v| v.kind == vehicles::KIND_TANK && v.alive).unwrap();
+    w.vehicles[k].pos = w.soldiers[i].pos;
+    assert!(w.board_vehicle(i, k));
+    p.run(&mut w, 2);
+    assert!(w.pings.is_empty() && !called(&w, near));
+}
+
+/// Wem die Patronen ausgehen, dem stellt ein Schütze in der Nähe auch ungefragt eine Kiste hin.
+#[test]
+fn a_rifleman_supplies_a_teammate_who_runs_dry() {
+    let (mut w, mut p, _) = calling(Class::Rifle);
+    p.run(&mut w, 30 * 2);
+    assert!(w.devices.is_empty());
+    let i = p.i(&w);
+    w.soldiers[i].reserve[0] = 0;
+    let at = w.soldiers[i].pos;
+    for s in w.soldiers.iter_mut().filter(|s| s.bot.is_some()) {
+        s.pos = v3(at.x, at.y, at.z - 8.0);
+    }
+    p.run(&mut w, 30 * 6);
+    assert_eq!(w.devices.iter().filter(|d| d.kind == gear::DEV_AMMO).count(), 1, "eine Kiste genügt");
+}

@@ -4,10 +4,19 @@ use super::*;
 
 /// Kopftreffer richten so viel mehr Schaden an.
 pub const HEAD_FACTOR: f32 = 1.6;
+/// Arme und Beine; der Oberkörper bekommt den vollen Schaden.
+pub const LIMB_FACTOR: f32 = 0.6;
+/// Bis hierhin reichen die Beine, im Knien bis zu den angezogenen Knien.
+const HIP: f32 = 0.75;
+const HIP_CROUCHING: f32 = 0.35;
+/// Halbe Breite des Oberkörpers; was weiter außen liegt, sind die Arme.
+const TORSO_HALF: f32 = 0.24;
 /// Im Liegen schießt man ruhiger.
 pub const PRONE_SPREAD: f32 = 0.6;
 /// So weit liegt der Kopf vor der Position.
 const PRONE_HEAD: f32 = 0.33;
+/// Dahinter liegen die Beine.
+const PRONE_LEGS: f32 = -0.55;
 /// Schuss mit Schalldämpfer in `Event::b` von EV_SHOT, neben 1 bis 3 in vehicles.rs.
 pub const SHOT_QUIET: u8 = 4;
 /// So weit daneben vermuten Bots einen Schützen mit Schalldämpfer, je Achse.
@@ -208,6 +217,25 @@ impl World {
         end.y > p.y + 1.5 - s.stance_drop()
     }
 
+    /// Anteil des Schadens am getroffenen Körperteil und ob es der Kopf ist. `p` ist der Ort der Figur, `end` der Einschlag.
+    fn hit_zone(&self, i: usize, p: V3, end: V3, dir: V3) -> (f32, bool) {
+        let s = &self.soldiers[i];
+        if self.is_head(i, p, end) {
+            return (HEAD_FACTOR, true);
+        }
+        let limb = if s.prone {
+            // Die Arme liegen vorn am Kopf, hier zählen nur die Beine.
+            let ahead = dir_from(s.yaw, 0.0);
+            (end.x - p.x) * ahead.x + (end.z - p.z) * ahead.z < PRONE_LEGS
+        } else {
+            // Der Einschlag liegt auf der Trefferbox: Wie weit außen er saß, sagt erst der Abstand der Schussbahn zur Körpermitte.
+            let (x, z) = (p.x - end.x, p.z - end.z);
+            let aside = (x * dir.z - z * dir.x).abs() / dir.len_xz().max(0.001);
+            end.y < p.y + if s.crouching { HIP_CROUCHING } else { HIP } || aside > TORSO_HALF
+        };
+        (if limb { LIMB_FACTOR } else { 1.0 }, false)
+    }
+
     pub fn fire(&mut self, shot: Shot) {
         self.fire_as(shot, 0);
     }
@@ -222,10 +250,11 @@ impl World {
         let (target, dist) = self.trace_full(&shot, &[], own);
         let end = shot.origin.add(shot.dir.scale(dist));
         self.event(EV_SHOT, shot.shooter, style, shot.origin, end);
+        self.shoot_mines(shot.origin, shot.dir, dist);
         match target {
             Target::Soldier(i) => {
-                let head = self.is_head(i, self.rewound(i, shot.rewind), end);
-                let dmg = shot.damage * self.bulwark(i) * if head { HEAD_FACTOR } else { 1.0 };
+                let (zone, head) = self.hit_zone(i, self.rewound(i, shot.rewind), end, shot.dir);
+                let dmg = shot.damage * self.bulwark(i) * zone;
                 self.hit_soldier(i, dmg, shot.shooter, shot.origin, end, head);
             }
             Target::Vehicle(v) => self.hit_vehicle(v, shot.vehicle_damage, shot.kind, shot.shooter, end),
@@ -248,8 +277,8 @@ impl World {
             let (target, dist) = self.trace_past(&shot, &passed);
             let Target::Soldier(i) = target else { break (target, dist) };
             let end = shot.origin.add(shot.dir.scale(dist));
-            let head = self.is_head(i, self.rewound(i, shot.rewind), end);
-            hits.push((i, shot.damage * w.power_at(dist) * left * self.bulwark(i) * if head { HEAD_FACTOR } else { 1.0 }, end, head));
+            let (zone, head) = self.hit_zone(i, self.rewound(i, shot.rewind), end, shot.dir);
+            hits.push((i, shot.damage * w.power_at(dist) * left * self.bulwark(i) * zone, end, head));
             // Fahrzeuge halten Kugeln auf, auch wenn sie erst einen Insassen treffen.
             if w.through == 0.0 || passed.len() == 2 || self.aboard(&self.soldiers[i]) {
                 break (target, dist);
@@ -259,6 +288,7 @@ impl World {
         };
         let end = shot.origin.add(shot.dir.scale(dist));
         self.event(EV_SHOT, shot.shooter, style, shot.origin, end);
+        self.shoot_mines(shot.origin, shot.dir, dist);
         for (i, dmg, at, head) in hits {
             self.hit_soldier(i, dmg, shot.shooter, shot.origin, at, head);
         }
@@ -412,6 +442,12 @@ impl World {
             if d <= radius && self.level.line_of_sight(probe, self.vehicles[k].aim_point()) {
                 let force = if naval && self.vehicles[k].kind != vehicles::KIND_CRUISER { vehicles::NAVAL_BLAST } else { 1.0 };
                 self.hit_vehicle(k, damage * force * (1.0 - 0.6 * d / radius), Damage::Blast, attacker, hull);
+            }
+        }
+        // Minen und Claymores der Gegenseite gehen dabei mit hoch, eigene daneben bleiben liegen.
+        if damage > 0.0 {
+            for d in &mut self.devices {
+                d.lit |= matches!(d.kind, gear::DEV_MINE | gear::DEV_CLAYMORE) && d.team != team && d.pos.sub(center).len() <= radius;
             }
         }
         // Erst nach dem Schaden: Diese Explosion fängt die Wand noch ab, die nächste nicht mehr.

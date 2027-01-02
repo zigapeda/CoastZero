@@ -10,6 +10,7 @@ const PARKED_PLANE := 15
 const TRUCK := 9
 const Truck := preload("res://scripts/truck.gd")
 const Locker := preload("res://scripts/locker.gd")
+const Graphics := preload("res://scripts/graphics.gd")
 const FENCE := 14
 ## Panzersperre aus einem `box`-Quader; ohne eigenen Quader gezeichnet
 const BOX_HEDGEHOG := 16
@@ -275,6 +276,7 @@ func _environment() -> void:
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_max_distance = 160.0
 	sun.directional_shadow_fade_start = 0.85
+	sun.add_to_group(Graphics.SUN)
 	if level.id == "stadt":
 		# Stadt: Sonne von vorn links, damit die Hoffassaden Licht bekommen
 		sun.rotation = Vector3(-0.8, -0.4, 0)
@@ -2896,6 +2898,7 @@ func _gather_crowns() -> void:
 		all.material_override = same[key][0].material_override
 		if key[2] in Greenery._crowns or same[key][0].has_meta("leaves"):
 			all.visibility_range_end = CANOPY_LEAVES
+			all.add_to_group(Graphics.LEAVES)
 		add_child(all)
 		for i in many.instance_count:
 			var part: MeshInstance3D = same[key][i]

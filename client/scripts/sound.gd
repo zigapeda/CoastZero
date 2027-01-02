@@ -224,7 +224,7 @@ func on_device(type: int, at: Vector3) -> void:
 			_world("launch", at, -7.0)
 		Game.DEV_FLARE:
 			_world("launch", at, -15.0)
-		8, 9, 10, 11, Game.DEV_SHELL:  # Waffe am Boden: kein eigenes Geräusch; Schiffsgranate: knallt schon beim Abschuss
+		8, 9, 10, 11, Game.DEV_SHELL, Game.DEV_MORTAR:  # Waffe am Boden: kein eigenes Geräusch; Schiffsgranate: knallt schon beim Abschuss
 			pass
 		_:
 			_world("place", at, -12.0)
@@ -245,6 +245,8 @@ func on_event(e: Dictionary, game: Game) -> void:
 				key = "cannon"
 			elif e.b == 3:
 				key = "naval"
+			elif e.b == Game.SHOT_MORTAR:
+				key = "mortar"
 			elif e.b == 2:
 				key = "flak"
 				_world("flakburst", e.to, -7.0, _rng.randf_range(0.88, 1.12))
@@ -256,7 +258,9 @@ func on_event(e: Dictionary, game: Game) -> void:
 			if key in GUNS:
 				var kit: int = game.me.get("kit", 0) if mine else game.roster.get(e.a, {}).get("kit", 0)
 				pitch *= GUN_PITCH[GUNS.find(key)][Game.Kit.number(kit, Game.Kit.MODEL)]
-			if e.b == Game.SHOT_QUIET:  # Schalldämpfer: nur in der Nähe zu hören
+			if key == "mortar":  # dumpfer Abschuss aus dem Rohr
+				_world("launch", e.from, -6.0, pitch * 0.6)
+			elif e.b == Game.SHOT_QUIET:  # Schalldämpfer: nur in der Nähe zu hören
 				pitch *= QUIET_PITCH.get(key, 1.0)
 				key = "pistol_quiet" if key == "pistol" else "rifle_quiet"
 				if mine:

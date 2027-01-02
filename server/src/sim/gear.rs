@@ -3,8 +3,12 @@
 use super::combat::Shot;
 use super::*;
 
-/// Slots: 0 Hauptwaffe, 1 Pistole, 2 und 3 Ausrüstung.
-pub const SLOTS: u8 = 4;
+/// Slots: 0 Hauptwaffe, 1 Pistole, ab 2 Ausrüstung. Ein fünftes Stück haben nur Mechaniker und Scharfschütze.
+pub fn slots(class: Class) -> u8 {
+    if matches!(class, Class::Engineer | Class::Sniper) { 5 } else { 4 }
+}
+/// So viele Ausrüstungsplätze hat eine Klasse höchstens.
+pub const GADGETS: usize = 3;
 /// Zeit zum Ziehen nach einem Wechsel.
 pub const DRAW: f32 = 0.35;
 /// Geräteplätze; der Snapshot meldet ihre Belegung als 64-Bit-Maske.
@@ -20,10 +24,16 @@ pub enum Gadget {
     Smoke,
     Welder,
     Rocket,
+    Mine,
+    Mortar,
+    Nothing,
 }
 
 pub fn gadget(class: Class, slot: u8) -> Gadget {
     match (class, slot) {
+        (Class::Engineer, 4) => Gadget::Mine,
+        (Class::Sniper, 4) => Gadget::Mortar,
+        (_, 4..) => Gadget::Nothing,
         (Class::Rifle, 2) => Gadget::Frag,
         (Class::Rifle, _) => Gadget::AmmoBox,
         (Class::Sniper, 2) => Gadget::Claymore,
@@ -46,6 +56,9 @@ pub fn supply(g: Gadget) -> (u8, f32) {
         Gadget::Smoke => (2, 30.0),
         Gadget::Welder => (0, 0.0),
         Gadget::Rocket => (2, 30.0),
+        Gadget::Mine => (2, 40.0),
+        Gadget::Mortar => (3, 30.0),
+        Gadget::Nothing => (0, 0.0),
     }
 }
 
@@ -64,6 +77,10 @@ pub const DEV_WEAPON: u8 = 8;
 pub const DEV_FLARE: u8 = 12;
 /// Granate der Kreuzertürme: fliegt im Bogen. `rounds` ist das eigene Schiff, über das sie hinweggeht.
 pub const DEV_SHELL: u8 = 13;
+/// Panzermine: zündet nur unter besetzten Fahrzeugen der Gegenseite.
+pub const DEV_MINE: u8 = 14;
+/// Mörsergranate, siehe mortar.rs.
+pub const DEV_MORTAR: u8 = 15;
 /// So lange liegt eine Waffe, und höchstens so viele liegen zugleich.
 const WEAPON_SECS: f32 = 60.0;
 const MAX_WEAPONS: usize = 12;
@@ -81,6 +98,15 @@ const AMMO_EVERY: f32 = 4.0;
 const SENSOR_RADIUS: f32 = 32.0;
 const CLAYMORE_TRIGGER: f32 = 2.6;
 const CLAYMORE_ARM: f32 = 1.5;
+/// Halbe Breite der Trefferfläche von Minen und Claymores, etwas größer als das Modell.
+const MINE_HALF: f32 = 0.24;
+const MINE_ARM: f32 = 1.5;
+/// Anteil des vollen Zustands, den eine Mine kostet: Die zweite zerstört jedes Fahrzeug.
+pub const MINE_SHARE: f32 = 0.65;
+const MINE_BLAST: f32 = 100.0;
+const MINE_RADIUS: f32 = 4.0;
+/// So viele Minen eines Soldaten liegen höchstens; die älteste weicht.
+pub const MAX_MINES: usize = 3;
 const ROCKET_DAMAGE: f32 = 150.0;
 const BOMB_DAMAGE: f32 = 220.0;
 pub const BOMB_RADIUS: f32 = 15.0;
@@ -120,6 +146,8 @@ pub struct Device {
     pub spare: u16,
     /// Anbauteile einer liegenden Waffe.
     pub kit: kit::Kit,
+    /// Von einer Kugel oder Explosion getroffen: geht im nächsten Takt hoch. Nur Minen und Claymores.
+    pub lit: bool,
     pub news: snapshot::News,
 }
 
@@ -136,8 +164,9 @@ impl Soldier {
         self.reload_t = 0.0;
         self.work = None;
         self.stowed_cd = 0.0;
+        self.mortar_cd = 0.0;
         (self.flares, self.flare_cd) = (night::FLARES, 0.0);
-        for k in 0..2 {
+        for k in 0..GADGETS {
             (self.charges[k], self.recharge[k]) = supply(gadget(self.class, k as u8 + 2));
         }
     }
@@ -150,10 +179,10 @@ impl Soldier {
             return;
         }
         self.flares = (self.flares + 1).min(night::FLARES);
-        for k in 0..2 {
+        for k in 0..GADGETS {
             let g = gadget(self.class, k as u8 + 2);
-            // Die Kiste füllt keine Kisten nach, sonst stünden endlos welche.
-            if g != Gadget::AmmoBox {
+            // Die Kiste füllt keine Kisten nach, sonst stünden endlos welche, und keinen Mörser, sonst schösse er pausenlos.
+            if !matches!(g, Gadget::AmmoBox | Gadget::Mortar) {
                 self.charges[k] = (self.charges[k] + 1).min(supply(g).0);
             }
         }
@@ -180,16 +209,28 @@ impl Soldier {
         (self.ammo[0].min(self.weapon_in(0).magazine), if self.bot.is_some() { spare(self.primary, 0) } else { self.reserve[0] })
     }
 
+    /// Fehlt etwas, das eine Munitionskiste auffüllt?
+    pub fn needs_ammo(&self) -> bool {
+        (0..2).any(|k| self.reserve[k as usize] < spare(self.primary, k)) || (0..GADGETS).any(|k| {
+            let g = gadget(self.class, k as u8 + 2);
+            !matches!(g, Gadget::AmmoBox | Gadget::Mortar) && self.charges[k] < supply(g).0
+        })
+    }
+
     pub fn select_slot(&mut self, slot: u8) {
-        if slot == self.slot || slot >= SLOTS {
+        if slot == self.slot || slot >= slots(self.class) {
             return;
         }
-        // Die Hauptwaffe behält ihre Restzeit, sonst ließe sich die Kadenz per Wechsel umgehen.
+        // Hauptwaffe und Mörser behalten ihre Restzeit, sonst ließe sich die Kadenz per Wechsel umgehen.
         let left = self.cooldown.max(0.0);
         if self.slot == 0 {
             self.stowed_cd = left;
         }
-        self.cooldown = if slot == 0 { self.stowed_cd.max(DRAW) } else { DRAW };
+        self.cooldown = match slot {
+            0 => self.stowed_cd.max(DRAW),
+            _ if gadget(self.class, slot) == Gadget::Mortar => self.mortar_cd.max(DRAW),
+            _ => DRAW,
+        };
         self.slot = slot;
         self.throw_t = None;
         self.reload_t = 0.0;
@@ -199,8 +240,9 @@ impl Soldier {
     /// Füllt Ausrüstung langsam von selbst nach.
     pub fn step_supply(&mut self) {
         self.stowed_cd = (self.stowed_cd - DT).max(0.0);
+        self.mortar_cd = (self.mortar_cd - DT).max(0.0);
         self.locker_cd = (self.locker_cd - DT).max(0.0);
-        for k in 0..2 {
+        for k in 0..GADGETS {
             let (max, secs) = supply(gadget(self.class, k as u8 + 2));
             if self.charges[k] >= max {
                 self.recharge[k] = secs;
@@ -283,22 +325,56 @@ impl World {
             Gadget::AmmoBox => self.spawn_device(DEV_AMMO, id, ground, V3::default()),
             Gadget::Sensor => self.spawn_device(DEV_SENSOR, id, ground, V3::default()),
             Gadget::Claymore => {
-                let mine = |d: &Device| d.kind == DEV_CLAYMORE && d.owner == id;
-                if self.devices.iter().filter(|d| mine(d)).count() >= 2 {
-                    let oldest = self.devices.iter().position(mine).unwrap();
-                    self.devices.remove(oldest);
-                }
+                self.trim_devices(DEV_CLAYMORE, id, 2);
                 self.spawn_device(DEV_CLAYMORE, id, ground, V3::default());
             }
+            Gadget::Mine => {
+                self.trim_devices(DEV_MINE, id, MAX_MINES);
+                self.spawn_device(DEV_MINE, id, ground, V3::default());
+            }
             Gadget::Defib => self.start_revive(i),
-            Gadget::Welder => {}
+            Gadget::Mortar => {
+                if !self.fire_mortar(i) {
+                    self.soldiers[i].queued_shot = 0.0;
+                    return;
+                }
+            }
+            Gadget::Welder | Gadget::Nothing => {}
         }
         let s = &mut self.soldiers[i];
         s.queued_shot = 0.0;
         (s.fired_t, s.fired_quiet) = (0.0, false);
         s.cooldown = 0.8;
+        if g == Gadget::Mortar {
+            (s.cooldown, s.mortar_cd) = (mortar::MORTAR_RELOAD, mortar::MORTAR_RELOAD);
+        }
         if supply(g).0 > 0 {
             s.charges[k] -= 1;
+        }
+    }
+
+    /// Liegen von diesem Soldaten schon `most` Geräte der Art, verschwindet das älteste.
+    fn trim_devices(&mut self, kind: u8, owner: u8, most: usize) {
+        let own = |d: &Device| d.kind == kind && d.owner == owner;
+        if self.devices.iter().filter(|d| own(d)).count() >= most {
+            let oldest = self.devices.iter().position(own).unwrap();
+            self.devices.remove(oldest);
+        }
+    }
+
+    /// Eine Kugel bringt die erste Mine oder Claymore auf ihrer Bahn zur Explosion, egal von wem.
+    pub(super) fn shoot_mines(&mut self, origin: V3, dir: V3, dist: f32) {
+        let hit = self.devices.iter().enumerate().filter_map(|(n, d)| {
+            let high = match d.kind {
+                DEV_MINE => 0.2,
+                DEV_CLAYMORE => 0.4,
+                _ => return None,
+            };
+            let (min, max) = (d.pos.sub(v3(MINE_HALF, 0.05, MINE_HALF)), d.pos.add(v3(MINE_HALF, high, MINE_HALF)));
+            ray_aabb(origin, dir, min, max).filter(|t| *t <= dist + 0.1).map(|t| (t, n))
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, n)) = hit {
+            self.devices[n].lit = true;
         }
     }
 
@@ -329,7 +405,7 @@ impl World {
         while self.devices.iter().any(|d| d.id == self.next_device) {
             self.next_device = (self.next_device + 1) % MAX_DEVICES as u8;
         }
-        self.devices.push(Device { id: self.next_device, kind, owner, team, by_bot, power, pos, vel, age: 0.0, timer: 0.0, rounds: 0, spare: 0, kit: Default::default(), news: Default::default() });
+        self.devices.push(Device { id: self.next_device, kind, owner, team, by_bot, power, pos, vel, age: 0.0, timer: 0.0, rounds: 0, spare: 0, kit: Default::default(), lit: false, news: Default::default() });
         if kind == DEV_AMMO {
             // Auch die Kiste braucht ihre Zeit bis zur ersten Ausgabe.
             self.devices.last_mut().unwrap().timer = WORK_SECS;
@@ -537,7 +613,7 @@ impl World {
     /// false, wenn das Gerät verschwindet. Entfernt selbst nichts aus der Liste.
     fn step_device(&mut self, n: usize) -> bool {
         let d = &self.devices[n];
-        let (kind, owner, team, by_bot, power, pos, age) = (d.kind, d.owner, d.team, d.by_bot, d.power, d.pos, d.age);
+        let (kind, owner, team, by_bot, power, pos, age, lit) = (d.kind, d.owner, d.team, d.by_bot, d.power, d.pos, d.age, d.lit);
         match kind {
             DEV_FRAG => {
                 self.roll_device(n);
@@ -619,7 +695,7 @@ impl World {
             }
             DEV_CLAYMORE => {
                 let eye = pos.add(v3(0.0, 0.4, 0.0));
-                let near = age > CLAYMORE_ARM
+                let near = lit || age > CLAYMORE_ARM
                     && self.soldiers.iter().any(|s| s.alive && s.team != team && s.pos.sub(pos).len() < CLAYMORE_TRIGGER && self.level.line_of_sight(eye, s.chest()));
                 if near {
                     self.explode(eye, 5.0, 150.0 * power, team, owner, None);
@@ -627,8 +703,33 @@ impl World {
                 // Bot-Claymores verfallen, damit alte Stellungen nicht vermint bleiben.
                 !near && (!by_bot || age < 90.0)
             }
+            DEV_MINE => {
+                // Im Hauptquartier der Gegner zündet sie nicht, sonst ließe sich dort jede Ausfahrt sperren.
+                if self.hq_closed(team, pos) {
+                    if lit {
+                        self.event(EV_EXPLOSION, owner, 0, pos, pos);
+                    }
+                    return !lit;
+                }
+                if age < MINE_ARM && !lit {
+                    return true;
+                }
+                let over = (0..self.vehicles.len()).find(|k| {
+                    let v = &self.vehicles[*k];
+                    let near = v.nearest_point(pos).sub(pos);
+                    v.alive && !vehicles::fixed_gun(v.kind) && self.vehicle_team(*k).is_some_and(|t| t != team) && near.len_xz() < 0.2 && near.y.abs() < 0.6
+                });
+                if let Some(k) = over {
+                    self.hit_vehicle(k, vehicles::spec(self.vehicles[k].kind).hp * MINE_SHARE * power, combat::Damage::Shell, owner, pos);
+                } else if !lit {
+                    return true;
+                }
+                self.explode(pos.add(v3(0.0, 0.2, 0.0)), MINE_RADIUS, MINE_BLAST * power, team, owner, over);
+                false
+            }
             DEV_FLARE => self.step_flare(n),
             DEV_SHELL => self.step_shell(n),
+            DEV_MORTAR => self.step_mortar(n),
             k if is_weapon(k) => age < WEAPON_SECS,
             _ => {
                 for s in &mut self.soldiers {

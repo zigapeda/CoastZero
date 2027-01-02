@@ -284,7 +284,7 @@ fn there_is_no_ship_boat_without_its_cruiser_or_without_room() {
         w.destroy_vehicle(c);
         p.run(&mut w, 30 * 15);
         assert!(!w.vehicles[c].alive && !w.vehicles[k].alive, "{map}: kein Boot ohne Kreuzer");
-        p.run(&mut w, 30 * 15);
+        p.run(&mut w, 30 * (vehicles::respawn_secs(vehicles::KIND_CRUISER) as usize - 12));
         assert!(w.vehicles[c].alive && w.hangs(k), "{map}: beide wieder da");
         // Ein besetztes Boot kommt frei.
         let i = p.i(&w);

@@ -8,6 +8,7 @@ pub mod ferry;
 pub mod fleet;
 pub mod gear;
 pub mod kit;
+pub mod mortar;
 mod night;
 pub mod pings;
 pub mod goals;
@@ -272,14 +273,16 @@ pub struct Soldier {
     /// Hat beim Fallen seine Hauptwaffe liegen lassen.
     pub dropped: bool,
     /// Vorrat der Ausrüstung und Sekunden bis zum nächsten Stück.
-    pub charges: [u8; 2],
-    pub recharge: [f32; 2],
+    pub charges: [u8; gear::GADGETS],
+    pub recharge: [f32; gear::GADGETS],
     /// Übrige Leuchtraketen und die Zeit bis zur nächsten.
     pub flares: u8,
     pub flare_cd: f32,
     pub lamp: bool,
     /// Restliche Kadenzzeit der weggesteckten Hauptwaffe.
     pub stowed_cd: f32,
+    /// So lange lädt der Mörser noch, auch weggesteckt.
+    pub mortar_cd: f32,
     /// So lange gibt der Munitionsschrank noch keine weiteren Geräte aus.
     pub locker_cd: f32,
     /// Von einem Sensor der Gegner erfasst: Bots spüren ihn auf, Menschen sehen ihn markiert.
@@ -431,7 +434,7 @@ impl Weapon {
 pub fn weapon(class: Class) -> Weapon {
     match class {
         Class::Rifle => Weapon { interval: 0.13, damage: 26.0, magazine: 30, reload: 2.0, spread_hip: 0.014, spread_aim: 0.0035, range: 150.0, auto: true, sweet: (10.0, 55.0), close: 0.9, far: 0.5, through: 0.35 },
-        Class::Sniper => Weapon { interval: 1.2, damage: 100.0, magazine: 5, reload: 2.6, spread_hip: 0.05, spread_aim: 0.0005, range: 300.0, auto: false, sweet: (0.0, 140.0), close: 1.0, far: 0.35, through: 0.6 },
+        Class::Sniper => Weapon { interval: 1.2, damage: 80.0, magazine: 5, reload: 2.6, spread_hip: 0.05, spread_aim: 0.0005, range: 300.0, auto: false, sweet: (0.0, 140.0), close: 1.0, far: 0.35, through: 0.6 },
         Class::Medic => Weapon { interval: 0.1, damage: 20.0, magazine: 32, reload: 1.8, spread_hip: 0.022, spread_aim: 0.011, range: 80.0, auto: true, sweet: (0.0, 18.0), close: 1.0, far: 0.4, through: 0.0 },
         Class::Engineer => Weapon { interval: 0.115, damage: 20.0, magazine: 25, reload: 1.9, spread_hip: 0.02, spread_aim: 0.0018, range: 170.0, auto: true, sweet: (35.0, 90.0), close: 0.8, far: 0.65, through: 0.4 },
     }
@@ -652,12 +655,13 @@ impl World {
             primary: class,
             kit: kit::Kit::default(),
             dropped: false,
-            charges: [0; 2],
-            recharge: [0.0; 2],
+            charges: [0; gear::GADGETS],
+            recharge: [0.0; gear::GADGETS],
             flares: 0,
             flare_cd: 0.0,
             lamp: false,
             stowed_cd: 0.0,
+            mortar_cd: 0.0,
             locker_cd: 0.0,
             spotted: false,
             reload_t: 0.0,
@@ -1171,10 +1175,15 @@ impl World {
         let s = &self.soldiers[i];
         let (pos, id, team) = (s.pos, s.id, s.team);
         self.soldiers[i].ability_cd = if s.bot.is_some() { tactics::skill(self.cfg.difficulty).heal_pause } else { HEAL_COOLDOWN };
+        let mut helped = vec![];
         for o in &mut self.soldiers {
             if o.alive && o.team == team && o.pos.sub(pos).len_xz() <= HEAL_RADIUS && (o.pos.y - pos.y).abs() < 4.0 {
                 o.hp = (o.hp + HEAL_AMOUNT).min(100.0);
+                helped.push(o.id);
             }
+        }
+        for owner in helped {
+            self.answer_call(owner, pings::PING_HEAL);
         }
         self.event(EV_HEAL, id, 0, pos, pos);
     }

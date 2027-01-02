@@ -47,7 +47,7 @@ func _caller() -> void:
 	await _wait(0.2)
 	_key(KEY_T, true)
 	await _wait(0.2)
-	_check(game.pings.open and game.pings.entries.all(func(e: Dictionary) -> bool: return not e.usable), "in den Himmel geht keine Marke")
+	_check(game.pings.open and game.pings.entries.all(func(e: Dictionary) -> bool: return not e.usable or e.kind >= Pings.AMMO), "in den Himmel geht keine Marke")
 	_button(MOUSE_BUTTON_RIGHT, true)
 	_button(MOUSE_BUTTON_RIGHT, false)
 	await _wait(0.2)
