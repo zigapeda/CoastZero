@@ -6643,8 +6643,8 @@ fn only_the_heavy_scope_slows_the_sniper() {
 }
 
 #[test]
-fn concept_island_windows_let_shots_and_sight_through() {
-    for (map, expected) in [("insel_konzept", true), ("insel", false)] {
+fn windows_let_shots_and_sight_through() {
+    for map in ["insel_konzept", "insel", "flugplatz", "flusstal", "coast", "bunker", "hafen", "oelfeld", "polar", "staudamm", "dschungel"] {
         let w = world(Config { rotation: on(map, false), ..quiet() });
         // Fensterfelder sind die einzigen Steinwände, die bei 1,1 m enden.
         let mut open = 0;
@@ -6668,7 +6668,7 @@ fn concept_island_windows_let_shots_and_sight_through() {
             open += 1;
         }
         println!("{map}: {open} Fenster");
-        assert_eq!(open > 15, expected, "{map}: {open}");
+        assert!(open > 0, "{map}: {open}");
     }
 }
 

@@ -16,7 +16,8 @@ ROWS = 6
 COPIES = {"palme": "holz", "putz_alt": "beton", "rost": None, "basalt": "fels"}
 # Schichten des feinen Bogens aus tools/textures/fein/ (erzeugt mit Codex), für Maps mit `look fein`
 FINE_SIZE = 640
-FINE = ["gras", "sand", "erde", "fels", "beton", "palme", "putz_alt", "rost", "basalt"]
+FINE = ["gras", "sand", "erde", "fels", "beton", "palme", "putz_alt", "rost", "basalt", "asphalt", "putz", "dach", "holz",
+        "metall", "stoff", "sandsack", "rinde", "laub", "busch"]
 # Name: (Pixel in x, Pixel in y, Kontrast)
 TILES = {
     "gras": (80, 80, 1), "sand": (80, 80, 1), "erde": (80, 80, 1), "fels": (64, 64, 1),

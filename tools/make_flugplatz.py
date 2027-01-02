@@ -20,7 +20,7 @@ CELL_M = 12.0
 SIZE = 32 * CELL_M
 HALF = SIZE / 2
 GRID = 3.0            # Abstand der Höhenpunkte
-PAINT = 1.5           # Kantenlänge eines Farbfelds
+PAINT = 1.0           # Kantenlänge eines Farbfelds
 LAND = 4.0            # normales Gelände; Wasser (Höhe 0) kommt auf dieser Map nicht vor
 S = SIZE / 602.0      # Meter je Pixel
 rnd = random.Random(1951)
@@ -75,16 +75,16 @@ def smooth(a, b, v):
     return t * t * (3 - 2 * t)
 
 
+def bank(t):
+    """Böschung von 0 bis 1, unten und oben weich auslaufend statt in Stufen."""
+    t = np.clip(t, 0, 1)
+    return 0.45 * t + 0.55 * smooth(0, 1, t)
+
+
 def hill(px, py, r_top, r_base, height, squash=1.0):
     x, z = W(px, py)
     d = np.hypot(X - x, (Z - z) * squash)
-    return height * np.clip((r_base - d) / (r_base - r_top), 0, 1)
-
-
-def terrace(h, step=1.6):
-    """Flache Stufen mit kurzer Böschung wie in der Vorlage."""
-    k = np.floor(h / step)
-    return (k + smooth(0.55, 1.0, h / step - k)) * step
+    return height * bank((r_base - d) / (r_base - r_top))
 
 
 noise = np.random.default_rng(11).random((n, n))
@@ -92,17 +92,19 @@ for _ in range(14):
     noise = (noise + np.roll(noise, 1, 0) + np.roll(noise, -1, 0) + np.roll(noise, 1, 1) + np.roll(noise, -1, 1)) / 5
 noise = (noise - noise.mean()) / noise.std() * 0.18
 
-steps = terrace(np.maximum(hill(52, 165, 12, 54, 16.0), hill(48, 255, 8, 40, 9.6)), 2.7)   # Nordwesthöhe
+steps = np.maximum(hill(52, 165, 12, 54, 16.0), hill(48, 255, 8, 40, 9.6))   # Nordwesthöhe
 rise = np.maximum.reduce([
     hill(225, 92, 14, 56, 9.6),              # Nordhügel
     hill(155, 177, 13, 30, 3.2),             # Kuppe mit Ziel C
 ])
-# Plateau des roten Hauptquartiers, nach Südwesten in Stufen abfallend
+# Plateau des roten Hauptquartiers, nach Südwesten abfallend
 edge = line((425, 60), (425, 185), (430, 240), (462, 292), (520, 322), (680, 330))
 ex = np.interp(Z.ravel(), [p[1] for p in edge], [p[0] for p in edge]).reshape(Z.shape)
 inside = (X > ex) & (Z < edge[-1][1])
-rise = np.maximum(rise, np.where(inside, np.clip(dist(X, Z, edge) / 38, 0, 1) * 6.4, 0))
-H = LAND + noise + np.maximum(terrace(rise), steps)
+rise = np.maximum(rise, np.where(inside, bank(dist(X, Z, edge) / 38) * 6.4, 0))
+rise = np.maximum(rise, steps)
+# An den Hängen sanfte Kuppen und Mulden, die Ebene bleibt eben
+H = LAND + noise + rise + 0.4 * np.sin(X / 11 + 1.3) * np.sin(Z / 13) * smooth(0.5, 3.0, rise)
 for x, z, r in CRATERS:
     d = np.hypot(X - x, Z - z)
     H += 0.5 * np.exp(-((d - r - 0.5) / 2.0) ** 2) - 0.26 * r * (1 - smooth(r * 0.2, r, d))
@@ -408,7 +410,7 @@ level = quad.mean(0)
 jag = np.random.default_rng(5).random((m, m))
 paint = np.full((m, m), "g")
 paint[jag > 0.82] = "h"
-paint[steep > 0.38] = "e"                                   # Terrassenkanten und Böschungen
+paint[steep > 0.38] = "e"                                   # Böschungen
 for x, z, r in CRATERS:
     paint[np.hypot(PX - x, PZ - z) + jag * 2.5 < r + 1] = "m"
 for p, r in [((100, 612), 24), ((160, 620), 24), ((520, 165), 34), ((560, 215), 22), ((473, 407), 20), ((455, 545), 20), ((568, 540), 13), ((155, 177), 13), ((537, 598), 12)]:
@@ -523,7 +525,7 @@ props += [("lamp", W(px, py)[0], W(px, py)[1], 1) for px, py in [(202, 357), (19
 rows = [b for b in rows if b[5] != TREE or all(math.dist(b[:2], s[:2]) > 4.5 for s in NESTS + [t[1:] for t in BOT_TANKS])]
 rows += [b for s in NESTS for b in nest(*s)]
 
-out = ['# Coast Zero – Level "Flugplatz". Erzeugt von tools/make_flugplatz.py, nicht von Hand ändern.',
+out = ['# Coast Zero – Level "Flugplatz". Erzeugt von tools/make_flugplatz.py, nicht von Hand ändern.', "look fein blender", "fenster",
        f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(HALF)}", "labels " + " ".join(o[0] for o in OBJ),
        "# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern",
        f"grid {num(-HALF)} {num(-HALF)} {num(GRID)} {n} {n}"]

@@ -850,7 +850,7 @@ func _init() -> void:
 	shift = Vector2.ZERO
 
 	var head := PackedStringArray([
-		"# Coast Zero – Level \"Stadt\". Erzeugt von tools/make_stadt.gd, nicht von Hand ändern.",
+		"# Coast Zero – Level \"Stadt\". Erzeugt von tools/make_stadt.gd, nicht von Hand ändern.", "look fein blender asphalt",
 		"bounds %d %d %d %d" % [XMIN, XMAX, ZMIN, ZMAX], "labels A B C", "sky 9cc3e2 0.005",
 		"# grid x0 z0 abstand spalten zeilen, danach je Zeile r: Höhen in Dezimetern",
 		"grid %d %d 10 %d %d" % [XMIN, ZMIN, (XMAX - XMIN) / 10 + 1, (ZMAX - ZMIN) / 10 + 1]])

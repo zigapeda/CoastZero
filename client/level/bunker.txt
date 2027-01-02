@@ -1,5 +1,6 @@
 # Coast Zero – Level "Bunker". Erzeugt von tools/make_bunker.py, nicht von Hand ändern.
-look fein
+look fein blender
+fenster
 defenders all
 sky a9c4d8 0.0016
 bounds -320 320 -320 320

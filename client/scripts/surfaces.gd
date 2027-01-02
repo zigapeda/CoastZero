@@ -8,7 +8,8 @@ const NONE := -1
 ## Kantenlänge einer Kachel in Metern, Reihenfolge wie oben.
 const METRES: Array[float] = [5.0, 5.0, 5.0, 4.0, 2.5, 5.0, 1.8, 2.5, 2.2, 4.0, 2.4, 3.2, 2.4, 1.6, 1.4, 8.0, 4.8, 10.0, 1.8, 2.5, 1.2, 4.0]
 ## Abweichende Maße der feinen Texturen (images/blocks_fein.webp) auf Maps mit `look fein`
-const FINE_METRES := {GRASS: 3.0, SAND: 3.0, DIRT: 3.0, ROCK: 3.5, CONCRETE: 2.6, PALM: 1.3, MASONRY: 4.2, RUST: 1.0, BASALT: 4.0}
+const FINE_METRES := {GRASS: 3.0, SAND: 3.0, DIRT: 3.0, ROCK: 3.5, CONCRETE: 2.6, PALM: 1.3, MASONRY: 4.2, RUST: 1.0, BASALT: 4.0,
+	ASPHALT: 4.0, PLASTER: 4.0, ROOF: 2.4, WOOD: 1.6}
 const LAYERS := {
 	"grass": GRASS, "turf": GRASS, "sand": SAND, "rock": ROCK, "boulder": ROCK, "rubble": ROCK,
 	"concrete": CONCRETE, "stone": MASONRY, "rust": RUST, "corten": RUST, "corten_dark": RUST, "slab": CONCRETE, "block": CONCRETE, "church": CONCRETE,
@@ -154,6 +155,8 @@ uniform sampler2D kinds : repeat_disable, filter_nearest;
 uniform sampler2D blend : source_color, repeat_disable, filter_linear_mipmap;
 // Größe eines Bodenfelds in UV; 0 lässt die Felder als harte Quadrate stehen.
 uniform vec2 soft = vec2(0.0);
+// Felder ab diesem Wert (Bahnen und Markierungen) behalten ihre geraden Kanten.
+const int CRISP = 100;
 // Rollbahnen und Landeplätze mit exakten Kanten statt aus Bodenfeldern
 uniform int lanes = 0;
 uniform vec4 lane[16];
@@ -183,14 +186,16 @@ void vertex() {
 }
 void fragment() {
 	int kind = int(round(texture(kinds, UV).r * 255.0)) - 1;
+	bool crisp = kind >= CRISP;
+	kind -= crisp ? CRISP : 0;
 	vec3 tint = texture(paint, UV).rgb;
-	if (soft.x > 0.0 && kind != 17) {  // Schicht 17 ist PLATES: Bahnen behalten ihre geraden Kanten
+	if (soft.x > 0.0 && !crisp) {
 		vec2 fleck = fine ? (floor(spot.xz * 24.0) + 0.5) / 24.0 : (floor(spot.xz * 5.0) + 0.5) / 5.0;
 		vec2 shift = vec2(blotch(fleck * 1.1), blotch(fleck.yx * 1.1 + 40.0)) - 0.5;
 		shift += (vec2(speck(fleck), speck(fleck.yx + 7.0)) - 0.5) * 0.7;
 		vec2 near = UV + shift * soft * 1.5;
 		int other = int(round(texture(kinds, near).r * 255.0)) - 1;
-		if (other != 17) {
+		if (other < CRISP) {
 			kind = other;
 			tint = mix(texture(paint, near).rgb, texture(blend, near).rgb, 0.6);
 		}
@@ -413,18 +418,27 @@ static func layer(color: String) -> Vector2:
 	return Vector2(LAYERS.get(color, NONE), 0)
 
 
+## Wie CRISP in PAINTED
+const CRISP := 100
+
+
+## `paved`: dunkle Flächen sind Asphalt statt Vulkangestein (`look fein blender asphalt`).
 ## Boden einer Map: `paint` färbt, `codes` wählt je Feld die Textur. Vertexfarben dunkeln ab (Ruß an Trichtern).
-static func ground(paint: Texture2D, codes: PackedByteArray, size: Vector2i, plates := false, soft := false, lanes: Array[PackedFloat64Array] = [], pads: PackedVector2Array = [], tints: Array[Color] = []) -> ShaderMaterial:
+static func ground(paint: Texture2D, codes: PackedByteArray, size: Vector2i, plates := false, soft := false, lanes: Array[PackedFloat64Array] = [], pads: PackedVector2Array = [], tints: Array[Color] = [], paved := false) -> ShaderMaterial:
 	var kinds := {}
 	for key: String in GROUND:
 		kinds[key.unicode_at(0)] = GROUND[key] + 1
 	if plates:  # Flugplätze: Bahnen und Vorfeld aus Betonplatten statt Asphalt
 		for key: String in ["a", "w", "y"]:
 			kinds[key.unicode_at(0)] = PLATES + 1
-	if _refined:  # Vulkanasche und Schotter
+	if _refined:
+		kinds["c".unicode_at(0)] = PLATES + 1  # Betonplatten; die Kachel CONCRETE zeigt Schalbretter und gehört an Wände
+	if _refined and not paved:  # Vulkanasche und Schotter
 		for key: String in ["k", "t"]:
 			kinds[key.unicode_at(0)] = BASALT + 1
 		kinds["l".unicode_at(0)] = ROCK + 1
+	for key: String in ["y", "w"] + (["a"] if plates else []):
+		kinds[key.unicode_at(0)] += CRISP
 	var bytes := PackedByteArray()
 	bytes.resize(codes.size())
 	for i in codes.size():

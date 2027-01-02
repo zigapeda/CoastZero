@@ -45,6 +45,9 @@ var _take := 0
 var _airborne := false
 var _grabbing := false
 var _grab_left := 0.0
+## Eigenes Flugzeug und seine Bomben beim letzten Mal
+var _bomber := -1
+var _bombs := 0
 var _grab_voice: AudioStreamPlayer
 var _reloading := false
 var _charging := false
@@ -328,10 +331,21 @@ func _grab(me: Dictionary) -> void:
 	_grab_left = me.work_left
 
 
+## Auf dem eigenen Träger oder Flugplatz kommt eine Bombe nach der anderen ans eigene Flugzeug.
+func _load_bombs(game: Game) -> void:
+	var me := game.me
+	var plane: int = me.vehicle if me.alive and me.in_vehicle and me.seat == 0 and game.my_vehicle().get("type", -1) == 3 else -1
+	if plane >= 0 and plane == _bomber and me.bombs > _bombs:
+		_local("ammo", -9)
+	_bomber = plane
+	_bombs = me.bombs
+
+
 func update_player(game: Game) -> void:
 	var me := game.me
 	_charge(me)
 	_grab(me)
+	_load_bombs(game)
 	if not me.alive or me.in_vehicle or not game.playing():
 		_last = Vector3.INF
 		_reloading = false

@@ -599,9 +599,9 @@ func _wall_field(parent: Node3D, w: Dictionary) -> void:
 	_part(parent, size, c, _look(mat))
 	if level.fine_look and mat in [0, 7]:
 		_wall_trim(parent, w, size, c, mat)
-	if level.windows and mat == LevelData.WINDOW_WALL and LevelData.window_bay(w.bay, w.bays):
+	if level.windows and mat in LevelData.WINDOW_WALLS and LevelData.window_bay(w.bay, w.bays):
 		_open_window(parent, w, size, c)
-	if not mat in [2, 8, ADOBE] or w.width < 3.5:
+	if level.windows or not mat in [2, 8, ADOBE] or w.width < 3.5:  # sonst nur aufgemalte Scheiben
 		return
 	var axis := 0 if size.x >= size.z else 2
 	var start: float = LevelData.WALL_POST + w.bay * size[axis]
@@ -703,7 +703,7 @@ func _breach_edge(parent: Node3D, n: int) -> void:
 		Models.box(parent, size, at, color)
 	# Zacken entlang der Oberkante, bei Etagen auch der Unterkante, soweit dort noch Wand steht
 	var top: float = w.max.y
-	if level.windows and not w.solid and level.blocks[w.index].material == LevelData.WINDOW_WALL and LevelData.window_bay(w.bay, w.bays):
+	if level.windows and not w.solid and level.blocks[w.index].material in LevelData.WINDOW_WALLS and LevelData.window_bay(w.bay, w.bays):
 		top = w.base + LevelData.WINDOW_HIGH  # Über der Brüstung ist das Fenster, die Zacken hängen am Sturz darüber.
 	for up: int in ([1, -1] if w.solid else [1]):
 		var edge: float = top if up > 0 else w.min.y
@@ -1414,7 +1414,7 @@ func _grid_terrain() -> void:
 		for i in codes.size():
 			if codes[i] in [97, 119, 121]:  # a, w, y
 				codes[i] = 103  # g
-	var mat := Models.Surfaces.ground(ImageTexture.create_from_image(_paint_image(codes)), codes, level.paint_size, _has_halls(), level.fine_look, level.lanes, level.pads, [PAINT.a, PAINT.w, PAINT.y])
+	var mat := Models.Surfaces.ground(ImageTexture.create_from_image(_paint_image(codes)), codes, level.paint_size, _has_halls(), level.fine_look, level.lanes, level.pads, [PAINT.a, PAINT.w, PAINT.y], level.asphalt_look)
 	for tile: Array in tiles.values():
 		var data := []
 		data.resize(Mesh.ARRAY_MAX)
@@ -2299,9 +2299,10 @@ func _sheet(parent: Node3D, rings: Array, color: String, flip: bool) -> void:
 	parent.add_child(mi)
 
 
-## Tragendes Bauteil: mit `look fein` haben Beton, Stein und Holz gerundete Kanten, Pfosten sind rund.
+## Tragendes Bauteil: mit `look fein` haben Beton, Stein und Holz gerundete Kanten, Pfosten sind rund. Putz bleibt
+## gerade, sonst zeigt die Hauswand an jedem Feld eine Rille.
 func _part(parent: Node3D, size: Vector3, c: Vector3, color: String) -> void:
-	if not level.fine_look or not color in ["concrete", "stone", "wood", "plaster"]:
+	if not level.fine_look or not color in ["concrete", "stone", "wood"]:
 		Models.box(parent, size, c, color)
 	elif color == "wood" and maxf(size.x, size.z) < 0.7 and size.y > 1.5:
 		Models.cylinder(parent, size.x * 0.5, size.y, c, "wood", 14)
@@ -2316,7 +2317,7 @@ var _panes := {}
 
 func _has_pane(n: int) -> bool:
 	var w := level.walls[n]
-	return level.windows and not w.solid and not w.frame and not w.felled and level.blocks[w.index].material == LevelData.WINDOW_WALL and LevelData.window_bay(w.bay, w.bays)
+	return level.windows and not w.solid and not w.frame and not w.felled and level.blocks[w.index].material in LevelData.WINDOW_WALLS and LevelData.window_bay(w.bay, w.bays)
 
 
 ## Die Öffnung über Brüstungsfeld `n`
@@ -2613,6 +2614,16 @@ func _modelled_block(mat: int, index: int, lo: Vector3, hi: Vector3) -> bool:
 			var fit := along * Basis.from_scale(Vector3(reach / 14.0, (hi.y - floor_y) / 3.0, minf(size.x, size.z) / 5.0))
 			for side: float in [-1.0, 1.0]:
 				_put("container_rot" if side < 0.0 else "container_blau", Transform3D(fit, Vector3(c.x, floor_y, c.z) + fit * Vector3(0, 0, side * 1.26)))
+		CONT_RED, CONT_BLUE, CONT_GREEN, CONT_ORANGE:  # Stapel zu je 2,7 m, die Farbe wechselt je Lage wie in _detail
+			const TINTS := ["cont_red", "cont_blue", "cont_green", "cont_orange"]
+			const STACKS := ["stapel_rot", "stapel_blau", "stapel_gruen", "stapel_orange"]
+			var own := TINTS.find(BOX_COLORS[mat])
+			var count := maxi(1, roundi((hi.y - floor_y) / 2.7))
+			var high := (hi.y - floor_y) / count
+			for k in count:
+				var turn := along * Basis(Vector3.UP, PI * ((index + k) % 2))
+				_put(STACKS[own if k == 0 or own == 3 else (own + k + index) % 3],
+					Transform3D(turn * Basis.from_scale(Vector3(reach / 9.6, high / 2.7, minf(size.x, size.z) / 2.9)), Vector3(c.x, floor_y + k * high, c.z)))
 		4:  # Fels: vier Formen, in Vierteldrehungen, damit er den Quader füllt
 			var quarter := index % 4
 			var fit := size if quarter % 2 == 0 else Vector3(size.z, size.y, size.x)
@@ -2830,6 +2841,9 @@ func _trunk(parent: Node3D, n: int) -> void:
 	var size: Vector3 = t.max - t.min
 	var c: Vector3 = (t.min + t.max) / 2.0
 	var index: int = t.block
+	if level.blender_look and int(level.blocks[index].material) in [FIR, SNOWFIR, JUNGLE]:
+		_modelled_tree(parent, n, ["Holz"])
+		return
 	if level.blender_look and int(level.blocks[index].material) in [5, PALM]:
 		var palm := int(level.blocks[index].material) == PALM
 		var root := Vector3(c.x, tree_foot(n).y, c.z)
@@ -2861,6 +2875,28 @@ func _trunk(parent: Node3D, n: int) -> void:
 			Models.box(parent, Vector3(0.8, tall, 0.8), Vector3(c.x, t.max.y + tall / 2.0, c.z), "palm_trunk")
 		_:
 			Models.box(parent, size, c, "bark")
+
+
+## Tanne oder Urwaldbaum aus Blender; `parts` sind die Netze, die jetzt gebraucht werden.
+func _modelled_tree(parent: Node3D, n: int, parts: Array[String]) -> void:
+	var index: int = level.trees[n].block
+	var mat := int(level.blocks[index].material)
+	var root := tree_foot(n)
+	var name := "tanne" if mat == FIR else "tanne_schnee"
+	var wide := 0.92 + index % 3 * 0.08
+	var fit := Vector3(wide, 0.9 + index % 4 * 0.07, wide)
+	if mat == JUNGLE:  # 10 m bis zur Krone gebaut
+		name = "urwald_%d" % (index % 2)
+		wide = 0.95 + index % 3 * 0.1
+		fit = Vector3(wide, (level.trees[n].max.y + _jungle_rise(index) - root.y) / 10.0, wide)
+	for part: String in parts:
+		var node := Kulisse.part(name, part, {"Blatt": Models.Surfaces.leaves(), "Kern": Models.Surfaces.foliage()}.get(part))
+		node.transform = Transform3D(Basis(Vector3.UP, _tree_turn(index)) * Basis.from_scale(fit), root)
+		if part == "Blatt":
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # den Schatten wirft der Kern
+			node.set_meta("leaves", true)
+		node.set_meta("crown", n)
+		parent.add_child(node)
 
 
 static func _tree_turn(index: int) -> float:
@@ -3001,6 +3037,9 @@ func _crown(parent: Node3D, n: int) -> void:
 	var floor_y := level.height(c.x, c.z)
 	var top: float = level.trees[n].max.y
 	var mat: int = level.blocks[index].material
+	if level.blender_look and mat in [FIR, SNOWFIR, JUNGLE]:
+		_modelled_tree(parent, n, ["Kern", "Blatt"])
+		return
 	match mat:
 		PALM:
 			_palm_crown(parent, n, index, c, top)
