@@ -25,7 +25,10 @@ const Icons := preload("res://scripts/hud_icons.gd")
 const MenuStyle := preload("res://scripts/menu_style.gd")
 const Bindings := preload("res://scripts/bindings.gd")
 const Graphics := preload("res://scripts/graphics.gd")
-const BOARD_WIDTH := 520.0
+const BOARD_WIDTH := 600.0
+## Spalten der Rangliste: Überschrift, Feld in der Teilnehmerliste, rechter Rand.
+const BOARD_COLUMNS := [["Punkte", "points", 262.0], ["Abschüsse", "kills", 336.0], ["Hilfen", "assists", 384.0],
+	["Fahrz.", "vehicles", 432.0], ["Versorgt", "support", 492.0], ["Ziele", "captures", 530.0], ["Ausf.", "deaths", 570.0]]
 const EDGE := 20.0
 const OURS := Color(0.33, 0.69, 0.96)
 const THEIRS := Color(0.96, 0.33, 0.28)
@@ -1635,12 +1638,14 @@ func _goal_marker(c: Control, size: Vector2, i: int) -> void:
 	_text(c, p + Vector2(0, below), "%d m" % meters, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 
 
-## Meiste Abschüsse zuerst, bei Gleichstand weniger Ausfälle.
+## Meiste Punkte zuerst, bei Gleichstand mehr Abschüsse, dann weniger Ausfälle.
 static func ranking(roster: Dictionary) -> Array:
 	var ids := roster.keys()
 	ids.sort_custom(func(a: int, b: int) -> bool:
 		var p: Dictionary = roster[a]
 		var q: Dictionary = roster[b]
+		if p.points != q.points:
+			return p.points > q.points
 		if p.kills != q.kills:
 			return p.kills > q.kills
 		return p.deaths < q.deaths if p.deaths != q.deaths else a < b)
@@ -1675,9 +1680,9 @@ func _scoreboard(c: Control, at: Vector2, players: Dictionary, title: String, hi
 	var font := clampi(int(row), 8, 17)
 	var head := Color(0.8, 0.8, 0.8)
 	c.draw_rect(Rect2(at - Vector2(16, 24), Vector2(BOARD_WIDTH, 40 + players.size() * row)), Color(0, 0, 0, 0.6))
-	_text(c, at + Vector2(40, 0), title, 16, head)
-	_text(c, at + Vector2(400, 0), "Abschüsse", 16, head, HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(c, at + Vector2(488, 0), "Ausfälle", 16, head, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(c, at + Vector2(56, 0), title, 16, head)
+	for column: Array in BOARD_COLUMNS:
+		_text(c, at + Vector2(column[2], 0), column[0], 13, head, HORIZONTAL_ALIGNMENT_RIGHT)
 	var y := row
 	var place := 0
 	for id: int in ranking(players):
@@ -1685,9 +1690,13 @@ func _scoreboard(c: Control, at: Vector2, players: Dictionary, title: String, hi
 		place += 1
 		if id == game.my_id:
 			c.draw_rect(Rect2(at.x - 16, at.y + y - row * 0.7, BOARD_WIDTH, row), Color(1, 1, 1, 0.14))
-		var color := Color(1.0, 0.85, 0.3) if place == 1 and p.kills > 0 else Color.WHITE
+		var color := Color(1.0, 0.85, 0.3) if place == 1 and p.points > 0 else Color.WHITE
 		_text(c, at + Vector2(24, y), "%d." % place, font, color, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(c, at + Vector2(40, y), "%s (%s)" % [p.name, Game.CLASS_NAMES[clampi(p.cls, 0, 3)]], font, color)
-		_text(c, at + Vector2(400, y), str(p.kills), font, color, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(c, at + Vector2(488, y), str(p.deaths), font, color, HORIZONTAL_ALIGNMENT_RIGHT)
+		Icons.draw(c, Icons.CLASSES[clampi(p.cls, 0, 3)], at + Vector2(41, y - font * 0.35), font * 0.75, color)
+		var title_size := font
+		while title_size > 8 and _width(p.name, title_size) > 152.0:
+			title_size -= 1
+		_text(c, at + Vector2(56, y), p.name, title_size, color)
+		for column: Array in BOARD_COLUMNS:
+			_text(c, at + Vector2(column[2], y), str(p[column[1]]), font, color, HORIZONTAL_ALIGNMENT_RIGHT, column[1] == "points")
 		y += row

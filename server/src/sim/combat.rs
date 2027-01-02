@@ -307,11 +307,18 @@ impl World {
         if self.index_of(attacker).is_some_and(|i| self.spared_by(k, self.soldiers[i].team)) {
             return;
         }
-        let dmg = base * pierce(kind, v.kind);
+        let v_kind = v.kind;
+        let dmg = base * pierce(kind, v_kind);
         let shown = hit_byte(dmg.min(v.hp).ceil());
         if self.index_of(attacker).is_some_and(|i| self.soldiers[i].human.is_some()) {
             self.event(EV_VEHICLE_HIT, k as u8, attacker, at, at);
             self.events.back_mut().unwrap().value = shown;
+        }
+        if dmg > 0.0 && v_kind != vehicles::KIND_TRANSPORT {
+            self.note_vehicle_wound(k, attacker, dmg);
+            if dmg >= self.vehicles[k].hp {
+                self.credit_vehicle(k, attacker);
+            }
         }
         self.damage_vehicle(k, dmg);
     }
@@ -330,6 +337,7 @@ impl World {
         if self.cfg.difficulty <= PRACTICE && by_bot && self.soldiers[i].human.is_some() {
             return;
         }
+        self.note_wound(i, attacker, dmg);
         let s = &mut self.soldiers[i];
         let dealt = dmg.min(s.hp).ceil().clamp(1.0, 127.0) as u8 | if head { HIT_HEAD } else { 0 };
         s.hp -= dmg;
@@ -374,11 +382,7 @@ impl World {
         s.respawn_t = if s.bot.is_some() { BOT_DOWN_SECS } else { RESPAWN_SECS };
         s.down_t = if s.bot.is_some() { BOT_DOWN_SECS } else { DOWN_SECS };
         let (id, pos) = (s.id, s.pos);
-        if let Some(a) = self.index_of(attacker) {
-            if self.soldiers[a].team != self.soldiers[i].team {
-                self.soldiers[a].kills = self.soldiers[a].kills.saturating_add(1);
-            }
-        }
+        self.credit_kill(i, attacker);
         self.event(EV_DEATH, id, attacker, pos, pos);
         if self.soldiers[i].human.is_some() && self.round.tickets_left(self.soldiers[i].team) == 0 {
             self.event(EV_MESSAGE, id, MSG_NO_TICKETS, pos, pos);

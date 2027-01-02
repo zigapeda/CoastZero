@@ -5,7 +5,7 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 39
+const VERSION := 40
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
 const MAX_OBJECTIVES := 6
 
@@ -368,14 +368,20 @@ static func _parse_roster(b: StreamPeerBuffer) -> Dictionary:
 	var part := b.get_u8()
 	var parts := b.get_u8()
 	for i in b.get_u8():
-		if _left(b) < 9:
+		if _left(b) < 19:
 			return {}
 		var id := b.get_u8()
 		var cls := b.get_u8()
 		var kills := b.get_u16()
 		var deaths := b.get_u16()
+		var assists := b.get_u16()
+		var vehicles := b.get_u16()
+		var support := b.get_u16()
+		var captures := b.get_u16()
+		var points := b.get_u16()
 		var kit := b.get_u16()
-		players[id] = {"cls": cls & 0x7F, "team": cls >> 7, "kills": kills, "deaths": deaths, "kit": kit, "name": _str(b)}
+		players[id] = {"cls": cls & 0x7F, "team": cls >> 7, "kills": kills, "deaths": deaths, "assists": assists, "vehicles": vehicles,
+			"support": support, "captures": captures, "points": points, "kit": kit, "name": _str(b)}
 	return {"kind": ROSTER, "part": part, "parts": parts, "players": players}
 
 

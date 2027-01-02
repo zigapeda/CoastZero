@@ -22,7 +22,7 @@ Jedes Paket beginnt mit `u16 0x5A43`, `u8 Version`, `u8 Typ`.
 | 6 REPORT | C→S | Sitzung, Nummer des Berichts u32, Gesamtgröße u32, Stück u32, bis zu 1200 Byte |
 | 17 REPORT_ACK | S→C | Nummer des Berichts u32, lückenlos angekommene Stücke u32, Stand u8 (0 läuft, 1 gespeichert, 2 abgelehnt) |
 | 12 SNAPSHOT | S→C | 30×/s, siehe unten |
-| 13 ROSTER | S→C | 1×/s, bei vielen Menschen in mehreren Paketen: Teil u8, Zahl der Teile u8, Einträge u8; je Eintrag ID u8, Klasse u8 mit Bit 7 = Team 2, Abschüsse u16, Ausfälle u16, Anbauteile der Hauptwaffe u16 (0 bei einer aufgehobenen fremden), Name |
+| 13 ROSTER | S→C | 1×/s, bei vielen Menschen in mehreren Paketen: Teil u8, Zahl der Teile u8, Einträge u8; je Eintrag ID u8, Klasse u8 mit Bit 7 = Team 2, Abschüsse u16, Ausfälle u16, Hilfen u16, zerstörte Fahrzeuge u16, Versorgungen u16, Eroberungen u16, Punkte u16 (`sim/score.rs`), Anbauteile der Hauptwaffe u16 (0 bei einer aufgehobenen fremden), Name |
 
 **Kommando** (40 Byte, eines je 30-Hz-Schritt): Nummer u32, Tasten u8, yaw f32, pitch f32,
 dargestellter Server-Tick f32, dann Zähler für Schuss, Einsteigen, Fähigkeit, Nachladen,

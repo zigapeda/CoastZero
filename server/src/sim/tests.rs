@@ -9,6 +9,7 @@ mod goals;
 mod lockers;
 mod modes;
 mod pings;
+mod score;
 mod senses;
 mod service;
 mod sides;
