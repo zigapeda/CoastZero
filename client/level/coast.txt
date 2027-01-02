@@ -3114,6 +3114,8 @@ box 31.82 -544.2 35.64 1.6 3.2 7
 box 48.84 -537.2 1.6 12.4 3.2 7
 fwd hq 1 -67 -552 67 -469
 rev hq 0 -67 -552 67 -469
+# airfield ziel|hq0|hq1 x1 z1 x2 z2 breite: Flugplatz; hier werden Jäger und Hubschrauber des Besitzers versorgt
+airfield hq1 0 -469 0 -396 32
 # Kulisse aus tools/clutter.py: Felsgruppen und Kistenstapel
 box -112.79 -80.33 1.18 1.23 0.97 4
 box -114.14 -79.95 1.88 1.74 1.29 4

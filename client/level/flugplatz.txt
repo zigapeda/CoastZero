@@ -1809,6 +1809,14 @@ guard 3 -110.03 -153.59 -152
 guard 3 -108.2 -118.87 -147
 rev botspawn 3 -166.49 -50.32
 rev botspawn 3 -134.59 -79.17
+# airfield ziel|hq0|hq1 x1 z1 x2 z2 breite: Flugplatz; hier werden Jäger und Hubschrauber des Besitzers versorgt
+airfield 2 8.93 -127.25 8.93 140.07 24.24
+airfield 2 -44.01 -101.61 -44.01 107.38 38.27
+airfield 2 -85.48 -63.15 -85.48 68.27 48.48
+airfield 2 -73.99 -101.61 -73.99 -59.94 25.51
+airfield 2 -15.95 -95.2 -15.95 -84.94 26.79
+airfield 2 -15.95 103.53 -15.95 116.35 26.79
+airfield 2 3.19 -0.32 3.19 11.22 65.06
 # vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]
 fwd vehicle 1 -144.5 127.5 -90
 fwd vehicle 1 -144.5 138 -90

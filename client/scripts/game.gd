@@ -3312,6 +3312,13 @@ func locker_in_reach() -> int:
 	return shut
 
 
+## Gehört der Flugplatz oder Träger an dieser Stelle uns? Dort werden Jäger und Hubschrauber im Stand versorgt.
+## Gegenstück: World::at_service im Server
+func own_airfield(at: Vector3) -> bool:
+	return level.airfields.any(func(f: Dictionary) -> bool:
+		return LevelData.on_airfield(f, at) and (f.hq == level.team if f.hq >= 0 else goal_done(f.goal) and not goal_contested(f.goal)))
+
+
 func locker_open(i: int) -> bool:
 	if level.lockers[i].hq >= 0:
 		return level.lockers[i].hq == level.team

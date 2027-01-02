@@ -541,6 +541,10 @@ for i in range(len(OBJ)):
     out += [f"guard {i} {num(x)} {num(z)} {yaw((x, z), middle)}" for x, z in GUARDS[i]]
     out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in REV_BOTSPAWNS[i])]
 out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), objs[-1])}" for x, z in REV_SPAWNS]
+out += ["# airfield ziel|hq0|hq1 x1 z1 x2 z2 breite: Flugplatz; hier werden Jäger und Hubschrauber des Besitzers versorgt"]
+for x0, y0, x1, y1 in PAVED:      # alles Asphaltierte gehört zum Rollfeld (Ziel C)
+    (ax, az), (bx, bz) = W((x0 + x1) / 2, y0), W((x0 + x1) / 2, y1)
+    out.append(f"airfield 2 {num(ax)} {num(az)} {num(bx)} {num(bz)} {num((x1 - x0) * S)}")
 out += ["# vehicle art x z blickrichtung [ziel, das vorher erobert sein muss]"]
 # Jede Basis hat ihre Panzer und ihren Hubschrauber.
 own = VEHICLES[:3]
