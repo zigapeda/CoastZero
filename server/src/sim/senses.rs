@@ -113,7 +113,7 @@ impl World {
         let fighting = b.foe.filter(|_| b.mode == Mode::Combat);
         let rocket = s.class == Class::Engineer && s.charges[1] > 0;
         let sneaks = self.sneaks(i);
-        let far = if self.on_lookout(i) || s.class == Class::Sniper { LONG_RANGE } else { VIEW_RANGE };
+        let far = if self.on_lookout(i) || s.class == Class::Sniper { self.long_sight(i) } else { VIEW_RANGE };
         let far = sneaks.map_or(far, |v| far.min(v));
         // Wer schon Verdacht hat, sieht genauer hin; und nicht jeder ist gleich aufmerksam.
         let keen = if b.mode != Mode::Guard && b.mode != Mode::Move || b.startled > 0.0 { 1.5 } else { 1.0 } * (0.85 + (s.id % 7) as f32 * 0.05);

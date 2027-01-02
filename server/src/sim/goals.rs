@@ -45,8 +45,10 @@ const RELIEF_RANGE: f32 = 90.0;
 const FEW_BOTS: usize = 4;
 const VEHICLE_RANGE: f32 = 56.0;
 /// Angreifer beginnen an der Basis, und dort steht der Hubschrauber weiter weg.
-const BASE_VEHICLE_RANGE: f32 = 100.0;
+pub(super) const BASE_VEHICLE_RANGE: f32 = 100.0;
 const GUN_RANGE: f32 = 24.0;
+/// So weit läuft ein Bot bei Fliegeralarm zur Flak.
+const FLAK_RUN: f32 = 50.0;
 /// Weiter vom Ziel entfernt lohnt ein festes Geschütz nicht.
 pub const GUN_USEFUL: f32 = 37.0;
 /// Danach gilt ein Weg als gescheitert und der Bot sucht sich etwas anderes.
@@ -282,7 +284,13 @@ impl World {
         !self.short_handed(self.soldiers[i].team) && self.mans_flak(self.level.guards[self.brain(i).guard])
     }
 
-    fn vehicle_free(&self, team: u8, k: usize) -> bool {
+    pub(super) fn vehicle_free(&self, team: u8, k: usize) -> bool {
+        if self.vehicles[k].kind == super::vehicles::KIND_CRUISER {
+            return self.helm_free(team, k) || self.deck_gun_free(team, k).is_some();
+        }
+        if self.vehicles[k].kind == super::vehicles::KIND_AA && !self.air_raid(team, k) {
+            return false; // die Flak erst, wenn ein Flugzeug kommt
+        }
         let v = &self.vehicles[k];
         k < self.level.vehicles.len() && v.alive && !v.occupied() && self.home_of(team, k)
             && (v.pos.x - v.home.x).hypot(v.pos.z - v.home.z) <= 3.0
@@ -299,11 +307,13 @@ impl World {
                 continue;
             }
             self.order_defense(team);
+            self.order_captains(team);
             if self.round.attacks(team) {
                 // Sonst wären alle schon in Trupps vergeben, bevor jemand den Panzer holt.
                 self.order_vehicles(team);
             }
             self.order_ferries(team);
+            self.step_assault(team);
             self.order_raid(team);
             self.order_vehicles(team);
         }
@@ -337,6 +347,8 @@ impl World {
             if !self.threatened(team, k) {
                 continue;
             }
+            // Auf einen ungedeckten Vorposten läuft niemand hinaus.
+            let exposed = !self.round.attacks(team) && self.level.outposts.contains(&k);
             let wanted = (2 + 2 * self.attackers(team, k)).min(10);
             let have = self.soldiers.iter().filter(|s| s.team == team && s.alive && s.bot.as_ref().is_some_and(|b| b.goal == Goal::Defend(k))).count();
             let Some(&gate) = self.circle_posts(k).first() else { continue };
@@ -344,7 +356,7 @@ impl World {
                 let b = self.brain(i);
                 let far = self.path_to(i, gate);
                 let local = b.stage == k;
-                if matches!(b.goal, Goal::Defend(_)) || b.storm || (!local && (far > RELIEF_RANGE || self.threatened(team, b.stage))) {
+                if matches!(b.goal, Goal::Defend(_)) || b.storm || (!local && (exposed || far > RELIEF_RANGE || self.threatened(team, b.stage))) {
                     return None;
                 }
                 let busy = if b.job.is_some() { 15.0 } else { 0.0 } + if self.flak_crew(i) { 40.0 } else { 0.0 }
@@ -363,7 +375,10 @@ impl World {
     fn order_raid(&mut self, team: u8) {
         let t = team as usize;
         self.raid_cd[t] -= ORDER_DT;
-        let targets = self.raid_targets(team);
+        let mut targets = self.raid_targets(team);
+        if let Some(k) = self.focus_of(team).filter(|k| targets.contains(k)) {
+            targets = vec![k];
+        }
         let attack = self.round.attacks(team);
         let total = self.target_bots(team);
         // Beim Zurückerobern bleibt bei ganz wenigen Bots die Hälfte vorne.
@@ -441,7 +456,7 @@ impl World {
                 active += (squad.len() >= size.min(2)) as usize;
                 self.count_fight(squad);
                 let ready = squad.iter().all(|i| self.brain(*i).arrived) || squad.iter().any(|i| self.brain(*i).arrived && self.brain(*i).wait_t > ASSEMBLE_WAIT);
-                if ready && !self.lurks(squad, k) || self.brain(squad[0]).raid_t > limit {
+                if ready && !self.lurks(squad, k) && self.wave_goes(team, k) || self.brain(squad[0]).raid_t > limit {
                     for i in squad {
                         let b = self.soldiers[*i].bot.as_mut().unwrap();
                         b.storm = true;
@@ -452,7 +467,7 @@ impl World {
             }
             self.count_fight(squad);
             let gathered = squad.iter().all(|i| self.path_to_goal(*i) < ASSEMBLE + 4.0);
-            if gathered || squad.iter().any(|i| self.brain(*i).wait_t > ASSEMBLE_WAIT) {
+            if (gathered || squad.iter().any(|i| self.brain(*i).wait_t > ASSEMBLE_WAIT)) && self.wave_goes(team, k) {
                 for i in squad {
                     self.soldiers[*i].bot.as_mut().unwrap().storm = true;
                 }
@@ -576,7 +591,8 @@ impl World {
         let mut room = [(total / 4).max(1), total / 5];
         let mut taken = vec![];
         for s in self.soldiers.iter().filter(|s| s.alive && s.team == team) {
-            if let Some(Goal::Vehicle(k)) = s.bot.as_ref().map(|b| b.goal) {
+            // Der Kapitän eines Kreuzers zählt nicht mit, sonst bliebe der Panzer am Strand stehen.
+            if let Some(Goal::Vehicle(k)) = s.bot.as_ref().map(|b| b.goal).filter(|g| !matches!(g, Goal::Vehicle(k) if self.vehicles[*k].kind == super::vehicles::KIND_CRUISER)) {
                 let gun = fixed_gun(self.vehicles[k].kind) as usize;
                 room[gun] = room[gun].saturating_sub(1);
                 taken.push(k);
@@ -590,7 +606,8 @@ impl World {
                     continue;
                 }
                 let at = self.vehicles[k].pos;
-                let range = if gun { GUN_RANGE } else if self.round.attacks(team) { BASE_VEHICLE_RANGE } else { VEHICLE_RANGE };
+                let flak = kind == super::vehicles::KIND_AA;
+                let range = if flak { FLAK_RUN } else if gun { GUN_RANGE } else if self.round.attacks(team) { BASE_VEHICLE_RANGE } else { VEHICLE_RANGE };
                 let driver = self.crew(team).into_iter().filter_map(|i| {
                     let (s, b) = (&self.soldiers[i], self.brain(i));
                     let far = s.pos.sub(at).len_xz();
@@ -598,8 +615,8 @@ impl World {
                     // Um ein Ziel tief im Bunker kreist kein Hubschrauber.
                     let useful = kind != KIND_HELI || !self.level.underground(o.x, o.z);
                     let fits = useful && s.class != Class::Medic && (gun || s.class != Class::Sniper)
-                        && (!gun || (at.x - o.x).hypot(at.z - o.z) <= GUN_USEFUL);
-                    (fits && far < range && matches!(b.goal, Goal::Position | Goal::Muster) && matches!(b.mode, Mode::Guard | Mode::Move)
+                        && (!gun || flak || (at.x - o.x).hypot(at.z - o.z) <= GUN_USEFUL);
+                    (fits && far < range && matches!(b.goal, Goal::Position | Goal::Muster) && (matches!(b.mode, Mode::Guard | Mode::Move) || flak && matches!(b.foe, Some(super::bots::Foe::Vehicle(_))))
                         && b.vehicle_retry <= 0.0 && !self.flak_crew(i) && self.nav.to_berth(k, s.pos).is_some()).then_some((far, i))
                 }).min_by(|a, b| a.0.total_cmp(&b.0));
                 if let Some((_, i)) = driver {

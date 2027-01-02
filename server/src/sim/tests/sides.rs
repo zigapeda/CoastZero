@@ -212,7 +212,7 @@ fn a_human_defender_starts_at_the_goals_and_returns_to_them() {
     let o = &w.level.objectives[0];
     assert!((w.soldiers[i].pos.x - o.x).hypot(w.soldiers[i].pos.z - o.z) < 40.0, "Verteidiger beginnen vorn");
     let ids: Vec<u8> = w.rally_groups(TEAM_BOTS).iter().map(|g| g.0).collect();
-    assert_eq!(ids, [1, 2, 3, 4], "Basis und alle drei Ziele");
+    assert_eq!(ids, [1, 2, 3, 4, 5], "Basis und alle vier Ziele, der Strand nur auf Wunsch");
     assert_eq!(w.rally_groups(TEAM_PLAYERS).len(), 2, "Flugzeugträger und Kriegsschiff");
 }
 

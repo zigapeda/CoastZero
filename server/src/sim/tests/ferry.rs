@@ -76,7 +76,8 @@ fn attacking_bots_start_on_the_ships_and_land_in_boats() {
                     times.sort();
                     let left = bots(&w, team).into_iter().filter(|i| w.at_sea(*i)).count();
                     println!("{name}: {sailed} Fahrten, höchstens {most} an Bord, erste nach {} s, an Land {times:?}, noch auf See {left}", first.unwrap_or(0) / 30);
-                    assert!(sailed > 0 && times.len() * 10 >= size * 7, "{name}: nur {} an Land", times.len());
+                    // Kapitäne, Piloten und ein Scharfschütze bleiben auf See.
+                    assert!(sailed > 0 && times.len() * 10 >= size * 6, "{name}: nur {} an Land", times.len());
                     assert!(most >= size.min(7) - 2, "{name}: nicht gesammelt, höchstens {most}");
                 });
             }

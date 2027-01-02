@@ -25,6 +25,7 @@ fn lose_objective(w: &mut World) -> Option<usize> {
             take(w, o);
         }
     }
+    past_the_beach(w);
     take(w, k);
     Some(k)
 }
@@ -58,6 +59,7 @@ fn dummies_stay_put_after_respawn_revival_and_alarm() {
             }
             let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: DUMMY, rotation: on(map, false), ..base() });
             let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+            past_the_beach(&mut w);
             p.run(&mut w, 1);
             let i = w.soldiers.iter().position(|s| s.bot.is_some()).unwrap();
             let post = w.soldiers[i].pos;
@@ -368,6 +370,7 @@ fn even_a_single_bot_does_every_job() {
                 let start = || {
                     let mut w = world(Config { players: bots + 1, team_one: 0, bots: true, difficulty: PRACTICE, rotation: on(id, back), ..base() });
                     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+                    past_the_beach(&mut w);
                     // Der Mensch stört nirgends.
                     let base = w.level.spawns[0];
                     p.place(&mut w, base.x, base.z);

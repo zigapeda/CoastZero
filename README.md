@@ -60,6 +60,12 @@ Kommt jemand dazu, geht dafür ein Bot, spätestens wenn er das nächste Mal fä
 
 Bots sehen etwa so viel wie ihr: rund 110° nach vorn, und wer nur um die Ecke schaut, fällt später auf als jemand auf freiem Feld. Rennende hören sie auf 8 m, Gehende auf 5 m, Schüsse weiter weg nur ungefähr, mit Schalldämpfer nur auf 20 m. Auf Küste und Insel beginnen angreifende Bots auf den Schiffen und setzen gemeinsam in Landungsbooten über. Ein Platz bleibt für euch frei; sind alle Bots an Bord, legt das Boot nach etwa 5 Sekunden ab.
 
+**Landung auf Küste und Insel:** Erstes Ziel ist der Strand **S**. Die Verteidiger halten ihn nur mit einer Handvoll Leute, denn er liegt offen vor den Schiffsgeschützen und ist nur zum Land hin gedeckt. Ist er gefallen, gehört er den Angreifern für den Rest der Runde, und sie steigen hinter der Mauer oder den Felsen am Ufer ein. Bots kommen danach am vordersten eigenen Ziel nach; auf die Schiffe gehen nur noch Piloten und der Kapitän. Sitzt kein Mensch am Steuer eines Kreuzers, beschießt ein Bot von dort die Küste. Steigst du ein, macht er sofort Platz. Scharfschützen unter den Bots geben bis dahin vom Deck aus Feuerschutz. Auf Dauer bleibt kein Bot an Bord: Auch der Kapitän wird nach anderthalb Minuten abgelöst und rückt nach.
+
+Auf allen Maps mit Angriff und Verteidigung **wechseln die angreifenden Bots ihre Taktik**: breit auf mehrere Ziele, in Wellen auf eines, von den Flanken und aus dem Rücken zugleich oder, bei einer Landung, gleich nach einer Salve des Kreuzers. Was auf der Map Erfolg hat, nehmen sie öfter.
+
+Ein Scharfschützengewehr trifft bis 140 m mit voller Wirkung, am Ende seiner Reichweite von 300 m noch mit einem Drittel. Im Landungsboot fangen Bordwand und Schild die Hälfte jeder Kugel ab.
+
 Der **Nachschub** der Angreifer richtet sich nach der Hälfte aller Kämpfer beider Teams, gerechnet wird mindestens mit 6. Bei 32 Kämpfern und 5 je Kopf sind das 80, egal ob 16 : 16 oder 4 : 28.
 
 Das **Zeitlimit** ist für alle Modi gleich und gilt für die ganze Runde.
@@ -75,7 +81,7 @@ Vom Flugzeugträger geht es mit Landungsbooten an den Strand, dann den Hang hina
 </tr>
 </table>
 
-**Abschnitte:** Strandkopf → Bauernhof → Funklager<br>
+**Abschnitte:** Strand → Strandkopf → Bauernhof → Funklager<br>
 **Angriff ab:** Flugzeugträger (dazu das Kriegsschiff als zweiter Einstieg) · **Verteidigung ab:** Festland<br>
 **Gerät:** Landungsboote, Kreuzer, Panzer, Hubschrauber, Jäger, Festgeschütze, Flak, MG
 
@@ -120,7 +126,7 @@ Die größte Map: ein Vulkan, mehrere Flugfelder und ein Steinbruch, rundherum M
 </tr>
 </table>
 
-**Abschnitte:** Vulkangipfel, Flugfeld Süd, Steinbruch → Motoyama, Reservefeld<br>
+**Abschnitte:** Strand → Vulkangipfel, Flugfeld Süd, Steinbruch → Motoyama, Reservefeld<br>
 **Angriff ab:** Flugzeugträger (dazu der Kreuzer als zweiter Einstieg) · **Verteidigung ab:** Nordplateau<br>
 **Gerät:** Landungsboote, zwei Kreuzer, Panzer, Hubschrauber, Jäger, Flak, MG
 
@@ -256,7 +262,7 @@ Eine Militärbasis mit drei Toren, darunter ein offener Bunker auf drei Ebenen. 
 <td width="50%" valign="top"><img src="docs/screenshots/landungsboot.jpg" alt="Voll besetztes Landungsboot vor dem Strand"><br><b>Landungsboot</b><br>Bringt acht Leute an Land. Der zweite Platz bedient das Buggeschütz. Am Kreuzer hängt ein eigenes: Es fährt mit und fällt ins Wasser, sobald jemand am Steuer Gas gibt.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Ein Volltreffer zerstört jeden Panzer. Die Zielkarte (rechte Maustaste) lenkt Granaten auch hinter Hügel und Häuser; je weiter weg, desto mehr streuen sie. Die gegnerische Basis ist gesperrt. Nur Menschen können ihn steuern.</td>
+<td width="50%" valign="top"><img src="docs/screenshots/kreuzer.jpg" alt="Kreuzer auf See, dahinter der Flugzeugträger"><br><b>Kreuzer</b><br>Schwimmende Artillerie mit zwei Geschütztürmen. Ein Volltreffer zerstört jeden Panzer. Die Zielkarte (rechte Maustaste) lenkt Granaten auch hinter Hügel und Häuser; je weiter weg, desto mehr streuen sie. Die gegnerische Basis ist gesperrt. Fehlt ein Mensch am Steuer, schießt ein Bot vom Liegeplatz aus; fahren können ihn nur Menschen. An die Bordflak gehen Bots nur, wenn ein Gegner fliegt.</td>
 <td width="50%" valign="top"><img src="docs/screenshots/fallschirm.jpg" alt="Drei Soldaten am Fallschirm über dem Flugplatz"><br><b>Fallschirm</b><br>Wer in der Luft aussteigt, landet am Schirm und lenkt mit WASD. Er öffnet sich erst kurz über dem Boden, bis dahin fallt ihr frei und seid schwer zu treffen. Mit E öffnet ihr ihn schon früher.</td>
 </tr>
 <tr>

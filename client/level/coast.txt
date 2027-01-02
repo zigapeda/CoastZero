@@ -1,6 +1,6 @@
 # Coast Zero – Küste. Erzeugt mit python tools/make_coast.py.
 bounds -240 240 -552 300
-labels A B C
+labels A B C S
 boatmin 133
 look fein blender
 fenster
@@ -1308,14 +1308,14 @@ box -71 84 2 0.6 0.6 34
 box -69 84 2 0.6 0.6 34
 box -67 84 2 0.6 0.6 34
 box -65 84 2 0.6 0.6 34
-box -11 104 2 0.6 0.6 34
-box -9 104 2 0.6 0.6 34
-box -7 104 2 0.6 0.6 34
-box -5 104 2 0.6 0.6 34
-box 9 100 2 0.6 0.6 34
-box 11 100 2 0.6 0.6 34
-box 13 100 2 0.6 0.6 34
-box 15 100 2 0.6 0.6 34
+box -11 88 2 0.6 0.6 34
+box -9 88 2 0.6 0.6 34
+box -7 88 2 0.6 0.6 34
+box -5 88 2 0.6 0.6 34
+box 9 90 2 0.6 0.6 34
+box 11 90 2 0.6 0.6 34
+box 13 90 2 0.6 0.6 34
+box 15 90 2 0.6 0.6 34
 box 70 114 2 0.6 0.6 34
 box 72 114 2 0.6 0.6 34
 box 74 114 2 0.6 0.6 34
@@ -2392,10 +2392,12 @@ box 15.4 -476.4 0.5 0.5 5 1
 box 18.6 -479.6 0.5 0.5 5 1
 box 18.6 -476.4 0.5 0.5 5 1
 prop tower 17 -478 1
-sections 1 2 3
+sections 2 3 4 1
 obj 0 0 9 15 Strandkopf
 obj 1 -40 -187 15 Bauernhof
 obj 2 0 -383 15 Funklager
+obj 3 0 112 15 Strand
+outpost 3
 spawn 0 -60 196.5 -90
 spawn 0 -64 196.5 90
 spawn 0 46 234 180 Kriegsschiff
@@ -4036,6 +4038,8 @@ locker ammo 1 -53.55 -193.5 270
 locker med 1 -53.55 -196 270
 locker ammo 2 7.75 -399 270
 locker med 2 7.75 -395 270
+locker ammo 3 -1.5 99.95 180
+locker med 3 1.5 99.95 180
 prop bush -64 -76 1
 prop bush -60 -76 2
 prop bush -56 -76 1
@@ -4259,6 +4263,31 @@ prop bush 188 -184 2
 prop bush 196 -184 2
 prop bush 200 -184 1
 prop bush 204 -184 2
+# Strand S: Ufermauer und Posten
+box -13.5 99 9 1.4 3.2 7
+box 0 99 11 1.4 3.2 7
+box 13.5 99 9 1.4 3.2 7
+box -17.3 103.2 1.4 7 3 7
+box -7.25 93.5 6.5 1.4 2.8 7
+box 17.3 103.2 1.4 7 3 7
+box 7.25 93.5 6.5 1.4 2.8 7
+guard 3 -14 103 180
+guard 3 -10 103 180
+guard 3 -3 103 180
+guard 3 3 103 180
+guard 3 10 103 180
+guard 3 14 103 180
+guard 3 -7 108 180
+guard 3 10 108 180
+guard 3 -1 114 180
+guard 3 11 113 180
+guard 3 -15 109 180
+guard 3 15 109 180
+botspawn 3 -30 -12
+botspawn 3 0 -22
+botspawn 3 30 -12
+rev botspawn 3 -46 127
+rev botspawn 3 46 127
 # Halle der roten Basis: Hier steigt man geschützt ein, vor jedem Tor steht eine Blende (tools/schutz.py).
 box 0 -544.5 28 1 4.5 7
 box -8 -529.5 12 1 4.5 7

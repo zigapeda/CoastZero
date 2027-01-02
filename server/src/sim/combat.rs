@@ -67,6 +67,8 @@ pub fn hit_byte(damage: f32) -> u8 {
 
 /// Dieser Anteil einer Explosion erreicht Insassen von Boot, Hubschrauber und Flugzeug.
 const CREW_COVER: f32 = 0.5;
+/// Dasselbe für Kugeln auf die Besatzung eines Landungsboots: Ein einzelner Schuss vom Ufer leert keinen Platz.
+pub const BULWARK: f32 = 0.5;
 /// So weit reißt eine Explosion Hauswände auf, als Anteil ihres Radius.
 const BREACH_SHARE: f32 = 0.27;
 const BREACH_MAX: f32 = 4.0;
@@ -223,12 +225,18 @@ impl World {
         match target {
             Target::Soldier(i) => {
                 let head = self.is_head(i, self.rewound(i, shot.rewind), end);
-                let dmg = shot.damage * if head { HEAD_FACTOR } else { 1.0 };
+                let dmg = shot.damage * self.bulwark(i) * if head { HEAD_FACTOR } else { 1.0 };
                 self.hit_soldier(i, dmg, shot.shooter, shot.origin, end, head);
             }
             Target::Vehicle(v) => self.hit_vehicle(v, shot.vehicle_damage, shot.kind, shot.shooter, end),
             Target::None => {}
         }
+    }
+
+    /// Anteil einer Kugel, der bei jemandem ankommt: Im Landungsboot fangen Bordwand und Panzerschild die Hälfte ab.
+    fn bulwark(&self, i: usize) -> f32 {
+        let afloat = self.soldiers[i].vehicle.is_some_and(|(k, _)| self.vehicles[k].kind == vehicles::KIND_BOAT);
+        if afloat { BULWARK } else { 1.0 }
     }
 
     /// Schuss einer Handwaffe: Schaden nach Entfernung, Durchschlag durch bis zu zwei Personen.
@@ -241,7 +249,7 @@ impl World {
             let Target::Soldier(i) = target else { break (target, dist) };
             let end = shot.origin.add(shot.dir.scale(dist));
             let head = self.is_head(i, self.rewound(i, shot.rewind), end);
-            hits.push((i, shot.damage * w.power_at(dist) * left * if head { HEAD_FACTOR } else { 1.0 }, end, head));
+            hits.push((i, shot.damage * w.power_at(dist) * left * self.bulwark(i) * if head { HEAD_FACTOR } else { 1.0 }, end, head));
             // Fahrzeuge halten Kugeln auf, auch wenn sie erst einen Insassen treffen.
             if w.through == 0.0 || passed.len() == 2 || self.aboard(&self.soldiers[i]) {
                 break (target, dist);

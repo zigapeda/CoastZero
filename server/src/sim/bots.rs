@@ -3,7 +3,7 @@
 
 use super::combat::Shot;
 use super::goals::{Goal, GUN_USEFUL};
-use super::senses::{Senses, LONG_RANGE, TURN};
+use super::senses::{Senses, TURN};
 use super::tactics::{burst, skill, Job, Use};
 use super::vehicles::{fixed_gun, muzzle_height, KIND_HELI, KIND_PLANE, KIND_TANK};
 use super::*;
@@ -34,6 +34,12 @@ const PLANE_SEARCH: f32 = 450.0;
 const PLANE_EXTEND: f32 = 4.0;
 /// Wahrnehmung jedes Bots alle 6 Ticks (5 Hz), über die Ticks verteilt.
 const SENSE_EVERY: u32 = 6;
+/// Einer von so vielen Verteidigern steht auf einem Vorposten, solange der umkämpft ist.
+const OUTPOST_SHARE: usize = 4;
+/// In dieser Zeit ersetzt die Garnison bei einer Landung (Küste, Inseln, Bunker) ihre ganze Mannschaft an einem Ziel. Das
+/// ist der Regler für das Gleichgewicht, höher hilft den Angreifern; gemessen mit `cargo run --example landung`: Mit 120
+/// gewinnen sie je nach Map ein gutes Drittel bis zwei Drittel der Runden, mit 170 auf der Küste fast alle.
+const GARRISON_SECS: f32 = 120.0;
 /// Um die Sammelpunkte werden Menschen erst beachtet, wenn sie selbst schießen.
 const SPAWN_SHELTER: f32 = 10.0;
 const POST_OFFSETS: [(f32, f32); 9] = [(0.0, 0.0), (1.5, 0.0), (-1.5, 0.0), (0.0, 1.5), (0.0, -1.5), (1.5, 1.5), (-1.5, -1.5), (1.5, -1.5), (-1.5, 1.5)];
@@ -117,6 +123,10 @@ pub struct Bot {
     pub landing: Option<service::Landing>,
     pub pad: Option<service::Pad>,
     pub service_cd: f32,
+    /// Kapitän eines Kreuzers: wohin die nächste Salve geht.
+    pub salvo: Option<V3>,
+    /// War eben an Bord im Dienst: So lange übernimmt er kein Steuer mehr, sondern geht an Land.
+    pub off_duty: f32,
 }
 
 impl Bot {
@@ -141,6 +151,7 @@ impl Bot {
         self.swim_t = 0.0;
         self.landing = None;
         self.pad = None;
+        self.salvo = None;
     }
 }
 
@@ -157,6 +168,14 @@ impl World {
         if r.attacks(team) {
             return (0..r.stages).filter(|g| r.is_open(*g) && r.owns(team, *g)).collect();
         }
+        // Ein Vorposten bekommt nur wenige, und wer dort fällt, rückt am nächsten Ziel nach statt vor den Schiffsgeschützen.
+        let outpost = (0..r.stages).any(|g| r.is_open(g) && self.level.outposts.contains(&g));
+        if outpost && k % OUTPOST_SHARE != 0 {
+            let next: Vec<usize> = (0..r.stages).filter(|g| r.sections[*g] == r.section + 1).collect();
+            if !next.is_empty() {
+                return next;
+            }
+        }
         let section = |n: usize| (0..r.stages).filter(|g| r.sections[*g] == n && !r.owns(enemy_of(team), *g)).collect::<Vec<_>>();
         let last = self.level.section_count() - 1;
         let ahead = if self.level.defend_all_stages {
@@ -168,6 +187,7 @@ impl World {
         } else {
             (k % 10 >= 7) as usize
         };
+        let ahead = if outpost { 0 } else { ahead };
         let there = section((r.section + ahead).min(last));
         if there.is_empty() { section(r.section) } else { there }
     }
@@ -186,11 +206,15 @@ impl World {
     }
 
     /// Wo angreifende Bots ins Spiel kommen: im Gefecht an ihrer Basis oder einem ruhigen eigenen Ziel, beim
-    /// Angriff erst an ihrer Basis, ab dem zweiten Abschnitt vor einem seiner Ziele; auf Küste und Insel an Deck der Schiffe. Möglichst nicht vor den Füßen eines Gegners.
+    /// Angriff erst an ihrer Basis, ab dem zweiten Abschnitt vor einem seiner Ziele; auf Küste und Insel an Deck der Schiffe, bis ein eigenes Ziel an Land ruhig ist. Möglichst nicht vor den Füßen eines Gegners.
     fn attack_spots(&self, team: u8, pick: usize) -> Vec<Spot> {
         if self.seaborne(team) {
-            // Die Landungstruppe kommt immer vom Schiff, nie direkt an Land.
-            return self.deck_spots(team);
+            // Zur ersten Welle und solange an Land nichts gehalten wird, kommt die Landungstruppe vom Schiff.
+            let held = if self.cfg.difficulty == DUMMY { vec![] } else {
+                let targets = self.raid_targets(team);
+                self.bridgeheads(team, targets.get(pick % targets.len().max(1)).copied())
+            };
+            return if held.is_empty() { self.deck_spots(team) } else { held };
         }
         let near = |x: f32, z: f32, r: f32| {
             self.soldiers.iter().any(|s| s.team != team && s.alive && (s.pos.x - x).hypot(s.pos.z - z) < r)
@@ -342,6 +366,8 @@ impl World {
             landing: None,
             pad: None,
             service_cd: 0.0,
+            salvo: None,
+            off_duty: 0.0,
         });
         s
     }
@@ -443,11 +469,29 @@ impl World {
         }
     }
 
+    /// Wer auf einem Vorposten fiel, steigt nicht wieder dort ein, sondern hält das nächste Ziel dahinter.
+    fn withdraw(&mut self, i: usize) {
+        let (stage, team) = (self.brain(i).stage, self.soldiers[i].team);
+        if !self.level.outposts.contains(&stage) {
+            return;
+        }
+        let held = |g: usize| self.soldiers.iter().filter(|s| s.team == team).filter_map(|s| s.bot.as_ref()).filter(|b| b.stage == g).count();
+        let next = (0..self.round.stages).filter(|g| self.round.sections[*g] == self.round.sections[stage] + 1).min_by_key(|g| held(*g));
+        let Some(next) = next else { return };
+        let guard = self.guard_for(next, self.soldiers[i].id as usize);
+        let post = self.free_post(i, guard);
+        let b = self.soldiers[i].bot.as_mut().unwrap();
+        (b.stage, b.guard, b.post) = (next, guard, post);
+    }
+
     /// Bringt einen Bot zurück, höchstens einen pro Wartezeit und Ziel. Verteidiger kommen nur, solange
     /// kein Gegner in der Nähe des Spawns ist. Angreifer kostet es Nachschub, wenn der begrenzt ist.
     fn try_respawn_bot(&mut self, i: usize) {
         let team = self.soldiers[i].team;
         let attack = self.round.attacks(team);
+        if !attack {
+            self.withdraw(i);
+        }
         let stage = if attack { 0 } else { self.soldiers[i].bot.as_ref().unwrap().stage };
         if self.reinforce_cd[team as usize][stage] > 0.0 || self.round.supply_of(team) == Some(0) {
             return;
@@ -462,7 +506,7 @@ impl World {
             if near { vec![] } else { vec![guard] }
         } else if attack {
             let pick = self.rng.next_u64() as usize;
-            self.attack_spots(team, pick)
+            self.duty_at_sea(i).filter(|_| self.seaborne(team)).unwrap_or_else(|| self.attack_spots(team, pick))
         } else {
             let near = |x: f32, z: f32, r: f32| {
                 self.soldiers.iter().any(|s| s.team != team && s.alive && (s.pos.x - x).hypot(s.pos.z - z) < r)
@@ -477,6 +521,9 @@ impl World {
         if attack {
             // Verteidiger warten je Ziel, Angreifer alle gemeinsam: viele kommen dafür schneller.
             wait /= (self.target_bots(team) / 12).max(1) as f32;
+        } else if (self.seaborne(enemy_of(team)) || self.transport().is_some()) && self.cfg.difficulty > DUMMY {
+            // Gegen eine Landung, auch aus der Luft, tröpfelt der Nachschub: Eine gelungene Welle soll eine Lücke reißen, bevor alle zurück sind.
+            wait = GARRISON_SECS / self.share(team).max(1) as f32;
         }
         self.reinforce_cd[team as usize][stage] = wait;
         self.round.spend(team);
@@ -613,6 +660,7 @@ impl World {
         let b = self.soldiers[i].bot.as_mut().unwrap();
         b.rocket_cd -= DT;
         b.vehicle_retry -= DT;
+        b.off_duty -= DT;
         b.job_cd -= DT;
         b.gadget_cd -= DT;
         b.startled -= DT;
@@ -621,7 +669,7 @@ impl World {
         b.goal_t += DT;
         b.raid_t += DT;
         if (self.tick + id as u32) % SENSE_EVERY == 0 {
-            let seen = self.notice(i, SENSE_EVERY as f32 * DT);
+            let seen = self.notice(i, SENSE_EVERY as f32 * DT).filter(|f| !(matches!(f, Foe::Vehicle(_)) && self.runs_to_flak(i)));
             self.listen(i);
             // Ein Scharfschütze zielt länger.
             let steady = if self.soldiers[i].class == Class::Sniper { 0.5 } else { 0.0 };
@@ -673,8 +721,13 @@ impl World {
         if self.bot_swim(i) {
             return;
         }
+        if let Some((vehicle, seat)) = self.soldiers[i].vehicle.filter(|v| v.1 > 0 && self.vehicles[v.0].kind == vehicles::KIND_CRUISER) {
+            return self.bot_deck_flak(i, vehicle, seat);
+        }
         if let Some((vehicle, 0)) = self.soldiers[i].vehicle {
-            if self.vehicles[vehicle].kind != vehicles::KIND_FLAK {
+            if self.vehicles[vehicle].kind == vehicles::KIND_CRUISER {
+                self.bot_command(i, vehicle);
+            } else if self.vehicles[vehicle].kind != vehicles::KIND_FLAK {
                 self.bot_drive(i, vehicle);
             }
             return;
@@ -693,7 +746,9 @@ impl World {
                 b.hold -= DT;
                 let guard = b.spot.0;
                 let phase = self.tick as f32 * DT * 0.5 + id as f32;
-                let facing = self.level.guards[guard].yaw;
+                // Von Deck aus geht der Blick zum Ziel, nicht dorthin, wohin dessen Posten sehen.
+                let at = self.level.guards[guard];
+                let facing = if self.at_sea(i) { yaw_pitch_to(self.soldiers[i].pos, v3(at.x, at.y, at.z)).0 } else { at.yaw };
                 let s = &mut self.soldiers[i];
                 s.yaw = turn_towards(s.yaw, facing + phase.sin() * 0.9, 1.5 * DT);
                 s.pitch = 0.0;
@@ -733,7 +788,10 @@ impl World {
         };
         let distance = (pos.x - goal_x).hypot(pos.z - goal_z);
         let origin = pos.add(v3(0.0, muzzle_height(kind), 0.0));
-        let target = b.foe.filter(|_| b.unseen_t == 0.0).and_then(|f| self.foe_in_sight(s.team, origin, f));
+        let flak = kind == vehicles::KIND_AA;
+        let raid = flak && self.air_raid(s.team, k);
+        let plane = if raid { self.flak_targets(s.team, origin).first().copied() } else { None };
+        let target = plane.or_else(|| b.foe.filter(|_| b.unseen_t == 0.0).and_then(|f| self.foe_in_sight(s.team, origin, f)));
         let flight_heading = yaw_pitch_to(pos, v3(goal_x, pos.y, goal_z)).0;
         // Ohne Ziel dreht sich das Rohr zum letzten Geräusch.
         let heading = if kind == KIND_HELI { flight_heading } else { b.senses.noise().map_or(v.turret_yaw, |at| yaw_pitch_to(pos, at).0) };
@@ -796,7 +854,7 @@ impl World {
                 b.burst -= 1;
                 b.pause = if b.burst == 0 { self.rng.range(0.9, 1.8) } else { 0.0 };
             } else {
-                b.pause = 0.7;
+                b.pause = if flak { 0.25 } else { 0.7 };
             }
         }
         if !advancing || pos.sub(b.stuck_pos).len_xz() > 2.0 {
@@ -807,14 +865,18 @@ impl World {
         }
         // Am Geschütz wird abgelöst: Wer lange niemanden sieht, zieht weiter.
         let relieved = b.goal_t > GUN_STINT && matches!(b.goal, Goal::Vehicle(_));
-        let abandon = b.stuck_t > 5.0 || b.jam_t > JAM_SECS || (fixed_gun(kind) && target.is_none() && (distance > GUN_USEFUL || relieved));
+        if flak {
+            b.hold = if raid { 0.0 } else { b.hold.max(0.0) + DT };
+        }
+        // An der Flak zählt nur, ob noch einer fliegt.
+        let abandon = b.stuck_t > 5.0 || b.jam_t > JAM_SECS || flak && b.hold > fleet::ALL_CLEAR || (fixed_gun(kind) && !flak && target.is_none() && (distance > GUN_USEFUL || relieved));
         // Sind nur wenige da, geht es nach einer ruhigen Zeit im Panzer wieder zu Fuß weiter.
         let stroll = kind == KIND_TANK && target.is_none() && b.goal_t > TANK_STINT && self.short_handed(self.soldiers[i].team)
             && !self.threatened(self.soldiers[i].team, stage) && self.raid_targets(self.soldiers[i].team).is_empty();
         if (abandon || stroll) && self.exit_vehicle(i) {
             let b = self.soldiers[i].bot.as_mut().unwrap();
             b.jam_t = 0.0;
-            b.vehicle_retry = if stroll { 60.0 } else if fixed_gun(kind) { 40.0 } else { 18.0 };
+            b.vehicle_retry = if stroll { 60.0 } else if flak { 3.0 } else if fixed_gun(kind) { 40.0 } else { 18.0 };
             b.mode = Mode::Move;
             self.go_home(i);
             return;
@@ -1008,14 +1070,19 @@ impl World {
         (s.fired_t, s.fired_quiet) = (0.0, false);
         s.ammo[s.slot as usize] -= 1;
         let set = skill(self.cfg.difficulty);
-        let (spread, damage) = (set.spread * how.spread, set.bullet * how.damage);
+        // Vom Schiff aus liegt er mit dem Zweibein auf: Sonst träfe er auf diese Entfernung nie.
+        let rest = if self.deck_marksman(i) { 0.35 } else { 1.0 };
+        if rest < 1.0 {
+            self.soldiers[i].bot.as_mut().unwrap().goal_t = 0.0; // solange er trifft, lohnt sich der Platz an Deck
+        }
+        let (spread, damage) = (set.spread * how.spread * rest, set.bullet * how.damage);
         let vehicle_damage = match foe {
             Foe::Vehicle(_) if damage > 0.0 => 4.0,
             Foe::Vehicle(_) => 0.001,
             _ => 0.0,
         };
         let dir = dir_from(ty + self.rng.range(-spread, spread), tp + self.rng.range(-spread, spread));
-        let range = if self.on_lookout(i) || self.soldiers[i].class == Class::Sniper { LONG_RANGE } else { 100.0 };
+        let range = if self.on_lookout(i) || self.soldiers[i].class == Class::Sniper { self.long_sight(i) } else { 100.0 };
         self.fire(Shot { shooter: id, team, origin: eye, dir, range, damage, rewind: 0.0, vehicle_damage, kind: combat::Damage::Bullet });
     }
 

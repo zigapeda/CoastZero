@@ -179,6 +179,7 @@ impl World {
         self.pings.clear();
         self.level.rebuild();
         self.plans.clear();
+        self.assault.restart();
         if self.nav.altered {
             self.nav = Nav::build(&self.level); // ohne die Löcher der letzten Runde
         }
@@ -255,9 +256,20 @@ impl World {
         let goals: Vec<(usize, Vec<Spot>)> = (0..self.round.stages)
             .filter_map(|k| self.rally_groups(team).into_iter().find(|g| g.0 == self.goal_spawn_of(team, k)).map(|g| (k, g.1))).collect();
         let front = match self.round.mode_of(team) {
-            Mode::Attack => goals.last().map(|g| g.1.clone()),
+            Mode::Attack => {
+                // Im jüngsten Abschnitt, dort das nächste am Ziel, das noch fehlt.
+                let gap = |k: usize| {
+                    let at = &self.level.objectives[k];
+                    self.level.objectives.iter().enumerate().filter(|(g, _)| self.round.is_open(*g) && !self.round.owns(team, *g))
+                        .map(|(_, o)| (o.x - at.x).hypot(o.z - at.z)).fold(f32::MAX, f32::min)
+                };
+                goals.iter().max_by(|a, b| self.round.sections[a.0].cmp(&self.round.sections[b.0]).then(gap(b.0).total_cmp(&gap(a.0)))).map(|g| g.1.clone())
+            }
             Mode::Defend => {
-                let open: Vec<_> = goals.into_iter().filter(|g| self.round.is_open(g.0)).collect();
+                // Auf einen ungedeckten Vorposten schickt das Spiel niemanden ungefragt, sondern an das nächste Ziel dahinter.
+                let exposed = (0..self.round.stages).any(|k| self.round.is_open(k) && self.level.outposts.contains(&k));
+                let section = self.round.section + exposed as usize;
+                let open: Vec<_> = goals.into_iter().filter(|g| self.round.sections[g.0] == section).collect();
                 (!open.is_empty()).then(|| open[(self.soldiers[i].id as usize - 1) % open.len()].1.clone())
             }
             Mode::Battle => None,

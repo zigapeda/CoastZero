@@ -62,6 +62,17 @@ pub fn skill(difficulty: u8) -> Skill {
     }
 }
 
+/// Wie gut ein Bot am Steuer eines Kreuzers schießt: so viele Meter liegt er höchstens daneben, und so lange braucht er
+/// nach dem Laden noch bis zur nächsten Salve.
+pub fn gunnery(difficulty: u8) -> (f32, f32) {
+    match difficulty {
+        DUMMY | PRACTICE | EASY => (15.0, 10.0),
+        NORMAL => (9.0, 5.0),
+        HARD => (5.0, 2.0),
+        _ => (3.0, 0.0),
+    }
+}
+
 /// Feuerverhalten eines Bots je Waffe.
 pub struct Burst {
     pub shots: u8,

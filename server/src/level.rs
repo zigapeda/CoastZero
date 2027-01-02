@@ -49,7 +49,7 @@ impl Mode {
 }
 
 /// So viele Ziele passen in Rundenstatus und Snapshot.
-pub const MAX_OBJECTIVES: usize = 5;
+pub const MAX_OBJECTIVES: usize = 6;
 /// Ab hier steht niemand mehr (Wasserspiegel 0): Menschen schwimmen, Bots und Panzer kehren um.
 pub const DEEP: f32 = -1.2;
 /// So tief hängen die Füße beim Schwimmen; der Kopf bleibt über Wasser.
@@ -1041,6 +1041,8 @@ pub struct Level {
     pub bot_spawns: Vec<Spot>,
     /// Nachschubplätze für Bots von Team 1: die der Gegenrichtung.
     pub ally_spawns: Vec<Spot>,
+    /// Ungedeckte Vorposten: Die Verteidiger halten sie nur mit wenigen und rücken dort nicht nach.
+    pub outposts: Vec<usize>,
     pub guards: Vec<Spot>,
     pub vehicles: Vec<VehicleSpot>,
     /// Hier beginnen im Gefecht die Bots: die Startseite gegenüber.
@@ -1110,6 +1112,7 @@ impl Level {
             spawns: vec![],
             bot_spawns: vec![],
             ally_spawns: vec![],
+            outposts: vec![],
             guards: vec![],
             vehicles: vec![],
             bot_base: vec![],
@@ -1163,6 +1166,7 @@ impl Level {
                     l.zmin = num(3)?;
                     l.zmax = num(4)?;
                 }
+                "outpost" => l.outposts.push(num(1)? as usize),
                 "waterline" => l.waterline = num(1)?,
                 "climb" => l.climb = num(1)?,
                 "fenster" => windows = true,
@@ -1302,6 +1306,9 @@ impl Level {
         }
         if l.bot_spawns.iter().chain(&l.ally_spawns).chain(&l.guards).any(|s| s.stage >= l.objectives.len()) {
             return Err("botspawn oder guard hängt an einem unbekannten Ziel".into());
+        }
+        if l.outposts.iter().any(|k| *k >= l.objectives.len()) {
+            return Err("outpost nennt ein unbekanntes Ziel".into());
         }
         if l.mode != Mode::Battle && (l.sections.len() != l.objectives.len() || (0..l.section_count()).any(|n| !l.sections.contains(&n))) {
             return Err("sections braucht je Ziel eine Zahl, lückenlos ab 1".into());
@@ -2541,7 +2548,7 @@ mod tests {
                 assert!((v.kind == crate::sim::vehicles::KIND_FLAK) == l.overlaps_at(v.x, v.z, v.floor.unwrap_or(l.height(v.x, v.z)), room), "{}: Fahrzeug in Quader: {} {}", m.id, v.x, v.z);
             }
         }
-        assert_eq!(Level::builtin().objectives.len(), 3);
+        assert_eq!(Level::builtin().objectives.len(), 4);
         assert!(Level::named("gibtsnicht").is_none());
     }
 

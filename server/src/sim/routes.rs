@@ -108,7 +108,7 @@ impl World {
         let team = self.soldiers[squad[0]].team;
         let used = |style: Style| self.plans.iter().filter(|p| p.team == team && p.goal == k && p.style == style).count() as f32;
         // Was gegen dieses Ziel schon läuft, wird unwahrscheinlicher: So kommen die Trupps aus mehreren Richtungen.
-        let odds = [(Style::Front, 0.34), (Style::Flank, 0.24), (Style::Rear, 0.24), (Style::Ambush, 0.18)]
+        let odds = self.style_odds(team)
             .map(|(style, share)| (style, share / (1.0 + 2.0 * used(style))));
         let mut pick = self.rng.unit() * odds.iter().map(|o| o.1).sum::<f32>();
         let style = odds.iter().find(|o| { pick -= o.1; pick <= 0.0 }).map_or(Style::Front, |o| o.0);

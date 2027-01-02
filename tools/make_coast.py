@@ -16,7 +16,7 @@ from emplace import nest
 from schutz import carrier_tower, hall, lamps
 
 XMIN, XMAX, ZMIN, ZMAX = -240, 240, -552, 300
-A, B, C = (0, 9), (-40, -187), (0, -383)
+A, B, C, S = (0, 9), (-40, -187), (0, -383), (0, 112)
 BASE_Z = -341          # um so viel liegt die rote Basis weiter hinten als auf der alten, kleinen Küste
 CARRIER = (-66, 200)   # Mitte des Trägers: quer zur Küste, Bug nach Westen
 SX, SZ = 43, 228       # Mitte des Kreuzers: auch quer, damit beide Türme zum Strand schießen, Bug wie der Träger nach Westen
@@ -241,7 +241,7 @@ def paint(x, z):
 
 
 # ------------------------------------------------------------------ Bauten
-lines = ["# Coast Zero – Küste. Erzeugt mit python tools/make_coast.py.", f"bounds {XMIN} {XMAX} {ZMIN} {ZMAX}", "labels A B C", "boatmin 133", "look fein blender", "fenster",
+lines = ["# Coast Zero – Küste. Erzeugt mit python tools/make_coast.py.", f"bounds {XMIN} {XMAX} {ZMIN} {ZMAX}", "labels A B C S", "boatmin 133", "look fein blender", "fenster",
          f"grid {XMIN} {ZMIN} 3 {len(GRID[0])} {len(GRID)}"]
 lines += ["r " + " ".join(map(str, row)) for row in GRID]
 lines.append(f"paint 2 {(XMAX - XMIN) // 2} {(ZMAX - ZMIN) // 2}")
@@ -402,7 +402,7 @@ for x, z in [(-111, 92), (-78, 103), (-55, 94), (4, 109), (60, 100), (82, 107), 
 box(-84, 27, 24, 1.8, 1.7, WALL)
 box(102, 27, 25, 1.8, 1.7, WALL)
 # Stacheldraht (je Feld 2 m): Zu Fuß springt man darüber, Kugeln gehen oberhalb der Knie hindurch.
-for x, z, fields in [(-98, 112, 4), (-68, 84, 4), (-8, 104, 4), (12, 100, 4), (73, 114, 4), (102, 84, 4), (130, 104, 4), (-122, 90, 4), (-80, 76, 4), (-14, 76, 4),
+for x, z, fields in [(-98, 112, 4), (-68, 84, 4), (-8, 88, 4), (12, 90, 4), (73, 114, 4), (102, 84, 4), (130, 104, 4), (-122, 90, 4), (-80, 76, 4), (-14, 76, 4),
                      (10, 84, 3), (78, 74, 4), (112, 76, 4), (-134, 58, 4), (-96, 44, 4), (-20, 60, 4), (-4, 58, 4), (20, 62, 4), (86, 46, 4), (108, 48, 4),
                      (-180, 112, 4), (-212, 92, 4), (-170, 72, 4), (186, 76, 4), (220, 113, 4), (166, 62, 4)]:
     for i in range(fields):
@@ -606,7 +606,9 @@ for x in (-17, 17):
     put("prop tower", x, -137 + BASE_Z, 1)
 
 # ------------------------------------------------------------------ Ziele, Startplätze, Posten
-lines += ["sections 1 2 3", f"obj 0 {A[0]} {A[1]} 15 Strandkopf", f"obj 1 {B[0]} {B[1]} 15 Bauernhof", f"obj 2 {C[0]} {C[1]} 15 Funklager"]
+lines += ["sections 2 3 4 1", f"obj 0 {A[0]} {A[1]} 15 Strandkopf", f"obj 1 {B[0]} {B[1]} 15 Bauernhof", f"obj 2 {C[0]} {C[1]} 15 Funklager",
+          # Brückenkopf: ungedeckter Vorposten der Verteidiger. Ist er gefallen, steigen die Angreifer hinter der Ufermauer ein.
+          f"obj 3 {S[0]} {S[1]} 15 Strand", "outpost 3"]
 people = []
 
 
@@ -719,6 +721,21 @@ kept = [line for line in text.splitlines() if not in_the_way(line)]
 print(f"{len(text.splitlines()) - len(kept)} Hindernisse aus den Schussfeldern genommen")
 text = "\n".join(kept) + "\n"
 path.write_text(text, encoding="utf-8", newline="\n")
+
+# Ufermauer am Strand: nach Land hin dicht und unzerstörbar, zur See offen. Durch die Lücken geht es hinauf, davor steht je eine Blende.
+lines = ["# Strand S: Ufermauer und Posten"]
+for x0, x1 in ((-18, -9), (-5.5, 5.5), (9, 18)):
+    put("box", (x0 + x1) / 2, S[1] - 13, x1 - x0, 1.4, 3.2, WALL)
+for side in (-1, 1):
+    put("box", side * 17.3, S[1] - 8.8, 1.4, 7, 3, WALL)
+    put("box", side * 7.25, S[1] - 18.5, 6.5, 1.4, 2.8, WALL)
+for x, z in [(-14, -9), (-10, -9), (-3, -9), (3, -9), (10, -9), (14, -9), (-7, -4), (10, -4), (-1, 2), (11, 1), (-15, -3), (15, -3)]:
+    put("guard 3", S[0] + x, S[1] + z, 180)
+for x, z in [(-30, -12), (0, -22), (30, -12)]:
+    put("botspawn 3", x, z)
+for x, z in [(-46, 127), (46, 127)]:
+    put("rev botspawn 3", x, z)
+text += "\n".join(lines) + "\n"
 
 # Die Halle kommt erst nach Kulisse und Büschen, sonst verschöbe sie deren Zufallsfolge auf der ganzen Karte.
 def yard(x, z):
