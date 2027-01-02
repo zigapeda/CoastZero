@@ -342,6 +342,9 @@ impl World {
             w.u8(s.class as u8 | s.team << 7);
             w.u16(s.kills);
             w.u16(s.deaths);
+            for n in [s.score.assists, s.score.vehicles, s.score.support, s.score.captures, s.points()] {
+                w.u16(n);
+            }
             // Wer eine fremde Waffe trägt, wird mit der Standardwaffe seiner Klasse gezeichnet.
             w.u16(if s.primary == s.class { s.kit.0 } else { 0 });
             w.str(&s.name);
