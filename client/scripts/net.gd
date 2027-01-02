@@ -5,9 +5,9 @@ extends RefCounted
 const Seal := preload("res://scripts/seal.gd")
 const Recorder := preload("res://scripts/recorder.gd")
 const MAGIC := 0x5A43
-const VERSION := 36
+const VERSION := 37
 ## Feste Zahl der Fortschrittswerte im Snapshot (MAX_OBJECTIVES auf dem Server).
-const MAX_OBJECTIVES := 5
+const MAX_OBJECTIVES := 6
 
 const HELLO := 1
 const INPUT := 2
@@ -398,12 +398,12 @@ static func _parse_snapshot(b: StreamPeerBuffer) -> Dictionary:
 		s.progress.append(b.get_u8() / 255.0)
 	s.contested = b.get_u8()  # Bitmaske
 	var goals := b.get_u8()
-	s.done = goals & 0x1F  # eigene Ziele; der Server schickt alles aus Sicht des Empfängers
+	s.done = goals & 0x3F  # eigene Ziele; der Server schickt alles aus Sicht des Empfängers
 	s.reversed = (goals & 0x40) != 0
 	s.overtime = (goals & 0x80) != 0
 	s.theirs = b.get_u8()  # Ziele der Gegner, Bit 7: Nacht
 	s.night = (s.theirs & 0x80) != 0
-	s.theirs &= 0x1F
+	s.theirs &= 0x3F
 	s.level_hash = b.get_u32()
 	var next := b.get_u8()
 	s.next_map = (next >> 1) & 0x3F

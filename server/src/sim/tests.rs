@@ -4,6 +4,7 @@ use crate::proto::MAX_PACKET;
 
 mod bunker;
 mod ferry;
+mod fleet;
 mod goals;
 mod lockers;
 mod modes;
@@ -46,6 +47,18 @@ fn take(w: &mut World, k: usize) {
         w.round.section += 1;
     }
     w.reassign_bots();
+}
+
+/// Küste und Insel: Der Strand ist gefallen, der Kampf um die Ziele dahinter beginnt. Die Bots werden neu verteilt.
+fn past_the_beach(w: &mut World) {
+    let attacker = w.round.attacker();
+    for k in w.level.outposts.clone() {
+        (w.round.owner[k], w.round.progress[k]) = (attacker, if attacker == TEAM_PLAYERS { 1.0 } else { 0.0 });
+        w.round.section = w.round.section.max(w.level.section_of(k) + 1);
+    }
+    if !w.level.outposts.is_empty() {
+        w.spawn_all_bots();
+    }
 }
 
 /// Gibt den Bots ein Ziel und besetzt alles neu.
@@ -257,8 +270,8 @@ fn capturing_all_objectives_wins_and_restart_resets() {
     let mut w = world(Config { capture_secs: 1.0, rotation: on("coast", false), ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
     let mut q = Pilot::join(&mut w, "B", Class::Medic);
-    for k in 0..3 {
-        assert_eq!((w.round.count(TEAM_PLAYERS), w.round.section), (k, k));
+    for (n, k) in [3, 0, 1, 2].into_iter().enumerate() {
+        assert_eq!((w.round.count(TEAM_PLAYERS), w.round.section), (n, n));
         stand_on_objective(&mut w, &mut p, k);
         for _ in 0..40 {
             p.send(&mut w);
@@ -285,6 +298,9 @@ fn defender_bots_drive_a_tank_and_fly_a_helicopter_on_both_maps() {
     for (map, back) in [("coast", false), ("coast", true), ("flusstal", false), ("flusstal", true)] {
         let mut w = world(Config { players: 13, team_one: 0, bots: true, difficulty: NORMAL, rotation: on(map, back), ..base() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        if !w.seaborne(TEAM_BOTS) {
+            past_the_beach(&mut w);
+        }
         let tank = w.vehicles.iter().position(|v| v.home.defender && v.kind == vehicles::KIND_TANK).unwrap();
         let landing = w.seaborne(TEAM_BOTS);
         // Von See aus nehmen sie den an Deck, der als Ersatzfahrzeug wiederkommt.
@@ -571,6 +587,7 @@ fn a_standing_input_backlog_is_drained() {
 fn bots_on_the_objective_contest_it() {
     let mut w = world(Config { capture_secs: 1.0, difficulty: DUMMY, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    past_the_beach(&mut w);
     stand_on_objective(&mut w, &mut p, 0);
     let o = w.level.objectives[0].clone();
     add_bot_at(&mut w, o.x - 3.0, o.z);
@@ -815,7 +832,7 @@ fn coast_attackers_start_on_both_ships_and_can_choose_one() {
         }
     }
     let back = world(Config { rotation: on("coast", true), ..quiet() });
-    assert_eq!(back.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>(), [1, 2, 3, 4], "eine Basis an Land und die drei eigenen Ziele");
+    assert_eq!(back.rally_groups(TEAM_PLAYERS).iter().map(|g| g.0).collect::<Vec<_>>(), [1, 2, 3, 4, 5], "eine Basis an Land und die vier eigenen Ziele");
 }
 
 #[test]
@@ -864,10 +881,11 @@ fn ordered_mode_offers_the_base_and_captured_objectives() {
         };
         assert_eq!(ids(&w), bases);
         let base = p.me(&w).pos;
-        stand_on_objective(&mut w, &mut p, 0);
+        let first = (0..w.round.stages).find(|k| w.round.is_open(*k)).unwrap();
+        stand_on_objective(&mut w, &mut p, first);
         p.run(&mut w, 40);
-        let goal = bases.last().unwrap() + 1;
-        assert_eq!(goal, w.goal_spawn_of(TEAM_PLAYERS, 0));
+        let goal = bases.last().unwrap() + 1 + first as u8;
+        assert_eq!(goal, w.goal_spawn_of(TEAM_PLAYERS, first));
         assert_eq!(ids(&w), [bases, vec![goal]].concat());
         for (choice, near_base) in [(SPAWN_BASE, true), (goal, false)] {
             let i = p.i(&w);
@@ -943,6 +961,7 @@ fn a_bot_sees_the_head_of_someone_crouching_behind_sandbags() {
 fn bots_walk_to_new_posts_around_obstacles() {
     let mut w = world(Config { players: 13, team_one: 0, bots: true, capture_secs: 0.5, difficulty: DUMMY, ..base() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    past_the_beach(&mut w);
     let objective_bots: Vec<usize> = (0..w.soldiers.len()).filter(|i| w.soldiers[*i].bot.is_some()).collect();
     for i in objective_bots {
         if w.soldiers[i].bot.as_ref().unwrap().stage == 0 {
@@ -951,7 +970,7 @@ fn bots_walk_to_new_posts_around_obstacles() {
     }
     stand_on_objective(&mut w, &mut p, 0);
     p.run(&mut w, 30);
-    assert_eq!(w.round.section, 1);
+    assert_eq!(w.round.section, 2);
     p.place(&mut w, -100.0, 90.0); // weit weg, damit Nachschub kommt
     p.run(&mut w, 30 * 70);
     let arrived = w
@@ -1718,7 +1737,7 @@ fn every_map_can_be_won_and_every_objective_adds_a_spawn() {
         let mut w = world(Config { capture_secs: 1.0, rotation: on(map, back), ..quiet() });
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
         let n = w.level.objectives.len();
-        assert_eq!(n, match map { "coast" | "stadt" => 3, "flugplatz" | "polar" | "silo" | "bunker" => 4, _ => 5 });
+        assert_eq!(n, match map { "stadt" => 3, "coast" | "flugplatz" | "polar" | "silo" | "bunker" => 4, "insel" => 6, _ => 5 });
         // Die Insel bietet vorwärts Träger und Kreuzer an.
         let bases = if (map, back) == ("insel", false) || (map, back) == ("coast", false) || (map, back) == ("bunker", false) { 2 } else { 1 };
         if w.round.mode == Mode::Defend {
@@ -2669,6 +2688,7 @@ fn in_battle_players_respawn_where_they_choose() {
 fn bots_spread_over_the_running_section_and_only_the_defeated_garrison_moves() {
     let mut w = world(Config { players: 21, team_one: 0, bots: true, ..free("insel") });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    past_the_beach(&mut w);
     let count = |w: &World, k: usize| w.soldiers.iter().filter(|s| s.bot.as_ref().is_some_and(|b| b.stage == k)).count();
     // Drei Zehntel stehen schon im nächsten Abschnitt.
     assert_eq!((0..5).map(|k| count(&w, k)).collect::<Vec<_>>(), [5, 5, 3, 4, 3]);
@@ -3580,6 +3600,7 @@ fn bots_use_every_class_from_the_first_three_on() {
 fn a_bot_medic_heals_and_revives_its_comrades() {
     let mut w = world(quiet());
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+    past_the_beach(&mut w);
     let medic = bot_of(&mut w, Class::Medic, 20.0, 50.0);
     let mate = mate_of(&mut w, medic, 5.0);
     w.soldiers[mate].hp = 30.0;
@@ -3671,6 +3692,7 @@ fn bots_leave_a_destroyed_vehicle_alone_but_search_for_a_hidden_one() {
     for wrecked in [true, false] {
         let mut w = world(quiet());
         let mut p = Pilot::join(&mut w, "A", Class::Rifle);
+        past_the_beach(&mut w);
         let k = board(&mut w, &mut p, vehicles::KIND_TANK);
         let at = w.vehicles[k].pos;
         let bot = bot_of(&mut w, Class::Rifle, at.x, at.z - 24.0);
@@ -5202,6 +5224,7 @@ fn a_destroyed_tank_lies_as_a_solid_wreck_for_ten_seconds() {
 fn a_half_taken_objective_falls_back_to_neutral_not_to_red() {
     let mut w = world(quiet());
     let _p = Pilot::join(&mut w, "A", Class::Rifle);
+    past_the_beach(&mut w);
     // Über die Mitte hinaus erobert, dann verlassen: sinkt nur bis neutral.
     w.round.progress[0] = 0.8;
     for _ in 0..30 * 30 {
@@ -6278,9 +6301,9 @@ fn players_man_the_machine_guns_in_the_coast_bunkers() {
         p.place(&mut w, at.x, at.z - 1.2);
         w.toggle_vehicle(p.i(&w));
         assert_eq!(p.me(&w).vehicle, Some((gun, 0)), "{side}: kein Zugriff");
-        // Freies Schussfeld über Sandsäcke und Brüstung hinweg bis weit auf den Strand
+        // Freies Schussfeld über Sandsäcke und Brüstung hinweg bis weit auf den Strand, seitlich an der Ufermauer vorbei
         let muzzle = at.add(v3(0.0, 1.25, 0.0));
-        for (dx, dz) in [(0.0, 40.0), (-18.0, 40.0), (18.0, 40.0), (0.0, 90.0)] {
+        for (dx, dz) in [(0.0, 40.0), (-18.0, 40.0), (18.0, 40.0), (side * 0.8, 90.0)] {
             let target = v3(at.x + dx, w.level.height(at.x + dx, at.z + dz) + 1.2, at.z + dz);
             assert!(w.level.line_of_sight(muzzle, target), "{side}: verdeckt nach {dx} {dz}");
         }
@@ -6744,7 +6767,7 @@ fn devices_on_a_roof_seam_fall_once_both_panels_are_gone() {
 fn coast_every_round_sandbag_position_has_a_working_mg() {
     let mut w = world(Config { difficulty: DUMMY, ..quiet() });
     let mut p = Pilot::join(&mut w, "A", Class::Rifle);
-    (0..3).for_each(|k| take(&mut w, k));
+    [3, 0, 1, 2].into_iter().for_each(|k| take(&mut w, k));
     let nests = mg_nests(&w);
     assert_eq!(nests.len(), 6, "zwei in der Festung, eins am Bauernhof, drei im Funklager");
     for k in nests {

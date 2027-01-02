@@ -1,9 +1,11 @@
 //! Autoritative Spielsimulation mit festem Takt. Kennt kein Netzwerk.
 
+pub mod assault;
 pub mod bots;
 pub mod combat;
 pub mod cover;
 pub mod ferry;
+pub mod fleet;
 pub mod gear;
 pub mod kit;
 mod night;
@@ -429,7 +431,7 @@ impl Weapon {
 pub fn weapon(class: Class) -> Weapon {
     match class {
         Class::Rifle => Weapon { interval: 0.13, damage: 26.0, magazine: 30, reload: 2.0, spread_hip: 0.014, spread_aim: 0.0035, range: 150.0, auto: true, sweet: (10.0, 55.0), close: 0.9, far: 0.5, through: 0.35 },
-        Class::Sniper => Weapon { interval: 1.2, damage: 100.0, magazine: 5, reload: 2.6, spread_hip: 0.05, spread_aim: 0.0005, range: 300.0, auto: false, sweet: (0.0, 220.0), close: 1.0, far: 0.8, through: 0.6 },
+        Class::Sniper => Weapon { interval: 1.2, damage: 100.0, magazine: 5, reload: 2.6, spread_hip: 0.05, spread_aim: 0.0005, range: 300.0, auto: false, sweet: (0.0, 140.0), close: 1.0, far: 0.35, through: 0.6 },
         Class::Medic => Weapon { interval: 0.1, damage: 20.0, magazine: 32, reload: 1.8, spread_hip: 0.022, spread_aim: 0.011, range: 80.0, auto: true, sweet: (0.0, 18.0), close: 1.0, far: 0.4, through: 0.0 },
         Class::Engineer => Weapon { interval: 0.115, damage: 20.0, magazine: 25, reload: 1.9, spread_hip: 0.02, spread_aim: 0.0018, range: 170.0, auto: true, sweet: (35.0, 90.0), close: 0.8, far: 0.65, through: 0.4 },
     }
@@ -486,6 +488,8 @@ pub struct World {
     last_squad: u32,
     /// Wege der Sturmtrupps, siehe `routes`.
     pub plans: Vec<routes::Plan>,
+    /// Taktik der Angreifer, siehe `assault`.
+    pub assault: assault::Assault,
     pub devices: Vec<gear::Device>,
     next_device: u8,
     pub pings: Vec<pings::Ping>,
@@ -529,6 +533,7 @@ impl World {
             raid_cd: [0.0; 2],
             last_squad: 0,
             plans: vec![],
+            assault: Default::default(),
             devices: vec![],
             next_device: 0,
             pings: vec![],
@@ -579,6 +584,9 @@ impl World {
             self.vehicles = vehicles::park(&self.level);
             for s in &mut self.soldiers {
                 s.vehicle = None;
+            }
+            if (now.map, now.reversed) != (before.map, before.reversed) {
+                self.assault = Default::default(); // was hier half, sagt über die nächste Landung nichts
             }
         }
         self.restart_round();

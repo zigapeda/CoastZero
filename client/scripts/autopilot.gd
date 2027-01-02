@@ -68,7 +68,7 @@ func _ready() -> void:
 				["shot", "05_flugzeug"], ["leave"], ["board", 1],
 				["drive", {"buttons": FWD, "secs": 2.5, "yaw": 0.0, "min_move": 4.0, "name": "Panzer fährt"}],
 				["cannon"], ["shot", "02_panzer"], ["leave"],
-				["assault", 0], ["shot", "07_ziel_a"], ["assault", 1], ["assault", 2],
+				["assault", 3], ["assault", 0], ["shot", "07_ziel_a"], ["assault", 1], ["assault", 2],
 				["phase", 1], ["shot", "08_sieg"], ["restart"],
 			]
 		"coop_b":
@@ -78,7 +78,7 @@ func _ready() -> void:
 				["drive", {"buttons": BACK, "secs": 3.0, "min_move": 6.0, "name": "Boot fährt aufs Meer"}],
 				["drive", {"buttons": FWD, "secs": 2.5, "min_move": 5.0, "name": "Boot fährt zum Strand"}],
 				["shot", "04_boot"], ["land"],
-				["assault", 0], ["assault", 1], ["assault", 2],
+				["assault", 3], ["assault", 0], ["assault", 1], ["assault", 2],
 				["phase", 1], ["restart"],
 			]
 		"heal_medic":
@@ -154,7 +154,7 @@ func _ready() -> void:
 			_steps = [["join", 1], ["level", scenario.trim_suffix("back"), true], ["shot", "90_%s_start" % scenario], ["phase", 1], ["restart"]]
 		"verlust":
 			# Verteidigen, ohne sich zu wehren: Die Bots nehmen Abschnitt für Abschnitt.
-			_steps = [["join", 1], ["level", "coast", true], ["shot", "95_verteidigung"], ["lost", 0], ["shot", "96_verloren"], ["phase", 2], ["shot", "97_niederlage"], ["restart"]]
+			_steps = [["join", 1], ["level", "coast", true, 1], ["shot", "95_verteidigung"], ["lost", 3], ["lost", 0], ["shot", "96_verloren"], ["phase", 2], ["shot", "97_niederlage"], ["restart"]]
 		"hafen", "oelfeld", "polar", "staudamm", "dschungel", "oelfeldback", "polarback", "dschungelback":
 			# Alle Ziele der Reihe nach zu Fuß erobern, je nach Szenario von der Gegenseite aus.
 			var map := scenario.trim_suffix("back")
@@ -198,14 +198,14 @@ func _ready() -> void:
 				["shot", "85_markthalle"], ["phase", 1], ["restart"]]
 		"wechsel":
 			# Küste bis zum Ende halten, danach geht es auf der nächsten Map weiter.
-			_steps = [["join", 1], ["level", "coast", true], ["shot", "70_strandkopf"], ["base"], ["shot", "71_festland"], ["board", 1],
+			_steps = [["join", 1], ["level", "coast", true, 1], ["shot", "70_strandkopf"], ["base"], ["shot", "71_festland"], ["board", 1],
 				["drive", {"buttons": FWD, "secs": 2.0, "min_move": 4.0, "name": "Panzer fährt"}], ["leave"], ["phase", 1], ["shot", "72_sieg"], ["restart"],
 				["level", "flusstal", true], ["shot", "73_nordostbasis"], ["board", 2],
 				["drive", {"buttons": UP, "secs": 3.0, "yaw": 1.57, "min_alt": 8.0, "name": "Hubschrauber steigt"}], ["leave"], ["glide"],
 				["assault", 4], ["shot", "74_depot"]]
 		"baeume":
 			# Insel rückwärts: mit dem Panzer südlich des Plateaus einen Baum umfahren
-			_steps = [["join", 1], ["level", "insel", true], ["base"], ["shot", "90_plateau"], ["walk", 146.0, -163.0], ["board", 1],
+			_steps = [["join", 1], ["level", "insel", true, 1], ["base"], ["shot", "90_plateau"], ["walk", 146.0, -163.0], ["board", 1],
 				["drive", {"buttons": LevelData.BTN_RIGHT, "secs": 1.57, "name": "Panzer dreht"}], ["drive", {"buttons": FWD, "secs": 4.7, "min_move": 25.0, "name": "Panzer fährt"}],
 				["felled"], ["shot", "91_baum"], ["drive", {"buttons": 0, "secs": 1.5, "name": "Panzer hält"}], ["shot", "92_stamm"], ["leave"]]
 		"seiten_1", "seiten_2":
@@ -803,12 +803,12 @@ func _run_step(step: Array) -> bool:
 		"level":
 			if _t < 1.0:
 				return false
-			# Verteidiger beginnen vorn an einem Ziel, alle anderen an der Basis.
+			# Verteidiger beginnen vorn an einem Ziel, bei einem ungedeckten Vorposten im Abschnitt dahinter (step[3]), alle anderen an der Basis.
 			var places: Array[Vector2] = [_game.level.base_center()]
 			if _game.level.mode == LevelData.Mode.DEFEND:
 				places.clear()
 				for k in _game.level.objectives.size():
-					if _game.goal_open(k):
+					if _game.level.section_of(k) == (step[3] if step.size() > 3 else int(_game.latest.section)):
 						places.append(Vector2(_game.level.objectives[k].x, _game.level.objectives[k].z))
 			var at := Vector2(me.pos.x, me.pos.z)
 			_check(_game.level.id == step[1] and _game.level.reversed == step[2] and places.any(func(p: Vector2) -> bool: return at.distance_to(p) < 20.0), "Start auf %s, %s" % [_game.level.title(), _game.level.start_side()])

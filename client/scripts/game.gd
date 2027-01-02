@@ -17,7 +17,7 @@ const EYE := 1.6
 const INTERP_TICKS := 3.0
 const CLASS_NAMES := ["Schütze", "Scharfschütze", "Sanitäter", "Mechaniker"]
 ## Entfernung mit vollem Schaden in Metern, wie `sweet` in server/src/sim/mod.rs; zuletzt die Pistole.
-const GUN_SWEET := [Vector2(10, 55), Vector2(0, 220), Vector2(0, 18), Vector2(35, 90), Vector2(0, 15)]
+const GUN_SWEET := [Vector2(10, 55), Vector2(0, 140), Vector2(0, 18), Vector2(35, 90), Vector2(0, 15)]
 ## Schaden, Schüsse je Sekunde und Magazin der Hauptwaffen wie in weapon() im Server, nur für die Anzeige
 const GUN_BASE := [[26.0, 1.0 / 0.13, 30], [100.0, 1.0 / 1.2, 5], [20.0, 10.0, 32], [20.0, 1.0 / 0.115, 25]]
 ## Schuss mit Schalldämpfer (SHOT_QUIET im Server)
@@ -1734,7 +1734,9 @@ func toggle_overview() -> void:
 func _choose_seat(seat: int) -> void:
 	if not alive() or not me.in_vehicle or seat >= int(SEAT_COUNT.get(my_vehicle().get("type", -1), 1)) or seat == me.seat:
 		return
-	if seat_owner(seat) != 0:
+	# Auf dem Kreuzer macht ein Bot Platz; Bots haben Nummern ab 65.
+	var yields: bool = my_vehicle().get("type", -1) == 8 and seat_owner(seat) > 64
+	if seat_owner(seat) != 0 and not yields:
 		show_banner("Platz ist besetzt")
 		return
 	_seat_wish = seat + 1

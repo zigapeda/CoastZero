@@ -6,6 +6,7 @@ use super::*;
 fn start(map: &str, back: bool, cfg: Config) -> (World, Pilot) {
     let mut w = world(Config { rotation: on(map, back), ..cfg });
     let p = Pilot::join(&mut w, "A", Class::Rifle);
+    past_the_beach(&mut w);
     (w, p)
 }
 
@@ -85,7 +86,7 @@ fn time_decides_for_the_defender_unless_an_attacker_is_inside() {
     p.run(&mut w, 30 * 3);
     assert!(w.round.overtime && w.round.playing(), "Verlängerung, solange einer im Ziel steht");
     p.run(&mut w, 30 * 10);
-    assert!(!w.round.overtime && w.round.section == 1, "erobert");
+    assert!(!w.round.overtime && w.round.section == 2, "erobert");
     assert_eq!(w.round.phase, Phase::Lost, "der Abschnitt bringt keine neue Zeit");
     // Wer geht oder vertrieben wird, beendet die Verlängerung.
     let (mut w, mut p) = start("coast", false, quiet());

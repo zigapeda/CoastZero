@@ -29,6 +29,8 @@ pub const BOAT_BACK: f32 = 10.0;
 /// Danach steigt um, wer auf einem fahrenden Kreuzer steht.
 const STRANDED: f32 = 30.0;
 /// Länger schwimmt niemand.
+/// Wer so lange an Deck steht, obwohl die anderen längst an Land sind, kommt dort dazu.
+const LEFT_BEHIND: f32 = 40.0;
 const DROWN: f32 = 120.0;
 
 const UNREACHED: f32 = f32::INFINITY;
@@ -258,10 +260,13 @@ impl World {
                 }
                 continue;
             }
-            if matches!(b.goal, Goal::Vehicle(_) | Goal::Ferry(_)) || b.vehicle_retry > 0.0 {
+            let (pos, forgotten) = (s.pos, b.goal == Goal::Muster && b.goal_t > LEFT_BEHIND);
+            if matches!(b.goal, Goal::Vehicle(_) | Goal::Ferry(_)) || b.vehicle_retry > 0.0 || self.stays_on_deck(i) {
                 continue;
             }
-            let pos = s.pos;
+            if forgotten && self.join_the_front(i) {
+                continue;
+            }
             let boat = (0..self.vehicles.len()).filter(|k| self.boardable(team, *k) && self.takes_more(*k))
                 .filter_map(|k| {
                     let v = &self.vehicles[k];

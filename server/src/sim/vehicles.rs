@@ -69,7 +69,7 @@ pub const CRUISER_EYE: f32 = 14.0;
 /// Zwillingsflak auf dem Brückenhaus, Sitz 1 backbord und Sitz 2 steuerbord: Standfläche, Höhe der Rohre darüber,
 /// Abstand des Schützen dahinter. Gegenstück: CRUISER_AA in client/scripts/game.gd
 pub const CRUISER_AA: [V3; 2] = [v3(-2.9, 4.6, -0.9), v3(2.9, 4.6, -0.9)];
-const CRUISER_AA_GUN_Y: f32 = 1.25;
+pub(super) const CRUISER_AA_GUN_Y: f32 = 1.25;
 const CRUISER_AA_BACK: f32 = 0.7;
 /// So weit (rad) schwenkt sie von querab nach vorn und achtern, dazu ihre Neigung. Über die Mittellinie schießt sie nicht.
 pub const CRUISER_AA_ARC: f32 = 1.55;
@@ -875,6 +875,9 @@ impl World {
     /// Wechselt auf einen freien Platz im selben Fahrzeug.
     pub fn change_seat(&mut self, i: usize, seat: usize) {
         let Some((k, old)) = self.soldiers[i].vehicle else { return };
+        if seat != old && self.soldiers[i].human.is_some() {
+            self.relieve_bot(k, seat);
+        }
         let v = &mut self.vehicles[k];
         if v.seats.get(seat) != Some(&None) {
             return;
@@ -987,11 +990,10 @@ impl World {
         let v = &self.vehicles[k];
         let (id, pos) = (s.id, s.pos);
         let reach = if v.kind == KIND_FLAK && s.bot.is_some() { FLAK_CREW_REACH - spec(v.kind).radius } else if v.kind == KIND_BOAT && s.bot.is_some() { BOAT_CREW_REACH } else { ENTER_REACH };
-        // Kreuzer steuern nur Menschen.
         if s.vehicle.is_some() || !v.alive || (v.pos.y - pos.y).abs() >= reach_height(v.kind)
             || v.reach_from(pos) > reach
             || v.kind == KIND_TRANSPORT
-            || (v.kind == KIND_CRUISER && s.bot.is_some())
+            || (v.kind == KIND_CRUISER && s.bot.is_some() && v.seats[0].is_some() && self.deck_gun_free(s.team, k).is_none()) // die Bordflak nur bei Fliegeralarm
             || self.vehicle_team(k).is_some_and(|team| team != s.team)
         {
             return false;
@@ -1004,7 +1006,16 @@ impl World {
             self.event(EV_MESSAGE, id, MSG_LOCKED, pos, pos);
             return false;
         }
-        let Some(seat) = self.vehicles[k].seats.iter().position(|s| s.is_none()) else {
+        if !bot {
+            // Ans Steuer zuerst; führt dort schon ein Mensch, muss notfalls ein Bot von der Bordflak weichen.
+            for seat in 0..if self.vehicles[k].kind == KIND_CRUISER { CRUISER_AA.len() + 1 } else { 0 } {
+                if seat == 0 || self.vehicles[k].seats.iter().all(|s| s.is_some()) {
+                    self.relieve_bot(k, seat);
+                }
+            }
+        }
+        let flak = if bot { self.deck_gun_free(self.soldiers[i].team, k).filter(|_| self.vehicles[k].seats[0].is_some()) } else { None };
+        let Some(seat) = flak.or_else(|| self.vehicles[k].seats.iter().position(|s| s.is_none())) else {
             self.event(EV_MESSAGE, id, MSG_SEAT_FULL, pos, pos);
             return false;
         };
@@ -1627,7 +1638,9 @@ impl World {
         let lift = if door { transport::DOOR_PITCH } else { CRUISER_AA_PITCH };
         let pitch = gun.pitch.clamp(lift.0, lift.1);
         let dir = dir_from(yaw + self.rng.range(-GUN_SPREAD, GUN_SPREAD), pitch + self.rng.range(-GUN_SPREAD, GUN_SPREAD));
-        let shot = Shot { shooter: gunner, team: self.soldiers[i].team, origin, dir, range: if door { 240.0 } else { 200.0 }, damage: CRUISER_AA_DAMAGE * FLAK_VS_SOLDIER, rewind: 0.0, vehicle_damage: CRUISER_AA_DAMAGE, kind: Damage::Flak };
+        // An der Bordflak trifft ein Bot je nach Stufe schwächer, im gleichen Verhältnis wie an der Flak an Land.
+        let power = if door || self.soldiers[i].bot.is_none() { 1.0 } else { (tactics::skill(self.cfg.difficulty).flak / spec(KIND_FLAK).damage).min(1.0) };
+        let shot = Shot { shooter: gunner, team: self.soldiers[i].team, origin, dir, range: if door { 240.0 } else { 200.0 }, damage: CRUISER_AA_DAMAGE * FLAK_VS_SOLDIER * power, rewind: 0.0, vehicle_damage: CRUISER_AA_DAMAGE * power, kind: Damage::Flak };
         self.fire_past(shot, SHOT_FLAK, Some(k));
         (self.soldiers[i].fired_t, self.soldiers[i].fired_quiet) = (0.0, false);
     }
@@ -1908,6 +1921,7 @@ impl World {
     pub(super) fn step_shell(&mut self, n: usize) -> bool {
         let d = &self.devices[n];
         let (owner, team, pos, vel, ship) = (d.owner, d.team, d.pos, d.vel, d.rounds as usize);
+        let force = if d.by_bot { super::tactics::skill(self.cfg.difficulty).vehicle.sqrt() } else { 1.0 };
         let len = vel.len() * DT;
         let dir = vel.norm();
         let shot = Shot { shooter: owner, team, origin: pos, dir, range: len, damage: CRUISER_SHELL, rewind: 0.0, vehicle_damage: CRUISER_SHELL * SHELL_BASE, kind: Damage::Shell };
@@ -1925,9 +1939,10 @@ impl World {
             let direct = if let (Target::Vehicle(t), true) = (target, dist <= water) { Some(t) } else { None };
             if let Some(t) = direct {
                 let base = if self.vehicles[t].kind == KIND_CRUISER { shot.vehicle_damage } else { CRUISER_DIRECT };
-                self.hit_vehicle(t, base, Damage::Shell, owner, center);
+                self.hit_vehicle(t, base * force, Damage::Shell, owner, center);
             }
-            self.detonate(center, CRUISER_SPLASH, CRUISER_SHELL, team, owner, direct, true);
+            self.salvo_landed(team, center);
+            self.detonate(center, CRUISER_SPLASH, CRUISER_SHELL * force, team, owner, direct, true);
             return false;
         }
         let d = &mut self.devices[n];

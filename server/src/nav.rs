@@ -220,11 +220,17 @@ impl Floors {
 /// und der Weg von einer zur nächsten führte sonst über Bord.
 const EDGE: f32 = 1.0;
 
-/// Wohin Bots für ein Fahrzeug gehen: zu ihm selbst, für ein Boot neben einem Schiff an die Deckkante davor.
+/// Wohin Bots für ein Fahrzeug gehen: zu ihm selbst, für ein Boot neben einem Schiff an die Deckkante davor, für einen Kreuzer an dessen Steuer.
 fn berth(l: &Level, v: &crate::level::VehicleSpot) -> Option<V3> {
-    use crate::sim::vehicles::KIND_BOAT;
+    use crate::sim::vehicles::{KIND_BOAT, KIND_CRUISER};
     if for_bots(v) {
         return Some(v3(v.x, v.floor.unwrap_or(l.height(v.x, v.z)), v.z));
+    }
+    if v.kind == KIND_CRUISER {
+        // Zum Steuerstand an Deck
+        let (at, s, c) = (crate::sim::vehicles::CRUISER_HELM, v.yaw.sin(), v.yaw.cos());
+        let (x, z) = (v.x + c * at.x + s * at.z, v.z - s * at.x + c * at.z);
+        return Some(v3(x, l.height(x, z), z));
     }
     if v.kind != KIND_BOAT {
         return None;

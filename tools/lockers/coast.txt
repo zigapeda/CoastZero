@@ -8,3 +8,6 @@ locker med 1 -53.55 -196 270
 # Funklager: in der Baracke an der Westwand
 locker ammo 2 7.75 -399 270
 locker med 2 7.75 -395 270
+# Strand: in Deckung an der Seeseite der Ufermauer
+locker ammo 3 -1.5 99.95 180
+locker med 3 1.5 99.95 180

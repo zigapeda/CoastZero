@@ -810,7 +810,7 @@ def yaw(a, b):
 
 GRID_MORE, PAINT_MORE = int((SOUTH - HALF) / GRID), int((SOUTH - HALF) / PAINT)      # Zeilen offenes Meer bis SOUTH
 out = ['# Coast Zero – Level "Insel' + (' (Konzept)' if CONCEPT else '') + '". Erzeugt von tools/make_insel.py, nicht von Hand ändern.',
-       f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(SOUTH)}", "labels " + " ".join(o[0] for o in OBJ),
+       f"bounds {num(-HALF)} {num(HALF)} {num(-HALF)} {num(SOUTH)}", "labels " + " ".join(o[0] for o in OBJ) + " S",
        # Land-HQ: vorwärts das rote Hauptquartier (Team 1), in der Gegenrichtung die Startbasis der Spieler (Team 0)
        "fwd hq 1 " + " ".join(num(v) for v in HQ_ZONE), "rev hq 0 " + " ".join(num(v) for v in HQ_ZONE),
        "# Boote fahren rundum; an Land hält sie das Gelände auf.", f"boatmin {num(-HALF + 3)}",
@@ -854,8 +854,14 @@ out += ["roof " + " ".join(num(v) for v in r) for r in ROOFS]
 out += ["# prop art x z seite (nur Optik)"] + [f"prop {k} {num(x)} {num(z)} {team}" for k, x, z, team in props] + [lamps(*HALL[:4])]
 out += ["# prop bush x z größe (nur Optik, kein Hindernis)"] + [f"prop bush {num(x)} {num(z)} {k}" for x, z, k in BUSHES]
 objs = [W(o[1], o[2]) for o in OBJ]
-out.append("sections 1 1 2 1 2")  # erst Süden und Steinbruch, dann der Norden
+out.append("sections 2 2 3 2 3 1")  # erst der Strand, dann Süden und Steinbruch, zuletzt der Norden
 out += [f"obj {i} {num(objs[i][0])} {num(objs[i][1])} {o[3]} {o[4]}" for i, o in enumerate(OBJ)]
+# Brückenkopf S: ungedeckter Vorposten der Verteidiger. Ist er gefallen, steigen die Angreifer hinter den Uferfelsen ein.
+BEACH = (76, 90)
+shore = lambda u, v: (BEACH[0] + (u - v) * math.sqrt(0.5), BEACH[1] - (u + v) * math.sqrt(0.5))      # u am Ufer entlang, v landeinwärts
+out += [f"obj {len(OBJ)} {BEACH[0]} {BEACH[1]} 15 Strand", f"outpost {len(OBJ)}"]
+ROCKS = [(u, 12) for u in (-18, -15, -12, -4.5, -1.5, 1.5, 4.5, 12, 15, 18)] + [(u, 17) for u in (-9.7, -6.7, 6.7, 9.7)] + [(u, 8.5) for u in (-19, 19)]
+out += [f"box {num(x)} {num(z)} 3.2 3.2 3.2 {ROCK}" for x, z in (shore(*p) for p in ROCKS)]
 base = tuple(np.mean(SPAWNS[0], axis=0))
 # HQ auf See: der Reihe nach je zwei Plätze auf dem Träger, einer auf einem Kreuzer.
 for k, ship in enumerate(CRUISER_SPOTS):
@@ -868,6 +874,9 @@ for i in range(len(OBJ)):
     out += [f"botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in BOTSPAWNS[i])]
     out += [f"guard {i} {num(x)} {num(z)} {yaw((x, z), middle)}" for x, z in GUARDS[i]]
     out += [f"rev botspawn {i} {num(x)} {num(z)}" for x, z in (W(*p) for p in REV_BOTSPAWNS[i])]
+out += [f"guard {len(OBJ)} {num(x)} {num(z)} {yaw((x, z), shore(0, -60))}" for x, z in
+        (shore(*p) for p in [(-14, 5), (-10, 7), (-3, 7), (3, 7), (10, 7), (14, 5), (-7, 2), (7, 2), (0, 1), (-11, -1), (11, -1), (0, 6)])]
+out += [f"botspawn {len(OBJ)} 36 62", f"botspawn {len(OBJ)} 92 48"] + [f"rev botspawn {len(OBJ)} 36 120", f"rev botspawn {len(OBJ)} 112 62"]
 gates = [(HALL[0], HALL[1] - HALL[3] / 2), (HALL[0] + HALL[2] / 2, HALL[1] + HALL[4]["o"][0])]
 out += [f"rev spawn {len(OBJ) - 1} {num(x)} {num(z)} {yaw((x, z), min(gates, key=lambda g: math.dist(g, (x, z))))}" for x, z in REV_SPAWNS]
 out += ["# airfield ziel|hq0|hq1 x1 z1 x2 z2 breite: Flugplatz; hier werden Jäger und Hubschrauber des Besitzers versorgt"]
